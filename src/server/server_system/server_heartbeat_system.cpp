@@ -15,6 +15,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <ranges>
 #include <vector>
 
@@ -89,10 +90,14 @@ bool ServerHeartbeatSystem::RunServerHeartbeat() {
   return true;
 }
 
-void ServerHeartbeatSystem::ReceiveClientHeartbeat(uint64_t client_id) {
+void ServerHeartbeatSystem::TouchClient(uint64_t client_id) {
   if (ServerClientInstance::clients_.contains(client_id)) {
     ServerClientInstance::clients_.at(client_id).heartbeat = Window::dt_now_;
   }
+}
+
+void ServerHeartbeatSystem::ReceiveClientHeartbeat(uint64_t client_id) {
+  TouchClient(client_id);
   fbs::ServerHeartbeatT r;
   ServerResponse::SendToClient(client_id, r);
 }
