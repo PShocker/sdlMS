@@ -20,6 +20,8 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static void RenderInput();
 
   static void EventClose();
+  static void EventButtonMinigameUndoAccept();
+  static void EventButtonMinigameUndoReject();
 
   static void EventButtonShopbuy();
   static void EventButtonShopbuyMust();
@@ -82,6 +84,10 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
     kCraftState,
 
     kMinigameRoomFull,
+    // 五子棋悔棋确认（OK=同意，Cancel=拒绝）
+    kMinigameUndo,
+    // 五子棋提示（只有一个确定按钮）
+    kMinigameNotice,
     // 摆摊：上架定价（数字输入，确认走 on_confirm_）。
     kShopPrice,
     // 摆摊：通用文本提示（文本放 notice_text_）。

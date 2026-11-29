@@ -29,6 +29,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdint>
 #include <flat_set>
 #include <format>
@@ -823,8 +824,13 @@ void ServerCharacterInstance::HandleSki(
       } else if (s->player == ServerMain::local_addr_) {
         c = &CharacterGameInstance::self_;
         // ski_buff
+        // 注意：这里不能把 client_id=0 原样传进去——0 在技能实现里表示“我是施法者”，
+        // 会再次广播技能、再次进到这里，形成无限递归（实测放一次 Rage 客户端 5 秒后栈溢出退出）。
+        // 本地施法时用 local_addr_ 表示“被别人施加的增益”，只加 buff 不再广播。
         auto& skills = SkillGameInstance::Skis();
-        skills.at(ski_id3).use(client_id, ski_lv);
+        const uint64_t apply_id =
+            client_id == 0 ? ServerMain::local_addr_ : client_id;
+        skills.at(ski_id3).use(apply_id, ski_lv);
       }
       if (c != nullptr) {
         GameEffect e = {

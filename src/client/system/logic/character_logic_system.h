@@ -48,7 +48,6 @@ class CharacterLogicSystem {
   static CheckReactors RunReactorCheck(GameCharacter& g, SDL_FRect g_r);
 
   static void RunClimbAction(GameCharacter& g_character);
-  static void RunFaceAnimate(GameCharacter& g_character);
   static bool RunFlip(GameCharacter& g_character);
   static void RunPick(GameCharacter& g_character);
   static bool RunWalk(GameCharacter& g_character);
@@ -101,6 +100,8 @@ class CharacterLogicSystem {
   static void RunAnimateChair(GameCharacter& g_character);
 
  public:
+  // 脸部 idle/blink 动画（095 立绘也会眨眼）。
+  static void RunFaceAnimate(GameCharacter& g_character);
   // 让外部（如商城的试穿小人）也能推进脸部表情动画。
   static void FaceAnimate(GameCharacter& g_character) {
     RunFaceAnimate(g_character);

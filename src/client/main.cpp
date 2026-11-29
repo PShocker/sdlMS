@@ -107,7 +107,7 @@ SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
   ItemGameInstance::EnsureMountItem();
   // QuestGameInstance::Load(cs);
 
-  uint32_t start_map = 10003000;
+  uint32_t start_map = 10001044;
   SceneSystemInstance::EnterPrepare(start_map, u"sp", 0);
   // SceneSystemInstance::prepare_pos = {600, -470};
   // CharacterCreateSystemInstance::Enter();
@@ -119,7 +119,10 @@ SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
 SDL_AppResult AppEvent(void* appstate, SDL_Event* event) {
   auto result =
       (event->type == SDL_EVENT_QUIT) ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
-  for (auto& fn : System::event_systems_) {
+  // 事件处理里可能会打开/关闭窗口（增删 event_systems_），直接遍历原 vector
+  // 会让迭代器失效（双击小游戏桌打开开房弹窗时就会闪退），这里遍历快照。
+  const auto systems = System::event_systems_;
+  for (auto fn : systems) {
     if (fn(event) == false) {
       break;
     }

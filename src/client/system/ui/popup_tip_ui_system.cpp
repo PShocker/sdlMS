@@ -42,8 +42,36 @@ namespace {
 // 交易邀请与五子棋请求（悔棋/求和）共用。
 SDL_FPoint FadeYesBoxPos() {
   auto& camera = CameraGameInstance::camera_;
-  return {static_cast<float>((camera.w - 173) / 2),
-          static_cast<float>(camera.h - 73 - 33 - 44)};
+  // 095 CUIFadeYesNo::CreatePartyInvite：
+  //   v21.x = 389; v21.y = -113; Origin_LB
+  // 即左边缘 x=389、底边距屏幕底部 113px。
+  return {389.0f, static_cast<float>(camera.h - 113 - 44)};
+}
+
+// 组队邀请（参考图）：气泡 236 宽，右边缘在屏幕宽度 73.5% 处，
+// 底边距屏幕底部 113px（095 CreatePartyInvite: y = -113, Origin_LB）。
+constexpr float kPartyPopH = 44.0f;
+
+SDL_FPoint PartyPopPos() {
+  auto& camera = CameraGameInstance::camera_;
+  // 参考图：气泡不拉伸（原始 173x44），底部尾巴尖贴在状态栏灰色邮箱图标上。
+  // 状态栏布局（见 StatusbarUiSystem）：808 宽居中，Mailbox 相对 (578,11,22,19)。
+  // backgrnd0 的尾巴尖在素材坐标 (160, 43)。
+  const float base_x = (camera.w - 808) / 2.0f;
+  const float base_y = camera.h - 73.0f;
+  const float mailbox_cx = base_x + 578.0f + 11.0f;
+  const float mailbox_top = base_y + 11.0f;
+  return {mailbox_cx - 160.0f, mailbox_top - kPartyPopH};
+}
+
+SDL_FRect PartyOkRect() {
+  auto p = PartyPopPos();
+  return {p.x + 154, p.y + 4, 12, 12};
+}
+
+SDL_FRect PartyCancelRect() {
+  auto p = PartyPopPos();
+  return {p.x + 154, p.y + 18, 12, 12};
 }
 
 SDL_FRect FadeYesOkRect(SDL_FPoint p) {
@@ -65,9 +93,33 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
   SDL_FPoint icon_pos{0, 0};
 
   switch (t.type) {
+    // 组队邀请（095 CUIFadeYesNo CreatePartyInvite）：蓝色底 + 橙色加号图标
+    case PopupTipEnums::kParty: {
+      auto p = PartyPopPos();
+      static auto party_bg = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/backgrnd0"));
+      static auto party_icon = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/icon1"));
+      if (party_bg != nullptr) {
+        // 不拉伸，按素材原始 173x44 绘制
+        SDL_SetTextureAlphaMod(party_bg, static_cast<uint8_t>(t.alpha));
+        SDL_FRect r{p.x, p.y, static_cast<float>(party_bg->w),
+                    static_cast<float>(party_bg->h)};
+        SDL_RenderTexture(Window::renderer_, party_bg, nullptr, &r);
+      }
+      if (party_icon != nullptr) {
+        const float icon_y =
+            p.y + (kPartyPopH - static_cast<float>(party_icon->h)) / 2.0f;
+        SDL_FRect r{p.x + 8.0f, icon_y, static_cast<float>(party_icon->w),
+                    static_cast<float>(party_icon->h)};
+        SDL_SetTextureAlphaMod(party_icon, static_cast<uint8_t>(t.alpha));
+        SDL_RenderTexture(Window::renderer_, party_icon, nullptr, &r);
+      }
+      return;
+    }
+
     case PopupTipEnums::kTrade:
     case PopupTipEnums::kMinigame:
-    case PopupTipEnums::kParty:
     case PopupTipEnums::kMapleChat: {
       auto p = FadeYesBoxPos();
       static auto bg = WzResource::LoadTexture(
@@ -203,10 +255,12 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
       if (player != nullptr && player->character != nullptr) {
         std::u16string name{player->character->name.begin(),
                             player->character->name.end()};
-        Freetype::LoadSize(11);
+        // 单行会压到右边的 O/X 按钮，改成两行（和组队邀请一致）。
+        Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(name + u" wants to trade?", p.x + 14, p.y + 16);
+        Freetype::DrawLine(name, p.x + 14, p.y + 2);
+        Freetype::DrawLine(u"wants to trade?", p.x + 14, p.y + 16);
       }
       break;
     }
@@ -233,27 +287,30 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
       if (req != nullptr && req->player.character != nullptr) {
         std::u16string name{req->player.character->name.begin(),
                             req->player.character->name.end()};
-        auto text = name + (req->kind == 6 ? u" asks for an undo."
-                                           : u" asks for a draw.");
+        // 弹框只有 173x44，右侧 136..148 是 O/X 按钮：名字和请求分两行画，
+        // 否则长名字会压到按钮上。
         Freetype::LoadSize(11);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(text, p.x + 14, p.y + 16);
+        Freetype::DrawLine(name, p.x + 14, p.y + 7);
+        Freetype::DrawLine(req->kind == 6 ? u"asks for an undo."
+                                          : u"asks for a draw.",
+                           p.x + 14, p.y + 21);
       }
       break;
     }
-    // 组队邀请（095 CUIFadeYesNo CreatePartyInvite）。
+    // 组队邀请（095 CUIFadeYesNo CreatePartyInvite）：文字在加号图标右侧
     case PopupTipEnums::kParty: {
-      auto p = FadeYesBoxPos();
+      auto p = PartyPopPos();
       auto* player = std::any_cast<fbs::PlayerT>(&t.data);
       if (player != nullptr && player->character != nullptr) {
         std::u16string name{player->character->name.begin(),
                             player->character->name.end()};
-        Freetype::LoadSize(11);
+        Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(name + u" invites you to the party.", p.x + 14,
-                           p.y + 16);
+        Freetype::DrawLine(u"Party invite from", p.x + 28.0f, p.y + 1.0f);
+        Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
       }
       break;
     }
@@ -284,9 +341,29 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
   std::vector<SDL_FRect> rects = {};
 
   switch (t.type) {
+    // 组队邀请：按钮跟着加宽后的气泡走（贴在气泡右侧）
+    case PopupTipEnums::kParty: {
+      auto draw_party_btn = [&](const char16_t* base, SDL_FRect r) {
+        bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &r);
+        std::u16string path =
+            std::u16string(base) + (hover ? u"/mouseOver/0" : u"/normal/0");
+        auto* node = WzResource::ui_->find(path);
+        if (node == nullptr) {
+          return;
+        }
+        auto* tex = WzResource::LoadTexture(node);
+        SDL_SetTextureAlphaMod(tex, static_cast<uint8_t>(t.alpha));
+        SDL_FRect rr{r.x, r.y, static_cast<float>(tex->w),
+                     static_cast<float>(tex->h)};
+        SDL_RenderTexture(Window::renderer_, tex, nullptr, &rr);
+      };
+      draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtOK", PartyOkRect());
+      draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtCancel", PartyCancelRect());
+      return;
+    }
+
     case PopupTipEnums::kTrade:
     case PopupTipEnums::kMinigame:
-    case PopupTipEnums::kParty:
     case PopupTipEnums::kMapleChat: {
       auto p = FadeYesBoxPos();
       auto draw_btn = [&](const char16_t* base, SDL_FRect r) {
@@ -548,9 +625,8 @@ bool PopupTipUiSystem::EventUI(SDL_Event* event) {
         break;
       }
       case PopupTipEnums::kParty: {
-        auto p = FadeYesBoxPos();
-        SDL_FRect ok = FadeYesOkRect(p);
-        SDL_FRect cancel = FadeYesCancelRect(p);
+        SDL_FRect ok = PartyOkRect();
+        SDL_FRect cancel = PartyCancelRect();
         if (SDL_PointInRectFloat(&Window::mouse_pos_, &ok)) {
           EventButtonParty(t, 1);  // 接受
           return true;

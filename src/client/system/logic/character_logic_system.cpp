@@ -51,6 +51,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <any>
 #include <cmath>
 #include <cstdint>
@@ -2632,8 +2633,8 @@ std::vector<uint64_t> CharacterLogicSystem::RunBuffCheck(
       continue;
     }
     if (!has_range) {
-      r.push_back(cid);
-      continue;
+      // 没有 lt/rb = 自身增益，不能扩散给队友（Iron Will 1301004 就是这种情况）。
+      return r;
     }
     auto c_r = LoadRect(it->second.g_character);
     if (SDL_HasRectIntersectionFloat(&c_r, &g_r)) {

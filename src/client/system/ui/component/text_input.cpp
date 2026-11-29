@@ -10,6 +10,7 @@
 #include <SDL3/SDL_scancode.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -34,6 +35,13 @@ void TextInput::Active() {
 }
 
 void TextInput::Render() const {
+
+  // 光标/选区下标必须夹在文本长度内：程序里清空 text 后（例如发送聊天内容），
+  // 不夹会让下面的 text.substr(cur) 抛 std::out_of_range 把客户端打崩。
+  cur = std::clamp(cur, 0, static_cast<int>(text.size()));
+  if (cur_next.has_value()) {
+    cur_next = std::clamp(cur_next.value(), 0, static_cast<int>(text.size()));
+  }
   // ============================================================
   // 1. 基础设置和坐标计算
   // ============================================================
@@ -43,6 +51,18 @@ void TextInput::Render() const {
   const float rect_x = static_cast<float>(r.x + static_cast<int>(pos.x));
   const float rect_y = static_cast<float>(r.y + static_cast<int>(pos.y));
   const float max_width = static_cast<float>(r.w);
+  // 文本与光标在输入框内垂直居中（原来固定 +2 会顶到框底）。
+  // DrawLine 的 y 是行盒顶部，字形落在 [y+lh-bearing, y+lh]，
+  // 只按行盒居中文字会偏低，这里对文字做一次光学补偿；
+  // 光标则按“字形高度”在框内居中（不跟着文字一起上移）。
+  // 文字按底部对齐：字形底边贴住输入框下边（only 1px 内边距）。
+  const float optical = std::floor(line_height * 0.13f + 0.5f);
+  const float draw_y = rect_y +
+                       (static_cast<float>(r.h) - line_height) * 0.5f -
+                       optical;
+  const float caret_h = std::max(4.0f, std::min(line_height - 4.0f,
+                                                static_cast<float>(r.h)));
+  const float caret_y = rect_y + (static_cast<float>(r.h) - caret_h) * 0.5f;
 
   // ============================================================
   // 2. 构建完整文本（当前文本 + 输入法组合文本）
@@ -143,8 +163,7 @@ void TextInput::Render() const {
 
         // 确保光标不会超出显示区域右边界
         if (cursor_x <= max_width) {
-          SDL_FRect cursor_rect = {rect_x + cursor_x, rect_y + 2.0f, 1.0f,
-                                   line_height};
+          SDL_FRect cursor_rect = {rect_x + cursor_x, caret_y, 1.0f, caret_h};
 
           SDL_SetRenderDrawColor(Window::renderer_, cur_color.r,
                                  cur_color.g, cur_color.b,
@@ -155,15 +174,15 @@ void TextInput::Render() const {
       // 可选：当光标在显示区域外时，在边缘显示指示符
       else if (cursor_display_pos < 0) {
         // 光标在左侧被裁剪，在左边缘显示小标记
-        SDL_FRect cursor_rect = {rect_x, rect_y + 2.0f, 2.0f, line_height};
+        SDL_FRect cursor_rect = {rect_x, caret_y, 2.0f, caret_h};
         SDL_SetRenderDrawColor(Window::renderer_, cur_color.r,
                                cur_color.g, cur_color.b,
                                cur_color.a);
         SDL_RenderFillRect(Window::renderer_, &cursor_rect);
       } else if (cursor_display_pos > static_cast<int>(display_text.length())) {
         // 光标在右侧被裁剪，在右边缘显示小标记
-        SDL_FRect cursor_rect = {rect_x + max_width - 2.0f, rect_y + 2.0f, 2.0f,
-                                 line_height};
+        SDL_FRect cursor_rect = {rect_x + max_width - 2.0f, caret_y, 2.0f,
+                                 caret_h};
         SDL_SetRenderDrawColor(Window::renderer_, cur_color.r,
                                cur_color.g, cur_color.b,
                                cur_color.a);
@@ -200,8 +219,7 @@ void TextInput::Render() const {
       const float sel_x = Freetype::LoadW(text_before_sel);
       const float sel_width = Freetype::LoadW(text_selected);
 
-      SDL_FRect sel_rect = {rect_x + sel_x, rect_y + 2.0f, sel_width,
-                            line_height};
+      SDL_FRect sel_rect = {rect_x + sel_x, caret_y, sel_width, caret_h};
 
       SDL_SetRenderDrawColor(Window::renderer_, 50, 102, 208, 255);
       SDL_RenderFillRect(Window::renderer_, &sel_rect);
@@ -224,7 +242,7 @@ void TextInput::Render() const {
     // 8.1 绘制选区前的文本
     if (clip_start > 0) {
       const auto text_before = display_text.substr(0, clip_start);
-      Freetype::DrawLine(text_before, draw_x, rect_y);
+      Freetype::DrawLine(text_before, draw_x, draw_y);
       draw_x += Freetype::LoadW(text_before);
     }
 
@@ -234,7 +252,7 @@ void TextInput::Render() const {
           display_text.substr(clip_start, clip_end - clip_start);
       const auto old_color = font_color;
       Freetype::LoadColor(255, 255, 255, 255);
-      Freetype::DrawLine(text_selected, draw_x, rect_y);
+      Freetype::DrawLine(text_selected, draw_x, draw_y);
       draw_x += Freetype::LoadW(text_selected);
       Freetype::LoadColor(old_color.r, old_color.g, old_color.b, old_color.a);
     }
@@ -242,12 +260,12 @@ void TextInput::Render() const {
     // 8.3 绘制选区后的文本
     if (clip_end < static_cast<int>(display_text.length())) {
       const auto text_after = display_text.substr(clip_end);
-      Freetype::DrawLine(text_after, draw_x, rect_y);
+      Freetype::DrawLine(text_after, draw_x, draw_y);
     }
   } else {
     // 无选区，直接绘制
     if (!display_text.empty()) {
-      Freetype::DrawLine(display_text, rect_x, rect_y);
+      Freetype::DrawLine(display_text, rect_x, draw_y);
     }
   }
 

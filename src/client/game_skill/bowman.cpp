@@ -97,6 +97,11 @@ static void Focus() {
   GameSkill g_skill;
   g_skill.id = u"3001000";
   g_skill.climb = true;
+  // WZ level/N/indieAcc + indieEva：原来只压了 buff 图标，属性没生效。
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    stat.acc += SkillInt(u"3001000", lv, u"indieAcc", 0);
+    stat.eva += SkillInt(u"3001000", lv, u"indieEva", 0);
+  };
 
   g_skill.end = []() {
     auto& ski = SkillGameInstance::ski_;

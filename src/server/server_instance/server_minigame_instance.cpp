@@ -4,6 +4,8 @@
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/system/ui/minigame_card_ui_system.h"
 #include "src/client/system/ui/minigame_omok_ui_system.h"
+#include "src/client/system/ui/miniroom_balloon_ui_system.h"
+#include "src/client/system/ui/screen_notice_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -34,8 +36,11 @@ struct OmokRoom {
   uint8_t game_type = 0;
   // 095 MiniRoom 私房密码；空 = 公开房（开房设置弹窗里不勾密码）。
   std::u16string password;
+  // 房间名（建房对话框里输入的标题，095 MiniRoom 气泡顶部显示的就是它）。
+  std::u16string title;
   uint64_t slot[2] = {0, 0};  // client_id，0 = 空位；slot0 = 房主(黑)
-  bool guest_ready = false;
+  bool ready[2] = {false, false};  // ready[0]=房主, ready[1]=客方
+  uint64_t last_seen[2] = {0, 0};  // 最近一次收到该成员报文的时间
   bool playing = false;
   uint8_t board[kBoardSize][kBoardSize] = {};  // 0 空 1 黑 2 白
   std::vector<uint8_t> hx;                     // 落子历史（列）
@@ -78,7 +83,8 @@ std::unique_ptr<fbs::PlayerT> MakePlayer(uint64_t client_id) {
 }
 
 void SendTo(uint64_t client_id, fbs::ServerCharacterMinigameT& m) {
-  if (ClientAlive(client_id)) {
+  if (client_id != 0) {
+    // client_id 已编码地址，直接发；不依赖 clients_ 注册表。
     ServerResponse::SendToClient(client_id, m);
   }
 }
@@ -120,6 +126,9 @@ void SendResult(OmokRoom& room, uint8_t winner_color) {
   room.playing = false;
   room.req_kind = 0;
   room.turn = 0;
+  room.ready[0] = false;
+  room.ready[1] = false;
+  room.first_pick = -1;
   if (winner_color == 2) {
     ++room.draw[0];
     ++room.draw[1];
@@ -131,7 +140,7 @@ void SendResult(OmokRoom& room, uint8_t winner_color) {
     ++room.lose[0];
   }
   for (int i = 0; i < 2; ++i) {
-    if (!ClientAlive(room.slot[i])) {
+    if (room.slot[i] == 0) {
       continue;
     }
     fbs::ServerCharacterMinigameT m = MakeStep(5);
@@ -144,14 +153,18 @@ void SendResult(OmokRoom& room, uint8_t winner_color) {
 }
 
 // 把 client_id 从房间移除。返回 true 表示房间已删除。
+void BroadcastBalloons(uint32_t map_id);
+
 bool LeaveRoom(std::vector<OmokRoom>::iterator it, uint64_t client_id,
                int member_slot) {
   auto& room = *it;
+  const uint32_t leave_map_id = room.map_id;
   // 对局中途退房 = 认输（095 SendClaimGiveUp 同级处理）。
   if (room.playing) {
     SendResult(room, static_cast<uint8_t>(1 - member_slot));
   }
   room.slot[member_slot] = 0;
+  room.ready[member_slot] = false;
   const uint64_t other = room.slot[1 - member_slot];
   if (member_slot == 0) {
     // 房主退房：房间解散，客方收到离开。
@@ -160,6 +173,7 @@ bool LeaveRoom(std::vector<OmokRoom>::iterator it, uint64_t client_id,
       SendTo(other, m);
     }
     Rooms().erase(it);
+    BroadcastBalloons(leave_map_id);
     return true;
   }
   // 客方退房：房主留在房间继续等待。
@@ -167,6 +181,7 @@ bool LeaveRoom(std::vector<OmokRoom>::iterator it, uint64_t client_id,
     fbs::ServerCharacterMinigameT m = MakeStep(2);
     SendTo(other, m);
   }
+  BroadcastBalloons(leave_map_id);
   return false;
 }
 
@@ -223,7 +238,13 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
           return;
         }
         // 私房：密码不匹配则拒绝进入。
-        std::u16string input{r.chat.begin(), r.chat.end()};
+        // chat 结构：[title_len][title...][password...]，进房只关心密码。
+        std::u16string input;
+        if (!r.chat.empty()) {
+          const size_t title_len = r.chat[0];
+          const size_t begin = 1 + std::min(title_len, r.chat.size() - 1);
+          input.assign(r.chat.begin() + static_cast<long>(begin), r.chat.end());
+        }
         if (!room.password.empty() && input != room.password) {
           fbs::ServerCharacterMinigameT m = MakeStep(12);
           m.x = r.x;
@@ -234,7 +255,9 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
         }
         // 进房：客方坐 slot1。
         room.slot[1] = client_id;
-        room.guest_ready = false;
+        room.ready[1] = false;
+        room.last_seen[1] = Window::dt_now_;
+        BroadcastBalloons(room.map_id);
         fbs::ServerCharacterMinigameT to_owner = MakeStep(1);
         to_owner.x = r.x;
         to_owner.color = 0;  // 收包者的 slot：房主 0
@@ -251,12 +274,21 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
       OmokRoom room;
       room.map_id = map_id;
       room.game_type = r.x;
-      room.password = {r.chat.begin(), r.chat.end()};
+      // chat 结构：[title_len][title...][password...]
+      if (!r.chat.empty()) {
+        const size_t title_len = std::min<size_t>(r.chat[0], r.chat.size() - 1);
+        room.title.assign(r.chat.begin() + 1,
+                          r.chat.begin() + 1 + static_cast<long>(title_len));
+        room.password.assign(r.chat.begin() + 1 + static_cast<long>(title_len),
+                             r.chat.end());
+      }
       room.slot[0] = client_id;
+      room.last_seen[0] = Window::dt_now_;
       rooms.push_back(room);
       fbs::ServerCharacterMinigameT m = MakeStep(0);
       m.x = r.x;
       SendTo(client_id, m);
+      BroadcastBalloons(room.map_id);
       return;
     }
     // 准备（仅客方）。
@@ -266,13 +298,18 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
         return;
       }
       int slot = FindMember(*it, client_id);
-      if (slot != 1 || it->slot[0] == 0) {
+      if (slot < 0) {
         return;
       }
-      it->guest_ready = true;
-      fbs::ServerCharacterMinigameT m = MakeStep(6);
-      m.color = 1;
-      SendTo(it->slot[0], m);
+      // x=1 准备 / x=0 取消准备（095 OnUserReady / OnUserCancelReady）。
+      const bool ready = r.x != 0;
+      it->ready[slot] = ready;
+      if (it->slot[1 - slot] != 0) {
+        fbs::ServerCharacterMinigameT m = MakeStep(6);
+        m.color = static_cast<uint8_t>(slot);
+        m.x = ready ? 1 : 0;
+        SendTo(it->slot[1 - slot], m);
+      }
       return;
     }
     // 开始（仅房主，需对方已准备）。
@@ -282,11 +319,12 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
         return;
       }
       int slot = FindMember(*it, client_id);
-      if (slot != 0 || it->slot[1] == 0 || !it->guest_ready) {
+      if (slot != 0 || it->slot[1] == 0 || !it->ready[0] || !it->ready[1]) {
         return;
       }
       it->playing = true;
-      it->guest_ready = false;
+      it->ready[0] = false;
+      it->ready[1] = false;
       it->req_kind = 0;
       it->turn_start = Window::dt_now_;
 
@@ -380,15 +418,6 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
               ++remain;
             }
           }
-          if (remain == 0) {
-            SendResult(*it, it->card_score[0] == it->card_score[1]
-                                ? 2
-                                : static_cast<uint8_t>(
-                                      it->card_score[0] > it->card_score[1]
-                                          ? 0
-                                          : 1));
-            return;
-          }
           for (int i = 0; i < 2; ++i) {
             fbs::ServerCharacterMinigameT m = MakeStep(14);
             m.x = static_cast<uint8_t>(first);
@@ -397,6 +426,15 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
             m.chat = {static_cast<uint16_t>(it->card_score[0]),
                       static_cast<uint16_t>(it->card_score[1])};
             SendTo(it->slot[i], m);
+          }
+          if (remain == 0) {
+            SendResult(*it, it->card_score[0] == it->card_score[1]
+                                ? 2
+                                : static_cast<uint8_t>(
+                                      it->card_score[0] > it->card_score[1]
+                                          ? 0
+                                          : 1));
+            return;
           }
           return;
         }
@@ -425,6 +463,13 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
       it->hx.push_back(r.x);
       it->hy.push_back(r.y);
       it->hc.push_back(color);
+      for (int i = 0; i < 2; ++i) {
+        fbs::ServerCharacterMinigameT m = MakeStep(4);
+        m.x = r.x;
+        m.y = r.y;
+        m.color = static_cast<uint8_t>(slot);
+        SendTo(it->slot[i], m);
+      }
       if (it->hx.size() == kBoardSize * kBoardSize) {
         // 下满未分胜负：平局。
         SendResult(*it, 2);
@@ -436,13 +481,6 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
       }
       it->turn = static_cast<uint8_t>(1 - slot);
       it->turn_start = Window::dt_now_;
-      for (int i = 0; i < 2; ++i) {
-        fbs::ServerCharacterMinigameT m = MakeStep(4);
-        m.x = r.x;
-        m.y = r.y;
-        m.color = static_cast<uint8_t>(slot);
-        SendTo(it->slot[i], m);
-      }
       return;
     }
     // 房间聊天：广播给双方。
@@ -506,7 +544,9 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
           SendTo(it->slot[req_slot], m);
           return;
         }
-        int count = static_cast<int>(it->hc.size()) - 1 - last;
+        // 至少撤回一手：如果请求者刚下完（自己就是最后一手），
+        // size-1-last 会是 0，导致“悔棋了但棋子没动”，这里下限取 1。
+        int count = std::max(1, static_cast<int>(it->hc.size()) - 1 - last);
         for (int i = 0; i < count; ++i) {
           it->board[it->hy.back()][it->hx.back()] = 0;
           it->hx.pop_back();
@@ -602,6 +642,77 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
   }
 }
 
+void ServerMinigameInstance::TouchClient(uint64_t client_id) {
+  auto& rooms = Rooms();
+  for (auto& room : rooms) {
+    for (int slot = 0; slot < 2; ++slot) {
+      if (room.slot[slot] == client_id) {
+        room.last_seen[slot] = Window::dt_now_;
+      }
+    }
+  }
+}
+
+namespace {
+// 把某个地图里所有小游戏房间打包成 step 20 的 chat 负载。
+std::vector<uint16_t> BuildBalloonChat(uint32_t map_id) {
+  std::vector<uint16_t> chat;
+  if (map_id == 0) {
+    return chat;
+  }
+  for (const auto& room : Rooms()) {
+    if (room.map_id != map_id || room.slot[0] == 0) {
+      continue;
+    }
+    const uint64_t id = room.slot[0];
+    chat.push_back(static_cast<uint16_t>(id & 0xFFFF));
+    chat.push_back(static_cast<uint16_t>((id >> 16) & 0xFFFF));
+    chat.push_back(static_cast<uint16_t>((id >> 32) & 0xFFFF));
+    chat.push_back(static_cast<uint16_t>((id >> 48) & 0xFFFF));
+    const int cur = room.slot[1] != 0 ? 2 : 1;
+    const uint16_t meta = static_cast<uint16_t>(
+        (room.game_type & 0x0F) | ((cur & 0x0F) << 4) | ((2 & 0x0F) << 8) |
+        ((room.password.empty() ? 0 : 1) << 12));
+    chat.push_back(meta);
+    // 房间名（气泡顶部显示），长度 + 内容。
+    const size_t title_len = std::min<size_t>(room.title.size(), 40);
+    chat.push_back(static_cast<uint16_t>(title_len));
+    for (size_t i = 0; i < title_len; ++i) {
+      chat.push_back(room.title[i]);
+    }
+  }
+  return chat;
+}
+
+// 把某个地图里所有小游戏房间广播给同图客户端（step 20）。
+void BroadcastBalloons(uint32_t map_id) {
+  if (map_id == 0) {
+    return;
+  }
+  const auto chat = BuildBalloonChat(map_id);
+  for (const auto& [key, scene] : ServerSceneInstance::scenes_) {
+    if (scene.map_id != map_id) {
+      continue;
+    }
+    for (auto c_id : scene.clients) {
+      fbs::ServerCharacterMinigameT m = MakeStep(20);
+      m.chat = chat;
+      SendTo(c_id, m);
+    }
+  }
+}
+}  // namespace
+
+void ServerMinigameInstance::SendBalloonsToClient(uint64_t client_id,
+                                                  uint32_t map_id) {
+  if (client_id == 0 || map_id == 0) {
+    return;
+  }
+  fbs::ServerCharacterMinigameT m = MakeStep(20);
+  m.chat = BuildBalloonChat(map_id);
+  SendTo(client_id, m);
+}
+
 bool ServerMinigameInstance::Run() {
   auto& rooms = Rooms();
   for (auto it = rooms.begin(); it != rooms.end();) {
@@ -609,7 +720,8 @@ bool ServerMinigameInstance::Run() {
     // 掉线清理：成员不在服务端名单时按离房处理。
     bool erased = false;
     for (int slot = 0; slot < 2 && !erased; ++slot) {
-      if (room.slot[slot] != 0 && !ClientAlive(room.slot[slot])) {
+      if (room.slot[slot] != 0 && room.last_seen[slot] != 0 &&
+          Window::dt_now_ - room.last_seen[slot] > 60 * 1000) {
         erased = LeaveRoom(it, room.slot[slot], slot);
         break;
       }
@@ -753,6 +865,7 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         C::my_turn_ = r.x == r.color;
         // 095 OnUserStart→Update m_bShowAndHide：开局预览全部牌面。
         C::preview_until_ = Window::dt_now_ + 3000;
+        C::preview_fx_pending_ = true;
         C::turn_deadline_ = Window::dt_now_ + kTurnTimeoutMs;
         C::AddChat(C::my_turn_ ? u"对局开始，你先翻。" : u"对局开始，对方先翻。");
         AudioGameInstance::PlayNow(u"MiniGame.img/Enter");
@@ -778,8 +891,13 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       if (r.x >= M::kBoardSize || r.y >= M::kBoardSize) {
         return;
       }
-      M::board_[r.y][r.x] = static_cast<uint8_t>(r.color + 1);
-      M::history_.push_back({r.x, r.y, static_cast<uint8_t>(r.color + 1)});
+      // 同一格重复广播（例如胜负手会再补发一次）时不要重复入历史，
+      // 否则悔棋的 count 会算错、棋盘上也会多出棋子。
+      if (M::board_[r.y][r.x] == 0) {
+        M::board_[r.y][r.x] = static_cast<uint8_t>(r.color + 1);
+      M::placed_at_[r.y][r.x] = Window::dt_now_;  // 落子“插入”动画起点
+        M::history_.push_back({r.x, r.y, static_cast<uint8_t>(r.color + 1)});
+      }
       M::last_stone_[0] = r.x;
       M::last_stone_[1] = r.y;
       M::turn_color_ = 1 - r.color;
@@ -835,18 +953,23 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
     // 对方就绪状态。
     case 6: {
       if (C::phase_ != C::Phase::kIdle && M::phase_ == M::Phase::kIdle) {
-        C::peer_ready_ = r.color == 1;
+        C::peer_ready_ = (r.color != C::my_slot_) && r.x != 0;
         if (C::peer_ready_) {
           C::AddChat(u"对方已准备。");
           AudioGameInstance::PlayNow(u"MiniGame.img/Ready");
         }
         return;
       }
-      M::peer_ready_ = r.color == 1;
+      M::peer_ready_ = (r.color != M::my_slot_) && r.x != 0;
       if (M::peer_ready_) {
         M::AddChat(u"对方已准备。");
         AudioGameInstance::PlayNow(u"MiniGame.img/Ready");
       }
+      return;
+    }
+    // 同地图房间气泡列表（服务端广播，客户端在房主头顶画 MiniRoomBalloon）。
+    case 20: {
+      MiniRoomBalloonUiSystem::ApplyPacket(r.chat);
       return;
     }
     // 对方聊天。
@@ -868,8 +991,13 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
     }
     // 悔棋请求（FadeYesNo 确认框，095 OnRetreatRequest）。
     case 8: {
-      if (r.player != nullptr) {
-        PopupTipGameInstance::AddOmokTip(6, *r.player);
+      // 悔棋确认改用 NoticeUi（095 CUINotice），OK/Cancel 分别回 step 7。
+      if (r.player != nullptr && r.player->character != nullptr) {
+        std::u16string name{r.player->character->name.begin(),
+                            r.player->character->name.end()};
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameUndo;
+        NoticeUiSystem::notice_text_ = name + u" 请求悔棋，是否同意？";
+        NoticeUiSystem::Open();
       }
       return;
     }
@@ -878,9 +1006,16 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       if (r.x == 1) {
         int count = r.y;
         for (int i = 0; i < count && !M::history_.empty(); ++i) {
-          auto& st = M::history_.back();
-          M::board_[st.y][st.x] = 0;
           M::history_.pop_back();
+        }
+        // 直接按 history_ 重建棋盘，避免任何历史/棋盘不同步导致的残子。
+        for (auto& row : M::board_) {
+          for (auto& cell : row) {
+            cell = 0;
+          }
+        }
+        for (const auto& st : M::history_) {
+          M::board_[st.y][st.x] = st.color;
         }
         M::last_stone_[0] = -1;
         M::last_stone_[1] = -1;
@@ -891,10 +1026,15 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         M::turn_color_ = r.color;
         M::turn_deadline_ = Window::dt_now_ + kTurnTimeoutMs;
         M::undo_pending_ = false;
-        M::AddChat(u"悔棋成功。");
+        // 悔棋结果用 NoticeUi 提示（095 CUINotice）。
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameNotice;
+        NoticeUiSystem::notice_text_ = u"悔棋成功。";
+        NoticeUiSystem::Open();
       } else {
         M::undo_pending_ = false;
-        M::AddChat(u"对方拒绝了你的悔棋请求。");
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameNotice;
+        NoticeUiSystem::notice_text_ = u"对方拒绝了你的悔棋请求。";
+        NoticeUiSystem::Open();
       }
       return;
     }
@@ -937,6 +1077,8 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         return;
       }
       C::face_[r.x] = C::Face::kOpen;
+      C::flip_at_[r.x] = Window::dt_now_;  // 翻牌动画
+      C::flip_to_[r.x] = 0;  // 背面→正面
       // 行动者不变（095 翻两张内不换手）；picked_ 由本地点击维护，
       // 14/15 判定后重置。
       C::my_turn_ = r.color == C::my_slot_;
@@ -950,10 +1092,12 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       if (r.x < C::kCardCount) {
         C::face_[r.x] = C::Face::kMatched;
         C::match_fx_at_[r.x] = Window::dt_now_;  // 095 DrawEffect
+        C::match_fx_slot_[r.x] = r.color;        // 谁配对的 → 光框颜色
       }
       if (r.y < C::kCardCount) {
         C::face_[r.y] = C::Face::kMatched;
         C::match_fx_at_[r.y] = Window::dt_now_;
+        C::match_fx_slot_[r.y] = r.color;
       }
       if (r.chat.size() >= 2) {
         C::pair_score_[0] = static_cast<uint8_t>(r.chat[0]);

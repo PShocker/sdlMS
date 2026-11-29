@@ -67,6 +67,7 @@
 #include "src/client/system/ui/party_hp_ui_system.h"
 #include "src/client/system/ui/popup_tip_ui_system.h"
 #include "src/client/system/ui/player_shop_ui_system.h"
+#include "src/client/system/ui/miniroom_balloon_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system/ui/screen_notice_ui_system.h"
@@ -277,6 +278,7 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       MinimapUiSystem::Event,     QuickSlotUiSystem::Event,
       StatusbarUiSystem::Event,   BuffUiSystem::Event,
       CursorLogicSystem::Event,   KeyboardInputSystem::Event,
+      MiniRoomBalloonUiSystem::Event,
   };
 
   System::logic_systems_ = {
@@ -299,14 +301,17 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       QuickSlotUiSystem::Render,
       PopupTipUiSystem::Render,
       MinimapUiSystem::Render,
+      // 队友头顶血条（095 CUser::DrawPartyHP，画在地图角色之上）
       PartyHpUiSystem::Render,
       MapClockGameInstance::RenderTimer,
       QuestAlarmUiSystem::Render,
       GainLogUiSystem::Render,
       PlayerShopUiSystem::RenderStalls,
-      ScreenNoticeUiSystem::Render,
+      MiniRoomBalloonUiSystem::Render,
       TooltipGameInstance::Render,
       CursorRenderSystem::Render,
+      // 浮动公告画在最上层：小游戏房间窗口也遮不住它（095 的 FloatNotice 是顶层 layer）。
+      ScreenNoticeUiSystem::Render,
   };
   FadeSystemInstance::EnterOut();
   CharacterGameInstance::self_.effect.clear();

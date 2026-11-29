@@ -78,6 +78,10 @@ class CharacterGameInstance {
   static void AddFace(GameCharacter& g, const std::u16string& val);
   static void LoadAccessoryFace(const std::u16string& val);
   static void AddHair(GameCharacter& g, const std::u16string& val);
+  // 随机挑一个同号段（同性别）且与当前不同的发型/脸型 id；找不到返回空。
+  static std::u16string RandomStyle(const std::u16string& current, bool hair);
+  // 发型/脸型显示名（String.wz/Eqp.img/ClassicWorld/{Hair,Face}/<id>/name）。
+  static std::u16string LoadStyleName(const std::u16string& id, bool hair);
   static void AddShoes(GameCharacter& g, const std::u16string& val);
   static void AddWeapon(GameCharacter& g, const std::u16string& val);
   static void AddShield(GameCharacter& g, const std::u16string& val);

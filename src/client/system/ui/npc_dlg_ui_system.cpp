@@ -176,7 +176,8 @@ void NpcDlgUiSystem::RenderNpc() {
 
   npc.pos.x = camera.x + pos_.x + 80;
 
-  npc.pos.y = camera.y + pos_.y + 15 + h / 2;
+  // 参考图：NPC 脚底和名牌在对话框的垂直中点（h/2），不再额外 +15。
+  npc.pos.y = camera.y + pos_.y + h / 2;
 
   npc.ani_index = 0;
 
@@ -195,7 +196,7 @@ void NpcDlgUiSystem::RenderNpc() {
 
       pos_.x + 80 - t->w / 2,
 
-      pos_.y + 15 + h / 2,
+      pos_.y + h / 2,
 
       static_cast<float>(t->w),
 
@@ -216,7 +217,7 @@ void NpcDlgUiSystem::RenderNpc() {
 
   w = Freetype::LoadW(npc_name);
 
-  Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y);
+  Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y + 2);
 
   Freetype::LoadAligned(false);
 }
@@ -349,6 +350,12 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
       callbacks.push_back(EventButtonQuestNo);
 
+    } else if (type_ == NpcDlgEnum::kSelect) {
+      // 选择页：右下角是 NEXT ▶（参考图），点击执行 cb_ 确认当前选项。
+      buttons_node.push_back(
+          WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
+      buttons_rect.push_back(SDL_FRect{w - 72, h - 76, 46, 18});
+      callbacks.push_back(EventButtonOk);
     } else {
       buttons_node.push_back(
 
@@ -430,7 +437,7 @@ void NpcDlgUiSystem::RenderText() {
 
       select_mouse_ =
 
-          Freetype::DrawRstr(text_, pos_.x + 165, pos_.y + 30, 330, 1.3,
+          Freetype::DrawRstr(text_, pos_.x + 163, pos_.y + 30, 336, 1.3,
 
                              std::nullopt, select_, false, visible_count)
 

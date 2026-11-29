@@ -211,7 +211,8 @@ void StorageUiSystem::RenderItems(
     if (active.has_value() && active.value() == i) {
       SDL_FRect sel{x, y, kSlotW - 1.0f, kSlotH - 1.0f};
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-      SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 80);
+      // 选中格子用淡蓝色高亮（参考客户端的选择色）。
+      SDL_SetRenderDrawColor(Window::renderer_, 150, 200, 255, 110);
       SDL_RenderFillRect(Window::renderer_, &sel);
     }
 

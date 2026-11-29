@@ -1,4 +1,6 @@
 #include "src/server/server_instance/server_scene_instance.h"
+#include "src/server/server_instance/server_minigame_instance.h"
+#include "src/server/server_instance/server_party_instance.h"
 
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
@@ -63,6 +65,8 @@ void ServerSceneInstance::SaveClient(uint64_t client_id,
 
   // 将客户端加入场景
   scenes[map_id].clients.insert(client_id);
+  // 新进图的客户端补发一次房间气泡列表，否则建房时不在场的玩家看不到已有房间。
+  ServerMinigameInstance::SendBalloonsToClient(client_id, map_id);
 }
 
 void ServerSceneInstance::SendSceneClients(uint64_t client_id,

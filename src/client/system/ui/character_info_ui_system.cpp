@@ -10,7 +10,11 @@
 
 #include "src/client/game_instance/cursor_game_instance.h"
 
+#include "src/client/game_instance/character_game_instance.h"
+
 #include "src/client/game_instance/equip_game_instance.h"
+
+#include "src/client/game_instance/pet_game_instance.h"
 
 #include "src/client/system/logic/character_logic_system.h"
 
@@ -23,8 +27,6 @@
 #include "src/client/system/ui/component/ui_component.h"
 
 #include "src/client/system/ui/component/scroll.h"
-
-#include "src/client/system/ui/pet_info_ui_system.h"
 
 #include "src/client/system/ui/tooltip_ui_system.h"
 
@@ -62,15 +64,96 @@ namespace sdlms {
 
 
 
+// 宠物页（CharacterInfo.img/PetInfo）的全部坐标都从 WZ 读：整层偏移
+// vector:wndOffset，面板 backgrnd_detail 的 origin，四行 vector:*，
+// 以及 labelOffset；下面的结构体只在第一次用到时查一次。
+struct PetInfoLayout {
+  SDL_FPoint layer{0, 155};   // vector:wndOffset
+  SDL_FPoint panel{8, 7};      // -origin(backgrnd_detail)
+  SDL_FPoint panel_size{302, 113};
+  SDL_FPoint type{208, 8};
+  SDL_FPoint level{208, 27};
+  SDL_FPoint closeness{208, 46};
+  SDL_FPoint fullness{208, 65};
+  SDL_FPoint pet{67, 90};
+  SDL_FPoint name{67, 100};
+  SDL_FPoint equip{129, 85};
+  SDL_FPoint hide{245, 133};   // -origin(button:hide/normal/0)
+  int label_offset = -45;      // PetInfo/labelOffset
+};
+
+const PetInfoLayout& LoadPetInfoLayout() {
+  static const PetInfoLayout layout = [] {
+    PetInfoLayout l;
+    auto node = [](const char16_t* path) {
+      return WzResource::ui_->find(path);
+    };
+    auto vec = [&](const char16_t* path, SDL_FPoint fallback) {
+      auto* n = node(path);
+      if (n != nullptr && n->type == wz::Type::Vector2D) {
+        return WzResource::LoadFpoint(n);
+      }
+      return fallback;
+    };
+    l.layer = vec(u"CharacterInfo.img/PetInfo/vector:wndOffset", l.layer);
+    l.type = vec(u"CharacterInfo.img/PetInfo/vector:type", l.type);
+    l.level = vec(u"CharacterInfo.img/PetInfo/vector:level", l.level);
+    l.closeness =
+        vec(u"CharacterInfo.img/PetInfo/vector:closeness", l.closeness);
+    l.fullness = vec(u"CharacterInfo.img/PetInfo/vector:fullness", l.fullness);
+    l.pet = vec(u"CharacterInfo.img/PetInfo/vector:pet", l.pet);
+    l.name = vec(u"CharacterInfo.img/PetInfo/vector:name", l.name);
+    l.equip = vec(u"CharacterInfo.img/PetInfo/vector:equip", l.equip);
+
+    if (auto* panel = WzResource::LoadTexture(
+            node(u"CharacterInfo.img/PetInfo/backgrnd_detail"))) {
+      l.panel_size = {static_cast<float>(panel->w),
+                      static_cast<float>(panel->h)};
+    }
+    if (auto* p = node(u"CharacterInfo.img/PetInfo/backgrnd_detail")) {
+      if (auto* o = p->get_child(u"origin")) {
+        auto v = WzResource::LoadFpoint(o);
+        l.panel = {-v.x, -v.y};
+      }
+    }
+    if (auto* h = node(u"CharacterInfo.img/PetInfo/button:hide/normal/0")) {
+      if (auto* o = h->get_child(u"origin")) {
+        auto v = WzResource::LoadFpoint(o);
+        l.hide = {-v.x, -v.y};
+      }
+    }
+    if (auto* n = node(u"CharacterInfo.img/PetInfo/labelOffset")) {
+      if (n->type == wz::Type::Int) {
+        l.label_offset = static_cast<wz::Property<int>*>(n)->get();
+      }
+    }
+    return l;
+  }();
+  return layout;
+}
+
+// 宠物页窗口高度：宠物层偏移 + max(面板底, hide 按钮底) + 窗口底栏 28。
+float PetPageHeight() {
+  static const float height = [] {
+    const auto& l = LoadPetInfoLayout();
+    const float panel_bottom = l.panel.y + l.panel_size.y;
+    const float hide_bottom = l.hide.y + 16.0f;
+    return l.layer.y + std::max(panel_bottom, hide_bottom) + 28.0f;
+  }();
+  return height;
+}
+
 SDL_FPoint CharacterInfoUiSystem::LoadWh() {
 
-  return SDL_FPoint{320, 183};
+  // 打开宠物页时窗口整体加高（信息页 183 + 宠物层）。
+  return SDL_FPoint{320, pet_ ? PetPageHeight() : 183};
 
 }
 
 
 
 const static SDL_FPoint item_lt{316, 0};
+
 
 
 
@@ -92,9 +175,31 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
 
   };
 
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  const float bg_x = std::floor(pos_.x);
+  const float bg_y = std::floor(pos_.y);
 
+  if (!pet_) {
+    SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  } else {
+    // 宠物页窗口加高：标题栏(0..49) + 中间拉伸的白色内容区 + 底栏(155..183)。
+    // 内容区在竖直方向是纯色，用 50..150 这段平铺即可无缝。
+    constexpr float kHeadH = 49.0f;
+    constexpr float kFootH = 28.0f;
+    const float wh = PetPageHeight();
+    SDL_FRect src_head{0, 0, static_cast<float>(backgrnd->w), kHeadH};
+    SDL_FRect dst_head{bg_x, bg_y, static_cast<float>(backgrnd->w), kHeadH};
+    SDL_RenderTexture(Window::renderer_, backgrnd, &src_head, &dst_head);
 
+    SDL_FRect src_body{0, 50, static_cast<float>(backgrnd->w), 100};
+    SDL_FRect dst_body{bg_x, bg_y + kHeadH, static_cast<float>(backgrnd->w),
+                       wh - kHeadH - kFootH};
+    SDL_RenderTextureTiled(Window::renderer_, backgrnd, &src_body, 1, &dst_body);
+
+    SDL_FRect src_foot{0, 155, static_cast<float>(backgrnd->w), kFootH};
+    SDL_FRect dst_foot{bg_x, bg_y + wh - kFootH,
+                       static_cast<float>(backgrnd->w), kFootH};
+    SDL_RenderTexture(Window::renderer_, backgrnd, &src_foot, &dst_foot);
+  }
 
   static auto backgrnd_detail = WzResource::LoadTexture(
 
@@ -142,9 +247,29 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
 
 
 
+// 被查看的角色有没有宠物（自己看在场宠物，别人看同步过来的宠物）。
+static bool HasViewedPet() {
+  const auto& viewed = CharacterInfoUiSystem::character_;
+  if (viewed.name.empty()) {
+    return false;
+  }
+  if (viewed.name == CharacterGameInstance::self_.name) {
+    return !PetGameInstance::data_.empty();
+  }
+  for (auto&& [client_id, other] : CharacterGameInstance::others_) {
+    if (other.g_character.name != viewed.name) {
+      continue;
+    }
+    return PetGameInstance::others_.contains(client_id);
+  }
+  return false;
+}
+
 UIComponents& CharacterInfoUiSystem::GetComponent() {
 
   components_.clear();
+
+  auto wh = LoadWh();
 
   std::vector<wz::Node*> buttons_nodes = {
 
@@ -169,8 +294,6 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
       WzResource::ui_->find(u"Basic.img/BtClose"),
 
   };
-
-  auto wh = LoadWh();
 
   std::vector<SDL_FRect> buttons_rect = {
 
@@ -214,7 +337,33 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
 
   }
 
+  if (pet_) {
 
+    // 宠物页里 showPet 会被底下的宠物面板盖住，由 PetInfo/button:hide 取代。
+    // 它固定在第 6 个（party/trade/toggleItemlist/citizenship/upPop/downPop 之后）。
+    constexpr size_t kShowPetIndex = 6;
+    if (buttons_nodes.size() > kShowPetIndex) {
+      buttons_nodes.erase(buttons_nodes.begin() + kShowPetIndex);
+      buttons_rect.erase(buttons_rect.begin() + kShowPetIndex);
+      callbacks.erase(callbacks.begin() + kShowPetIndex);
+    }
+
+    // 宠物层里的 hide 按钮：位置取 button:hide/normal/0 的 origin。
+    const auto& layout = LoadPetInfoLayout();
+    buttons_nodes.push_back(
+        WzResource::ui_->find(u"CharacterInfo.img/PetInfo/button:hide"));
+    buttons_rect.push_back(SDL_FRect{layout.layer.x + layout.hide.x,
+                                     layout.layer.y + layout.hide.y, 67, 16});
+    callbacks.push_back(EventButtonHidePet);
+
+  }
+
+
+
+  // 没有宠物时 showPet 按钮置灰（画 disabled/0，且不响应点击）。
+  const bool enable_show_pet = HasViewedPet();
+  auto* show_pet_node =
+      WzResource::ui_->find(u"CharacterInfo.img/RemoteInfo/button:showPet");
 
   for (size_t i = 0; i < buttons_nodes.size(); ++i) {
 
@@ -236,7 +385,7 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
 
                .callback = callbacks[i],
 
-               .enable = true,
+               .enable = buttons_nodes[i] != show_pet_node || enable_show_pet,
 
                .focused = CursorGameInstance::cursor_ui_ == Render &&
 
@@ -625,6 +774,143 @@ bool CharacterInfoUiSystem::RenderItemsInfo() {
 
 
 
+namespace {
+
+// 当前角色信息窗口查看的是谁，就显示谁的宠物。
+bool LoadViewedPet(GamePet& pet) {
+  const auto& viewed = CharacterInfoUiSystem::character_;
+  if (viewed.name.empty()) {
+    return false;
+  }
+  const auto& self = CharacterGameInstance::self_;
+  if (viewed.name == self.name) {
+    if (PetGameInstance::data_.empty()) {
+      return false;
+    }
+    pet = PetGameInstance::data_.front();
+    return true;
+  }
+  for (auto&& [client_id, other] : CharacterGameInstance::others_) {
+    if (other.g_character.name != viewed.name) {
+      continue;
+    }
+    auto it = PetGameInstance::others_.find(client_id);
+    if (it == PetGameInstance::others_.end()) {
+      return false;
+    }
+    pet = it->second;
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+// CharacterInfo.img/PetInfo：面板 origin(-8,-7)，实际画在窗口 (8,7)；
+// 其余位置全部取 vector:*（窗口坐标）：
+//   type(208,8) level(208,27) closeness(208,46) fullness(208,65)
+//   pet(67,90) name(67,100) equip(129,85)，labelOffset=-45（标签居中在 value.x-45）
+void CharacterInfoUiSystem::RenderPetInfo() {
+  const auto& layout = LoadPetInfoLayout();
+
+  static auto panel = WzResource::LoadTexture(
+      WzResource::ui_->find(u"CharacterInfo.img/PetInfo/backgrnd_detail"));
+
+  const float layer_x = std::floor(pos_.x) + layout.layer.x;
+  const float layer_y = std::floor(pos_.y) + layout.layer.y;
+
+  SDL_FRect pos_rect{
+      std::floor(layer_x + layout.panel.x),
+      std::floor(layer_y + layout.panel.y),
+      static_cast<float>(panel->w),
+      static_cast<float>(panel->h),
+  };
+  SDL_RenderTexture(Window::renderer_, panel, nullptr, &pos_rect);
+
+  GamePet pet;
+  if (!LoadViewedPet(pet)) {
+    return;
+  }
+
+  // 面板里固定展示默认动作（stand0 第一帧），不跟随地图上正在播的动作。
+  if (auto* node = PetGameInstance::LoadPetNode(pet.id)) {
+    auto* action_node = node->get_child(u"stand0");
+    auto* frame_node =
+        action_node == nullptr ? nullptr : action_node->get_child(u"0");
+    if (frame_node != nullptr && frame_node->type == wz::Type::UOL) {
+      frame_node = static_cast<wz::Property<wz::WzUOL>*>(frame_node)->get_uol();
+    }
+    if (frame_node != nullptr && frame_node->get_child(u"origin") != nullptr) {
+      auto texture = WzResource::LoadTexture(frame_node);
+      auto origin = WzResource::LoadFpoint(frame_node->get_child(u"origin"));
+      SDL_FRect pet_rect{
+          std::floor(layer_x + layout.pet.x - origin.x),
+          std::floor(layer_y + layout.pet.y - origin.y),
+          static_cast<float>(texture->w),
+          static_cast<float>(texture->h),
+      };
+      SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pet_rect,
+                               0, nullptr,
+                               pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    }
+  }
+
+  // 宠物装备（vector:equip 是 32x32 装备格左上角）。
+  if (pet.equip_id != 0) {
+    auto equip_text = std::format("{:08d}", pet.equip_id);
+    auto* info = EquipGameInstance::LoadEquipInfo(
+        std::u16string{equip_text.begin(), equip_text.end()});
+    if (info != nullptr && info->get_child(u"icon") != nullptr) {
+      auto icon = WzResource::LoadTexture(info->get_child(u"icon"));
+      SDL_FRect icon_rect{
+          std::floor(layer_x + layout.equip.x),
+          std::floor(layer_y + layout.equip.y),
+          static_cast<float>(icon->w),
+          static_cast<float>(icon->h),
+      };
+      SDL_RenderTexture(Window::renderer_, icon, nullptr, &icon_rect);
+    }
+  }
+
+  Freetype::LoadAligned(true);
+  Freetype::LoadSize(12);
+
+  auto to_u16 = [](uint32_t v) {
+    auto str = std::to_string(v);
+    return std::u16string{str.begin(), str.end()};
+  };
+
+  struct Row {
+    std::u16string label;
+    SDL_FPoint at;  // vector:<field>，标签用 at.x + labelOffset 居中
+    std::u16string value;
+  };
+  const std::array<Row, 4> rows = {{
+      {u"TYPE", layout.type, PetGameInstance::LoadPetName(pet.id)},
+      {WzResource::LoadMSString(u"statLevelUpper", u"LEVEL"), layout.level,
+       to_u16(pet.level)},
+      {u"CLOSENESS", layout.closeness, to_u16(pet.closeness)},
+      {u"FULLNESS", layout.fullness, to_u16(pet.fullness)},
+  }};
+  // 信息页惯例：DrawLine 的 y 取 vector.y - 2（行框顶到字形的偏移）。
+  for (const auto& row : rows) {
+    const float text_y = layer_y + row.at.y - 2.0f;
+    Freetype::LoadColor(255, 255, 255, 255);
+    const float label_w = Freetype::LoadW(row.label);
+    Freetype::DrawLine(row.label,
+                       layer_x + row.at.x + layout.label_offset - label_w / 2,
+                       text_y);
+    Freetype::LoadColor(0, 0, 0, 255);
+    Freetype::DrawLine(row.value, layer_x + row.at.x, text_y);
+  }
+
+  // 名字：灰色铭牌上居中（vector:name）。
+  Freetype::LoadColor(255, 255, 255, 255);
+  const float name_w = Freetype::LoadW(pet.name);
+  Freetype::DrawLine(pet.name, layer_x + layout.name.x - name_w / 2,
+                     layer_y + layout.name.y - 2);
+}
+
 bool CharacterInfoUiSystem::Render() {
 
   RenderBackgrnd();
@@ -636,6 +922,11 @@ bool CharacterInfoUiSystem::Render() {
   RenderText();
 
   RenderItems();
+
+  if (pet_) {
+    // 宠物页接在信息页下面，信息页内容保持显示。
+    RenderPetInfo();
+  }
 
   return true;
 
@@ -651,6 +942,10 @@ void CharacterInfoUiSystem::Open() {
 
   if (it != System::render_systems_.end()) {
 
+    item_ = false;
+
+    pet_ = false;
+
     auto wh = LoadWh();
 
     auto& camera = CameraGameInstance::camera_;
@@ -658,12 +953,6 @@ void CharacterInfoUiSystem::Open() {
     pos_.x = (camera.w - wh.x) / 2;
 
     pos_.y = (camera.h - wh.y) / 2;
-
-
-
-    item_ = false;
-
-    pet_ = false;
 
 
 
@@ -877,10 +1166,15 @@ void CharacterInfoUiSystem::EventButtonDowmFame() {}
 
 void CharacterInfoUiSystem::EventButtonShowPet() {
 
-  // 095：characterinfo 的 "showPet" 按钮开关宠物信息窗口。
-  PetInfoUiSystem::Toggle();
+  // 095 CUIUserInfo::SetState(1)：同一个窗口切到宠物页（不是另开窗口）。
+  pet_ = !pet_;
+  if (pet_) {
+    item_ = false;
+  }
 
 }
+
+void CharacterInfoUiSystem::EventButtonHidePet() { pet_ = false; }
 
 
 

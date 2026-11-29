@@ -49,6 +49,11 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
     printf("error handle_request\n");
     return;
   }
+  // 心跳等任何报文都刷新小游戏房间活跃时间，避免挂机玩家被当成掉线。
+  ServerMinigameInstance::TouchClient(client_id);
+  // 任何报文都算“这个连接还活着”：只认 ClientHeartbeat 的话，客户端一旦漏发
+  // 心跳就会被 RunServerHeartbeat 踢掉，之后组队/交易等全部失效。
+  ServerHeartbeatSystem::ReceiveClientHeartbeat(client_id);
   switch (packet->payload_type()) {
     case fbs::NetPayload_ClientHeartbeat: {
       ServerHeartbeatSystem::ReceiveClientHeartbeat(client_id);

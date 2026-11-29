@@ -2,6 +2,7 @@
 
 #include "src/client/game/game_character.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/common/wz/wz_resource.h"
 
 #include <SDL3/SDL_rect.h>
@@ -409,6 +410,70 @@ void CharacterGameInstance::AddHair(GameCharacter& g,
                                     const std::u16string& val) {
   g.hair = val;
   AddAvatarCache(val, u"");
+}
+
+namespace {
+
+std::u16string StyleId(uint32_t value) {
+  auto str = std::to_string(value);
+  while (str.size() < 8) {
+    str.insert(str.begin(), '0');
+  }
+  return std::u16string(str.begin(), str.end());
+}
+
+}  // namespace
+
+std::u16string CharacterGameInstance::RandomStyle(const std::u16string& current,
+                                                  bool hair) {
+  if (current.empty()) {
+    return u"";
+  }
+  const auto num = static_cast<uint32_t>(
+      std::stoul(std::string(current.begin(), current.end())));
+  // 发型：00030000 段（男）/ 00031000 段（女），间隔 10；
+  // 脸型：00020000 段（男）/ 00021000 段（女），间隔 1。
+  const uint32_t base = (num / 10000) * 10000;
+  const uint32_t step = hair ? 10 : 1;
+  const uint32_t count = hair ? 100 : 40;
+  std::vector<std::u16string> candidates;
+  for (uint32_t i = 0; i < count; ++i) {
+    auto id = StyleId(base + i * step);
+    if (id == current) {
+      continue;
+    }
+    auto path = (hair ? std::u16string(u"Hair/") : std::u16string(u"Face/")) +
+                id + u".img";
+    if (WzResource::character_->find(path) != nullptr) {
+      candidates.push_back(id);
+    }
+  }
+  if (candidates.empty()) {
+    return u"";
+  }
+  std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
+  return candidates[dist(RandomGameInstance::gen_)];
+}
+
+std::u16string CharacterGameInstance::LoadStyleName(const std::u16string& id,
+                                                    bool hair) {
+  // 名字在 String.wz（WzResource::string_）的 Eqp.img/ClassicWorld/<类别>/<id>/name，
+  // key 里的 id 去掉前导零（00030000 -> 30000）。
+  if (id.empty() || WzResource::string_ == nullptr) {
+    return u"";
+  }
+  const auto num = static_cast<uint32_t>(
+      std::stoul(std::string(id.begin(), id.end())));
+  const auto digits = std::to_string(num);
+  auto key = std::u16string(u"Eqp.img/ClassicWorld/") +
+             (hair ? u"Hair/" : u"Face/");
+  key += std::u16string(digits.begin(), digits.end());
+  key += u"/name";
+  auto* node = WzResource::string_->find(key);
+  if (node == nullptr || node->type != wz::Type::String) {
+    return u"";
+  }
+  return static_cast<wz::Property<std::u16string>*>(node)->get();
 }
 
 void CharacterGameInstance::AddFace(GameCharacter& g,

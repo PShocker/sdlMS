@@ -14,6 +14,7 @@
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/npc_logic_system.h"
 #include "src/client/system/system.h"
+#include "src/client/system/ui/avatar_result_ui_system.h"
 #include "src/client/system/ui/character_info_ui_system.h"
 #include "src/client/system/ui/character_stat_ui_system.h"
 #include "src/client/system/ui/chat_log_ui_system.h"
@@ -34,6 +35,8 @@
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system/ui/revive_ui_system.h"
+#include "src/client/system/ui/minigame_card_ui_system.h"
+#include "src/client/system/ui/minigame_omok_ui_system.h"
 #include "src/client/system/ui/minigame_setup_ui_system.h"
 #include "src/client/system/ui/shop_ui_system.h"
 #include "src/client/system/ui/skill_ui_system.h"
@@ -59,6 +62,8 @@
 #include <wz/Property.h>
 #include <wz/Wz.h>
 
+#include <array>
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -253,6 +258,18 @@ void CursorLogicSystem::RunCursorUi() {
       if (CraftUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
+    } else if (fn == MinigameOmokUiSystem::Render) {
+      // 五子棋房间窗口：模态；按钮要能 hover/点击，必须把 cursor_ui_ 指到它。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (MinigameOmokUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == MinigameCardUiSystem::Render) {
+      // 卡片配对房间窗口：同上。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (MinigameCardUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
     } else if (fn == MinigameSetupUiSystem::Render) {
       // 095 开房设置弹窗是模态的：打开期间下层不接受输入/hover。
       CursorGameInstance::modal_overlay_ = fn;
@@ -272,6 +289,12 @@ void CursorLogicSystem::RunCursorUi() {
       }
     } else if (fn == TradeUiSystem::Render) {
       if (TradeUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == AvatarResultUiSystem::Render) {
+      // 美容结果框是模态的：打开期间下层不接收输入/hover。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (AvatarResultUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == StorageUiSystem::Render) {
@@ -544,9 +567,163 @@ bool CursorLogicSystem::EventCharacter(SDL_Event* event) {
   return r;
 }
 
+namespace {
+
+// 发型/脸型券：普通（Mystery）和皇家（Signature）两档，id 与显示名都从数据取。
+struct BeautyCoupon {
+  std::u16string id;
+  std::u16string name;
+};
+
+std::array<BeautyCoupon, 2> LoadBeautyCoupons(bool hair) {
+  const char16_t* ids[2] = {
+      hair ? u"05150000" : u"05152000",  // Mystery Hair / Face Coupon
+      hair ? u"05150100" : u"05152200",  // Signature Hair / Face Coupon
+  };
+  std::array<BeautyCoupon, 2> out;
+  for (int i = 0; i < 2; ++i) {
+    out[i].id = ids[i];
+    out[i].name = ItemGameInstance::LoadItemText(out[i].id, u"name");
+    if (out[i].name.empty()) {
+      out[i].name = out[i].id;
+    }
+  }
+  return out;
+}
+
+// 现金道具（GameCashItem）没有 num 字段，LoadItemNum 对它返回 0，
+// 所以这里按格子计数：一个格子算一张（消耗/其它栏的堆叠数才用 LoadItemNum）。
+int CountCoupon(const std::u16string& id) {
+  int count = 0;
+  for (auto& bucket : PackageGameInstance::data_) {
+    for (auto& itm : bucket) {
+      if (itm->id != id) {
+        continue;
+      }
+      const int num = ItemGameInstance::LoadItemNum(itm);
+      count += std::max(1, num);
+    }
+  }
+  return count;
+}
+
+// 扣一张券：现金道具直接清空格子（不能 DecItemNum，它不认 kCash），
+// 其它可堆叠栏正常减 1。
+bool ConsumeCoupon(const std::u16string& id) {
+  for (auto& bucket : PackageGameInstance::data_) {
+    for (auto& itm : bucket) {
+      if (itm->id != id) {
+        continue;
+      }
+      const int num = ItemGameInstance::LoadItemNum(itm);
+      if (num > 1) {
+        ItemGameInstance::DecItemNum(itm, 1);
+      } else if (itm->type == ItemEnum::kCash) {
+        itm = std::polymorphic<GameItem>(std::in_place_type<GameCashItem>);
+      } else if (itm->type == ItemEnum::kConsume) {
+        itm = std::polymorphic<GameItem>(std::in_place_type<GameConsumeItem>);
+      } else {
+        itm = std::polymorphic<GameItem>(std::in_place_type<GameEtcItem>);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// 选择档位后：检查/消耗背包里的券，随机换造型并弹出 Before/After 结果框。
+void ConfirmBeautySalon(const std::u16string& npc_id, bool hair) {
+  const auto coupons = LoadBeautyCoupons(hair);
+  const int select =
+      std::clamp<int>(NpcDlgUiSystem::select_, 0, static_cast<int>(coupons.size()) - 1);
+  const auto& coupon = coupons[select];
+
+  NpcDlgUiSystem::Close();
+
+  if (CountCoupon(coupon.id) <= 0) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ =
+        u"You don't have a " + coupon.name + u".";
+    NoticeUiSystem::Open();
+    return;
+  }
+
+  const GameCharacter before = CharacterGameInstance::self_;
+  const auto current = hair ? before.hair : before.face.id;
+  const auto next = CharacterGameInstance::RandomStyle(current, hair);
+  if (next.empty()) {
+    return;
+  }
+
+  ConsumeCoupon(coupon.id);
+  if (hair) {
+    CharacterGameInstance::AddHair(CharacterGameInstance::self_, next);
+  } else {
+    CharacterGameInstance::AddFace(CharacterGameInstance::self_, next);
+  }
+
+  AvatarResultUiSystem::Open(
+      before, CharacterGameInstance::self_,
+      CharacterGameInstance::LoadStyleName(current, hair),
+      CharacterGameInstance::LoadStyleName(next, hair), npc_id,
+      hair ? u"Here is the mirror. What do you think of your new hairdo?"
+           : u"Here is the mirror. What do you think of your new look?");
+}
+
+// 美容 NPC 的选择页：台词 + 两张券的图标 + 两个可选项。
+void ShowBeautySalon(const std::u16string& npc_id, bool hair) {
+  const auto coupons = LoadBeautyCoupons(hair);
+
+  // 参考图里第一句（"I'm Natalie, ..."）不需要，直接从券的说明开始。
+  std::u16string text;
+  // 文本标记 #i<7 位 id>#（渲染器会自动补一个前导 0 变成 8 位）。
+  auto icon_id = [](const std::u16string& id) {
+    auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
+    return std::u16string(view.begin(), view.end());
+  };
+  text += u"If you have #i" + icon_id(coupons[0].id) + u"# #i" +
+          icon_id(coupons[1].id) + u"#, allow me to take care of your ";
+  text += hair ? u"hairdo." : u"face.";
+  text += u" Please choose the one you want.\n";
+  for (size_t i = 0; i < coupons.size(); ++i) {
+    text += u"\n#L";
+    text += static_cast<char16_t>(u'0' + i);
+    text += u"#";
+    text += coupons[i].name;
+    text += u"#l";
+  }
+
+  NpcDlgUiSystem::Close();
+  NpcDlgUiSystem::npc_id_ = npc_id;
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kSelect;
+  NpcDlgUiSystem::index_ = 0;
+  NpcDlgUiSystem::max_index_ = 0;
+  NpcDlgUiSystem::select_ = 0;
+  NpcDlgUiSystem::max_select_ = static_cast<int8_t>(coupons.size() - 1);
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kDefault;
+  NpcDlgUiSystem::on_yes_ = nullptr;
+  NpcDlgUiSystem::on_no_ = nullptr;
+  NpcDlgUiSystem::on_ok_ = nullptr;
+  NpcDlgUiSystem::cb_ = [npc_id, hair] { ConfirmBeautySalon(npc_id, hair); };
+  NpcDlgUiSystem::text_ = text;
+  NpcDlgUiSystem::time_ = Window::dt_now_;
+  NpcDlgUiSystem::Open();
+}
+
+}  // namespace
+
 bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
   bool r = false;
   auto npc_id = npc.id;
+
+  // 美发 / 整容 NPC：参考图里的沙龙选择页（普通券 / 皇家券），
+  // 选完检查并消耗背包里的券，再随机换造型并弹出 Before/After 结果框。
+  const auto beauty = NpcGameInstance::LoadBeautyType(npc_id);
+  if (beauty != NpcGameInstance::BeautyType::kNone) {
+    ShowBeautySalon(npc_id, beauty == NpcGameInstance::BeautyType::kHair);
+    return true;
+  }
+
   auto NpcType = NpcGameInstance::LoadNpcType(npc_id);
   switch (NpcType) {
     case NpcGameInstance::NpcType::kShop: {
@@ -572,6 +749,10 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
       if (it == fns.end()) {
         break;
       }
+      // 脚本自己会重新设置需要的回调；先清掉，避免沿用上一个 NPC 的 on_ok_。
+      NpcDlgUiSystem::on_ok_ = nullptr;
+      NpcDlgUiSystem::on_yes_ = nullptr;
+      NpcDlgUiSystem::on_no_ = nullptr;
       it->second(nullptr);
       r = true;
       break;

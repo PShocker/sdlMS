@@ -4,6 +4,7 @@
 #include "src/client/game_instance/backgrnd_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/obj_game_instance.h"
+#include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/tile_game_instance.h"
 #include "src/client/system/logic/audio_logic_system.h"
 #include "src/client/system/logic/backgrnd_logic_system.h"
@@ -73,6 +74,8 @@ void LoginSystemInstance::EnterPrepare() {
 
 void LoginSystemInstance::Enter() {
   ServerHeartbeatInstance::client_started = false;
+  // 退出登录时清掉队伍数据，避免登录页/角色选择页残留队伍状态。
+  PartyGameInstance::data_.reset();
   AudioGameInstance::LoadBackgrndAudio(u"BgmUI.img/TitleClassic");
 
   EnterPrepare();

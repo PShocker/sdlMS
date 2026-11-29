@@ -76,14 +76,15 @@ wz::Node* MobGameInstance::LoadMobInfo(const std::u16string& id) {
   static std::flat_map<std::u16string, wz::Node*> cache;
   if (!cache.contains(id)) {
     auto mob_node = LoadLinkMobNode(id);
-    cache[id] = mob_node->get_child(u"info");
+    // 本地图没加载过这个怪物模板时 mob_node 可能为空，不能让空指针往下传。
+    cache[id] = mob_node != nullptr ? mob_node->get_child(u"info") : nullptr;
   }
   return cache.at(id);
 }
 
 wz::Node* MobGameInstance::LoadLinkMobNode(const std::u16string& id) {
   auto mob_node = WzResource::mob_->find(id + u".img");
-  while (mob_node->find(u"info/link")) {
+  while (mob_node != nullptr && mob_node->find(u"info/link")) {
     auto link_node = mob_node->find(u"info/link");
     auto link = static_cast<wz::Property<std::u16string>*>(link_node)->get();
     mob_node = WzResource::mob_->find(link + u".img");

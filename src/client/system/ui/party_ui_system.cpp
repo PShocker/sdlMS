@@ -27,20 +27,77 @@ std::u16string U16FromNum(uint32_t num) {
   return {s.begin(), s.end()};
 }
 
-constexpr float kLineH = 16;   // 每名成员一行的行距
-constexpr float kPadding = 4;  // 内容边距
+// 参考图量取（窗口坐标，含 7px 边框）：
+//   名字字形第一行 y=17，行距 24 → 17/41/65/89
+//   HP 条外框 y=16（13 高），红色内层从 19 起
+//   图标 ✚ y=17..23，★ 15x14 居中于名字行
+constexpr float kRowH = 24;       // 行距
+constexpr float kTopPad = 3;      // 顶部留白
+constexpr float kBottomPad = 8;   // 底部留白（含下边框）
+constexpr float kIconX = 8;       // 图标左边缘（星标和 ✚ 都从这开始）
+constexpr float kNameX = 29;      // 名字左边缘
+constexpr float kBarGap = 10;     // 名字与 HP 条之间的间距
+constexpr float kBarW = 93;       // HP 条宽度（graduation 横向拉伸）
+constexpr float kBarH = 13;
+constexpr float kBarRight = 8;    // HP 条距窗口右边
+constexpr float kMinW = 150;      // 窗口最小宽度
 
 }  // namespace
 
 void PartyUiSystem::RenderBackgrnd(float x, float y, float w, float h) {
-  // 半透明黑底（对齐 CUIPartyHP 默认无贴图窗口的观感）。
-  SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-  SDL_SetRenderDrawColor(Window::renderer_, 20, 20, 20, 180);
-  SDL_FRect rect{x, y, w, h};
-  SDL_RenderFillRect(Window::renderer_, &rect);
-  // 一像素描边。
-  SDL_SetRenderDrawColor(Window::renderer_, 90, 80, 60, 255);
-  SDL_RenderRect(Window::renderer_, &rect);
+  // 095 CUIPartyHP：窗口用 UI/PartyHP.img 的 9 宫格拼出来。
+  // 左 5px = nw/w/sw，右侧整块 = ne/e/se（144 宽，含右边框和内部底色），
+  // n/s 用 1px 平铺补中间，c 填更宽时的空隙。
+  const int ix = static_cast<int>(x);
+  const int iy = static_cast<int>(y);
+  const int iw = static_cast<int>(w);
+  const int ih = static_cast<int>(h);
+  static auto nw = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/nw"));
+  static auto n = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/n"));
+  static auto ne = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/ne"));
+  static auto sw = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/sw"));
+  static auto s_ = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/s"));
+  static auto se = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/se"));
+  static auto w_ = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/w"));
+  static auto e_ = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/e"));
+  static auto c_ = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/c"));
+  if (nw == nullptr || ne == nullptr) {
+    return;
+  }
+  auto blit = [](SDL_Texture* tex, int px, int py) {
+    if (tex == nullptr) {
+      return;
+    }
+    SDL_FRect r{static_cast<float>(px), static_cast<float>(py),
+                static_cast<float>(tex->w), static_cast<float>(tex->h)};
+    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+  };
+
+  // 右上整块先铺（含内部底色），再补 n 平铺
+  blit(nw, ix, iy);
+  blit(ne, ix + iw - ne->w, iy);
+  for (int px = ix + nw->w; px + n->w <= ix + iw - ne->w; px += n->w) {
+    blit(n, px, iy);
+  }
+  // 底部
+  blit(sw, ix, iy + ih - sw->h);
+  blit(se, ix + iw - se->w, iy + ih - se->h);
+  for (int px = ix + sw->w; px + s_->w <= ix + iw - se->w; px += s_->w) {
+    blit(s_, px, iy + ih - s_->h);
+  }
+  // 左右两侧 + 内部底色（e 是 144 宽 1 高，逐行平铺即可铺满内部+右边框）
+  for (int py = iy + nw->h; py + w_->h <= iy + ih - sw->h; py += w_->h) {
+    blit(w_, ix, py);
+  }
+  for (int py = iy + ne->h; py + e_->h <= iy + ih - se->h; py += e_->h) {
+    blit(e_, ix + iw - e_->w, py);
+  }
+  // 更宽时中间的空隙用 c 填
+  for (int py = iy + nw->h; py + c_->h <= iy + ih - sw->h; py += c_->h) {
+    for (int px = ix + w_->w; px + c_->w <= ix + iw - e_->w; px += c_->w) {
+      blit(c_, px, py);
+    }
+  }
 }
 
 void PartyUiSystem::RenderMembers() {
@@ -48,96 +105,106 @@ void PartyUiSystem::RenderMembers() {
     return;
   }
   const auto& party = PartyGameInstance::data_.value();
+  static auto boss_on =
+      WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/bossOn"));
+  static auto boss_off =
+      WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/bossOff"));
+  static auto user_on =
+      WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/userOn"));
+  static auto user_off =
+      WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/userOff"));
+  static auto bar = WzResource::LoadTexture(
+      WzResource::ui_->find(u"PartyHP.img/GaugeBar/bar"));
+  static auto gauge = WzResource::LoadTexture(
+      WzResource::ui_->find(u"PartyHP.img/GaugeBar/gauge"));
+  static auto grad = WzResource::LoadTexture(
+      WzResource::ui_->find(u"PartyHP.img/GaugeBar/graduation"));
 
-  Freetype::LoadSize(11);
+  auto blit = [](SDL_Texture* tex, float px, float py, float pw = 0,
+                 float ph = 0) {
+    if (tex == nullptr) {
+      return;
+    }
+    SDL_FRect r{px, py, pw > 0 ? pw : static_cast<float>(tex->w),
+                ph > 0 ? ph : static_cast<float>(tex->h)};
+    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+  };
+
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
 
-  float y = pos_.y + kPadding + 4;  // 顶部留标题两行
-
-  // 第一行：标题（队长可看"邀请"提示）。
-  {
-    auto is_captain = !party.members.empty() &&
-                      party.members.front().player.client_id ==
-                          ServerMain::local_addr_;
-    std::u16string title = u"PARTY";
-    if (is_captain) {
-      title += u"  (P: 邀请面板)";
+  const float w = LoadWh().x;
+  // HP 条紧跟在最长名字右侧（不再固定在最右边）
+  float max_name_w = 0.0f;
+  for (const auto& mm : party.members) {
+    if (mm.player.character == nullptr) {
+      continue;
     }
-    Freetype::LoadColor(240, 220, 130, 255);
-    Freetype::DrawLine(title, pos_.x + kPadding, pos_.y + kPadding);
+    std::u16string n{mm.player.character->name.begin(),
+                     mm.player.character->name.end()};
+    max_name_w = std::max(max_name_w, Freetype::LoadW(n));
   }
-
-  // 成员行：名字(队长前★) + 等级 + HP 条 + hp/max。
-  float name_x = pos_.x + kPadding;
-  float row_y = y + 12;
+  const float bar_x = pos_.x + kNameX + max_name_w + kBarGap;
   for (size_t i = 0; i < party.members.size(); ++i) {
     const auto& m = party.members[i];
+    const float row_y = pos_.y + kTopPad + kRowH * static_cast<float>(i);
+    const bool captain = m.player.client_id == party.captain_id;
+
+    // 图标槽：队长画星标，普通队员画在线标记（掉线画 Off 版）
+    if (captain) {
+      blit(m.online ? boss_on : boss_off, pos_.x + kIconX, row_y + 9);
+    } else {
+      blit(m.online ? user_on : user_off, pos_.x + kIconX, row_y + 11);
+    }
+
+    // 名字：在线黑字、掉线灰字（095 FONT_BASIC_BLACK / FONT_BASIC_GRAY）
     std::u16string name;
     if (m.player.character != nullptr) {
       name.assign(m.player.character->name.begin(),
                   m.player.character->name.end());
     }
-    bool captain = m.player.client_id == party.captain_id;
-    auto level = m.player.character != nullptr ? m.player.character->level : 0;
+    if (m.online) {
+      Freetype::LoadColor(0, 0, 0, 255);
+    } else {
+      Freetype::LoadColor(130, 130, 130, 255);
+    }
+    Freetype::DrawLine(name, pos_.x + kNameX, row_y + 7);
 
-    // 名字 + 等级（095 PartyHP：名字 + Lv）。
-    Freetype::LoadColor(255, 255, 255, 255);
-    Freetype::DrawLine((captain ? u"[C] " : u"") + name + u"  Lv." +
-                           U16FromNum(level),
-                       name_x, row_y);
-
-    // HP 条（宽 60x6）：底灰 + 绿条 + 数字。
-    float bar_x = pos_.x + LoadWh().x - 118;
-    float bar_w = 60;
-    SDL_FRect bar{bar_x, row_y + 4, bar_w, 6};
-    SDL_SetRenderDrawColor(Window::renderer_, 60, 60, 60, 255);
-    SDL_RenderFillRect(Window::renderer_, &bar);
+    // HP 条：右对齐，graduation 拉伸成外框，bar 打底，gauge 按比例填充
+    const float bar_y = row_y + 8;
+    // 095 的层序：bar（深色底）→ gauge（红色按比例）→ graduation（圆角外框压在最上）
     float ratio = m.max_hp > 0
                       ? static_cast<float>(m.hp) / static_cast<float>(m.max_hp)
                       : 0.0f;
     ratio = std::clamp(ratio, 0.0f, 1.0f);
-    SDL_FRect fill{bar.x, bar.y, bar_w * ratio, 6};
-    // HP 颜色按百分比（绿→黄→红）。
-    if (ratio > 0.5f) {
-      SDL_SetRenderDrawColor(Window::renderer_, 60, 200, 80, 255);
-    } else if (ratio > 0.25f) {
-      SDL_SetRenderDrawColor(Window::renderer_, 220, 200, 60, 255);
-    } else {
-      SDL_SetRenderDrawColor(Window::renderer_, 220, 70, 60, 255);
+    blit(bar, bar_x + 3, bar_y + 3, kBarW - 6, 7);
+    if (gauge != nullptr && m.online && ratio > 0.0f) {
+      blit(gauge, bar_x + 3, bar_y + 3, (kBarW - 6) * ratio, 7);
     }
-    SDL_RenderFillRect(Window::renderer_, &fill);
-
-    // hp/max 数字。
-    Freetype::LoadColor(200, 200, 200, 255);
-    Freetype::DrawLine(U16FromNum(m.hp) + u"/" + U16FromNum(m.max_hp),
-                       bar_x + bar_w + 6, row_y);
-
-    row_y += kLineH;
+    blit(grad, bar_x, bar_y, kBarW, kBarH);
   }
 }
 
 SDL_FPoint PartyUiSystem::LoadWh() {
-  // 095 CUIPartyHP：宽 = max(名字宽 + 100, 150)。
-  float w = 150;
+  // 宽度 = 名字左边缘 + 最长名字 + 间距 + HP 条 + 右边距（HP 条紧跟名字）
+  float name_w = 60.0f;
+  size_t count = 0;
   if (PartyGameInstance::data_.has_value()) {
-    Freetype::LoadSize(11);
-    for (const auto& m :
-         PartyGameInstance::data_.value().members) {
-      std::u16string name;
-      if (m.player.character != nullptr) {
-        name.assign(m.player.character->name.begin(),
-                    m.player.character->name.end());
+    const auto& party = PartyGameInstance::data_.value();
+    count = party.members.size();
+    Freetype::LoadSize(12);
+    for (const auto& m : party.members) {
+      if (m.player.character == nullptr) {
+        continue;
       }
-      auto line_w =
-          static_cast<float>(Freetype::LoadW(name + u"  Lv.000  00/00")) +
-          100.0f;
-      w = std::max(w, line_w);
+      std::u16string name{m.player.character->name.begin(),
+                          m.player.character->name.end()};
+      name_w = std::max(name_w, Freetype::LoadW(name));
     }
   }
-  size_t count = PartyGameInstance::data_.has_value()
-                     ? PartyGameInstance::data_.value().members.size()
-                     : 0;
-  float h = kPadding * 2 + 14 + kLineH * static_cast<float>(count) + 4;
+  const float needed = kNameX + name_w + kBarGap + kBarW + kBarRight;
+  const float w = std::max(kMinW, needed);
+  const float h = kTopPad + kRowH * static_cast<float>(count) + kBottomPad;
   return {w, h};
 }
 
@@ -220,6 +287,7 @@ void PartyUiSystem::Toggle() {
     Close();
   } else {
     Open();
+    // 没有队伍时按 P 直接打开邀请面板（095 CUIPartySearch 的入口）。
   }
 }
 

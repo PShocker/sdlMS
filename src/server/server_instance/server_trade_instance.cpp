@@ -111,6 +111,18 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
       ClearTrade(client_id, other);
       return;
     }
+    case 11: {
+      // 交易留言：转发给对方（step 7），发送方本地回显。
+      auto it = g_trade_pair.find(client_id);
+      if (it == g_trade_pair.end()) {
+        return;
+      }
+      fbs::ServerCharacterTradeT sct;
+      sct.step = 7;
+      sct.msg = std::move(r.msg);
+      ServerResponse::SendToClient(it->second, sct);
+      return;
+    }
     case 10: {
       // 更新报价：记录本方物品与金币，转发给对方显示。
       g_trade_offers[client_id] = r.payload;
@@ -148,11 +160,21 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       if (r.player == nullptr) {
         return;
       }
+      // 先 Close()（它会清 other_id_），再设置对方信息和 id，最后 Open()。
+      TradeUiSystem::Close();
       TradeUiSystem::other_ =
           ServerCharacterInstance::LoadGCharacter(r.player->character);
       TradeUiSystem::other_id_ = r.player->client_id;
-      TradeUiSystem::Close();
       TradeUiSystem::Open();
+      break;
+    }
+    case 7: {
+      // 对方发来的交易留言。
+      if (!r.msg.empty()) {
+        TradeUiSystem::messages_.push_back(
+            TradeUiSystem::other_.name + u" : " +
+            std::u16string{r.msg.begin(), r.msg.end()});
+      }
       break;
     }
     case 6: {

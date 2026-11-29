@@ -16,6 +16,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <flat_map>
 #include <flat_set>
@@ -305,6 +306,30 @@ NpcGameInstance::NpcType NpcGameInstance::LoadNpcType(
     return NpcType::kScript;
   }
   return NpcType::kNone;
+}
+
+NpcGameInstance::BeautyType NpcGameInstance::LoadBeautyType(
+    const std::u16string& id) {
+  auto* npc_node = NpcGameInstance::LoadLinkNpcNode(id);
+  if (npc_node == nullptr) {
+    return BeautyType::kNone;
+  }
+  auto* script = npc_node->find(u"info/script/0/script");
+  if (script == nullptr || script->type != wz::Type::String) {
+    return BeautyType::kNone;
+  }
+  auto name = static_cast<wz::Property<std::u16string>*>(script)->get();
+  std::string lower;
+  for (auto c : name) {
+    lower.push_back(static_cast<char>(std::tolower(static_cast<int>(c & 0x7F))));
+  }
+  if (lower.find("hair") != std::string::npos) {
+    return BeautyType::kHair;
+  }
+  if (lower.find("face") != std::string::npos) {
+    return BeautyType::kFace;
+  }
+  return BeautyType::kNone;
 }
 
 bool NpcGameInstance::CheckStorageNpc(const std::u16string& id) {

@@ -194,6 +194,8 @@ table ServerCharacterTrade {
    payload:[ItemUnion];
    // 交易金币（meso）报价
    meso:uint64;
+   // 交易留言（step 11 客户端发送 / step 7 服务端转发）
+   msg:string;
 }
 
 

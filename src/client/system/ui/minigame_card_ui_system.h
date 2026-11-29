@@ -19,8 +19,9 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
  public:
   static constexpr int kCardCols = 6;
   static constexpr int kCardCount = 30;
-  static constexpr float kCardOriginX = 33;
-  static constexpr float kCardOriginY = 39;
+  // 左侧白区 10..378 / 26..390，6×5 的牌阵居中。
+  static constexpr float kCardOriginX = 30;
+  static constexpr float kCardOriginY = 43;
   static constexpr float kCardGapX = 56;
   static constexpr float kCardGapY = 67;
   static constexpr float kCardW = 49;
@@ -47,6 +48,21 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
   static void RenderCards();
   static void RenderScore();
   static void RenderChat();
+  // 聊天滚动条（右侧）：滚轮/点击/拖动都能翻看历史。
+  static void RenderChatScroll();
+  static void ClampChatScroll();
+  // 发送输入框里的内容（回车键和 ENTER 按钮共用）。
+  static void SendChat();
+  static void EventButtonEnter();
+  // 聊天滚动状态。
+  static inline int chat_scroll_ = 0;         // 0 = 停在最新一条
+  static inline bool chat_drag_ = false;      // 正在拖动滚动条
+  static inline float chat_drag_y_ = 0.0f;    // 拖动起点
+  static inline int chat_drag_scroll0_ = 0;   // 拖动开始时的滚动值
+  // 当前行动方的高亮框（Common/turn，095 m_pLayerTurn）。
+  static void RenderTurn();
+  // 结算：大横幅 + 两人头像上的 WIN/LOSE/DRAW 牌（095 DrawGameResult）。
+  static void RenderResult();
   static bool EventUI(SDL_Event* event);
 
   static void EventButtonStart();
@@ -89,9 +105,17 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
   static inline uint64_t flip_back_at_ = 0;
   // 开局预览：全部正面展示一段时间（095 m_bShowAndHide 简化版）。
   static inline uint64_t preview_until_ = 0;
+  // 预览（开局展示全部正面）结束时，统一翻回背面并播放过渡。
+  static inline bool preview_fx_pending_ = false;
   static inline uint64_t turn_deadline_ = 0;
-  // 配对成功特效：卡索引 → 开始时刻（095 DrawEffect：effect2 发光边框放大出现）。
+  // 配对成功特效：卡索引 → 开始时刻（095 DrawEffect：发光边框放大出现）。
   static inline uint64_t match_fx_at_[kCardCount] = {};
+  // 配对者 slot（0/1）：决定光框颜色 effect0(绿)/effect1(蓝)，未配对用 effect2(粉)。
+  static inline uint8_t match_fx_slot_[kCardCount] = {};
+  // 翻牌动画起始时间（095 TurnUpCard_Pic：横向收放模拟翻面）。
+  static inline uint64_t flip_at_[kCardCount] = {};
+  // 翻牌方向：0=背面→正面，1=正面→背面（两个方向都要有过渡）。
+  static inline uint8_t flip_to_[kCardCount] = {};
 
   static inline std::vector<std::u16string> chat_log_;
   static inline SDL_FPoint pos_;

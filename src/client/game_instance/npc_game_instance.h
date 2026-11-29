@@ -43,6 +43,10 @@ class NpcGameInstance {
   };
   static NpcType LoadNpcType(const std::u16string& id);
 
+  // 美容 NPC（美发/整容）：info/script 里的脚本名带 hair / face。
+  enum class BeautyType { kNone, kHair, kFace };
+  static BeautyType LoadBeautyType(const std::u16string& id);
+
   // NPCs that own an account storage (仓库) declare the trunk fee in Npc.wz as
   // info/trunkPut (deposit) or info/trunkGet (withdraw).
   static bool CheckStorageNpc(const std::u16string& id);

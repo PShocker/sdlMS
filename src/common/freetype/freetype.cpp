@@ -212,12 +212,16 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
                                       int default_select, bool dry_run,
                                       int visible_count /* = -1 */) {
   // === 常量 ===
-  constexpr float kBulletOffsetX = 15.0f;
+  // 选项箭头到文字的间距（比原来多留一个空格的位置）。
+  constexpr float kBulletOffsetX = 19.0f;
   constexpr float kDashOn = 3.0f;
   constexpr float kDashOff = 3.0f;
   constexpr float kIconLineHeight = 32.0f;
   constexpr SDL_Color kDefaultLineColor{128, 128, 128, 255};
   constexpr SDL_Color kSelectedLineColor{0, 0, 0, 255};
+  // 选项文字统一用参考图的蓝色（从参考图取色，约 RGB(48,40,165)）。
+  constexpr SDL_Color kOptionColor{48, 40, 165, 255};
+  const SDL_Color base_color = color_;
 
   // === 初始化 ===
   const float base_line_height =
@@ -394,14 +398,18 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           select = static_cast<int>(select_r.size());
           l = x + kBulletOffsetX;
           in_option = true;
+          // 当前选中项用深紫，其它选项浅蓝灰。
+          LoadColor(kOptionColor.r, kOptionColor.g, kOptionColor.b,
+                    kOptionColor.a);
 
           // 选项行缩进后，重新探测本行是否含图标
           line_height =
               line_has_icon_from(i + 1, l) ? kIconLineHeight : base_line_height;
 
           select_r.emplace_back(SDL_FRect{l, t, 0.0f, line_height});
+          // 参考图：箭头右边缘和文字之间留约 2px 空隙。
           select_dot.emplace_back(
-              SDL_FPoint{l - size_ * 0.5f, t + size_ * 0.5f});
+              SDL_FPoint{l - size_ * 0.5f - 2.0f, t + size_ * 0.5f});
           break;
         }
         case u'i': {
@@ -435,6 +443,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           ++i;
           select = -1;
           in_option = false;
+          LoadColor(base_color.r, base_color.g, base_color.b, base_color.a);
           break;
         }
         default:
@@ -504,7 +513,23 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     select_r[select].w = l - x;
   }
 
-  // === 选择按钮 ===
+  // 悬停：用整行选项的矩形判断（含箭头和行尾空白），任何选项都能命中。
+  if (!dry_run && !typing) {
+    for (size_t i = 0; i < select_r.size(); ++i) {
+      SDL_FRect hit{
+          select_r[i].x - kBulletOffsetX,
+          select_r[i].y,
+          select_r[i].w + kBulletOffsetX,
+          std::max(select_r[i].h, base_line_height),
+      };
+      if (SDL_PointInRectFloat(&Window::mouse_pos_, &hit)) {
+        selected = static_cast<int>(i);
+        break;
+      }
+    }
+  }
+
+  // === 选择按钮（UtilDlgEx/dot0|dot1） ===
   const auto load_dot = [](bool active) -> SDL_Texture* {
     static const auto dot0 = WzResource::LoadTexture(
         WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/dot0"));
@@ -542,8 +567,9 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     }
   };
 
-  draw_underline(default_select, kDefaultLineColor, true);
-  draw_underline(selected, kSelectedLineColor, false);
+  draw_underline(default_select, kOptionColor, true);
+  // 鼠标悬停任何选项都画实线（悬停在当前项上时实线会盖住虚线）。
+  draw_underline(selected, kOptionColor, false);
 
   // === 返回 ===
   DrawData r;

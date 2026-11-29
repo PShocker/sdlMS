@@ -22,6 +22,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 
@@ -31,22 +32,55 @@ namespace {
 
 // 窗口内几何（全屏版 Minigame.img 背景实测 + 095 坐标）。
 // 右列两个玩家站位：bay 左 ~[382,477]，bay 右 ~[490,585]；名牌在站位下方。
-constexpr float kNameTagY = 147;
-constexpr float kScoreY = 170;
-constexpr float kStoneBoxCx[2] = {401, 526};
+// 背景右侧每个玩家下面是一张两行的表格（源自 Omok/backgrnd）：
+//   名牌行   y 145..165
+//   第 1 行  y 169..183  标签格 x383..411 / 497..525，数值格 x412..474 / 526..588
+//   第 2 行  y 185..200
+constexpr float kNameTagY = 124;   // 名片紧贴人物脚底
+// 右侧表格 4 行（Omok/backgrnd 与 MatchCards 同构）：
+//   第 0 行 y150..165 总分 / 第 1 行 169..183 胜 / 第 2 行 185..200 负 / 第 3 行 202..217 平
+constexpr float kRowTop[4] = {150, 169, 185, 202};
+constexpr float kRowH[4] = {16, 15, 16, 16};
+constexpr float kLabelCx[2] = {397, 511};    // 标签格中心
+constexpr float kValueLeft[2] = {414, 528};  // 数值格左边缘
+constexpr float kScoreCx[2] = {443, 557};    // 数值格中心
+constexpr float kScoreRowY[2] = {169, 185};
+constexpr float kStoneBoxCx[2] = {397, 511};   // 标签格中心
 constexpr float kStoneBoxY = 172;
-constexpr float kReadyLampY = 198;
-constexpr float kChatLogY = 255;
-constexpr float kChatLineH = 14;
-constexpr int kChatMaxLines = 7;
+constexpr float kReadyLampY = 188;
+constexpr float kScoreValueX[2] = {416, 530};  // 数值格左边缘
+// 每回合限时（与服务端一致，准备阶段用来显示总时长）。
+constexpr uint64_t kTurnTimeoutMs = 30 * 1000;
+constexpr float kChatLogY = 264;
 
 // 按钮位置（窗口内坐标）。
-constexpr SDL_FRect kStartRect = {368, 224, 65, 19};
-constexpr SDL_FRect kReadyRect = {494, 224, 65, 19};
-constexpr SDL_FRect kForfeitRect = {28, 391, 50, 17};
-constexpr SDL_FRect kUndoRect = {88, 391, 54, 17};
-constexpr SDL_FRect kDrawRect = {152, 391, 54, 17};
-constexpr SDL_FRect kLeaveRect = {549, 391, 41, 17};
+// 底栏动作按钮：都放在 LEAVE 左边（LEAVE 在 549..590）。
+// READY 在左，START 在右；双方都准备后房主才能点 START。
+constexpr SDL_FRect kReadyBtnRect = {392, 397, 65, 19};
+constexpr SDL_FRect kStartBtnRect = {465, 397, 65, 19};
+constexpr SDL_FRect kFooterActionRect = kReadyBtnRect;
+constexpr SDL_FRect kStartRect = kStartBtnRect;   // 房主：开始
+constexpr SDL_FRect kReadyRect = kReadyBtnRect;   // 准备
+// 对局动作按钮移到右侧面板底栏（离开按钮再往左让一点），棋盘底栏留给文字/时间。
+constexpr SDL_FRect kForfeitRect = {380, 397, 46, 17};
+constexpr SDL_FRect kUndoRect = {428, 397, 52, 17};
+constexpr SDL_FRect kDrawRect = {482, 397, 60, 17};
+
+// 聊天区（右侧面板下半部分）与滚动条几何，两个小游戏共用同一套坐标。
+constexpr float kChatTextX = 392;    // 文本左边
+constexpr int kChatMaxLines = 6;     // 每次可见行数
+constexpr float kChatLineH = 14;     // 行高
+constexpr float kChatBoxX = 388;     // 聊天框（滚轮/点击判定）
+constexpr float kChatBoxY = 260;
+constexpr float kChatBoxW = 160;
+constexpr float kChatBoxH = 100;
+constexpr float kScrollbarX = 575;  // 背景预留的滚动条槽位
+constexpr float kScrollbarY = 258;
+constexpr float kScrollbarW = 15;
+constexpr float kScrollbarH = 104;
+constexpr SDL_FRect kEnterRect = {540, 371, 39, 17};  // 聊天输入框右边的 ENTER 按钮
+
+constexpr SDL_FRect kLeaveRect = {546, 397, 41, 17};
 
 // 房间窗口几何之外的展示角色准备：参照 CashShop 试穿的配置方式
 //（face=default + 清地图态 + RunStandAction），地图外的立绘渲染必须
@@ -81,8 +115,9 @@ void MinigameOmokUiSystem::Open() {
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   auto [w, h] = LoadWh();
   auto& camera = CameraGameInstance::camera_;
-  pos_.x = static_cast<float>((camera.w - w) / 2);
-  pos_.y = static_cast<float>((camera.h - h) / 2);
+  // 窗口按整数像素摆，避免半像素导致的整体偏移/发虚。
+  pos_.x = std::floor((camera.w - w) / 2.0f);
+  pos_.y = std::floor((camera.h - h) / 2.0f);
   show_self_ = CharacterGameInstance::self_;
   PrepareShowCharacter(show_self_);
   chat_input_.Close();
@@ -93,12 +128,15 @@ void MinigameOmokUiSystem::Open() {
       .disable = false,
       .active = false,
       .r = SDL_Rect{static_cast<int>(pos_.x + 390),
-                    static_cast<int>(pos_.y + 362), 178, 16},
+                    static_cast<int>(pos_.y + 372), 146, 15},
       .pos = {0, 0},
       .font_color = {0, 0, 0, 255},
       .cur_color = {0, 0, 0, 255},
-      .font_size = 11,
+      .font_size = 12,
   };
+  // 只开 IME：Active() 会调 SDL_StartTextInput，字符走 TEXT_INPUT；
+  // 若同时开 kLetter，KEY_DOWN 回退也会插一次，导致每个字母重复两遍。
+  chat_input_.type.set(TextInput::kIme);
 
   if (it != System::render_systems_.end()) {
     System::render_systems_.insert(it, Render);
@@ -152,6 +190,11 @@ void MinigameOmokUiSystem::ResetRound() {
     }
   }
   history_.clear();
+  for (auto& row : placed_at_) {
+    for (auto& cell : row) {
+      cell = 0;
+    }
+  }
   last_stone_[0] = -1;
   last_stone_[1] = -1;
   result_ = -1;
@@ -205,7 +248,7 @@ void MinigameOmokUiSystem::RenderPlayers() {
   static auto name_tag_empty = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/Common/emptyTag"));
 
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
 
   auto draw_side = [&](int slot, bool present, const std::u16string& name,
@@ -213,10 +256,12 @@ void MinigameOmokUiSystem::RenderPlayers() {
     // 角色立绘（095 GetActionPosition：站台，slot0 朝右 / slot1 朝左）。
     if (present && g != nullptr && AvatarReady(*g)) {
       auto& camera = CameraGameInstance::camera_;
-      g->pos = {pos_.x + kSlotX[slot] + camera.x,
-                pos_.y + kSlotY + camera.y};
-      g->flip = slot == 0 ? 1 : 0;
-      CharacterLogicSystem::RunAnimate(*g);
+      g->pos = {std::floor(pos_.x + kSlotX[slot] + camera.x),
+                std::floor(pos_.y + kSlotY + camera.y)};
+      g->flip = 0;  // 统一朝左
+      // 小游戏窗口里的人物保持静止（不走 idle/blink 动画）。
+      g->action_index = 0;
+      g->face.index = 0;
       CharacterRenderSystem::RenderCharacter(*g);
     }
 
@@ -232,18 +277,40 @@ void MinigameOmokUiSystem::RenderPlayers() {
     SDL_RenderTexture(Window::renderer_, present ? name_tag : name_tag_empty,
                       nullptr, &tag_rect);
     if (!name.empty()) {
-      Freetype::DrawLine(name, tag_rect.x + 6, tag_rect.y + 3);
+      // 名字在名片框里水平+垂直居中。
+      const float name_w = Freetype::LoadW(name);
+      const float line_h = Freetype::LoadLh();
+      Freetype::DrawLine(
+          name, std::floor(tag_rect.x + (tag_rect.w - name_w) / 2.0f),
+          std::floor(tag_rect.y + (tag_rect.h - line_h) / 2.0f) - 1.0f);
     }
 
     // 战绩：自己一侧用服务端同步的战绩，对手一侧取镜像（胜↔负）。
     uint32_t win = slot == my_slot_ ? my_win_ : my_lose_;
     uint32_t lose = slot == my_slot_ ? my_lose_ : my_win_;
     uint32_t draw = my_draw_;
-    auto score = u"WIN " + U16FromNum(win) + u"  DRAW " + U16FromNum(draw) +
-                 u"  LOSE " + U16FromNum(lose);
-    Freetype::LoadColor(190, 140, 60, 255);
-    auto w = Freetype::LoadW(score);
-    Freetype::DrawLine(score, pos_.x + kSlotX[slot] - w / 2, pos_.y + kScoreY);
+    // 右侧表格四行：总分 / 胜场 / 负场 / 平场。
+    const uint32_t score = win * 3 + draw;
+    const std::u16string values[4] = {
+        std::u16string{U16FromNum(score)} + u" \u5206",
+        std::u16string{U16FromNum(win)}, std::u16string{U16FromNum(lose)},
+        std::u16string{U16FromNum(draw)}};
+    const char16_t* labels[4] = {nullptr, u"\u80dc", u"\u8d1f", u"\u5e73"};
+    for (int row = 0; row < 4; ++row) {
+      const float line_h = Freetype::LoadLh();
+      const float ty = std::floor(pos_.y + kRowTop[row] +
+                                  (kRowH[row] - line_h) / 2.0f) - 1.0f;
+      Freetype::LoadColor(40, 40, 40, 255);
+      const float vw = Freetype::LoadW(values[row]);
+      Freetype::DrawLine(values[row],
+                         std::floor(pos_.x + kScoreCx[slot] - vw / 2.0f), ty);
+      if (labels[row] != nullptr) {
+        Freetype::LoadColor(70, 80, 100, 255);
+        const float lw = Freetype::LoadW(labels[row]);
+        Freetype::DrawLine(labels[row],
+                           std::floor(pos_.x + kLabelCx[slot] - lw / 2.0f), ty);
+      }
+    }
   };
 
   bool me_left = my_slot_ == 0;
@@ -269,8 +336,9 @@ void MinigameOmokUiSystem::RenderStoneBoxes() {
   // 房主执黑：slot0 黑，slot1 白。
   for (int slot = 0; slot < 2; ++slot) {
     auto* stone = slot == 0 ? black_stone : white_stone;
-    SDL_FRect r{pos_.x + kStoneBoxCx[slot] - stone->w / 2,
-                pos_.y + kStoneBoxY, static_cast<float>(stone->w),
+    // 棋色图标画在头像框左上角（整数坐标）。
+    SDL_FRect r{std::floor(pos_.x + kSlotX[slot] - 46.0f),
+                std::floor(pos_.y + 40.0f), static_cast<float>(stone->w),
                 static_cast<float>(stone->h)};
     SDL_RenderTexture(Window::renderer_, stone, nullptr, &r);
 
@@ -282,67 +350,118 @@ void MinigameOmokUiSystem::RenderStoneBoxes() {
       ready = ready || peer_ready_;
     }
     auto* lamp = ready ? ready_on : ready_off;
-    r = {pos_.x + kStoneBoxCx[slot] - lamp->w / 2, pos_.y + kReadyLampY,
+    // 准备 R 徽章：表格第 0 行（总分）的标签格里，整数坐标。
+    r = {std::floor(pos_.x + kLabelCx[slot] - lamp->w / 2.0f),
+         std::floor(pos_.y + kRowTop[0] +
+                    (kRowH[0] - static_cast<float>(lamp->h)) / 2.0f),
          static_cast<float>(lamp->w), static_cast<float>(lamp->h)};
     SDL_RenderTexture(Window::renderer_, lamp, nullptr, &r);
   }
 }
 
 void MinigameOmokUiSystem::RenderStones() {
-  static auto black_stone = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Minigame.img/Omok/stone/0/black/0"));
-  static auto white_stone = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Minigame.img/Omok/stone/0/white/0"));
-  static auto mark =
-      WzResource::LoadTexture(WzResource::ui_->find(u"Minigame.img/Common/mark"));
+  // 095 Omok/stone：每颗子 3 帧、delay 100ms 循环播放（蘑菇上下 1px 呼吸）。
+  // 所有棋子共用同一个动画时钟；绘制坐标全部取整，避免半像素导致发虚。
+  constexpr int kFrames = 3;
+  constexpr uint64_t kFrameMs = 100;
+  static std::array<SDL_Texture*, kFrames> black{};
+  static std::array<SDL_Texture*, kFrames> white{};
+  static bool loaded = false;
+  if (!loaded) {
+    loaded = true;
+    for (int f = 0; f < kFrames; ++f) {
+      const auto fs = std::to_string(f);
+      black[f] = WzResource::LoadTexture(WzResource::ui_->find(
+          u"Minigame.img/Omok/stone/0/black/" + std::u16string{fs.begin(), fs.end()}));
+      white[f] = WzResource::LoadTexture(WzResource::ui_->find(
+          u"Minigame.img/Omok/stone/0/white/" + std::u16string{fs.begin(), fs.end()}));
+    }
+  }
+  const int frame =
+      static_cast<int>((Window::dt_now_ / kFrameMs) % static_cast<uint64_t>(kFrames));
 
   for (int row = 0; row < kBoardSize; ++row) {
     for (int col = 0; col < kBoardSize; ++col) {
-      auto cell = board_[row][col];
+      const auto cell = board_[row][col];
       if (cell == 0) {
         continue;
       }
-      auto* stone = cell == 1 ? black_stone : white_stone;
-      float ix = pos_.x + kBoardOriginX + col * kBoardSpacing;
-      float iy = pos_.y + kBoardOriginY + row * kBoardSpacing;
-      SDL_FRect r{ix - stone->w / 2, iy - stone->h / 2,
-                  static_cast<float>(stone->w), static_cast<float>(stone->h)};
+      auto* stone = (cell == 1 ? black[frame] : white[frame]);
+      if (stone == nullptr) {
+        stone = cell == 1 ? black[0] : white[0];
+      }
+      if (stone == nullptr) {
+        continue;
+      }
+      const int ix = static_cast<int>(std::floor(
+          pos_.x + kBoardOriginX + col * kBoardSpacing));
+      const int iy = static_cast<int>(std::floor(
+          pos_.y + kBoardOriginY + row * kBoardSpacing));
+      // 落子“插入”动画（095 InsertStoneCheckerLayer）：新子 180ms 内从 55% 弹到 100%。
+      float scale = 1.0f;
+      if (placed_at_[row][col] != 0) {
+        constexpr uint64_t kPopMs = 180;
+        const uint64_t el = Window::dt_now_ - placed_at_[row][col];
+        if (el < kPopMs) {
+          const float t = static_cast<float>(el) / static_cast<float>(kPopMs);
+          const float ease = 1.0f - (1.0f - t) * (1.0f - t);  // ease-out
+          scale = 0.55f + 0.45f * ease;
+        }
+      }
+      const int dw = std::max(1, static_cast<int>(std::lround(stone->w * scale)));
+      const int dh = std::max(1, static_cast<int>(std::lround(stone->h * scale)));
+      SDL_FRect r{static_cast<float>(ix - dw / 2), static_cast<float>(iy - dh / 2),
+                  static_cast<float>(dw), static_cast<float>(dh)};
       SDL_RenderTexture(Window::renderer_, stone, nullptr, &r);
     }
-  }
-
-  // 最后一手标记（095 m_pLayerLastStone）。
-  if (last_stone_[0] >= 0 && last_stone_[1] >= 0) {
-    float ix = pos_.x + kBoardOriginX + last_stone_[0] * kBoardSpacing;
-    float iy = pos_.y + kBoardOriginY + last_stone_[1] * kBoardSpacing;
-    SDL_FRect r{ix - mark->w / 2, iy - mark->h / 2,
-                static_cast<float>(mark->w), static_cast<float>(mark->h)};
-    SDL_RenderTexture(Window::renderer_, mark, nullptr, &r);
   }
 }
 
 void MinigameOmokUiSystem::RenderTurn() {
+  if (phase_ == Phase::kIdle) {
+    return;
+  }
+  // ---- 棋盘底栏（任何阶段都显示）：左侧回合、闹钟右侧的倒数时间 ----
+  // 闹钟图标实测 y569..582（中心 575.5）：行盒顶取 566，glyph 中心 ≈ 566 + 9.5。
+  const float text_y = std::floor(pos_.y + 392.0f);
+  Freetype::LoadSize(12);
+  Freetype::LoadAligned(true);
+  // 动作按钮已经挪到右侧面板，棋盘底栏左侧恢复显示回合文字。
+  Freetype::LoadColor(235, 235, 235, 255);
+  Freetype::DrawLine(phase_ == Phase::kPlaying
+                         ? (turn_color_ == my_color_ ? u"Your turn."
+                                                     : u"Opponent's turn.")
+                         : u"Ready.",
+                     std::floor(pos_.x + 14.0f), text_y);
+
+  // 准备/等待阶段显示本回合的总时长（30s），对局中显示剩余秒数。
+  uint64_t left = 0;
+  if (phase_ == Phase::kPlaying) {
+    if (Window::dt_now_ < turn_deadline_) {
+      left = (turn_deadline_ - Window::dt_now_) / 1000;
+    }
+  } else {
+    left = kTurnTimeoutMs / 1000;
+  }
+  auto time_text = u"Time: " + U16FromNum(static_cast<uint32_t>(left)) + u"s";
+  Freetype::LoadColor(255, 220, 120, 255);
+  Freetype::DrawLine(time_text, std::floor(pos_.x + 282.0f), text_y);
+  Freetype::LoadAligned(false);
+
   if (phase_ != Phase::kPlaying) {
     return;
   }
   static auto turn =
       WzResource::LoadTexture(WzResource::ui_->find(u"Minigame.img/Common/turn"));
-  // 当前行棋方站台旁（095 Draw：turn 层位于两站台一带）。
-  int slot = turn_color_ == 0 ? 0 : 1;
-  SDL_FRect r{pos_.x + kSlotX[slot] - turn->w / 2, pos_.y + 46,
-              static_cast<float>(turn->w), static_cast<float>(turn->h)};
-  SDL_RenderTexture(Window::renderer_, turn, nullptr, &r);
-
-  // 剩余时间（095 m_nTimeLeft：每手 30 秒）。
-  uint64_t left = 0;
-  if (Window::dt_now_ < turn_deadline_) {
-    left = (turn_deadline_ - Window::dt_now_) / 1000;
+  if (turn == nullptr) {
+    return;
   }
-  auto text = u"0:" + U16FromNum(static_cast<uint32_t>(left));
-  Freetype::LoadSize(11);
-  Freetype::LoadAligned(true);
-  Freetype::LoadColor(120, 90, 40, 255);
-  Freetype::DrawLine(text, r.x + 30, r.y - 8);
+  // 框贴在头像槽位上（槽位 y 36..143，框 97x115 居中）。
+  const int slot = turn_color_ == 0 ? 0 : 1;
+  SDL_FRect r{std::floor(pos_.x + kSlotX[slot] - turn->w / 2.0f),
+              std::floor(pos_.y + 32.0f), static_cast<float>(turn->w),
+              static_cast<float>(turn->h)};
+  SDL_RenderTexture(Window::renderer_, turn, nullptr, &r);
 }
 
 void MinigameOmokUiSystem::RenderResult() {
@@ -385,15 +504,61 @@ void MinigameOmokUiSystem::RenderResult() {
   SDL_RenderTexture(Window::renderer_, peer_tag, nullptr, &r);
 }
 
+
+void MinigameOmokUiSystem::ClampChatScroll() {
+  const int total = static_cast<int>(chat_log_.size());
+  const int max_scroll = std::max(0, total - kChatMaxLines);
+  chat_scroll_ = std::clamp(chat_scroll_, 0, max_scroll);
+}
+
+void MinigameOmokUiSystem::RenderChatScroll() {
+  // 样式和位置都对齐 package UI：直接用 Scroll 组件（Basic.img/VScr4），
+  // 放在背景预留的槽位里。
+  const int total = static_cast<int>(chat_log_.size());
+  const int max_scroll = std::max(0, total - kChatMaxLines);
+  Scroll scroll(static_cast<uint32_t>(max_scroll - chat_scroll_),
+                static_cast<uint32_t>(std::max(total, kChatMaxLines)),
+                static_cast<int32_t>(kScrollbarH),
+                static_cast<uint32_t>(kChatMaxLines));
+  scroll.pos = {std::floor(pos_.x + kScrollbarX),
+                std::floor(pos_.y + kScrollbarY)};
+  scroll.top = CursorGameInstance::cursor_ui_ == Render;
+  scroll.Render();
+}
+
+
+void MinigameOmokUiSystem::SendChat() {
+  if (chat_input_.text.empty()) {
+    return;
+  }
+  // 服务端只把消息转给对方，自己这条要本地回显。
+  AddChat(CharacterGameInstance::self_.name + u" : " + chat_input_.text);
+  fbs::ClientCharacterMinigameT m;
+  m.step = 5;
+  m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
+  ClientRequest::SendToHost(m);
+  chat_input_.text.clear();
+  chat_input_.cur = 0;
+  chat_input_.composition.clear();
+  chat_scroll_ = 0;  // 发完自动回到最新
+}
+
+void MinigameOmokUiSystem::EventButtonEnter() { SendChat(); }
+
 void MinigameOmokUiSystem::RenderChat() {
-  Freetype::LoadSize(11);
+  ClampChatScroll();
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(80, 60, 20, 255);
-  int begin = std::max(0, static_cast<int>(chat_log_.size()) - kChatMaxLines);
-  for (int i = begin; i < static_cast<int>(chat_log_.size()); ++i) {
-    Freetype::DrawLine(chat_log_[i], pos_.x + 392,
-                       pos_.y + kChatLogY + (i - begin) * kChatLineH);
+  const int total = static_cast<int>(chat_log_.size());
+  int begin = total - kChatMaxLines - chat_scroll_;
+  begin = std::max(0, begin);
+  const int end_idx = std::min(total, begin + kChatMaxLines);
+  for (int i = begin; i < end_idx; ++i) {
+    Freetype::DrawLine(chat_log_[i], std::floor(pos_.x + kChatTextX),
+                       std::floor(pos_.y + kChatLogY + (i - begin) * kChatLineH));
   }
+  RenderChatScroll();
   chat_input_.Render();
 }
 
@@ -401,15 +566,16 @@ UIComponents& MinigameOmokUiSystem::GetComponent() {
   components_.clear();
   auto add_button = [](const char16_t* path, SDL_FRect rect, bool enable,
                        void (*callback)()) {
-    if (!enable) {
-      return;
-    }
+    // 禁用时也注册，Button::Render 会画 disabled/0（灰掉），并且不响应 hover/点击。
     Button button{.node = WzResource::ui_->find(path),
                   .rect = rect,
-                  .enable = true,
+                  .enable = enable,
                   .focused = CursorGameInstance::cursor_ui_ == Render};
-    button.rect.x += pos_.x;
-    button.rect.y += pos_.y;
+    // 按钮按整数像素渲染，避免半像素造成的模糊/偏移。
+    button.rect.x = std::floor(pos_.x + rect.x);
+    button.rect.y = std::floor(pos_.y + rect.y);
+    button.rect.w = std::floor(rect.w);
+    button.rect.h = std::floor(rect.h);
     button.callback = callback;
     components_.push_back(button);
   };
@@ -421,16 +587,20 @@ UIComponents& MinigameOmokUiSystem::GetComponent() {
                EventButtonUndo);
     add_button(u"Minigame.img/btDraw", kDrawRect, !draw_pending_,
                EventButtonDraw);
-  } else if (has_peer_ && phase_ != Phase::kWaiting) {
+  } else {
+    // 双方都可以准备（准备过之后按钮变灰）。
+    // 准备按钮可反复切换：已准备时再点一次 = 取消准备（095 OnUserCancelReady）。
+    add_button(u"Minigame.img/btReady", kReadyBtnRect, true,
+               EventButtonReady);
     if (my_slot_ == 0) {
-      // 房主：等对方就绪后开始。
-      add_button(u"Minigame.img/btStart", kStartRect, peer_ready_,
-                 EventButtonStart);
-    } else if (!my_ready_) {
-      // 客方：按准备。
-      add_button(u"Minigame.img/btReady", kReadyRect, true, EventButtonReady);
+      // 房主：只有双方都准备后才能点开始。
+      add_button(u"Minigame.img/btStart", kStartBtnRect,
+                 my_ready_ && peer_ready_, EventButtonStart);
     }
   }
+  // 聊天输入框右边的 ENTER 按钮：点击发送。
+  add_button(u"Minigame.img/btEnter", kEnterRect, true,
+             EventButtonEnter);
   add_button(u"Minigame.img/btLeave", kLeaveRect, true, EventButtonLeave);
 
   return components_;
@@ -440,7 +610,9 @@ bool MinigameOmokUiSystem::EventUI(SDL_Event* event) {
   return DispatchButtonClick(GetComponent(), true);
 }
 
+
 bool MinigameOmokUiSystem::Render() {
+  // 房间气泡属于地图层：先画，房间窗口再盖在上面。
   RenderBackgrnd();
   RenderTurn();
   RenderStoneBoxes();
@@ -469,6 +641,11 @@ void MinigameOmokUiSystem::PutStoneAt(float mx, float my) {
       std::fabs(dy - row * kBoardSpacing) > 8) {
     return;
   }
+  // 不是自己的回合、或该交叉点已有棋子时都不发送落子请求，
+  // 避免同一位置被连点、也避免非回合内点击被服务端丢弃后玩家以为“没反应”。
+  if (phase_ != Phase::kPlaying || turn_color_ != my_color_) {
+    return;
+  }
   if (board_[row][col] != 0) {
     return;
   }
@@ -480,9 +657,10 @@ void MinigameOmokUiSystem::EventButtonStart() {
 }
 
 void MinigameOmokUiSystem::EventButtonReady() {
-  my_ready_ = true;
+  // 切换准备状态：已准备 → 取消准备（x=0），否则准备（x=1）。
+  my_ready_ = !my_ready_;
   AudioGameInstance::PlayNow(u"MiniGame.img/Ready");
-  SendStep(1);
+  SendStep(1, my_ready_ ? 1 : 0);
 }
 
 void MinigameOmokUiSystem::EventButtonForfeit() {
@@ -507,6 +685,10 @@ void MinigameOmokUiSystem::EventButtonDraw() {
 
 void MinigameOmokUiSystem::EventButtonLeave() {
   SendStep(3);
+  // 退房时清掉本地准备状态（服务端 ready[] 也会清），避免下次进房一进去就是已准备。
+  my_ready_ = false;
+  peer_ready_ = false;
+  has_peer_ = false;
   phase_ = Phase::kIdle;
   Close();
 }
@@ -520,6 +702,64 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button == SDL_BUTTON_LEFT) {
+        // 滚动条：点滑块开始拖动，点轨道直接跳转。
+        if (event->button.button == SDL_BUTTON_LEFT) {
+          // 事件里的 button.x/y 才是窗口内坐标；
+          // Window::mouse_pos_ 在窗口失焦时会退化成屏幕坐标。
+          const float mx = event->button.x;
+          const float my = event->button.y;
+          const float track_x = std::floor(pos_.x + kScrollbarX);
+          const float track_y = std::floor(pos_.y + kScrollbarY);
+
+          const int total = static_cast<int>(chat_log_.size());
+          const int max_scroll = std::max(0, total - kChatMaxLines);
+          const float track_h = kScrollbarH;
+          const float thumb_h = std::clamp(
+              track_h * kChatMaxLines / static_cast<float>(std::max(1, total)),
+              12.0f, track_h);
+          float ratio = 0.0f;
+          if (max_scroll > 0) {
+            ratio = static_cast<float>(max_scroll - chat_scroll_) /
+                    static_cast<float>(max_scroll);
+          }
+          const float thumb_y = track_y + (track_h - thumb_h) * ratio;
+          if (mx >= track_x && mx <= track_x + kScrollbarW && my >= track_y &&
+              my <= track_y + track_h) {
+            constexpr float kArrowH = 13.0f;  // VScr4 上/下按钮高度
+            if (my >= track_y && my < track_y + kArrowH) {
+              // 上箭头：往前翻一行
+              chat_scroll_ = std::min(chat_scroll_ + 1, max_scroll);
+            } else if (my > track_y + track_h - kArrowH &&
+                       my <= track_y + track_h) {
+              // 下箭头：回到新一行
+              chat_scroll_ = std::max(chat_scroll_ - 1, 0);
+            } else if (max_scroll > 0) {
+              // 按住滑块或轨道任意位置都进入拖动状态：
+              // 按下时先按点击位置跳一下，之后跟着鼠标移动连续翻页。
+              chat_drag_ = true;
+              chat_drag_y_ = my;
+              chat_drag_scroll0_ = chat_scroll_;
+              if (track_h > thumb_h) {
+                const float t = (my - track_y - thumb_h * 0.5f) /
+                                (track_h - thumb_h);
+                chat_scroll_ = std::clamp(
+                    max_scroll -
+                        static_cast<int>(std::lround(t * max_scroll)),
+                    0, max_scroll);
+              }
+              chat_drag_scroll0_ = chat_scroll_;
+            } else if (false) {
+              const float t = (my - track_y - thumb_h * 0.5f) /
+                              (track_h - thumb_h);
+              chat_scroll_ = std::clamp(
+                  max_scroll - static_cast<int>(std::lround(t * max_scroll)),
+                  0, max_scroll);
+            }
+            r = false;
+            break;
+          }
+        }
+
         // 点击输入框外时退出输入状态，恢复游戏键盘系统。
         if (cr &&
             std::ranges::find(System::event_systems_,
@@ -534,12 +774,57 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      if (chat_drag_) {
+        chat_drag_ = false;
+        r = false;
+        break;
+      }
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
         if (!EventUI(event)) {
           if (phase_ == Phase::kPlaying && turn_color_ == my_color_) {
             PutStoneAt(Window::mouse_pos_.x, Window::mouse_pos_.y);
           }
         }
+        r = false;
+      }
+      break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL: {
+      // 滚轮在聊天框内 = 翻看聊天记录
+      const SDL_FPoint mp{event->wheel.mouse_x, event->wheel.mouse_y};
+      // 聊天框内、或直接悬在滚动条上滚轮都算
+      const bool in_box =
+          mp.x >= pos_.x + kChatBoxX &&
+          mp.x <= pos_.x + kChatBoxX + kChatBoxW &&
+          mp.y >= pos_.y + kChatBoxY &&
+          mp.y <= pos_.y + kChatBoxY + kChatBoxH;
+      const bool in_bar =
+          mp.x >= pos_.x + kScrollbarX &&
+          mp.x <= pos_.x + kScrollbarX + kScrollbarW &&
+          mp.y >= pos_.y + kScrollbarY &&
+          mp.y <= pos_.y + kScrollbarY + kScrollbarH;
+      if (in_box || in_bar) {
+        const int max_scroll =
+            std::max(0, static_cast<int>(chat_log_.size()) - kChatMaxLines);
+        chat_scroll_ = std::clamp(
+            chat_scroll_ + (event->wheel.y > 0 ? 1 : -1), 0, max_scroll);
+        r = false;
+      }
+      break;
+    }
+    case SDL_EVENT_MOUSE_MOTION: {
+      if (chat_drag_) {
+        const int total = static_cast<int>(chat_log_.size());
+        const int max_scroll = std::max(0, total - kChatMaxLines);
+        Scroll scroll(static_cast<uint32_t>(max_scroll - chat_drag_scroll0_),
+                      static_cast<uint32_t>(std::max(total, kChatMaxLines)),
+                      static_cast<int32_t>(kScrollbarH),
+                      static_cast<uint32_t>(kChatMaxLines));
+        scroll.pos = {std::floor(pos_.x + kScrollbarX),
+                      std::floor(pos_.y + kScrollbarY)};
+        const auto v = static_cast<int>(scroll.Drag(SDL_FPoint{
+            event->motion.x, event->motion.y}));
+        chat_scroll_ = std::clamp(max_scroll - v, 0, max_scroll);
         r = false;
       }
       break;
@@ -568,15 +853,7 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
         r = false;
       } else if (scan_code == SDL_SCANCODE_RETURN) {
         if (chat_input_.active) {
-          if (!chat_input_.text.empty()) {
-            fbs::ClientCharacterMinigameT m;
-            m.step = 5;
-            m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
-            ClientRequest::SendToHost(m);
-            chat_input_.text.clear();
-            chat_input_.cur = 0;
-            chat_input_.composition.clear();
-          }
+          SendChat();
         } else {
           chat_input_.Active();
           std::erase(System::event_systems_, KeyboardInputSystem::Event);

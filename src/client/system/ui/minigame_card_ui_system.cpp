@@ -33,21 +33,54 @@ namespace {
 // 全屏版 Minigame.img/MatchCards/backgrnd 布局（像素实测）：
 // 左侧 x0-362 为卡区；右侧 378-545 为两块站位白板 y49-150、
 // 两块分数小板 y169-205；底部 y389-410 为按钮条。
-constexpr float kSlotX[2] = {419, 506};
-constexpr float kSlotY = 142;
-constexpr float kNameTagY = 150;
-constexpr float kScoreCx[2] = {403, 462};
-constexpr float kScoreY = 171;
-constexpr float kReadyLampY = 212;
-constexpr float kChatLogY = 240;
+// MatchCards/backgrnd 的右侧面板和 Omok 完全同构：
+//   头像框 395..475 / 500..580，阴影椭圆 y≈122；名牌行 y145..165；
+//   两行表格 169..183 / 185..200（标签格 383..411 / 497..525，
+//   数值格 412..474 / 526..588）；聊天白框 260..362；输入框 372..386。
+// 人物站在槽位里的阴影椭圆上：椭圆实测 x411..446 / x525..560，中心 428.5 / 542.5，
+// 脚底取中心 y122；名牌紧贴脚底放在 y124。
+constexpr float kSlotX[2] = {433, 547};
+constexpr float kSlotY = 122;
+constexpr float kNameTagY = 124;
+constexpr float kScoreCx[2] = {443, 557};   // 数值格中心
+constexpr float kScoreValueX[2] = {417, 531};  // 数值格左边缘 + 5
+// 右侧表格 4 行（MatchCards/backgrnd 实测）
+constexpr float kRowTop[4] = {150, 169, 185, 202};
+constexpr float kRowH[4] = {16, 15, 16, 16};
+constexpr float kLabelCx[2] = {397, 511};      // 标签格中心
+constexpr float kValueLeft[2] = {414, 528};    // 数值格左边缘（回合标记用）
+constexpr float kScoreRowY[2] = {169, 185};
+constexpr float kLampCx[2] = {397, 511};    // 标签格中心
+constexpr float kLampRowY = 185;
+constexpr float kChatLogY = 264;
+// 每回合限时（与服务端一致，准备阶段用来显示总时长）。
+constexpr uint64_t kTurnTimeoutMs = 30 * 1000;
 constexpr float kChatLineH = 14;
-constexpr int kChatMaxLines = 7;
 
-constexpr SDL_FRect kStartRect = {378, 224, 65, 19};
-constexpr SDL_FRect kReadyCardRect = {470, 224, 65, 19};
-constexpr SDL_FRect kForfeitRect = {28, 391, 50, 17};
-constexpr SDL_FRect kDrawRect = {88, 391, 54, 17};
-constexpr SDL_FRect kLeaveRect = {549, 391, 41, 17};
+// 底栏动作按钮：都放在 LEAVE 左边（LEAVE 在 549..590）。
+// READY 在左，START 在右；双方都准备后房主才能点 START。
+constexpr SDL_FRect kReadyBtnRect = {392, 397, 65, 19};
+constexpr SDL_FRect kStartBtnRect = {465, 397, 65, 19};
+constexpr SDL_FRect kFooterActionRect = kReadyBtnRect;
+constexpr SDL_FRect kStartRect = kStartBtnRect;   // 房主：开始
+constexpr SDL_FRect kReadyCardRect = kReadyBtnRect;  // 准备
+constexpr SDL_FRect kForfeitRect = {386, 397, 50, 17};   // 右侧面板底栏
+constexpr SDL_FRect kDrawRect = {440, 397, 54, 17};
+
+// 聊天区（右侧面板下半部分）与滚动条几何，两个小游戏共用同一套坐标。
+constexpr float kChatTextX = 392;    // 文本左边
+constexpr int kChatMaxLines = 6;     // 每次可见行数
+constexpr float kChatBoxX = 388;     // 聊天框（滚轮/点击判定）
+constexpr float kChatBoxY = 260;
+constexpr float kChatBoxW = 160;
+constexpr float kChatBoxH = 100;
+constexpr float kScrollbarX = 575;  // 背景预留的滚动条槽位
+constexpr float kScrollbarY = 258;
+constexpr float kScrollbarW = 15;
+constexpr float kScrollbarH = 104;
+constexpr SDL_FRect kEnterRect = {540, 371, 39, 17};  // 聊天输入框右边的 ENTER 按钮
+
+constexpr SDL_FRect kLeaveRect = {549, 397, 41, 17};
 
 std::u16string U16FromNum(uint32_t num) {
   auto s = std::to_string(num);
@@ -71,8 +104,9 @@ void MinigameCardUiSystem::Open() {
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   auto [w, h] = LoadWh();
   auto& camera = CameraGameInstance::camera_;
-  pos_.x = static_cast<float>((camera.w - w) / 2);
-  pos_.y = static_cast<float>((camera.h - h) / 2);
+  // 窗口按整数像素摆，避免半像素导致的整体偏移/发虚。
+  pos_.x = std::floor((camera.w - w) / 2.0f);
+  pos_.y = std::floor((camera.h - h) / 2.0f);
   show_self_ = CharacterGameInstance::self_;
   MinigameOmokUiSystem::PrepareShowCharacter(show_self_);
   chat_input_.Close();
@@ -82,13 +116,16 @@ void MinigameCardUiSystem::Open() {
       .composition = u"",
       .disable = false,
       .active = false,
-      .r = SDL_Rect{static_cast<int>(pos_.x + 380),
-                    static_cast<int>(pos_.y + 362), 158, 16},
+      .r = SDL_Rect{static_cast<int>(pos_.x + 390),
+                    static_cast<int>(pos_.y + 372), 146, 15},
       .pos = {0, 0},
       .font_color = {0, 0, 0, 255},
       .cur_color = {0, 0, 0, 255},
-      .font_size = 11,
+      .font_size = 12,
   };
+  // 只开 IME：Active() 会调 SDL_StartTextInput，字符走 TEXT_INPUT；
+  // 若同时开 kLetter，KEY_DOWN 回退也会插一次，导致每个字母重复两遍。
+  chat_input_.type.set(TextInput::kIme);
 
   if (it != System::render_systems_.end()) {
     System::render_systems_.insert(it, Render);
@@ -121,6 +158,16 @@ void MinigameCardUiSystem::ResetRound() {
     c = 0;
   }
   for (auto& t : match_fx_at_) {
+    t = 0;
+  }
+  for (auto& t : match_fx_slot_) {
+    t = 0;
+  }
+  for (auto& t : flip_at_) {
+    t = 0;
+  }
+  preview_fx_pending_ = false;
+  for (auto& t : flip_to_) {
     t = 0;
   }
   pair_score_[0] = 0;
@@ -172,6 +219,7 @@ void MinigameCardUiSystem::RenderBackgrnd() {
       static_cast<float>(backgrnd->h),
   };
   SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+
 }
 
 void MinigameCardUiSystem::RenderPlayers() {
@@ -180,7 +228,7 @@ void MinigameCardUiSystem::RenderPlayers() {
   static auto name_tag_empty = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/Common/emptyTag"));
 
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
 
   auto draw_side = [&](int slot, bool present, const std::u16string& name,
@@ -194,10 +242,12 @@ void MinigameCardUiSystem::RenderPlayers() {
                    faces.at(g->face.id).data.contains(g->face.action);
       if (ready) {
         auto& camera = CameraGameInstance::camera_;
-        g->pos = {pos_.x + kSlotX[slot] + camera.x,
-                  pos_.y + kSlotY + camera.y};
-        g->flip = slot == 0 ? 1 : 0;
-        CharacterLogicSystem::RunAnimate(*g);
+        g->pos = {std::floor(pos_.x + kSlotX[slot] + camera.x),
+                  std::floor(pos_.y + kSlotY + camera.y)};
+        g->flip = 0;  // 统一朝左
+        // 小游戏窗口里的人物保持静止（不走 idle/blink 动画）。
+        g->action_index = 0;
+        g->face.index = 0;
         CharacterRenderSystem::RenderCharacter(*g);
       }
     }
@@ -214,7 +264,12 @@ void MinigameCardUiSystem::RenderPlayers() {
     SDL_RenderTexture(Window::renderer_, present ? name_tag : name_tag_empty,
                       nullptr, &tag_rect);
     if (!name.empty()) {
-      Freetype::DrawLine(name, tag_rect.x + 6, tag_rect.y + 3);
+      // 名字在名片框里水平+垂直居中。
+      const float name_w = Freetype::LoadW(name);
+      const float line_h = Freetype::LoadLh();
+      Freetype::DrawLine(
+          name, std::floor(tag_rect.x + (tag_rect.w - name_w) / 2.0f),
+          std::floor(tag_rect.y + (tag_rect.h - line_h) / 2.0f) - 1.0f);
     }
   };
 
@@ -231,10 +286,22 @@ void MinigameCardUiSystem::RenderPlayers() {
 void MinigameCardUiSystem::RenderCards() {
   static auto back = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/MatchCards/card/back2"));
-  // 095 DrawEffect：GameKind=2 用 effect2（橙色发光边框，origin (6,5)），
-  // 以 3 倍缩放出现后常驻在配对成功的卡上。
-  static auto match_fx = WzResource::LoadTexture(
+  // 095 MatchCards/effect0|1|2：同一套发光边框的三种颜色。
+  // 配对者 slot0 → effect0（绿），slot1 → effect1（蓝），其它/未知 → effect2（粉）。
+  // origin (6,5)，以 3 倍缩放出现后常驻在配对成功的卡上。
+  static auto fx0 = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/MatchCards/effect0"));
+  static auto fx1 = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/MatchCards/effect1"));
+  static auto fx2 = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/MatchCards/effect2"));
+  auto fx_of = [&](int idx) -> SDL_Texture* {
+    switch (match_fx_slot_[idx]) {
+      case 0: return fx0 != nullptr ? fx0 : fx2;
+      case 1: return fx1 != nullptr ? fx1 : fx2;
+      default: return fx2;
+    }
+  };
   auto tex_of = [&](int idx) -> SDL_Texture* {
     auto v = cards_[idx];
     auto* node = WzResource::ui_->find(
@@ -244,13 +311,50 @@ void MinigameCardUiSystem::RenderCards() {
   };
 
   bool preview = Window::dt_now_ < preview_until_;
+  // 预览结束的瞬间：给全部牌打上“正面→背面”的翻转动画。
+  if (preview_fx_pending_ && !preview) {
+    preview_fx_pending_ = false;
+    for (int i = 0; i < kCardCount; ++i) {
+      flip_at_[i] = Window::dt_now_;
+      flip_to_[i] = 1;
+    }
+  }
   for (int i = 0; i < kCardCount; ++i) {
     float x = pos_.x + kCardOriginX + (i % kCardCols) * kCardGapX;
     float y = pos_.y + kCardOriginY + (i / kCardCols) * kCardGapY;
-    SDL_FRect r{x, y, kCardW, kCardH};
+
+    // 翻牌特效（095 TurnUpCard_Pic/TurnUpCard_Back）：160ms 内宽度 1→0→1，
+    // 前半段还是背面，后半段换成正面，看起来像真的把牌翻过来。
+    constexpr uint64_t kFlipMs = 160;
+    bool flipping = false;
+    bool show_back_mid = false;
+    float sx = 1.0f;
+    if (flip_at_[i] != 0) {
+      const uint64_t el = Window::dt_now_ - flip_at_[i];
+      if (el < kFlipMs) {
+        const float t = static_cast<float>(el) / static_cast<float>(kFlipMs);
+        sx = std::fabs(1.0f - 2.0f * t);
+        if (sx < 0.06f) {
+          sx = 0.06f;
+        }
+        flipping = true;
+        show_back_mid = t < 0.5f;
+      }
+    }
+    const float draw_w = kCardW * sx;
+    SDL_FRect r{x + (kCardW - draw_w) / 2.0f, y, draw_w, kCardH};
 
     bool open = face_[i] == Face::kOpen || face_[i] == Face::kMatched ||
                 preview;
+    if (flipping) {
+      if (flip_to_[i] == 0) {
+        // 翻开：前半段背面收窄，后半段正面展开。
+        open = !show_back_mid;
+      } else {
+        // 翻回：前半段正面收窄，后半段背面展开。
+        open = show_back_mid;
+      }
+    }
     if (open && cards_[i] <= 14) {
       auto* tex = tex_of(i);
       SDL_SetTextureAlphaMod(tex, face_[i] == Face::kMatched ? 200 : 255);
@@ -261,7 +365,9 @@ void MinigameCardUiSystem::RenderCards() {
     }
 
     // 配对成功光效：出现时从 3 倍缩到 1 倍（zoom 300），之后常驻。
-    if (face_[i] == Face::kMatched && match_fx_at_[i] != 0) {
+    auto* match_fx = fx_of(i);
+    if (match_fx != nullptr && face_[i] == Face::kMatched &&
+        match_fx_at_[i] != 0) {
       constexpr uint64_t kFxMs = 300;
       float scale = 1.0f;
       uint64_t el = Window::dt_now_ - match_fx_at_[i];
@@ -280,26 +386,58 @@ void MinigameCardUiSystem::RenderCards() {
 }
 
 void MinigameCardUiSystem::RenderScore() {
-  // 095 DrawScore：MatchCards/number 数字牌显示各自配对数。
+  // 右侧表格实测 4 行（MatchCards/backgrnd）：
+  //   第 0 行 y150..165  总分（左边标签格放准备 R 徽章）
+  //   第 1 行 y169..183  胜场
+  //   第 2 行 y185..200  负场
+  //   第 3 行 y202..217  平场
+  // 标签格 x383..411 / 497..525，数值格 x412..474 / 526..588。
+  static auto ready_on = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/Common/readyOn"));
+  static auto ready_off = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/Common/readyOff"));
+  static auto mark = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/Common/mark"));
+
+  Freetype::LoadSize(12);
+  Freetype::LoadAligned(true);
+
   for (int slot = 0; slot < 2; ++slot) {
-    uint8_t score = pair_score_[slot];
-    // 分数最大 15，number/0..15 一牌一图。
-    auto num = std::u16string{U16FromNum(score)};
-    auto* node = WzResource::ui_->find(u"Minigame.img/MatchCards/number/" + num);
-    if (node == nullptr) {
+    // 空槽位不画（参考图里空位只留灰名牌）。
+    const bool present = slot == my_slot_ || (has_peer_ && slot != my_slot_);
+    if (!present) {
       continue;
     }
-    auto* tex = WzResource::LoadTexture(node);
-    SDL_FRect r{pos_.x + kScoreCx[slot] - static_cast<float>(tex->w) / 2,
-                pos_.y + kScoreY, static_cast<float>(tex->w),
-                static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    const bool mine = slot == my_slot_;
+    const uint32_t win = mine ? my_win_ : my_lose_;
+    const uint32_t lose = mine ? my_lose_ : my_win_;
+    const uint32_t draw = my_draw_;
+    const uint32_t score = pair_score_[slot];
 
-    // 就绪灯（095 DrawReadyOrNot）。
-    static auto ready_on = WzResource::LoadTexture(
-        WzResource::ui_->find(u"Minigame.img/Common/readyOn"));
-    static auto ready_off = WzResource::LoadTexture(
-        WzResource::ui_->find(u"Minigame.img/Common/readyOff"));
+    const std::u16string values[4] = {
+        std::u16string{U16FromNum(score)} + u" \u5206",
+        std::u16string{U16FromNum(win)}, std::u16string{U16FromNum(lose)},
+        std::u16string{U16FromNum(draw)}};
+    const char16_t* labels[4] = {nullptr, u"\u80dc", u"\u8d1f", u"\u5e73"};
+
+    Freetype::LoadColor(40, 40, 40, 255);
+    for (int row = 0; row < 4; ++row) {
+      const float line_h = Freetype::LoadLh();
+      const float ty = std::floor(pos_.y + kRowTop[row] +
+                                  (kRowH[row] - line_h) / 2.0f) - 1.0f;
+      const float vw = Freetype::LoadW(values[row]);
+      Freetype::DrawLine(values[row],
+                         std::floor(pos_.x + kScoreCx[slot] - vw / 2.0f), ty);
+      if (labels[row] != nullptr) {
+        Freetype::LoadColor(70, 80, 100, 255);
+        const float lw = Freetype::LoadW(labels[row]);
+        Freetype::DrawLine(labels[row],
+                           std::floor(pos_.x + kLabelCx[slot] - lw / 2.0f), ty);
+        Freetype::LoadColor(40, 40, 40, 255);
+      }
+    }
+
+    // 准备 R 徽章：画在第 0 行标签格里（整数坐标）。
     bool ready = phase_ == Phase::kPlaying;
     if (slot == my_slot_) {
       ready = ready || my_ready_;
@@ -307,32 +445,82 @@ void MinigameCardUiSystem::RenderScore() {
       ready = ready || peer_ready_;
     }
     auto* lamp = ready ? ready_on : ready_off;
-    r = {pos_.x + kScoreCx[slot] - static_cast<float>(lamp->w) / 2,
-         pos_.y + kReadyLampY, static_cast<float>(lamp->w),
-         static_cast<float>(lamp->h)};
-    SDL_RenderTexture(Window::renderer_, lamp, nullptr, &r);
+    SDL_FRect lamp_rect{
+        std::floor(pos_.x + kLabelCx[slot] -
+                   static_cast<float>(lamp->w) / 2.0f),
+        std::floor(pos_.y + kRowTop[0] +
+                   (kRowH[0] - static_cast<float>(lamp->h)) / 2.0f),
+        static_cast<float>(lamp->w), static_cast<float>(lamp->h)};
+    SDL_RenderTexture(Window::renderer_, lamp, nullptr, &lamp_rect);
   }
 
-  // 回合指示：当前行动者的分数牌旁画 mark。
+  // 回合指示：当前行动者那一行的总分前面画 mark（整数坐标）。
   if (phase_ == Phase::kPlaying) {
-    static auto mark = WzResource::LoadTexture(
-        WzResource::ui_->find(u"Minigame.img/Common/mark"));
-    int actor = my_turn_ ? my_slot_ : (1 - my_slot_);
-    SDL_FRect r{pos_.x + kScoreCx[actor] - 34, pos_.y + kScoreY + 4,
+    const int actor = my_turn_ ? my_slot_ : (1 - my_slot_);
+    SDL_FRect r{std::floor(pos_.x + kValueLeft[actor] -
+                           static_cast<float>(mark->w) / 2.0f),
+                std::floor(pos_.y + kRowTop[0] +
+                           (kRowH[0] - static_cast<float>(mark->h)) / 2.0f),
                 static_cast<float>(mark->w), static_cast<float>(mark->h)};
     SDL_RenderTexture(Window::renderer_, mark, nullptr, &r);
   }
 }
 
+
+void MinigameCardUiSystem::ClampChatScroll() {
+  const int total = static_cast<int>(chat_log_.size());
+  const int max_scroll = std::max(0, total - kChatMaxLines);
+  chat_scroll_ = std::clamp(chat_scroll_, 0, max_scroll);
+}
+
+void MinigameCardUiSystem::RenderChatScroll() {
+  // 样式和位置都对齐 package UI：直接用 Scroll 组件（Basic.img/VScr4），
+  // 放在背景预留的槽位里。
+  const int total = static_cast<int>(chat_log_.size());
+  const int max_scroll = std::max(0, total - kChatMaxLines);
+  Scroll scroll(static_cast<uint32_t>(max_scroll - chat_scroll_),
+                static_cast<uint32_t>(std::max(total, kChatMaxLines)),
+                static_cast<int32_t>(kScrollbarH),
+                static_cast<uint32_t>(kChatMaxLines));
+  scroll.pos = {std::floor(pos_.x + kScrollbarX),
+                std::floor(pos_.y + kScrollbarY)};
+  scroll.top = CursorGameInstance::cursor_ui_ == Render;
+  scroll.Render();
+}
+
+
+void MinigameCardUiSystem::SendChat() {
+  if (chat_input_.text.empty()) {
+    return;
+  }
+  // 服务端只把消息转给对方，自己这条要本地回显。
+  AddChat(CharacterGameInstance::self_.name + u" : " + chat_input_.text);
+  fbs::ClientCharacterMinigameT m;
+  m.step = 5;
+  m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
+  ClientRequest::SendToHost(m);
+  chat_input_.text.clear();
+  chat_input_.cur = 0;
+  chat_input_.composition.clear();
+  chat_scroll_ = 0;  // 发完自动回到最新
+}
+
+void MinigameCardUiSystem::EventButtonEnter() { SendChat(); }
+
 void MinigameCardUiSystem::RenderChat() {
-  Freetype::LoadSize(11);
+  ClampChatScroll();
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(60, 40, 20, 255);
-  int begin = std::max(0, static_cast<int>(chat_log_.size()) - kChatMaxLines);
-  for (int i = begin; i < static_cast<int>(chat_log_.size()); ++i) {
-    Freetype::DrawLine(chat_log_[i], pos_.x + 382,
-                       pos_.y + kChatLogY + (i - begin) * kChatLineH);
+  const int total = static_cast<int>(chat_log_.size());
+  int begin = total - kChatMaxLines - chat_scroll_;
+  begin = std::max(0, begin);
+  const int end_idx = std::min(total, begin + kChatMaxLines);
+  for (int i = begin; i < end_idx; ++i) {
+    Freetype::DrawLine(chat_log_[i], std::floor(pos_.x + kChatTextX),
+                       std::floor(pos_.y + kChatLogY + (i - begin) * kChatLineH));
   }
+  RenderChatScroll();
   chat_input_.Render();
 }
 
@@ -340,33 +528,38 @@ UIComponents& MinigameCardUiSystem::GetComponent() {
   components_.clear();
   auto add_button = [](const char16_t* path, SDL_FRect rect, bool enable,
                        void (*callback)()) {
-    if (!enable) {
-      return;
-    }
+    // 禁用时也注册，Button::Render 会画 disabled/0（灰掉），并且不响应 hover/点击。
     Button button{.node = WzResource::ui_->find(path),
                   .rect = rect,
-                  .enable = true,
+                  .enable = enable,
                   .focused = CursorGameInstance::cursor_ui_ == Render};
-    button.rect.x += pos_.x;
-    button.rect.y += pos_.y;
+    // 按钮按整数像素渲染，避免半像素造成的模糊/偏移。
+    button.rect.x = std::floor(pos_.x + rect.x);
+    button.rect.y = std::floor(pos_.y + rect.y);
+    button.rect.w = std::floor(rect.w);
+    button.rect.h = std::floor(rect.h);
     button.callback = callback;
     components_.push_back(button);
   };
 
   if (phase_ == Phase::kPlaying) {
+    // 配对卡只需要“认输”和“退出”，没有悔棋/求和。
     add_button(u"Minigame.img/btForfeit", kForfeitRect, true,
                EventButtonForfeit);
-    add_button(u"Minigame.img/btDraw", kDrawRect, !draw_pending_,
-               EventButtonDraw);
-  } else if (has_peer_ && phase_ != Phase::kWaiting) {
+  } else {
+    // 双方都可以准备（准备过之后按钮变灰）。
+    // 准备按钮可反复切换：已准备时再点一次 = 取消准备（095 OnUserCancelReady）。
+    add_button(u"Minigame.img/btReady", kReadyBtnRect, true,
+               EventButtonReady);
     if (my_slot_ == 0) {
-      add_button(u"Minigame.img/btStart", kStartRect, peer_ready_,
-                 EventButtonStart);
-    } else if (!my_ready_) {
-      add_button(u"Minigame.img/btReady", kReadyCardRect, true,
-                 EventButtonReady);
+      // 房主：只有双方都准备后才能点开始。
+      add_button(u"Minigame.img/btStart", kStartBtnRect,
+                 my_ready_ && peer_ready_, EventButtonStart);
     }
   }
+  // 聊天输入框右边的 ENTER 按钮：点击发送。
+  add_button(u"Minigame.img/btEnter", kEnterRect, true,
+             EventButtonEnter);
   add_button(u"Minigame.img/btLeave", kLeaveRect, true, EventButtonLeave);
 
   return components_;
@@ -376,21 +569,133 @@ bool MinigameCardUiSystem::EventUI(SDL_Event* event) {
   return DispatchButtonClick(GetComponent(), true);
 }
 
+
+
+void MinigameCardUiSystem::RenderTurn() {
+  if (phase_ == Phase::kIdle) {
+    return;
+  }
+  // ---- 棋盘底栏（任何阶段都显示）：左侧回合、闹钟右侧的倒数时间 ----
+  // 闹钟图标实测 y569..582（中心 575.5）：行盒顶取 566，glyph 中心 ≈ 566 + 9.5。
+  const float text_y = std::floor(pos_.y + 392.0f);
+  Freetype::LoadSize(12);
+  Freetype::LoadAligned(true);
+  Freetype::LoadColor(235, 235, 235, 255);
+  const std::u16string turn_text =
+      phase_ == Phase::kPlaying
+          ? (my_turn_ ? u"Your turn." : u"Opponent's turn.")
+          : u"Ready.";
+  Freetype::DrawLine(turn_text, std::floor(pos_.x + 14.0f), text_y);
+
+  // 准备/等待阶段显示本回合的总时长（30s），对局中显示剩余秒数。
+  uint64_t left = 0;
+  if (phase_ == Phase::kPlaying) {
+    if (Window::dt_now_ < turn_deadline_) {
+      left = (turn_deadline_ - Window::dt_now_) / 1000;
+    }
+  } else {
+    left = kTurnTimeoutMs / 1000;
+  }
+  auto time_text = u"Time: " + U16FromNum(static_cast<uint32_t>(left)) + u"s";
+  Freetype::LoadColor(255, 220, 120, 255);
+  // 闹钟图标右侧 6px 起画。
+  Freetype::DrawLine(time_text, std::floor(pos_.x + 282.0f), text_y);
+  Freetype::LoadAligned(false);
+
+  if (phase_ != Phase::kPlaying) {
+    return;
+  }
+  static auto turn =
+      WzResource::LoadTexture(WzResource::ui_->find(u"Minigame.img/Common/turn"));
+  if (turn == nullptr) {
+    return;
+  }
+  // 当前行动方的高亮框，罩在头像槽位上（槽位 y 36..143，框 97x115 居中）。
+  const int actor = my_turn_ ? my_slot_ : (1 - my_slot_);
+  SDL_FRect r{std::floor(pos_.x + kSlotX[actor] - turn->w / 2.0f),
+              std::floor(pos_.y + 32.0f), static_cast<float>(turn->w),
+              static_cast<float>(turn->h)};
+  SDL_RenderTexture(Window::renderer_, turn, nullptr, &r);
+}
+
+void MinigameCardUiSystem::RenderResult() {
+  if (result_ < 0) {
+    return;
+  }
+  static auto win =
+      WzResource::LoadTexture(WzResource::ui_->find(u"Minigame.img/Common/win"));
+  static auto lose =
+      WzResource::LoadTexture(WzResource::ui_->find(u"Minigame.img/Common/lose"));
+  static auto draw =
+      WzResource::LoadTexture(WzResource::ui_->find(u"Minigame.img/Common/draw"));
+  static auto char_win = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/Common/charWin"));
+  static auto char_lose = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/Common/charLose"));
+  static auto char_draw = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Minigame.img/Common/charDraw"));
+
+  // 大盘面结算横幅（248x117）盖在牌区中央。
+  auto* big = result_ == 0 ? win : (result_ == 1 ? lose : draw);
+  if (big != nullptr) {
+    SDL_FRect r{std::floor(pos_.x + 63.0f), std::floor(pos_.y + 151.0f),
+                static_cast<float>(big->w), static_cast<float>(big->h)};
+    SDL_RenderTexture(Window::renderer_, big, nullptr, &r);
+  }
+
+  // 两侧头像上的小牌（79x36，095 画在头像下方 y≈113）。
+  auto* my_tag = result_ == 0   ? char_win
+                 : result_ == 1 ? char_lose
+                                : char_draw;
+  auto* peer_tag = result_ == 0   ? char_lose
+                   : result_ == 1 ? char_win
+                                  : char_draw;
+  if (my_tag != nullptr) {
+    SDL_FRect r{std::floor(pos_.x + kSlotX[my_slot_] - my_tag->w / 2.0f),
+                std::floor(pos_.y + 108.0f), static_cast<float>(my_tag->w),
+                static_cast<float>(my_tag->h)};
+    SDL_RenderTexture(Window::renderer_, my_tag, nullptr, &r);
+  }
+  if (peer_tag != nullptr && has_peer_) {
+    SDL_FRect r{std::floor(pos_.x + kSlotX[1 - my_slot_] - peer_tag->w / 2.0f),
+                std::floor(pos_.y + 108.0f), static_cast<float>(peer_tag->w),
+                static_cast<float>(peer_tag->h)};
+    SDL_RenderTexture(Window::renderer_, peer_tag, nullptr, &r);
+  }
+}
+
 bool MinigameCardUiSystem::Render() {
   // 配对失败延时翻回（095 m_bTurnBack）。
   if (flip_back_[0] >= 0 && Window::dt_now_ >= flip_back_at_) {
+    // 正面→背面也要有过渡：打上时间戳并把方向标成 1。
+    for (int k = 0; k < 2; ++k) {
+      const int idx = flip_back_[k];
+      if (idx >= 0 && idx < kCardCount) {
+        flip_at_[idx] = Window::dt_now_;
+        flip_to_[idx] = 1;
+      }
+    }
     face_[flip_back_[0]] = Face::kBack;
     face_[flip_back_[1]] = Face::kBack;
     flip_back_[0] = -1;
     flip_back_[1] = -1;
   }
 
+  // 房间气泡属于地图层：先画，房间窗口再盖在上面。
   RenderBackgrnd();
+  // 当前行动方的高亮框要画在头像下面（它是不透明的面板），和 095 的 turn 层一致。
+  RenderTurn();
   RenderPlayers();
-  RenderCards();
+  // 游戏开始前（等待/准备阶段）只显示房间背景 UI/Minigame.img/MatchCards/backgrnd，
+  // 牌阵要等开局后才画。
+  if (phase_ == Phase::kPlaying || phase_ == Phase::kResult) {
+    RenderCards();
+  }
   RenderScore();
   RenderChat();
   RenderUI();
+  // 结算特效（095 DrawGameResult）：大横幅 + 头像上的小牌。
+  RenderResult();
   return true;
 }
 
@@ -413,9 +718,10 @@ void MinigameCardUiSystem::EventButtonStart() {
 }
 
 void MinigameCardUiSystem::EventButtonReady() {
-  my_ready_ = true;
+  // 切换准备状态：已准备 → 取消准备（x=0），否则准备（x=1）。
+  my_ready_ = !my_ready_;
   AudioGameInstance::PlayNow(u"MiniGame.img/Ready");
-  SendStep(1);
+  SendStep(1, my_ready_ ? 1 : 0);
 }
 
 void MinigameCardUiSystem::EventButtonForfeit() {
@@ -432,6 +738,10 @@ void MinigameCardUiSystem::EventButtonDraw() {
 
 void MinigameCardUiSystem::EventButtonLeave() {
   SendStep(3);
+  // 退房时清掉本地准备状态（服务端 ready[] 也会清），避免下次进房一进去就是已准备。
+  my_ready_ = false;
+  peer_ready_ = false;
+  has_peer_ = false;
   phase_ = Phase::kIdle;
   Close();
 }
@@ -445,6 +755,63 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button == SDL_BUTTON_LEFT) {
+        // 滚动条：点滑块开始拖动，点轨道直接跳转。
+        if (event->button.button == SDL_BUTTON_LEFT) {
+          // 事件里的 button.x/y 才是窗口内坐标；
+          // Window::mouse_pos_ 在窗口失焦时会退化成屏幕坐标。
+          const float mx = event->button.x;
+          const float my = event->button.y;
+          const float track_x = std::floor(pos_.x + kScrollbarX);
+          const float track_y = std::floor(pos_.y + kScrollbarY);
+          const int total = static_cast<int>(chat_log_.size());
+          const int max_scroll = std::max(0, total - kChatMaxLines);
+          const float track_h = kScrollbarH;
+          const float thumb_h = std::clamp(
+              track_h * kChatMaxLines / static_cast<float>(std::max(1, total)),
+              12.0f, track_h);
+          float ratio = 0.0f;
+          if (max_scroll > 0) {
+            ratio = static_cast<float>(max_scroll - chat_scroll_) /
+                    static_cast<float>(max_scroll);
+          }
+          const float thumb_y = track_y + (track_h - thumb_h) * ratio;
+          if (mx >= track_x && mx <= track_x + kScrollbarW && my >= track_y &&
+              my <= track_y + track_h) {
+            constexpr float kArrowH = 13.0f;  // VScr4 上/下按钮高度
+            if (my >= track_y && my < track_y + kArrowH) {
+              // 上箭头：往前翻一行
+              chat_scroll_ = std::min(chat_scroll_ + 1, max_scroll);
+            } else if (my > track_y + track_h - kArrowH &&
+                       my <= track_y + track_h) {
+              // 下箭头：回到新一行
+              chat_scroll_ = std::max(chat_scroll_ - 1, 0);
+            } else if (max_scroll > 0) {
+              // 按住滑块或轨道任意位置都进入拖动状态：
+              // 按下时先按点击位置跳一下，之后跟着鼠标移动连续翻页。
+              chat_drag_ = true;
+              chat_drag_y_ = my;
+              chat_drag_scroll0_ = chat_scroll_;
+              if (track_h > thumb_h) {
+                const float t = (my - track_y - thumb_h * 0.5f) /
+                                (track_h - thumb_h);
+                chat_scroll_ = std::clamp(
+                    max_scroll -
+                        static_cast<int>(std::lround(t * max_scroll)),
+                    0, max_scroll);
+              }
+              chat_drag_scroll0_ = chat_scroll_;
+            } else if (false) {
+              const float t = (my - track_y - thumb_h * 0.5f) /
+                              (track_h - thumb_h);
+              chat_scroll_ = std::clamp(
+                  max_scroll - static_cast<int>(std::lround(t * max_scroll)),
+                  0, max_scroll);
+            }
+            r = false;
+            break;
+          }
+        }
+
         if (cr &&
             std::ranges::find(System::event_systems_,
                               &KeyboardInputSystem::Event) ==
@@ -458,6 +825,11 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      if (chat_drag_) {
+        chat_drag_ = false;
+        r = false;
+        break;
+      }
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
         if (!EventUI(event)) {
           // 点击翻卡（095 OnMouseButton：轮到自己时连点两张）。
@@ -469,6 +841,46 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
             }
           }
         }
+        r = false;
+      }
+      break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL: {
+      // 滚轮在聊天框内 = 翻看聊天记录
+      const SDL_FPoint mp{event->wheel.mouse_x, event->wheel.mouse_y};
+      // 聊天框内、或直接悬在滚动条上滚轮都算
+      const bool in_box =
+          mp.x >= pos_.x + kChatBoxX &&
+          mp.x <= pos_.x + kChatBoxX + kChatBoxW &&
+          mp.y >= pos_.y + kChatBoxY &&
+          mp.y <= pos_.y + kChatBoxY + kChatBoxH;
+      const bool in_bar =
+          mp.x >= pos_.x + kScrollbarX &&
+          mp.x <= pos_.x + kScrollbarX + kScrollbarW &&
+          mp.y >= pos_.y + kScrollbarY &&
+          mp.y <= pos_.y + kScrollbarY + kScrollbarH;
+      if (in_box || in_bar) {
+        const int max_scroll =
+            std::max(0, static_cast<int>(chat_log_.size()) - kChatMaxLines);
+        chat_scroll_ = std::clamp(
+            chat_scroll_ + (event->wheel.y > 0 ? 1 : -1), 0, max_scroll);
+        r = false;
+      }
+      break;
+    }
+    case SDL_EVENT_MOUSE_MOTION: {
+      if (chat_drag_) {
+        const int total = static_cast<int>(chat_log_.size());
+        const int max_scroll = std::max(0, total - kChatMaxLines);
+        Scroll scroll(static_cast<uint32_t>(max_scroll - chat_drag_scroll0_),
+                      static_cast<uint32_t>(std::max(total, kChatMaxLines)),
+                      static_cast<int32_t>(kScrollbarH),
+                      static_cast<uint32_t>(kChatMaxLines));
+        scroll.pos = {std::floor(pos_.x + kScrollbarX),
+                      std::floor(pos_.y + kScrollbarY)};
+        const auto v = static_cast<int>(scroll.Drag(SDL_FPoint{
+            event->motion.x, event->motion.y}));
+        chat_scroll_ = std::clamp(max_scroll - v, 0, max_scroll);
         r = false;
       }
       break;
@@ -497,15 +909,7 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
         r = false;
       } else if (scan_code == SDL_SCANCODE_RETURN) {
         if (chat_input_.active) {
-          if (!chat_input_.text.empty()) {
-            fbs::ClientCharacterMinigameT m;
-            m.step = 5;
-            m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
-            ClientRequest::SendToHost(m);
-            chat_input_.text.clear();
-            chat_input_.cur = 0;
-            chat_input_.composition.clear();
-          }
+          SendChat();
         } else {
           chat_input_.Active();
           std::erase(System::event_systems_, KeyboardInputSystem::Event);

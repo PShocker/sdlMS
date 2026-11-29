@@ -1,5 +1,7 @@
 #pragma once
 
+#include "src/common/flatbuffers/server.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -10,6 +12,13 @@ struct ServerParty {
   uint64_t id = 0;
   uint64_t captain = 0;
   std::vector<uint64_t> client_ids;  // 含队长，队长在首位
+
+  // 掉线的队员保留在队伍里（095 行为），所以要缓存他们的展示数据。
+  // 与 client_ids 同序：在线时刷新缓存，掉线后继续用最后一次的数据。
+  std::vector<fbs::PlayerT> players;
+  std::vector<uint32_t> hp;
+  std::vector<uint32_t> max_hp;
+  uint8_t online_mask = 0;  // 上次广播的在线位掩码（bit i = 第 i 位在线）
 
   // 095：解散时全员收到变动；本实现用 id 递增区分不同队伍。
   static constexpr size_t kMaxMembers = 6;

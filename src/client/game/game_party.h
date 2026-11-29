@@ -15,6 +15,8 @@ struct GamePartyMember {
   fbs::PlayerT player;
   uint32_t hp = 0;
   uint32_t max_hp = 0;
+  // 掉线队员保留在队伍里（095），这里标记在线状态用于灰显。
+  bool online = true;
 };
 
 struct GameParty {

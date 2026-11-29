@@ -390,6 +390,10 @@ int32_t EquipGameInstance::LoadRingStyle(const GameCharacter& g,
 EquipGameInstance::WeaponType EquipGameInstance::LoadWeaponType(
 
     const GameCharacter& g_character) {
+  // 调试覆盖：只影响技能前置判断，不影响绘制。
+  if (debug_weapon_type_.has_value()) {
+    return static_cast<WeaponType>(debug_weapon_type_.value());
+  }
   if (!g_character.weapon.has_value()) {
     return WeaponType::kNone;
   }
@@ -411,6 +415,10 @@ EquipGameInstance::WeaponType EquipGameInstance::LoadWeaponType(
 EquipGameInstance::WeaponEnum EquipGameInstance::LoadWeaponEnum(
 
     const std::u16string& id) {
+  // 调试覆盖（只影响技能前置判断）。
+  if (debug_weapon_enum_.has_value()) {
+    return static_cast<WeaponEnum>(debug_weapon_enum_.value());
+  }
   if (id.empty()) {
     return WeaponEnum::kNone;
   }

@@ -3,6 +3,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>

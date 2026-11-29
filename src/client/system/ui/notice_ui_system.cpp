@@ -84,6 +84,8 @@ void NoticeUiSystem::RenderBackgrnd() {
     case NoticeEnum::kShopRecharge:
     case NoticeEnum::kCraftState:
     case NoticeEnum::kMinigameRoomFull:
+    case NoticeEnum::kMinigameUndo:
+    case NoticeEnum::kMinigameNotice:
     case NoticeEnum::kShopNotice: {
       node = WzResource::ui_->find(u"PopupWindow.img/Notice1");
 
@@ -217,6 +219,8 @@ UIComponents& NoticeUiSystem::GetComponent() {
     case NoticeEnum::kShopRecharge:
     case NoticeEnum::kCraftState:
     case NoticeEnum::kMinigameRoomFull:
+    case NoticeEnum::kMinigameUndo:
+    case NoticeEnum::kMinigameNotice:
     case NoticeEnum::kShopPrice:
     case NoticeEnum::kShopNotice:
     case NoticeEnum::kStorageCount: {
@@ -339,6 +343,18 @@ UIComponents& NoticeUiSystem::GetComponent() {
     case NoticeEnum::kStorageCount: {
       // 数字输入：OK 走 on_confirm_（与充值确认同模式），Cancel 丢弃。
       std::get<Button>(components_[0]).callback = EventButtonShopRecharge;
+      std::get<Button>(components_[1]).callback = Close;
+      break;
+    }
+
+    case NoticeEnum::kMinigameUndo: {
+      std::get<Button>(components_[0]).callback = EventButtonMinigameUndoAccept;
+      std::get<Button>(components_[1]).callback = EventButtonMinigameUndoReject;
+      break;
+    }
+
+    case NoticeEnum::kMinigameNotice: {
+      std::get<Button>(components_[0]).callback = Close;
       std::get<Button>(components_[1]).callback = Close;
       break;
     }
@@ -544,6 +560,8 @@ void NoticeUiSystem::RenderText() {
       p = {20, 20};
       break;
     }
+    case NoticeEnum::kMinigameUndo:
+    case NoticeEnum::kMinigameNotice:
     case NoticeEnum::kShopNotice:
 
     case NoticeEnum::kStorageCount: {
@@ -960,6 +978,8 @@ SDL_FPoint NoticeUiSystem::LoadWh() {
     case NoticeEnum::kShopRecharge:
     case NoticeEnum::kCraftState:
     case NoticeEnum::kMinigameRoomFull:
+    case NoticeEnum::kMinigameUndo:
+    case NoticeEnum::kMinigameNotice:
     case NoticeEnum::kShopNotice: {
       return {266, 116};
     }
@@ -981,6 +1001,22 @@ SDL_FPoint NoticeUiSystem::LoadWh() {
   return {0, 0};
 }
 
+
+void NoticeUiSystem::EventButtonMinigameUndoAccept() {
+  fbs::ClientCharacterMinigameT m;
+  m.step = 7;  // 悔棋答复
+  m.x = 1;
+  ClientRequest::SendToHost(m);
+  Close();
+}
+
+void NoticeUiSystem::EventButtonMinigameUndoReject() {
+  fbs::ClientCharacterMinigameT m;
+  m.step = 7;  // 悔棋答复
+  m.x = 0;
+  ClientRequest::SendToHost(m);
+  Close();
+}
 
 void NoticeUiSystem::EventClose() {
   Close();

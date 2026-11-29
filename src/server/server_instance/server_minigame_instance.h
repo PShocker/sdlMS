@@ -19,6 +19,10 @@ class ServerMinigameInstance {
                            fbs::ServerCharacterMinigameT& r);
   // 主机帧循环：对局中 30 秒无落子判负（095 m_nTimeLeft）。
   static bool Run();
+  // Refresh the room member last_seen on any packet (heartbeat included).
+  static void TouchClient(uint64_t client_id);
+  // 某个客户端刚进入地图时，补发一次该地图的小游戏房间气泡列表（step 20）。
+  static void SendBalloonsToClient(uint64_t client_id, uint32_t map_id);
 };
 
 }  // namespace sdlms

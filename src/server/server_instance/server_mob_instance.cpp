@@ -33,6 +33,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <cmath>
 #include <memory>
@@ -1008,10 +1009,22 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
   g_mob.pos.y = state->y;
   g_mob.hp = m->mob_hp;
   auto info_node = MobGameInstance::LoadMobInfo(g_mob.id);
-  g_mob.max_hp =
-      static_cast<wz::Property<int>*>(info_node->get_child(u"maxHP"))->get();
-  g_mob.mp =
-      static_cast<wz::Property<int>*>(info_node->get_child(u"maxMP"))->get();
+  // 模板缺失（例如当前地图没有加载这种怪物）→ 直接跳过，避免空指针崩溃。
+  if (info_node == nullptr) {
+    return;
+  }
+  if (auto* n = info_node->get_child(u"maxHP");
+      n != nullptr && n->type == wz::Type::Int) {
+    g_mob.max_hp = static_cast<wz::Property<int>*>(n)->get();
+  } else {
+    g_mob.max_hp = std::max<int64_t>(1, g_mob.hp);
+  }
+  if (auto* n = info_node->get_child(u"maxMP");
+      n != nullptr && n->type == wz::Type::Int) {
+    g_mob.mp = static_cast<wz::Property<int>*>(n)->get();
+  } else {
+    g_mob.mp = 0;
+  }
   g_mob.ani_index = 0;
   g_mob.ani_time = 0;
   g_mob.ani_animate = true;

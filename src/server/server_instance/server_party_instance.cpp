@@ -6,6 +6,7 @@
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/system/ui/party_ui_system.h"
+#include "src/client/system/ui/maple_chat_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -54,17 +55,27 @@ uint32_t LoadStateVal(const fbs::PlayerT& p, fbs::StateEnum type) {
 }
 
 // 给队员列表包填 players + hp/max_hp（对齐 095 PARTYDATA 全量）。
-void FillMembers(fbs::ServerCharacterPartyT& m, const ServerParty& party) {
-  for (auto c_id : party.client_ids) {
-    if (!ClientAlive(c_id)) {
-      continue;
+void FillMembers(fbs::ServerCharacterPartyT& m, ServerParty& party) {
+  party.players.resize(party.client_ids.size());
+  party.hp.resize(party.client_ids.size(), 0);
+  party.max_hp.resize(party.client_ids.size(), 0);
+  uint8_t mask = 0;
+  for (size_t i = 0; i < party.client_ids.size(); ++i) {
+    const auto c_id = party.client_ids[i];
+    if (ClientAlive(c_id)) {
+      const auto& client = ServerClientInstance::clients_.at(c_id);
+      party.players[i] = client.player_t;
+      party.hp[i] = LoadStateVal(client.player_t, fbs::StateEnum_HP);
+      party.max_hp[i] =
+          LoadStateVal(client.player_t, fbs::StateEnum_MAX_HP);
+      mask |= static_cast<uint8_t>(1u << i);
     }
-    const auto& client = ServerClientInstance::clients_.at(c_id);
-    m.players.push_back(std::make_unique<fbs::PlayerT>(client.player_t));
-    m.hp.push_back(LoadStateVal(client.player_t, fbs::StateEnum_HP));
-    m.max_hp.push_back(
-        LoadStateVal(client.player_t, fbs::StateEnum_MAX_HP));
+    m.players.push_back(std::make_unique<fbs::PlayerT>(party.players[i]));
+    m.hp.push_back(party.hp[i]);
+    m.max_hp.push_back(party.max_hp[i]);
   }
+  m.x = mask;
+  party.online_mask = mask;
 }
 
 void SendToClient(uint64_t client_id, fbs::ServerCharacterPartyT& m) {
@@ -74,7 +85,7 @@ void SendToClient(uint64_t client_id, fbs::ServerCharacterPartyT& m) {
 }
 
 // 广播全量队伍（成员变动后所有人刷新，095 step 7）。
-void BroadcastParty(const ServerParty& party, uint8_t skip_step = 7) {
+void BroadcastParty(ServerParty& party, uint8_t skip_step = 7) {
   fbs::ServerCharacterPartyT m;
   m.step = skip_step;
   m.to_id = party.captain;
@@ -97,19 +108,25 @@ std::flat_map<uint64_t, ServerParty>::iterator FindClientParty(
 }
 
 // 队伍里是否所有成员除例外者都不在线 → 解散。
-void PruneParty(std::flat_map<uint64_t, ServerParty>::iterator it) {
+void SyncParty(std::flat_map<uint64_t, ServerParty>::iterator it) {
   auto& party = it->second;
-  // 掉线成员直接移除（095 成员下线即离队）。
-  std::erase_if(party.client_ids, [](uint64_t c_id) {
-    return !ClientAlive(c_id);
-  });
-  if (party.client_ids.empty()) {
+  uint8_t mask = 0;
+  for (size_t i = 0; i < party.client_ids.size(); ++i) {
+    if (ClientAlive(party.client_ids[i])) {
+      mask |= static_cast<uint8_t>(1u << i);
+    }
+  }
+  if (mask == 0) {
     ServerPartyInstance::data_.erase(it);
     return;
   }
-  // 队长掉线：转让给首位在线成员（095 step 31 换队长）。
-  if (!std::ranges::contains(party.client_ids, party.captain)) {
-    party.captain = party.client_ids.front();
+  if (!ClientAlive(party.captain)) {
+    for (size_t i = 0; i < party.client_ids.size(); ++i) {
+      if ((mask & (1u << i)) != 0) {
+        party.captain = party.client_ids[i];
+        break;
+      }
+    }
   }
   BroadcastParty(party);
 }
@@ -143,7 +160,20 @@ bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
     SendToClient(c_id, m);
   }
 
-  std::erase(party.client_ids, leave_client);
+  if (auto pos = std::ranges::find(party.client_ids, leave_client);
+      pos != party.client_ids.end()) {
+    const auto idx = static_cast<size_t>(pos - party.client_ids.begin());
+    party.client_ids.erase(pos);
+    if (idx < party.players.size()) {
+      party.players.erase(party.players.begin() + idx);
+    }
+    if (idx < party.hp.size()) {
+      party.hp.erase(party.hp.begin() + idx);
+    }
+    if (idx < party.max_hp.size()) {
+      party.max_hp.erase(party.max_hp.begin() + idx);
+    }
+  }
   if (party.client_ids.empty() || is_captain) {
     // 队长离开 / 全员走光：解散（095 step 12 flag=0 分支）。
     ServerPartyInstance::data_.erase(it);
@@ -181,9 +211,9 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       auto it = FindClientParty(client_id);
       if (it != data_.end()) {
         if (it->second.captain != client_id) {
-          // 17：不是队长。
+          // 21：只有队长才能邀请（17 表示“对方已在其他队伍”，别混用）。
           fbs::ServerCharacterPartyT m;
-          m.step = 17;
+          m.step = 21;
           SendToClient(client_id, m);
           return;
         }
@@ -272,7 +302,41 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
         SendToClient(inviter, m);
         return;
       }
-      inviter_party->second.client_ids.push_back(client_id);
+      {
+        // 同一角色掉线后重新入队：复用它的掉线槽位，避免队伍里出现同名两行。
+        auto& members = inviter_party->second;
+        std::u16string new_name;
+        if (clients.contains(client_id) &&
+            clients.at(client_id).player_t.character != nullptr) {
+          const auto& n = clients.at(client_id).player_t.character->name;
+          new_name.assign(n.begin(), n.end());
+        }
+        bool replaced = false;
+        for (size_t i = 0; i < members.client_ids.size() && !new_name.empty();
+             ++i) {
+          if (ClientAlive(members.client_ids[i])) {
+            continue;
+          }
+          if (i >= members.players.size() ||
+              members.players[i].character == nullptr) {
+            continue;
+          }
+          const auto& old_name = members.players[i].character->name;
+          if (std::u16string(old_name.begin(), old_name.end()) != new_name) {
+            continue;
+          }
+          const auto old_id = members.client_ids[i];
+          members.client_ids[i] = client_id;
+          if (members.captain == old_id) {
+            members.captain = client_id;
+          }
+          replaced = true;
+          break;
+        }
+        if (!replaced) {
+          members.client_ids.push_back(client_id);
+        }
+      }
       // 全员广播新成员（095 step 15）；收到方 UI 以 step7 全量刷新。
       {
         fbs::ServerCharacterPartyT m;
@@ -348,9 +412,6 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
         return;
       }
       it->second.captain = r.to_id;
-      // 队长移到首位（成员列表以队长开头）。
-      std::erase(it->second.client_ids, r.to_id);
-      it->second.client_ids.insert(it->second.client_ids.begin(), r.to_id);
       BroadcastParty(it->second);
       return;
     }
@@ -361,19 +422,19 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
 }
 
 bool ServerPartyInstance::Run() {
-  // 清理过期邀请。
   auto& invites = Invites();
   std::erase_if(invites, [](const ServerPartyInvite& inv) {
     return inv.expire <= Window::dt_now_;
   });
-  // 清理掉线成员。
   for (auto it = data_.begin(); it != data_.end();) {
-    bool any_offline = std::ranges::any_of(it->second.client_ids,
-                                           [](uint64_t c_id) {
-                                             return !ClientAlive(c_id);
-                                           });
-    if (any_offline) {
-      PruneParty(it);
+    uint8_t mask = 0;
+    for (size_t i = 0; i < it->second.client_ids.size(); ++i) {
+      if (ClientAlive(it->second.client_ids[i])) {
+        mask |= static_cast<uint8_t>(1u << i);
+      }
+    }
+    if (mask != it->second.online_mask) {
+      SyncParty(it);
       it = data_.begin();
       continue;
     }
@@ -399,6 +460,9 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
     if (chat->size() > 100) {
       chat->erase(chat->begin());
     }
+    // 095：组队系统消息进聊天框（原来只塞进没人渲染的 PartyUiSystem::chat_log_，
+    // 玩家看不到“已邀请/已在其他组/成员已满/被踢出”等提示）。
+    MapleChatUiSystem::AddChat(line);
   };
   auto name_of = [](const fbs::PlayerT* p) -> std::u16string {
     if (p != nullptr && p->character != nullptr) {
@@ -429,6 +493,10 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
         }
         if (i < r.max_hp.size()) {
           m.max_hp = r.max_hp[i];
+        }
+        // step 7 的 x 是在线位掩码（bit i = 第 i 名成员在线）。
+        if (i < 8) {
+          m.online = ((r.x >> i) & 1) != 0;
         }
         pt.members.push_back(std::move(m));
       }
@@ -489,6 +557,11 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
     // 18：组队成员已满。
     case 18: {
       add_chat(u"组成员已满。");  // 095 String[335]
+      return;
+    }
+    // 21：只有队长才能邀请。
+    case 21: {
+      add_chat(u"只有队长才能邀请。");  // 095 String[321]
       return;
     }
     // 19：对方拒绝了邀请。

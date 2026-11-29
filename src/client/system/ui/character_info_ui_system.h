@@ -22,6 +22,8 @@ class CharacterInfoUiSystem : public UiComponentHost<CharacterInfoUiSystem> {
   static void RenderText();
   static void RenderItems();
   static bool RenderItemsInfo();
+  // PetInfo 页（CharacterInfo.img/PetInfo）：贴在窗口内 (8,7) 的详情面板。
+  static void RenderPetInfo();
 
   static SDL_FPoint LoadWh();
   static void EventTop();
@@ -38,6 +40,7 @@ class CharacterInfoUiSystem : public UiComponentHost<CharacterInfoUiSystem> {
   static void EventButtonUpFame();
   static void EventButtonDowmFame();
   static void EventButtonShowPet();
+  static void EventButtonHidePet();
   static void EventClose();
 
   static void EventMotionBtAudio(SDL_Event* event);

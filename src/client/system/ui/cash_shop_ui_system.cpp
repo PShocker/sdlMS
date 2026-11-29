@@ -2361,6 +2361,38 @@ void HandleCashShopClick(float mx, float my) {
     auto gift = CheckoutButtonRect(u"gift");
     auto cancel = CheckoutButtonRect(u"cancel");
     const auto layout = LoadCheckoutLayout();
+
+    // 每行的数量 +/- 按钮（位置和 RenderCheckoutRow 一致）。
+    auto row_button_rect = [&](const char16_t* name, int row, float offset_x) {
+      auto* node = FindUi(std::u16string(u"checkOut/entity/") + name +
+                          u"/normal/0");
+      auto* tex = node == nullptr ? nullptr : WzResource::LoadTexture(node);
+      return SDL_FRect{layout.x + 2.0f + offset_x,
+                       std::floor(layout.row_y(row)) + 33.0f,
+                       tex == nullptr ? 16.0f : static_cast<float>(tex->w),
+                       tex == nullptr ? 16.0f : static_cast<float>(tex->h)};
+    };
+    for (int i = 0; i < static_cast<int>(g_checkout_entries.size()); ++i) {
+      auto minus = row_button_rect(u"btMinus", i, 79.0f);
+      auto plus = row_button_rect(u"btPlus", i, 131.0f);
+      if (minus.w > 0.0f && SDL_PointInRectFloat(&p, &minus)) {
+        if (g_checkout_entries[i].count > 1) {
+          --g_checkout_entries[i].count;
+        } else {
+          g_checkout_entries.erase(g_checkout_entries.begin() + i);
+          if (g_checkout_entries.empty()) {
+            g_checkout_open = false;
+          }
+        }
+        return;
+      }
+      if (plus.w > 0.0f && SDL_PointInRectFloat(&p, &plus)) {
+        g_checkout_entries[i].count =
+            std::min(g_checkout_entries[i].count + 1, 99);
+        return;
+      }
+    }
+
     if (SDL_PointInRectFloat(&p, &cancel)) {
       g_checkout_open = false;
       g_checkout_entries.clear();

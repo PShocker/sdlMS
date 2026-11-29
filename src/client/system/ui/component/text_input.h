@@ -26,8 +26,8 @@ struct TextInput {
   SDL_Color font_color;
   SDL_Color cur_color = {255, 255, 255, 255};
   int font_size;
-  int cur = 0;
-  std::optional<int> cur_next = std::nullopt;
+  mutable int cur = 0;
+  mutable std::optional<int> cur_next = std::nullopt;
 
   enum TextInputType : size_t {
     kDigit = 0,   // 第0位：允许数字

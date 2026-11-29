@@ -21,6 +21,11 @@
 #include "src/client/system/ui/skill_ui_system.h"
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
+#include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -36,6 +41,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -677,6 +683,21 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
     case SDL_EVENT_KEY_DOWN: {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
+        case SDL_SCANCODE_F9: {
+          // 开发用：依次释放各职业组队增益（验证 buff 同步）
+          DebugCastNextPartyBuff();
+          break;
+        }
+        case SDL_SCANCODE_F10: {
+          // 开发用：依次释放各职业主动技能（自动换武器）
+          DebugCastNextSkill();
+          break;
+        }
+        case SDL_SCANCODE_F11: {
+          // 开发用：身边生成一只蜗牛，用于测试攻击技能
+          DebugSpawnMob(100100);
+          break;
+        }
         case SDL_SCANCODE_RETURN: {
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
           ChatLogUiSystem::Toggle();
@@ -723,6 +744,169 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
   return r;
 }
 
+void StatusbarUiSystem::DebugCastNextPartyBuff() {
+  struct DebugBuff {
+    const char16_t* job;
+    const char16_t* skill;
+  };
+  static const DebugBuff kBuffs[] = {
+      {u"110", u"1101004"},  // 剑客 Rage
+      {u"230", u"2301003"},  // 牧师 Bless
+      {u"210", u"2101000"},  // 火毒 Meditation
+      {u"220", u"2201000"},  // 冰雷 Meditation
+      {u"410", u"4101001"},  // 刺客 Haste
+      {u"420", u"4201001"},  // 侠盗 Haste
+  };
+  static size_t index = 0;
+  const auto& b = kBuffs[index % std::size(kBuffs)];
+  ++index;
+
+  CharacterGameInstance::self_.job = b.job;
+  // 补 1 级技能，否则 LoadSkiLevel 为 0 → time 取不到 → buff 只有 1 秒
+  const uint32_t ski_id =
+      static_cast<uint32_t>(std::stoul(std::string(b.skill, b.skill + 7)));
+  JobSkillGameInstance::skill_point_[ski_id] = 1;
+  auto& skills = SkillGameInstance::Skis();
+  if (!skills.contains(b.skill) || !skills[b.skill].use) {
+    return;
+  }
+  auto& ski = skills[b.skill];
+  ski.use(0, 1);
+}
+
+void StatusbarUiSystem::DebugCastNextSkill() {
+  struct Step {
+    uint32_t weapon;  // 0 = 不改武器
+    uint32_t skill;
+  };
+  static const Step kSteps[] = {
+      {1302000, 1001000},  // 战士 Iron Body
+      {1302000, 1001001},  // 战士 Power Strike
+      {1302000, 1001002},  // 战士 Slash Blast
+      {1402000, 1101004},  // 剑客 Rage
+      {1402000, 1101005},  // 剑客 Rush
+      {1302000, 1201004},  // 页游
+      {1302000, 1201005},
+      {1432000, 1301004},  // 枪战 Iron Will
+      {1432000, 1301005},  // 枪战 Rush
+      {1402000, 1111000},  // 十字军 Combo
+      {1402000, 1111003},
+      {1372000, 2001002},  // 法师 Energy Bolt
+      {1372000, 2101000},  // 火毒 Meditation
+      {1372000, 2101002},  // 火毒 Slow
+      {1372000, 2101001},
+      {1372000, 2201000},  // 冰雷 Meditation
+      {1372000, 2201002},  // 冰雷 Slow
+      {1372000, 2301000},  // 牧师 Teleport
+      {1372000, 2301001},  // 牧师 Heal
+      {1372000, 2301003},  // 牧师 Bless
+      {1372000, 2301004},  // 牧师 Holy Arrow
+      {1452000, 3001000},  // 弓手 Focus
+      {1452000, 3001002},  // 弓手 Double Shot
+      {1452000, 3101001},  // 猎人
+      {1452000, 3101003},
+      {1462000, 3201001},  // 弩手
+      {1462000, 3201003},
+      {1332000, 4001001},  // 盗贼 Dark Sight
+      {1332000, 4001000},
+      {1472000, 4101000},  // 刺客
+      {1472000, 4101001},  // 刺客 Haste
+      {1472000, 4101002},  // 刺客 Drain
+      {1332000, 4201000},  // 侠盗
+      {1332000, 4201001},  // 侠盗 Haste
+      {1332000, 4201002},  // 侠盗 Steal
+      {1332000, 4201003},  // 侠盗 Savage Blow
+      {1332000, 4211001},
+      {1332000, 4211004},
+      {1472000, 4111004},  // 隐士
+      {1472000, 4111005},
+  };
+  static size_t index = 0;
+  const size_t step_no = index % std::size(kSteps);
+  const auto& step = kSteps[step_no];
+  ++index;
+  if (step.weapon != 0) {
+    DebugSetWeapon(step.weapon);
+  }
+  const size_t buffs_before = SkillGameInstance::ski_.size();
+  DebugCastSkill(step.skill);
+  const size_t buffs_after = SkillGameInstance::ski_.size();
+
+  // 记录结果：buff 技能看 buff 数变化，攻击技能看第一只怪的血量
+  std::string mob_info = "-";
+  if (!MobGameInstance::data_.empty()) {
+    const auto& mob = MobGameInstance::data_.begin()->second.mob;
+    mob_info = std::string(mob.id.begin(), mob.id.end()) +
+               "(hp " + std::to_string(mob.hp) + "/" +
+               std::to_string(mob.max_hp) + ")";
+  }
+  fprintf(stderr,
+          "[skill] step=%zu weapon=%u skill=%u buffs=%zu->%zu mob=%s\n",
+          step_no, step.weapon, step.skill, buffs_before, buffs_after,
+          mob_info.c_str());
+}
+
+void StatusbarUiSystem::DebugCastSkill(uint32_t id) {
+  auto tmp = std::format("{:07d}", id);
+  std::u16string ski_id{tmp.begin(), tmp.end()};
+  auto& skills = SkillGameInstance::Skis();
+  if (!skills.contains(ski_id) || !skills[ski_id].use) {
+    return;
+  }
+  skills[ski_id].use(0, 1);
+}
+
+void StatusbarUiSystem::DebugSetWeapon(uint32_t equip_id) {
+  // 只覆盖武器“类型”判定（技能前置用），不替换实际装备，
+  // 否则 avatar 数据里没有这把武器的贴图，绘制时会 flat_map::at 抛异常。
+  // 传 0~99 时直接当 WeaponType 用（不查装备数据，测试更稳）。
+  if (equip_id < 100) {
+    EquipGameInstance::debug_weapon_type_ = static_cast<int>(equip_id);
+    return;
+  }
+  auto tmp = std::format("{:08d}", equip_id);
+  std::u16string id{tmp.begin(), tmp.end()};
+  // 装备 id 前 5 位即武器大类（30 单手剑 / 33 短刀 / 37 短杖 / 38 长杖 /
+  // 40 双手剑 / 43 枪 / 45 弓 / 46 弩 / 47 拳套），据此同时覆盖 type 和 enum。
+  const int weapon_enum = static_cast<int>((equip_id / 10000) % 100);
+  EquipGameInstance::debug_weapon_enum_ = weapon_enum;
+
+  int weapon_type = 0;
+  if (weapon_enum >= 30 && weapon_enum <= 34) {
+    weapon_type = 1;  // 单手剑/斧/钝器/短刀
+  } else if (weapon_enum >= 40 && weapon_enum <= 42) {
+    weapon_type = 5;  // 双手剑/斧/钝器
+  } else if (weapon_enum == 43 || weapon_enum == 44) {
+    weapon_type = 2;  // 枪/矛
+  } else if (weapon_enum == 45) {
+    weapon_type = 3;  // 弓
+  } else if (weapon_enum == 46) {
+    weapon_type = 4;  // 弩
+  } else if (weapon_enum == 37 || weapon_enum == 38) {
+    weapon_type = 6;  // 短杖/长杖
+  } else if (weapon_enum == 47) {
+    weapon_type = 7;  // 拳套
+  }
+  EquipGameInstance::debug_weapon_type_ = weapon_type;
+}
+
+void StatusbarUiSystem::DebugSpawnMob(uint32_t mob_id) {
+  auto& g = CharacterGameInstance::self_;
+  fbs::ClientCreateMobT ccm;
+  ccm.map_id = SceneSystemInstance::map_id_;
+  ccm.mobs.emplace_back(std::make_unique<fbs::MobT>());
+  auto& mob = ccm.mobs.back();
+  mob->mob_id = static_cast<int32_t>(mob_id);
+  mob->state = std::make_unique<fbs::LifeStateT>(fbs::LifeStateT{
+      .x = g.pos.x + 60.0f,
+      .y = g.pos.y,
+      .action_animate = true,
+      .page = g.page,
+      .fh = static_cast<int16_t>(CharacterLogicSystem::self_fh_),
+  });
+  ClientRequest::SendToHost(ccm);
+}
+
 void StatusbarUiSystem::EventChatSend() {
   if (chat_.text == u"") {
     return;
@@ -740,6 +924,66 @@ void StatusbarUiSystem::EventChatSend() {
   };
 
   // 095 私聊：/w 名字 内容
+  // ===== 开发用指令（仅本地，不走网络）=====
+  //   /job 110            切换职业（如 100/110/230/410...）
+  //   /skill 1101004 20   学习/设置技能等级
+  //   /cast 1101004       直接释放技能（等价于点技能）
+  if (chat_.text.starts_with(u"/job ")) {
+    auto arg = chat_.text.substr(5);
+    if (arg.size() == 3 &&
+        std::all_of(arg.begin(), arg.end(),
+                    [](char16_t c) { return c >= u'0' && c <= u'9'; })) {
+      CharacterGameInstance::self_.job = arg;
+      JobSkillGameInstance::RecalculateRemainSp();
+    }
+    Reset();
+    return;
+  }
+  if (chat_.text.starts_with(u"/skill ")) {
+    auto rest = chat_.text.substr(7);
+    auto space = rest.find(u' ');
+    if (space != std::u16string::npos) {
+      auto id = rest.substr(0, space);
+      auto lv_text = rest.substr(space + 1);
+      if (id.size() == 7 &&
+          std::all_of(id.begin(), id.end(),
+                      [](char16_t c) { return c >= u'0' && c <= u'9'; }) &&
+          !lv_text.empty()) {
+        try {
+          const int lv = std::clamp(
+              std::stoi(std::string(lv_text.begin(), lv_text.end())), 0, 30);
+          const uint32_t ski = static_cast<uint32_t>(
+              std::stoi(std::string(id.begin(), id.end())));
+          JobSkillGameInstance::skill_point_[ski] = static_cast<uint8_t>(lv);
+          JobSkillGameInstance::RecalculateRemainSp();
+        } catch (...) {
+        }
+      }
+    }
+    Reset();
+    return;
+  }
+  // 开发用：/buffcast 依次释放 6 个职业的组队增益（自动切职业、跳过前置条件）
+  if (chat_.text.starts_with(u"/buffcast")) {
+    DebugCastNextPartyBuff();
+    Reset();
+    return;
+  }
+  if (chat_.text.starts_with(u"/cast ")) {
+    auto id = chat_.text.substr(6);
+    if (id.size() == 7) {
+      // 未学过的技能按 1 级处理，方便测试
+      const uint32_t ski = static_cast<uint32_t>(
+          std::stoul(std::string(id.begin() + 3, id.end())));
+      if (JobSkillGameInstance::LoadSkiLevel(id) == 0) {
+        JobSkillGameInstance::skill_point_[ski] = 1;
+      }
+      CharacterLogicSystem::RunSkill(CharacterGameInstance::self_, id);
+    }
+    Reset();
+    return;
+  }
+
   if (chat_.text.starts_with(u"/w ")) {
     auto rest = chat_.text.substr(3);
     auto space = rest.find(u' ');

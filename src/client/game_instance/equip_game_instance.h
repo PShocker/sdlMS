@@ -71,6 +71,9 @@ class EquipGameInstance {
   static std::polymorphic<GameItem> LoadItem(const std::u16string& id);
 
   static WeaponType LoadWeaponType(const GameCharacter& g_character);
+  // 调试用：只覆盖“武器类型判定”，不改实际装备（避免破坏渲染用的 avatar 数据）。
+  static inline std::optional<int> debug_weapon_type_;
+  static inline std::optional<int> debug_weapon_enum_;
   // 由武器道具 id（如 u"01300000"）解析武器大类：
   // 大类码 = id / 10000 后取低两位（130 → SWORD_1H），供伤害公式选倍率
   static WeaponEnum LoadWeaponEnum(const std::u16string& id);
