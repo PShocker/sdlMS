@@ -978,8 +978,13 @@ void NpcDlgUiSystem::Open() {
 
 void NpcDlgUiSystem::Close() {
   std::erase(System::render_systems_, Render);
-
   std::erase(System::event_systems_, Event);
+}
+
+int8_t NpcDlgUiSystem::LoadSelect() {
+  // 选项页当前选中项：优先鼠标悬停的选项（RenderText 时更新），
+  // 没有悬停（select_mouse_ 为 -1）时退回键盘选择的 select_。
+  return select_mouse_ != -1 ? select_mouse_ : select_;
 }
 
 

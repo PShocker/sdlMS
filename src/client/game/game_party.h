@@ -15,7 +15,8 @@ struct GamePartyMember {
   fbs::PlayerT player;
   uint32_t hp = 0;
   uint32_t max_hp = 0;
-  // 掉线队员保留在队伍里（095），这里标记在线状态用于灰显。
+  // 服务端成员掉线即判退队（偏离 095 掉线保留），正常收到的成员都在线；
+  // 保留 online 标记用于灰显兼容。
   bool online = true;
 };
 

@@ -124,7 +124,8 @@ void ApplySecondJob(const SecondJob& job) {
 
 void ConfirmSecondJob(const JobChain& chain) {
   const int count = static_cast<int>(chain.branch_count);
-  const int select = static_cast<int>(NpcDlgUiSystem::select_);
+  // 优先鼠标悬停、退回键盘选择（与出租车选项页一致）。
+  const int select = static_cast<int>(NpcDlgUiSystem::LoadSelect());
   const int index = std::clamp(select, 0, count - 1);
   const SecondJob job = chain.branches[index];
 

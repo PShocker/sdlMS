@@ -107,28 +107,79 @@ std::flat_map<uint64_t, ServerParty>::iterator FindClientParty(
   return ServerPartyInstance::data_.end();
 }
 
-// 队伍里是否所有成员除例外者都不在线 → 解散。
-void SyncParty(std::flat_map<uint64_t, ServerParty>::iterator it) {
+// 删除第 idx 个成员的全部并行数据（client_ids/players/hp/max_hp 同步收缩）。
+void EraseMember(ServerParty& party, size_t idx) {
+  party.client_ids.erase(party.client_ids.begin() + idx);
+  if (idx < party.players.size()) {
+    party.players.erase(party.players.begin() + idx);
+  }
+  if (idx < party.hp.size()) {
+    party.hp.erase(party.hp.begin() + idx);
+  }
+  if (idx < party.max_hp.size()) {
+    party.max_hp.erase(party.max_hp.begin() + idx);
+  }
+}
+
+// 掉线清退（偏离 095 掉线保留）：离线成员由服务端判定退队并广播 step 12
+// （"%s玩家离开组队。"）；队长离线则把队长转让给队伍中的下一个人
+// （队长身后第一个在线成员，找不到再从头数），不解散队伍。
+// 全员离线时解散。返回 true 表示队伍已删除（调用方迭代器失效）。
+bool SyncParty(std::flat_map<uint64_t, ServerParty>::iterator it) {
   auto& party = it->second;
-  uint8_t mask = 0;
-  for (size_t i = 0; i < party.client_ids.size(); ++i) {
-    if (ClientAlive(party.client_ids[i])) {
-      mask |= static_cast<uint8_t>(1u << i);
-    }
-  }
-  if (mask == 0) {
-    ServerPartyInstance::data_.erase(it);
-    return;
-  }
-  if (!ClientAlive(party.captain)) {
-    for (size_t i = 0; i < party.client_ids.size(); ++i) {
-      if ((mask & (1u << i)) != 0) {
-        party.captain = party.client_ids[i];
+  const bool captain_offline = !ClientAlive(party.captain);
+
+  // 先定队长的下一个人：从队长位置往后找第一个在线成员（环绕），趁数据还在时选好。
+  uint64_t next_captain = 0;
+  if (captain_offline && !party.client_ids.empty()) {
+    const auto cap_pos = std::ranges::find(party.client_ids, party.captain);
+    const size_t start = cap_pos != party.client_ids.end()
+                             ? static_cast<size_t>(cap_pos -
+                                                   party.client_ids.begin())
+                             : 0;
+    for (size_t k = 1; k <= party.client_ids.size(); ++k) {
+      const size_t i = (start + k) % party.client_ids.size();
+      if (ClientAlive(party.client_ids[i])) {
+        next_captain = party.client_ids[i];
         break;
       }
     }
   }
+
+  // 广播每个离线者的退队提示（095 step 12 x=0）；掉线者不在 clients_ 里，
+  // 用缓存的展示数据补 player 名字。
+  for (size_t i = 0; i < party.client_ids.size(); ++i) {
+    if (ClientAlive(party.client_ids[i])) {
+      continue;
+    }
+    fbs::ServerCharacterPartyT m;
+    m.step = 12;
+    m.x = 0;
+    m.to_id = party.client_ids[i];
+    if (i < party.players.size() && party.players[i].character != nullptr) {
+      m.player = std::make_unique<fbs::PlayerT>(party.players[i]);
+    }
+    for (auto c_id : party.client_ids) {
+      SendToClient(c_id, m);
+    }
+  }
+
+  // 移除全部离线成员（倒序删避免下标位移）。
+  for (size_t i = party.client_ids.size(); i-- > 0;) {
+    if (!ClientAlive(party.client_ids[i])) {
+      EraseMember(party, i);
+    }
+  }
+  if (party.client_ids.empty()) {
+    ServerPartyInstance::data_.erase(it);
+    return true;
+  }
+  if (captain_offline ||
+      !std::ranges::contains(party.client_ids, party.captain)) {
+    party.captain = next_captain != 0 ? next_captain : party.client_ids.front();
+  }
   BroadcastParty(party);
+  return false;
 }
 
 // 成员离队通用：leave_client 离队并广播 12（x: 0=主动离队 1=被踢）。
@@ -162,17 +213,7 @@ bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
 
   if (auto pos = std::ranges::find(party.client_ids, leave_client);
       pos != party.client_ids.end()) {
-    const auto idx = static_cast<size_t>(pos - party.client_ids.begin());
-    party.client_ids.erase(pos);
-    if (idx < party.players.size()) {
-      party.players.erase(party.players.begin() + idx);
-    }
-    if (idx < party.hp.size()) {
-      party.hp.erase(party.hp.begin() + idx);
-    }
-    if (idx < party.max_hp.size()) {
-      party.max_hp.erase(party.max_hp.begin() + idx);
-    }
+    EraseMember(party, static_cast<size_t>(pos - party.client_ids.begin()));
   }
   if (party.client_ids.empty() || is_captain) {
     // 队长离开 / 全员走光：解散（095 step 12 flag=0 分支）。
@@ -304,6 +345,7 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       }
       {
         // 同一角色掉线后重新入队：复用它的掉线槽位，避免队伍里出现同名两行。
+        // （掉线成员由 Run() 判定退队，正常不会再有掉线槽位，这里是同帧兜底。）
         auto& members = inviter_party->second;
         std::u16string new_name;
         if (clients.contains(client_id) &&

@@ -13,8 +13,9 @@ struct ServerParty {
   uint64_t captain = 0;
   std::vector<uint64_t> client_ids;  // 含队长，队长在首位
 
-  // 掉线的队员保留在队伍里（095 行为），所以要缓存他们的展示数据。
-  // 与 client_ids 同序：在线时刷新缓存，掉线后继续用最后一次的数据。
+  // 成员掉线即由服务端判定退队（偏离 095 掉线保留）：退队广播（step 12）时
+  // 掉线者已不在 clients_ 里，所以要缓存他们的展示数据来补名字。
+  // 与 client_ids 同序：在线时刷新缓存，掉线后用最后一次的数据。
   std::vector<fbs::PlayerT> players;
   std::vector<uint32_t> hp;
   std::vector<uint32_t> max_hp;

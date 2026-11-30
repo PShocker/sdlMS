@@ -61,6 +61,10 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   static void Open();
   static void Close();
 
+  // 选项页（kSelect）当前选中项：优先鼠标悬停（渲染选项列表时更新），
+  // 没有悬停时退回键盘选择的 select_。脚本回调用它取玩家选的选项。
+  static int8_t LoadSelect();
+
   // 脚本（startscript / endscript）接管交任务流程时调用：结算当前任务
   // （quest_id_）的 Act 奖励并标记完成。成功返回 true。
   static bool FinishQuest();
