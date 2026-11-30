@@ -340,6 +340,8 @@ UIComponents& NoticeUiSystem::GetComponent() {
 
     case NoticeEnum::kShopPrice:
 
+    case NoticeEnum::kShopNotice:
+
     case NoticeEnum::kStorageCount: {
       // 数字输入：OK 走 on_confirm_（与充值确认同模式），Cancel 丢弃。
       std::get<Button>(components_[0]).callback = EventButtonShopRecharge;
@@ -781,7 +783,7 @@ void NoticeUiSystem::Open() {
 
                     230,
 
-                    30,
+                    20,  // 和 Notice2 白色输入框高度一致，文字才能真正垂直居中
 
                 },
 

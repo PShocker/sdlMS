@@ -86,6 +86,7 @@ SDL_FRect FadeYesCancelRect(SDL_FPoint p) {
 
 
 void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
+
   SDL_Texture* te = nullptr;
 
   SDL_Texture* i = nullptr;
@@ -118,7 +119,30 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
       return;
     }
 
-    case PopupTipEnums::kTrade:
+    // 交易邀请：和组队邀请同一套蓝色气泡（backgrnd0 + icon2 红色指针图标）
+    case PopupTipEnums::kTrade: {
+      auto p = PartyPopPos();
+      static auto trade_bg = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/backgrnd0"));
+      static auto trade_icon = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/icon2"));
+      if (trade_bg != nullptr) {
+        SDL_SetTextureAlphaMod(trade_bg, static_cast<uint8_t>(t.alpha));
+        SDL_FRect r{p.x, p.y, static_cast<float>(trade_bg->w),
+                    static_cast<float>(trade_bg->h)};
+        SDL_RenderTexture(Window::renderer_, trade_bg, nullptr, &r);
+      }
+      if (trade_icon != nullptr) {
+        const float icon_y =
+            p.y + (kPartyPopH - static_cast<float>(trade_icon->h)) / 2.0f;
+        SDL_SetTextureAlphaMod(trade_icon, static_cast<uint8_t>(t.alpha));
+        SDL_FRect r{p.x + 8.0f, icon_y, static_cast<float>(trade_icon->w),
+                    static_cast<float>(trade_icon->h)};
+        SDL_RenderTexture(Window::renderer_, trade_icon, nullptr, &r);
+      }
+      return;
+    }
+
     case PopupTipEnums::kMinigame:
     case PopupTipEnums::kMapleChat: {
       auto p = FadeYesBoxPos();
@@ -250,17 +274,16 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
     }
 
     case PopupTipEnums::kTrade: {
-      auto p = FadeYesBoxPos();
+      auto p = PartyPopPos();
       auto* player = std::any_cast<fbs::PlayerT>(&t.data);
       if (player != nullptr && player->character != nullptr) {
         std::u16string name{player->character->name.begin(),
                             player->character->name.end()};
-        // 单行会压到右边的 O/X 按钮，改成两行（和组队邀请一致）。
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(name, p.x + 14, p.y + 2);
-        Freetype::DrawLine(u"wants to trade?", p.x + 14, p.y + 16);
+        Freetype::DrawLine(u"Trade request from", p.x + 28.0f, p.y + 1.0f);
+        Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
       }
       break;
     }
@@ -362,7 +385,27 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
       return;
     }
 
-    case PopupTipEnums::kTrade:
+    // 交易邀请按钮：和组队邀请一样的位置（PartyOkRect / PartyCancelRect）
+    case PopupTipEnums::kTrade: {
+      auto draw_btn = [&](const char16_t* base, SDL_FRect r) {
+        bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &r);
+        std::u16string path =
+            std::u16string(base) + (hover ? u"/mouseOver/0" : u"/normal/0");
+        auto* node = WzResource::ui_->find(path);
+        if (node == nullptr) {
+          return;
+        }
+        auto* tex = WzResource::LoadTexture(node);
+        SDL_SetTextureAlphaMod(tex, static_cast<uint8_t>(t.alpha));
+        SDL_FRect rr{r.x, r.y, static_cast<float>(tex->w),
+                     static_cast<float>(tex->h)};
+        SDL_RenderTexture(Window::renderer_, tex, nullptr, &rr);
+      };
+      draw_btn(u"FadeYesNo.img/FadeYesNo/BtOK", PartyOkRect());
+      draw_btn(u"FadeYesNo.img/FadeYesNo/BtCancel", PartyCancelRect());
+      return;
+    }
+
     case PopupTipEnums::kMinigame:
     case PopupTipEnums::kMapleChat: {
       auto p = FadeYesBoxPos();
@@ -565,9 +608,21 @@ void PopupTipUiSystem::EventButtonOk(GamePopupTip& t) {
 
 
 void PopupTipUiSystem::EventButtonCancel(GamePopupTip& t) {
+  // 交易邀请被拒绝：告诉发起方关窗
+  if (t.type == PopupTipEnums::kTrade) {
+    auto* player = std::any_cast<fbs::PlayerT>(&t.data);
+    if (player != nullptr && player->client_id != 0) {
+      fbs::ClientCharacterTradeT ct;
+      ct.to_id = player->client_id;
+      ct.step = 9;
+      ClientRequest::SendToHost(ct);
+    }
+  }
   auto& data = PopupTipGameInstance::data_;
 
-  std::erase_if(data, [t](const auto& tip) { return &t == &tip; });
+  // 注意要按引用捕获：按值捕获会拿到副本，地址永远不等于容器里的元素，
+  // 结果就是点了 X 也删不掉提示（交易邀请拒绝无效就是这个原因）。
+  std::erase_if(data, [&t](const auto& tip) { return &t == &tip; });
 }
 
 
@@ -597,9 +652,8 @@ bool PopupTipUiSystem::EventUI(SDL_Event* event) {
 
     switch (t.type) {
       case PopupTipEnums::kTrade: {
-        auto p = FadeYesBoxPos();
-        SDL_FRect ok = FadeYesOkRect(p);
-        SDL_FRect cancel = FadeYesCancelRect(p);
+        SDL_FRect ok = PartyOkRect();
+        SDL_FRect cancel = PartyCancelRect();
         if (SDL_PointInRectFloat(&Window::mouse_pos_, &ok)) {
           EventButtonTrade(t);  // 接受
           return true;

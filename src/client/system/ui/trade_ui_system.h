@@ -22,6 +22,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static void RenderNames();
   static void RenderMeso();
   static void RenderWarning();
+  static void RenderChatScroll();
+  static void EventMesoInput();
 
   static void EventButtonClose();
   static void EventButtonTrade();
@@ -35,6 +37,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   struct TradeOffer {
     uint8_t tab = 0;
     uint32_t index = 0;
+    // 交易数量（可堆叠物品用，装备恒为 1）
+    uint32_t count = 1;
   };
 
   static UIComponents& GetComponent();
@@ -43,6 +47,14 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   // 交易窗口里展示的自己（拷贝一份，避免改到真实角色坐标）
   static inline GameCharacter self_preview_;
   static inline uint64_t other_id_ = 0;
+  // 自己是否已点 TRADE 确认（确认后不能再改报价）
+  // 发起方已开窗、等待对方接受
+  static inline bool waiting_ = false;
+  // 对方已取消/离开：不再渲染对方角色（窗口可能还开着等玩家点提示）
+  static inline bool partner_left_ = false;
+  static inline bool my_locked_ = false;
+  // 对方已确认（显示白色遮罩）
+  static inline bool other_locked_ = false;
   static inline uint64_t my_meso_ = 0;
   static inline uint64_t other_meso_ = 0;
   // 自己放入交易的物品（包裹 tab + 槽位）
@@ -53,11 +65,18 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   // 放入/取出一件自己的物品到交易（由底部背包条点击调用）。
   // 交易留言（右半面板）：对方发来的消息 + 本机发出去的消息。
   static inline std::vector<std::u16string> messages_;
+  // 留言列表滚动位置（顶部行号）与拖动状态
+  static inline int chat_scroll_ = 0;
+  static inline bool chat_drag_ = false;
+  static inline int chat_drag_scroll0_ = 0;
+  static inline float chat_drag_y0_ = 0.0f;
   // 交易留言输入框。
   static inline TextInput chat_input_;
   static void SendSay();
 
   static void OfferItem(uint8_t tab, uint32_t index);
+  // 可堆叠物品：先弹输入框确认交易数量
+  static void OpenTradeCount(uint8_t tab, uint32_t index, int max_num);
   // 成交结算：移除自己放出的物品，加入对方给出的物品。
   static void ApplyTrade();
 
@@ -68,6 +87,10 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
 
   static void Open();
   static void Close();
+  // 交易窗口是否打开（打开时角色不接受键盘操作）
+  static bool IsOpen();
+  // 留言输入框是否处于聚焦状态（聚焦时屏蔽其它 UI 热键）
+  static bool ChatFocused();
   static bool Render();
   static bool Event(SDL_Event* event);
 };

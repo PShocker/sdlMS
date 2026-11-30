@@ -1,4 +1,5 @@
 #include "src/client/system/ui/context_menu_ui_system.h"
+#include "src/client/system/ui/trade_ui_system.h"
 
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
@@ -185,6 +186,17 @@ void ContextMenuUiSystem::EventButtonTrade() {
   fbs::ClientCharacterTradeT ct;
   ct.to_id = client_id_;
   ClientRequest::SendToHost(ct);
+  // 095：发起方立刻弹出交易栏，等待对方接受
+  auto it = CharacterGameInstance::others_.find(client_id_);
+  if (it == CharacterGameInstance::others_.end()) {
+    return;
+  }
+  TradeUiSystem::other_ = it->second.g_character;
+  TradeUiSystem::other_id_ = client_id_;
+  TradeUiSystem::Open();
+  // Open() 会复位状态，所以等待标记必须在 Open() 之后再设。
+  // 发起方无限等待：只有自己关掉交易栏或对方接受才结束。
+  TradeUiSystem::waiting_ = true;
 }
 
 void ContextMenuUiSystem::EventButtonFriend() {

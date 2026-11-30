@@ -519,19 +519,26 @@ bool CursorLogicSystem::EventCharacter(SDL_Event* event) {
         if (CursorGameInstance::cursor_ui_ != nullptr) {
           break;
         }
-        auto others = CharacterGameInstance::others_.values();
-        CharacterOtherData s{.g_character = CharacterGameInstance::self_};
-        others.push_back(s);
         auto& camera = CameraGameInstance::camera_;
-        for (auto character : others) {
-          auto rect = CharacterLogicSystem::LoadRect(character.g_character);
+        // 先看自己，再看同图的其他玩家（要带上 client_id 供 TRADE 按钮用）
+        auto try_open = [&](GameCharacter& g, uint64_t cid) {
+          auto rect = CharacterLogicSystem::LoadRect(g);
           rect.x -= camera.x;
           rect.y -= camera.y;
-          bool ins = SDL_PointInRectFloat(&Window::mouse_pos_, &rect);
-          if (ins) {
-            CharacterInfoUiSystem::character_ = character.g_character;
-            CharacterInfoUiSystem::Close();
-            CharacterInfoUiSystem::Open();
+          if (!SDL_PointInRectFloat(&Window::mouse_pos_, &rect)) {
+            return false;
+          }
+          CharacterInfoUiSystem::character_ = g;
+          CharacterInfoUiSystem::client_id_ = cid;
+          CharacterInfoUiSystem::Close();
+          CharacterInfoUiSystem::Open();
+          return true;
+        };
+        if (try_open(CharacterGameInstance::self_, 0)) {
+          return true;
+        }
+        for (auto&& entry : CharacterGameInstance::others_) {
+          if (try_open(entry.second.g_character, entry.first)) {
             return true;
           }
         }

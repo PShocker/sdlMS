@@ -51,18 +51,18 @@ void TextInput::Render() const {
   const float rect_x = static_cast<float>(r.x + static_cast<int>(pos.x));
   const float rect_y = static_cast<float>(r.y + static_cast<int>(pos.y));
   const float max_width = static_cast<float>(r.w);
-  // 文本与光标在输入框内垂直居中（原来固定 +2 会顶到框底）。
-  // DrawLine 的 y 是行盒顶部，字形落在 [y+lh-bearing, y+lh]，
-  // 只按行盒居中文字会偏低，这里对文字做一次光学补偿；
-  // 光标则按“字形高度”在框内居中（不跟着文字一起上移）。
-  // 文字按底部对齐：字形底边贴住输入框下边（only 1px 内边距）。
-  const float optical = std::floor(line_height * 0.13f + 0.5f);
-  const float draw_y = rect_y +
-                       (static_cast<float>(r.h) - line_height) * 0.5f -
-                       optical;
-  const float caret_h = std::max(4.0f, std::min(line_height - 4.0f,
-                                                static_cast<float>(r.h)));
-  const float caret_y = rect_y + (static_cast<float>(r.h) - caret_h) * 0.5f;
+  // 文字垂直居中：DrawLine 的 y 是行盒顶部，12px 字形顶部约在 y+4，
+  // 所以按“字形高度 = font_size”来居中（整数字形坐标，避免半像素发虚）。
+  const float draw_y =
+      std::round(rect_y +
+                 (static_cast<float>(r.h) - static_cast<float>(font_size)) *
+                     0.5f -
+                 4.0f) +
+      static_cast<float>(y_offset);
+  // 光标和文字对齐：字形顶部约在 draw_y+4，光标高度取字号，
+  // 这样无论输入框怎么偏移，光标始终贴着文字、不会顶出框外。
+  const float caret_h = static_cast<float>(font_size);
+  const float caret_y = draw_y + 4.0f;
 
   // ============================================================
   // 2. 构建完整文本（当前文本 + 输入法组合文本）

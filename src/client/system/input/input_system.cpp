@@ -3,6 +3,7 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/ui/character_info_ui_system.h"
+#include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/system/ui/character_stat_ui_system.h"
 #include "src/client/system/ui/craft_ui_system.h"
 #include "src/client/system/ui/equip_ui_system.h"
@@ -24,6 +25,10 @@
 namespace sdlms {
 
 void InputSystem::HandleUiInput(GameInput& g_input) {
+  // 交易留言框聚焦时，不允许用热键打开其它 UI 窗口
+  if (TradeUiSystem::ChatFocused()) {
+    return;
+  }
   static const std::flat_map<std::string, void (*)()> fns = {
       {"worldMap", WorldmapUiSystem::Toggle},
       {"package", PackageUiSystem::Toggle},
@@ -51,6 +56,10 @@ void InputSystem::HandleUiInput(GameInput& g_input) {
 }
 
 void InputSystem::HandleItemInput(GameInput& g_input, bool press) {
+  // 交易窗口打开时，角色不接受键盘输入（移动/攻击/技能都屏蔽）
+  if (TradeUiSystem::IsOpen()) {
+    return;
+  }
   if (press) {
     CharacterLogicSystem::character_item_input_.insert(g_input);
   } else {
@@ -59,6 +68,9 @@ void InputSystem::HandleItemInput(GameInput& g_input, bool press) {
 }
 
 void InputSystem::HandleActionInput(GameInput& g_input, bool press) {
+  if (TradeUiSystem::IsOpen()) {
+    return;
+  }
   if (press) {
     CharacterLogicSystem::character_action_input_.insert(g_input.val);
   } else {
@@ -67,6 +79,9 @@ void InputSystem::HandleActionInput(GameInput& g_input, bool press) {
 }
 
 void InputSystem::HandleSkillInput(GameInput& g_input, bool press) {
+  if (TradeUiSystem::IsOpen()) {
+    return;
+  }
   if (press) {
     CharacterLogicSystem::character_skill_input_.insert(g_input.val);
   } else {

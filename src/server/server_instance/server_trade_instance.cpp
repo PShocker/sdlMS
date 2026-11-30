@@ -2,6 +2,7 @@
 
 #include "src/client/game/game_popup_tip.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/flatbuffers/server.h"
@@ -21,6 +22,8 @@ namespace {
 
 // 交易配对：client_id -> 对方 client_id
 std::flat_map<uint64_t, uint64_t> g_trade_pair;
+// 已经撤回邀请的发起方（对方点接受时才告诉他“交易已取消”）
+std::flat_set<uint64_t> g_trade_withdrawn;
 // 已确认（锁定）的 client_id
 std::flat_set<uint64_t> g_trade_locked;
 // 双方各自放入交易的物品
@@ -45,6 +48,7 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
                                        fbs::ClientCharacterTradeT& r) {
   switch (r.step) {
     case 0: {
+      g_trade_withdrawn.erase(client_id);
       // 邀请：把发起者信息转发给对方。
       if (!ServerClientInstance::clients_.contains(r.to_id)) {
         return;
@@ -58,7 +62,13 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
     }
     case 1: {
       // 接受：建立交易，双方各自收到对方玩家信息并开窗。
-      if (!ServerClientInstance::clients_.contains(r.to_id)) {
+      if (!ServerClientInstance::clients_.contains(r.to_id) ||
+          g_trade_withdrawn.contains(r.to_id)) {
+        // 发起方已经关掉窗口/下线：告诉接受方交易已取消
+        g_trade_withdrawn.erase(r.to_id);
+        fbs::ServerCharacterTradeT sct;
+        sct.step = 5;
+        ServerResponse::SendToClient(client_id, sct);
         return;
       }
       g_trade_pair[client_id] = r.to_id;
@@ -82,6 +92,12 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
         return;
       }
       const uint64_t other = it->second;
+      // 通知对方“我已确认”，让对方看到白色遮罩
+      {
+        fbs::ServerCharacterTradeT lock_ct;
+        lock_ct.step = 12;
+        ServerResponse::SendToClient(other, lock_ct);
+      }
       if (!g_trade_locked.contains(other)) {
         return;
       }
@@ -102,6 +118,9 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
       // 取消：通知对方关闭。
       auto it = g_trade_pair.find(client_id);
       if (it == g_trade_pair.end()) {
+        // 还没建立交易（对方还在邀请气泡里）：先记下撤回，等对方点“接受”
+        // 时再告诉他交易已取消（气泡先留着）。
+        g_trade_withdrawn.insert(client_id);
         return;
       }
       const uint64_t other = it->second;
@@ -121,6 +140,15 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
       sct.step = 7;
       sct.msg = std::move(r.msg);
       ServerResponse::SendToClient(it->second, sct);
+      return;
+    }
+    case 9: {
+      // 对方拒绝交易：通知发起方关窗
+      fbs::ServerCharacterTradeT sct;
+      sct.step = 9;
+      ServerResponse::SendToClient(r.to_id, sct);
+      g_trade_pair.erase(client_id);
+      g_trade_pair.erase(r.to_id);
       return;
     }
     case 10: {
@@ -165,6 +193,7 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       TradeUiSystem::other_ =
           ServerCharacterInstance::LoadGCharacter(r.player->character);
       TradeUiSystem::other_id_ = r.player->client_id;
+      TradeUiSystem::waiting_ = false;
       TradeUiSystem::Open();
       break;
     }
@@ -191,8 +220,41 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       TradeUiSystem::Close();
       break;
     }
+    case 9: {
+      // 对方拒绝交易：弹提示，点确定后关交易栏
+      TradeUiSystem::waiting_ = false;
+      NoticeUiSystem::Close();  // 先关掉可能还挂着的提示，保证这次能弹出来
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"\u5bf9\u65b9\u62d2\u7edd\u4e86\u4ea4\u6613\u3002";
+      NoticeUiSystem::on_confirm_ = [] { TradeUiSystem::Close(); };
+      NoticeUiSystem::Open();
+      break;
+    }
+    case 12: {
+      // 对方已确认：显示白色遮罩
+      TradeUiSystem::other_locked_ = true;
+      break;
+    }
     case 5: {
-      TradeUiSystem::Close();
+      // 对方取消了交易：弹提示，点确定后关窗
+      TradeUiSystem::waiting_ = false;
+      TradeUiSystem::partner_left_ = true;  // 对方已离开，界面里不再显示对方角色
+      // 撤掉还挂着的交易邀请气泡
+      std::erase_if(PopupTipGameInstance::data_, [](const GamePopupTip& tip) {
+        return tip.type == PopupTipEnums::kTrade;
+      });
+      NoticeUiSystem::Close();
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      if (TradeUiSystem::other_id_ == 0) {
+        // 交易栏还没开（邀请阶段被撤回）：只提示，没有窗口可关
+        NoticeUiSystem::notice_text_ =
+            u"对方已取消交易，无法进入交易。";
+        NoticeUiSystem::on_confirm_ = nullptr;
+      } else {
+        NoticeUiSystem::notice_text_ = u"对方取消了交易。";
+        NoticeUiSystem::on_confirm_ = [] { TradeUiSystem::Close(); };
+      }
+      NoticeUiSystem::Open();
       break;
     }
     default: {

@@ -67,6 +67,10 @@ void AudioGameInstance::LoadAudio(const std::u16string& path, uint64_t delay) {
 
 void AudioGameInstance::PlayNow(const std::u16string& path) {
   LoadAudio(path, 0);
+  // 音效资源不存在时 LoadAudio 不会新增，这里必须防御，否则 back() 直接崩
+  if (audios_.empty()) {
+    return;
+  }
   auto& audio = audios_.back();
   auto& data = LoadCache(path);
   SDL_PutAudioStreamData(audio.stream, data.data.data(), data.data.size());

@@ -66,6 +66,8 @@ class CharacterInfoUiSystem : public UiComponentHost<CharacterInfoUiSystem> {
 
  public:
   static UIComponents& GetComponent();
+  // 正在查看的玩家 client_id（自己为 0）；用于 TRADE 按钮发起交易
+  static inline uint64_t client_id_ = 0;
   static inline GameCharacter character_;
 
   static inline SDL_FPoint pos_;

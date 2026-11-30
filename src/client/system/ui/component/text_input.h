@@ -26,6 +26,8 @@ struct TextInput {
   SDL_Color font_color;
   SDL_Color cur_color = {255, 255, 255, 255};
   int font_size;
+  // 文字垂直方向的微调（负数上移），用于对齐不同素材的输入框
+  int y_offset = 0;
   mutable int cur = 0;
   mutable std::optional<int> cur_next = std::nullopt;
 

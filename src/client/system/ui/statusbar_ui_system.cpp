@@ -22,6 +22,8 @@
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
@@ -928,6 +930,36 @@ void StatusbarUiSystem::EventChatSend() {
   //   /job 110            切换职业（如 100/110/230/410...）
   //   /skill 1101004 20   学习/设置技能等级
   //   /cast 1101004       直接释放技能（等价于点技能）
+  // 调试：/item 2000000 100  给自己发可堆叠物品（测试交易数量输入）
+  if (chat_.text.starts_with(u"/item ")) {
+    auto arg = chat_.text.substr(6);
+    std::u16string id;
+    std::u16string num;
+    bool second = false;
+    for (char16_t c : arg) {
+      if (c == u' ') {
+        second = true;
+        continue;
+      }
+      (second ? num : id).push_back(c);
+    }
+    if (id.size() == 7 && !num.empty()) {
+      uint32_t n = 0;
+      for (char16_t c : num) {
+        if (c < u'0' || c > u'9') {
+          n = 0;
+          break;
+        }
+        n = n * 10 + (c - u'0');
+      }
+      if (n > 0) {
+        auto item = ItemGameInstance::LoadItem(id, n);
+        PackageGameInstance::AddItem(item);
+      }
+    }
+    Reset();
+    return;
+  }
   if (chat_.text.starts_with(u"/job ")) {
     auto arg = chat_.text.substr(5);
     if (arg.size() == 3 &&

@@ -10,6 +10,8 @@
 
 #include "src/client/game_instance/cursor_game_instance.h"
 
+#include "src/client/system/ui/trade_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/game_instance/character_game_instance.h"
 
 #include "src/client/game_instance/equip_game_instance.h"
@@ -1132,7 +1134,29 @@ void CharacterInfoUiSystem::EventButtonParty() {}
 
 
 
-void CharacterInfoUiSystem::EventButtonTrade() {}
+void CharacterInfoUiSystem::EventButtonTrade() {
+  // CharacterInfo 里的 TRADE 按钮：先弹 NoticeUi 确认，再发交易请求
+  if (client_id_ == 0 || client_id_ == ServerMain::local_addr_) {
+    return;
+  }
+  NoticeUiSystem::Close();
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ = u"\u786e\u5b9a\u8981\u5411\u8be5\u73a9\u5bb6\u53d1\u8d77\u4ea4\u6613\u5417\uff1f";
+  NoticeUiSystem::on_confirm_ = [cid = client_id_] {
+    fbs::ClientCharacterTradeT ct;
+    ct.to_id = cid;
+    ClientRequest::SendToHost(ct);
+    auto it = CharacterGameInstance::others_.find(cid);
+    if (it == CharacterGameInstance::others_.end()) {
+      return;
+    }
+    TradeUiSystem::other_ = it->second.g_character;
+    TradeUiSystem::other_id_ = cid;
+    TradeUiSystem::Open();
+    TradeUiSystem::waiting_ = true;
+  };
+  NoticeUiSystem::Open();
+}
 
 
 
