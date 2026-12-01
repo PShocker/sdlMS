@@ -432,6 +432,12 @@ bool CursorLogicSystem::EventCursorHand(SDL_Event* event) {
       break;
     }
     case CursorGameInstance::CursorHandType::kPackage: {
+      // 交易窗口打开时不允许把背包物品丢到地上（只保留交易里放/拿）
+      if (TradeUiSystem::IsOpen()) {
+        cursor_hand = std::nullopt;
+        AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+        break;
+      }
       // 095：alert 状态禁止丢弃物品，弹出不可丢弃提示。
       if (CharacterLogicSystem::IsAlert()) {
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCannotThrow;

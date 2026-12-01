@@ -1,13 +1,7 @@
 #include "src/client/system/logic/character_logic_system.h"
-#include "src/client/system/ui/craft_ui_system.h"
 
 #include "src/client/game/game_character.h"
 #include "src/client/game/game_tomb.h"
-#include "src/client/game_skill/crossbow_attack.h"
-#include "src/client/game_skill/fighter_final_attack.h"
-#include "src/client/game_skill/hunter_attack.h"
-#include "src/client/game_skill/page_final_attack.h"
-#include "src/client/game_skill/spearman_final_attack.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/ball_game_instance.h"
@@ -31,8 +25,14 @@
 #include "src/client/game_instance/seat_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/triangle_game_instance.h"
+#include "src/client/game_skill/crossbow_attack.h"
+#include "src/client/game_skill/fighter_final_attack.h"
+#include "src/client/game_skill/hunter_attack.h"
+#include "src/client/game_skill/page_final_attack.h"
+#include "src/client/game_skill/spearman_final_attack.h"
 #include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/logic/mob_logic_system.h"
+#include "src/client/system/ui/craft_ui_system.h"
 #include "src/client/system/ui/revive_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -52,10 +52,10 @@
 #include <wz/Types.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <any>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <flat_map>
 #include <flat_set>
@@ -67,8 +67,8 @@
 #include <string>
 #include <vector>
 
-namespace sdlms {
 
+namespace sdlms {
 
 
 namespace {
@@ -164,8 +164,7 @@ bool LoadReactorHitRect(const GameReactor& r, SDL_FRect& out) {
       (origin->type == wz::Type::Vector2D || origin->type == wz::Type::UOL)) {
     o = WzResource::LoadFpoint(origin);
   }
-  out = SDL_FRect{r.pos.x - o.x, r.pos.y - o.y,
-                  static_cast<float>(texture->w),
+  out = SDL_FRect{r.pos.x - o.x, r.pos.y - o.y, static_cast<float>(texture->w),
                   static_cast<float>(texture->h)};
   return true;
 }
@@ -275,7 +274,8 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
   }
   if (num == 1) {
     const bool hit_closer =
-        !m.empty() && (miss_m.empty() || m.begin()->first <= miss_m.begin()->first);
+        !m.empty() &&
+        (miss_m.empty() || m.begin()->first <= miss_m.begin()->first);
     if (hit_closer) {
       miss_m.clear();
     } else {
@@ -351,7 +351,8 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
   }
   if (num == 1) {
     const bool hit_closer =
-        !m.empty() && (miss_m.empty() || m.begin()->first <= miss_m.begin()->first);
+        !m.empty() &&
+        (miss_m.empty() || m.begin()->first <= miss_m.begin()->first);
     if (hit_closer) {
       miss_m.clear();
     } else {
@@ -679,8 +680,8 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
   }
 
   r = Physic::Walk(g_character.pos, delta_time, self_hspeed_, self_vspeed_,
-                   hforce, hspeed_min, hspeed_max, 800, true, self_fh_,
-                   border, FootholdGameInstance::data_);
+                   hforce, hspeed_min, hspeed_max, 800, true, self_fh_, border,
+                   FootholdGameInstance::data_);
   return r;
 }
 
@@ -691,8 +692,7 @@ bool CharacterLogicSystem::RunFall(GameCharacter& g_character) {
   // 095 nFreeze：冰冻期间不能改变水平速度（相当于定身在空中）。
   const bool frozen =
       g_character.debuffs.contains(GameDebuff::DebuffType::kFreeze);
-  if (!frozen &&
-      !g_character.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
+  if (!frozen && !g_character.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
     if (character_action_input_.contains("left")) {
       self_hspeed_ -= 0.1 * Window::delta_time_;
     } else if (character_action_input_.contains("right")) {
@@ -1281,7 +1281,7 @@ bool CharacterLogicSystem::RunSeat(GameCharacter& g_character) {
       return true;
     }
   }
-return false;
+  return false;
 }
 
 bool CharacterLogicSystem::RunFly(GameCharacter& g_character) {
@@ -1315,11 +1315,12 @@ bool CharacterLogicSystem::RunFly(GameCharacter& g_character) {
   g_character.pos.x += self_hspeed_ * dt;
   g_character.pos.y += self_vspeed_ * dt;
 
-  auto border = MapInfoGameInstance::LoadMrBorder(
-      SceneSystemInstance::map_id_);
+  auto border = MapInfoGameInstance::LoadMrBorder(SceneSystemInstance::map_id_);
   if (border.w > border.x && border.h > border.y) {
-    g_character.pos.x = std::clamp(g_character.pos.x, border.x + 10, border.w - 10);
-    g_character.pos.y = std::clamp(g_character.pos.y, border.y + 10, border.h - 10);
+    g_character.pos.x =
+        std::clamp(g_character.pos.x, border.x + 10, border.w - 10);
+    g_character.pos.y =
+        std::clamp(g_character.pos.y, border.y + 10, border.h - 10);
   }
 
   RunFlip(g_character);
@@ -1358,8 +1359,8 @@ bool CharacterLogicSystem::RunSwim(GameCharacter& g_character) {
   g_character.pos.x += self_hspeed_ * dt;
   g_character.pos.y += self_vspeed_ * dt;
 
-  if (auto rect = MapInfoGameInstance::LoadSwimRect(
-          SceneSystemInstance::map_id_);
+  if (auto rect =
+          MapInfoGameInstance::LoadSwimRect(SceneSystemInstance::map_id_);
       rect.has_value()) {
     g_character.pos.x =
         std::clamp(g_character.pos.x, rect->x + 10, rect->x + rect->w - 10);
@@ -1374,10 +1375,7 @@ bool CharacterLogicSystem::RunSwim(GameCharacter& g_character) {
 bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
   // 特殊情况，如果掉到了地图外,直接传送到sp出生点
   auto border = MapInfoGameInstance::LoadMrBorder(SceneSystemInstance::map_id_);
-  // MRBottom 是地图底边，角色正常站在底边时不能判定为掉出地图。
-  constexpr float kFallOutMargin = 200.0f;
-  if (border.h > border.y &&
-      g_character.pos.y > border.h + kFallOutMargin) {
+  if (g_character.pos.y >= border.h) {
     // no change map
     auto sp = PortalGameInstance::data_.find(u"sp");
     if (sp == PortalGameInstance::data_.end()) {
@@ -2334,7 +2332,7 @@ void CharacterLogicSystem::RunUnsitChair(GameCharacter& g_character) {
 void CharacterLogicSystem::RunMount(GameCharacter& g_character,
                                     const std::u16string& mount_id) {
   // 095：骑乘与椅子/变身互斥（alert 检查在使用入口做，这里服务端
-    // 同步远程玩家时不能再依赖本地 self 的状态）。
+  // 同步远程玩家时不能再依赖本地 self 的状态）。
   if (!g_character.morph.empty() || !g_character.mount.empty()) {
     return;
   }
@@ -2677,7 +2675,8 @@ std::vector<uint64_t> CharacterLogicSystem::RunBuffCheck(
       continue;
     }
     if (!has_range) {
-      // 没有 lt/rb = 自身增益，不能扩散给队友（Iron Will 1301004 就是这种情况）。
+      // 没有 lt/rb = 自身增益，不能扩散给队友（Iron Will 1301004
+      // 就是这种情况）。
       return r;
     }
     auto c_r = LoadRect(it->second.g_character);

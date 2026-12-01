@@ -274,10 +274,13 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   }
 
   System::event_systems_ = {
+      // 放最前面：拖拽需要先于其它系统拿到鼠标按下事件
+      PartyHpUiSystem::Event,
       PopupTipUiSystem::Event,    QuestAlarmUiSystem::Event,
       MinimapUiSystem::Event,     QuickSlotUiSystem::Event,
       StatusbarUiSystem::Event,   BuffUiSystem::Event,
-      CursorLogicSystem::Event,   KeyboardInputSystem::Event,
+      CursorLogicSystem::Event,
+      KeyboardInputSystem::Event,
       MiniRoomBalloonUiSystem::Event,
   };
 

@@ -221,8 +221,10 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       break;
     }
     case 9: {
-      // 对方拒绝交易：弹提示，点确定后关交易栏
+      // 对方拒绝交易：弹提示，点确定后关交易栏。
+      // 拒绝后不再渲染对方人物（partner_left_ 会让 RenderAvatars 只画自己）
       TradeUiSystem::waiting_ = false;
+      TradeUiSystem::partner_left_ = true;
       NoticeUiSystem::Close();  // 先关掉可能还挂着的提示，保证这次能弹出来
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
       NoticeUiSystem::notice_text_ = u"\u5bf9\u65b9\u62d2\u7edd\u4e86\u4ea4\u6613\u3002";

@@ -15,6 +15,7 @@ class PartyUiSystem {
  private:
   static void RenderBackgrnd(float x, float y, float w, float h);
   static void RenderMembers();
+  static void RenderButtons();
 
   static void EventTop();
   static void EventDragStart(SDL_Event* event);
@@ -26,12 +27,18 @@ class PartyUiSystem {
   static SDL_FPoint LoadWh();
 
   static inline std::optional<SDL_FPoint> drag_;
+  // 当前选中的成员行（-1 = 没选）
+  static inline int selected_ = -1;
 
  public:
   static inline SDL_FPoint pos_;
   // 组队系统消息（095 CHATLOG_ADD 的组队提示）。
   static inline std::vector<std::u16string> chat_log_;
 
+  // Display HP：勾选时显示队友头顶血条
+  static inline bool show_hp_ = true;
+  // 列表滚动位置（顶部行号）
+  static inline int scroll_ = 0;
   static void Open();
   static void Close();
 

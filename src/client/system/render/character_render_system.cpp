@@ -1,4 +1,8 @@
 #include "src/client/system/render/character_render_system.h"
+#include "src/client/system/ui/party_ui_system.h"
+#include "src/server/server_main.h"
+#include "src/server/server_instance/server_heartbeat_instance.h"
+#include "src/client/game_instance/party_game_instance.h"
 
 #include "src/client/game_instance/afterimage_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
@@ -258,6 +262,75 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
     }
   }
   return true;
+}
+
+void CharacterRenderSystem::RenderPartyHpBars() {
+  // 队伍窗口里 Display HP 未勾选时不画（095 的复选框）
+  if (!PartyUiSystem::show_hp_) {
+    return;
+  }
+  // 用队伍数据 + others_ 逐个队友画，避免依赖 RenderCharacter 的调用顺序
+  auto& party = PartyGameInstance::data_;
+  if (!party.has_value()) {
+    return;
+  }
+  for (const auto& m : party->members) {
+    if (m.player.client_id == ServerMain::local_addr_) {
+      continue;  // 自己不画
+    }
+    if (!m.online) {
+      continue;
+    }
+    auto it = CharacterGameInstance::others_.find(m.player.client_id);
+    if (it == CharacterGameInstance::others_.end()) {
+      continue;  // 不同地图
+    }
+    RenderPartyHpBar(it->second.g_character, m);
+  }
+}
+
+void CharacterRenderSystem::RenderPartyHpBar(GameCharacter& g_character,
+                                            const GamePartyMember& member) {
+  // 只有队伍成员的头顶画 GaugeBar2（095 CUser::DrawPartyHP）
+  if (!ServerHeartbeatInstance::client_started || !member.online) {
+    return;
+  }
+  if (member.player.client_id == ServerMain::local_addr_) {
+    return;
+  }
+  static auto grad = WzResource::LoadTexture(
+      WzResource::ui_->find(u"PartyHP.img/GaugeBar2/graduation"));
+  static auto gauge = WzResource::LoadTexture(
+      WzResource::ui_->find(u"PartyHP.img/GaugeBar2/gauge"));
+  if (grad == nullptr) {
+    return;
+  }
+  auto& camera = CameraGameInstance::camera_;
+  constexpr float kHeadOffset = 70.0f;
+  const float x =
+      g_character.pos.x - camera.x - static_cast<float>(grad->w) / 2.0f;
+  const float y = g_character.pos.y - camera.y - kHeadOffset -
+                  static_cast<float>(grad->h) - 2.0f;
+  SDL_FRect frame{x, y, static_cast<float>(grad->w),
+                  static_cast<float>(grad->h)};
+  SDL_FRect view{camera.x, camera.y, camera.w, camera.h};
+  SDL_FRect screen{x + camera.x, y + camera.y, frame.w, frame.h};
+  if (!SDL_HasRectIntersectionFloat(&screen, &view)) {
+    return;
+  }
+  SDL_RenderTexture(Window::renderer_, grad, nullptr, &frame);
+  if (gauge != nullptr && member.max_hp > 0) {
+    const float ratio =
+        std::clamp(static_cast<float>(member.hp) /
+                       static_cast<float>(member.max_hp),
+                   0.0f, 1.0f);
+    const float inner_w = static_cast<float>(grad->w) - 4.0f;
+    SDL_FRect fill{x + 2.0f, y + 3.0f, inner_w * ratio,
+                   static_cast<float>(gauge->h)};
+    if (fill.w > 0.0f) {
+      SDL_RenderTexture(Window::renderer_, gauge, nullptr, &fill);
+    }
+  }
 }
 
 bool CharacterRenderSystem::RenderAfterimage(GameCharacter& g_character) {

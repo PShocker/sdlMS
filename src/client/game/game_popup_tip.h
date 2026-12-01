@@ -37,6 +37,8 @@ struct GamePopupTip {
   int32_t alpha = 0;
   uint64_t destroy = Window::dt_now_ + 120 * 1000;
   std::any data;
+  // 同类型邀请的堆叠槽位（0 = 最下面，1 = 往上一格）
+  int slot = 0;
 };
 
 }  // namespace sdlms

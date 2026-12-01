@@ -389,11 +389,15 @@ if (waiting_ || partner_left_) {
     CharacterRenderSystem::RenderCharacter(self_preview_);
     return;
   }
+  // 左边（对方）的人物翻转朝向右边，和 095 交易窗一致
+  other_.flip = 1;
   other_.pos.x = static_cast<float>(static_cast<int>(camera.x + pos_.x +
                                                      kOtherAvatarX));
   other_.pos.y =
       static_cast<float>(static_cast<int>(camera.y + pos_.y + kOtherAvatarY));
   CharacterRenderSystem::RenderCharacter(other_);
+  // 自己朝左（不翻转）
+  self_preview_.flip = 0;
   self_preview_.pos.x = static_cast<float>(static_cast<int>(camera.x + pos_.x +
                                                            kMyAvatarX));
   self_preview_.pos.y = static_cast<float>(

@@ -542,7 +542,7 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
         }
         pt.members.push_back(std::move(m));
       }
-      PartyUiSystem::Open();
+      // 队伍窗口由 PartyHpUiSystem 在渲染时自动展示（默认显示）
       return;
     }
     // 成员变动：x 1=自己被踢 0=离队/解散；player=变动者。
