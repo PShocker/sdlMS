@@ -49,6 +49,7 @@
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
+#include <wz/Types.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -137,6 +138,38 @@ SDL_FRect CharacterLogicSystem::LoadRect(GameCharacter& g_character) {
   return rect;
 }
 
+// 095 FindHitReactor 用反应堆当前帧精灵边界做攻击命中框；
+// 帧数据缺失时回退 ±20 的固定框，模板完全缺失时跳过。
+bool LoadReactorHitRect(const GameReactor& r, SDL_FRect& out) {
+  out = SDL_FRect{r.pos.x - 20, r.pos.y - 20, 40, 40};
+  auto node = WzResource::LoadLinkReactorNode(r.id);
+  if (node == nullptr) {
+    return true;  // 固定框兑底
+  }
+  auto* state_node = node->get_child(std::to_string(r.state));
+  auto* frame = state_node != nullptr ? state_node->get_child(u"0") : nullptr;
+  if (frame != nullptr && frame->type == wz::Type::UOL) {
+    frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
+  }
+  if (frame == nullptr || frame->type != wz::Type::Canvas) {
+    return true;  // 无帧 / 非画布：固定框兑底
+  }
+  auto* texture = WzResource::LoadTexture(frame);
+  if (texture == nullptr) {
+    return true;
+  }
+  SDL_FPoint o{0, 0};
+  auto* origin = frame->get_child(u"origin");
+  if (origin != nullptr &&
+      (origin->type == wz::Type::Vector2D || origin->type == wz::Type::UOL)) {
+    o = WzResource::LoadFpoint(origin);
+  }
+  out = SDL_FRect{r.pos.x - o.x, r.pos.y - o.y,
+                  static_cast<float>(texture->w),
+                  static_cast<float>(texture->h)};
+  return true;
+}
+
 CheckReactors CharacterLogicSystem::RunReactorCheck(GameCharacter& g,
                                                     SDL_FRect g_r) {
   auto& g_pos = g.pos;
@@ -144,21 +177,32 @@ CheckReactors CharacterLogicSystem::RunReactorCheck(GameCharacter& g,
   std::flat_map<uint32_t, CheckReactors::Reactors> m;
   for (const auto& rs : ReactorGameInstance::data_) {
     for (const auto& r : rs) {
-      auto node = WzResource::reactor_->find(r.id + u".img");
-      node = node->find(std::to_string(r.state) + "/event/0");
-      if (node == nullptr) {
+      // 095 FindHitReactor：命中动画播放中（nAniState != 0）不可再被打中。
+      if (r.hit) {
         continue;
       }
-      auto type =
-          static_cast<wz::Property<int>*>(node->get_child(u"type"))->get();
-      if (type != 0) {
+      // link 反应堆沿链解析到真实模板。
+      auto node = WzResource::LoadLinkReactorNode(r.id);
+      auto event = node != nullptr
+                       ? node->find(std::to_string(r.state) + "/event/0")
+                       : nullptr;
+      if (event == nullptr) {
+        continue;
+      }
+      auto* type_node = event->get_child(u"type");
+      if (type_node == nullptr || type_node->type != wz::Type::Int) {
+        continue;
+      }
+      // 095：type 0~4 为可击型（0 普通命中、2 沼泽植物等）；
+      // 100 道具型、触摸型等其它事件不参与普通攻击判定。
+      auto type = static_cast<wz::Property<int32_t>*>(type_node)->get();
+      if (type < 0 || type > 4) {
         continue;
       }
       SDL_FRect reactor_r;
-      reactor_r.x = r.pos.x - 20;
-      reactor_r.y = r.pos.y - 20;
-      reactor_r.w = 40;
-      reactor_r.h = 40;
+      if (!LoadReactorHitRect(r, reactor_r)) {
+        continue;
+      }
       if (SDL_HasRectIntersectionFloat(&reactor_r, &g_r)) {
         auto& r_pos = r.pos;
         auto dis = (r_pos.x - g_pos.x) * (r_pos.x - g_pos.x) +

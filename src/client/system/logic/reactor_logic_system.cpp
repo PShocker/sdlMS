@@ -7,6 +7,7 @@
 #include "src/server/server_instance/server_reactor_instance.h"
 
 #include <wz/Property.h>
+#include <wz/Types.h>
 #include <wz/Wz.h>
 
 #include <ranges>
@@ -17,26 +18,40 @@ namespace sdlms {
 bool ReactorLogicSystem::RunAnimate(GameReactor& g_reactor) {
   bool finish = false;
   if (g_reactor.hit) {
-    auto node = WzResource::reactor_->find(g_reactor.id + u".img");
-    node = node->get_child(std::to_string(g_reactor.state));
-    node = node->get_child(u"hit");
+    // link 反应堆（info/link）沿链解析到真实模板再读动画。
+    auto node = WzResource::LoadLinkReactorNode(g_reactor.id);
+    auto state_node =
+        node != nullptr ? node->get_child(std::to_string(g_reactor.state))
+                        : nullptr;
+    if (state_node == nullptr) {
+      return true;
+    }
+    node = state_node->get_child(u"hit");
     if (node == nullptr) {
-      return false;
+      // 该状态没有 hit 动画（如木箱的中间状态）：视为动画立即播完，
+      // 否则 hit 标志永远清不掉，客户端状态与服务端脱节。
+      return true;
     }
     if (node->type == wz::Type::UOL) {
       node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
+    }
+    if (node == nullptr) {
+      return true;
     }
     auto count = node->children_count();
-    node = node->get_child(std::to_string(g_reactor.ani_index));
+    auto* layer = node->get_child(std::to_string(g_reactor.ani_index));
 
-    if (node->type == wz::Type::UOL) {
-      node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
+    if (layer != nullptr && layer->type == wz::Type::UOL) {
+      layer = static_cast<wz::Property<wz::WzUOL>*>(layer)->get_uol();
+    }
+    if (layer == nullptr) {
+      return true;  // 帧数据缺失：直接结束，避免卡在 hit 状态
     }
 
     int32_t delay = 100;
-    auto delay_node = node->get_child(u"delay");
-    if (delay_node != nullptr) {
-      delay = static_cast<wz::Property<int>*>(delay_node)->get();
+    auto delay_node = layer->get_child(u"delay");
+    if (delay_node != nullptr && delay_node->type == wz::Type::Int) {
+      delay = static_cast<wz::Property<int32_t>*>(delay_node)->get();
     }
     g_reactor.ani_time += Window::delta_time_;
     if (g_reactor.ani_time > delay) {

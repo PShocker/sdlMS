@@ -114,6 +114,21 @@ wz::Node* WzResource::LoadMapNode(uint32_t map_id) {
   return map_node_cache_.at(map_id);
 }
 
+wz::Node* WzResource::LoadLinkReactorNode(const std::u16string& id) {
+  auto node = reactor_->find(id + u".img");
+  // 095 的 link 链可能引用另一个 link 反应堆，限制跳转次数并防止空节点。
+  for (int depth = 0; node != nullptr && depth < 8; ++depth) {
+    auto* link_node = node->find(u"info/link");
+    if (link_node == nullptr || link_node->type != wz::Type::String) {
+      break;
+    }
+    node = reactor_->find(
+        static_cast<wz::Property<std::u16string>*>(link_node)->get() +
+        u".img");
+  }
+  return node;
+}
+
 
 SDL_Texture* WzResource::LoadNodeTexture(wz::Node* node) {
   SDL_Texture* texture = nullptr;

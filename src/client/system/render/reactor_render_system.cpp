@@ -14,7 +14,12 @@
 namespace sdlms {
 
 bool ReactorRenderSystem::Render(GameReactor& g_reactor) {
-  auto node = WzResource::reactor_->find(g_reactor.id + u".img");
+  // link 反应堆（info/link）沿链解析到真实模板再取帧，
+  // 让 0000002/0000008 这类复用模板的反应堆也能正常显示。
+  auto node = WzResource::LoadLinkReactorNode(g_reactor.id);
+  if (node == nullptr) {
+    return true;
+  }
   if (node->get_child(std::to_string(g_reactor.state))) {
     node = node->get_child(std::to_string(g_reactor.state));
     if (!g_reactor.hit) {

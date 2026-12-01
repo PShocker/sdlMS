@@ -14,6 +14,7 @@
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
+#include <wz/Types.h>
 
 #include <cstdint>
 #include <string>
@@ -31,15 +32,32 @@ void ServerReactorInstance::LoadReactor(ServerSceneState& scene) {
   if (map_reactor_node != nullptr) {
     int i = 0;
     for (auto [key, val] : *map_reactor_node->get_children()) {
-      auto reactor_node = val[0];
+      auto reactor_node = val.empty() ? nullptr : val[0];
+      auto* id_node =
+          reactor_node != nullptr ? reactor_node->get_child(u"id") : nullptr;
+      auto* x_node =
+          reactor_node != nullptr ? reactor_node->get_child(u"x") : nullptr;
+      auto* y_node =
+          reactor_node != nullptr ? reactor_node->get_child(u"y") : nullptr;
+      // id/x/y 缺失的坏数据直接跳过，与客户端 ReactorGameInstance::Load 保持
+      // 同样的跳过规则，否则两端 reactor_index 会错位。
+      if (id_node == nullptr || id_node->type != wz::Type::String ||
+          x_node == nullptr || x_node->type != wz::Type::Int ||
+          y_node == nullptr || y_node->type != wz::Type::Int) {
+        continue;
+      }
       ServerReactorState reactor;
-      reactor.id = static_cast<wz::Property<std::u16string>*>(
-                       reactor_node->get_child(u"id"))
-                       ->get();
-      auto x =
-          static_cast<wz::Property<int>*>(reactor_node->get_child(u"x"))->get();
-      auto y =
-          static_cast<wz::Property<int>*>(reactor_node->get_child(u"y"))->get();
+      reactor.id = static_cast<wz::Property<std::u16string>*>(id_node)->get();
+      // 095 reactorTime 为秒（HeavenMS setDelay(reactorTime * 1000)），
+      // <= 0 表示破碎后不复活（如奥比斯大门 020001075 的 -1）。
+      if (auto* t = reactor_node->get_child(u"reactorTime");
+          t != nullptr && t->type == wz::Type::Int) {
+        auto seconds = static_cast<wz::Property<int32_t>*>(t)->get();
+        reactor.respawn =
+            seconds > 0 ? static_cast<uint64_t>(seconds) * 1000 : 0;
+      }
+      auto x = static_cast<wz::Property<int32_t>*>(x_node)->get();
+      auto y = static_cast<wz::Property<int32_t>*>(y_node)->get();
       reactor.pos = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
       reactor.index = i;
       reactor.state = 0;
@@ -52,36 +70,60 @@ void ServerReactorInstance::LoadReactor(ServerSceneState& scene) {
 
 int ServerReactorInstance::LoadNextState(const std::u16string& id,
                                          uint8_t state) {
-  auto node = WzResource::reactor_->find(id + u".img");
-  node = node->get_child(std::to_string(state));
-  if (node->get_child(u"event")) {
-    node = node->find(u"event/0/state");
-    state = static_cast<wz::Property<int>*>(node)->get();
+  // link 反应堆（info/link，如 0000002/0000008 复用 0000001）沿链解析到
+  // 真实模板后再读状态机；任何一层缺数据都按“无后继状态”处理。
+  auto node = WzResource::LoadLinkReactorNode(id);
+  if (node == nullptr) {
+    return state;
+  }
+  auto state_node = node->get_child(std::to_string(state));
+  if (state_node == nullptr) {
+    return state;
+  }
+  auto event = state_node->get_child(u"event");
+  if (event != nullptr) {
+    auto next = event->find(u"0/state");
+    if (next != nullptr && next->type == wz::Type::Int) {
+      return static_cast<wz::Property<int32_t>*>(next)->get();
+    }
   }
   return state;
 }
 
 std::u16string ServerReactorInstance::LoadScript(const std::u16string& id) {
+  // action 挂在摆放的反应堆自己的 img 上（link 型反应堆会覆盖基模板的值，
+  // 如 0000002 的 sBoxItem1），这里不沿 link 链走。
   std::u16string r;
   auto node = WzResource::reactor_->find(id + u".img");
-  if (node->get_child(u"action")) {
-    node = node->get_child(u"action");
-    r = static_cast<wz::Property<std::u16string>*>(node)->get();
+  if (node == nullptr) {
+    return r;
+  }
+  auto action = node->get_child(u"action");
+  if (action != nullptr && action->type == wz::Type::String) {
+    r = static_cast<wz::Property<std::u16string>*>(action)->get();
   }
   return r;
 }
 
 uint64_t ServerReactorInstance::LoadHitCd(ServerReactorState& r) {
   auto res = Window::dt_time_;
-  auto node = WzResource::reactor_->find(r.id + u".img");
-  node = node->get_child(std::to_string(r.state));
-  if (node->get_child(u"hit")) {
-    node = node->get_child(u"hit");
-    for (auto [k, v] : *node->get_children()) {
-      if (v[0]->get_child(u"delay")) {
-        auto delay =
-            static_cast<wz::Property<int>*>(v[0]->get_child(u"delay"))->get();
-        res += delay;
+  auto node = WzResource::LoadLinkReactorNode(r.id);
+  if (node == nullptr) {
+    return res;
+  }
+  auto state_node = node->get_child(std::to_string(r.state));
+  if (state_node == nullptr) {
+    return res;
+  }
+  auto hit = state_node->get_child(u"hit");
+  if (hit != nullptr) {
+    for (auto [k, v] : *hit->get_children()) {
+      if (v.empty() || v[0] == nullptr) {
+        continue;
+      }
+      auto* delay_node = v[0]->get_child(u"delay");
+      if (delay_node != nullptr && delay_node->type == wz::Type::Int) {
+        res += static_cast<wz::Property<int32_t>*>(delay_node)->get();
       }
     }
   }
@@ -90,20 +132,33 @@ uint64_t ServerReactorInstance::LoadHitCd(ServerReactorState& r) {
 
 void ServerReactorInstance::HandleReactor(uint64_t client_id,
                                           fbs::ClientReactorT& r) {
+  if (r.payload == nullptr) {
+    return;
+  }
   if (!ServerClientInstance::clients_.contains(client_id)) {
     return;
   }
-  auto& scene = ServerSceneInstance::scenes_.at(r.map_id);
-  auto& reactor = scene.reactors.at(r.payload->reactor_index);
-  if (reactor.revive != 0) {
+  // find 而不是 at/operator[]：坏包不得误建空场景或抛异常。
+  auto scene_it = ServerSceneInstance::scenes_.find(r.map_id);
+  if (scene_it == ServerSceneInstance::scenes_.end()) {
     return;
   }
-  auto delay = r.payload->delay;
-  if (reactor.hit_time == 0) {
-    reactor.hit_time = delay;
-  } else {
-    reactor.hit_time = std::min(delay, reactor.hit_time);
+  auto& scene = scene_it->second;
+  if (r.payload->reactor_index >= scene.reactors.size()) {
+    return;
   }
+  auto& reactor = scene.reactors[r.payload->reactor_index];
+  if (reactor.revive != 0) {
+    return;  // 已破碎
+  }
+  // 095 hitReactor 的 hitLock：动画播放中（hit_cd 未过）或已有命中待结算
+  // 时直接丢弃，不排队。
+  if (reactor.hit_time != 0 || Window::dt_time_ < reactor.hit_cd) {
+    return;
+  }
+  // 客户端上报的是“攻击经过多少毫秒后落地”（095 包里的 tDelay），
+  // 服务端换算成本地绝对时间再结算。
+  reactor.hit_time = Window::dt_time_ + r.payload->delay;
   return;
 }
 

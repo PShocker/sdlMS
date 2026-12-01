@@ -10,90 +10,112 @@
 
 #include <wz/Property.h>
 
+#include <cstdint>
+#include <limits>
+#include <utility>
+
 namespace sdlms {
 
-void ServerReactorSystem::RunScript(ServerReactorState& r) {
+// 永不复活（reactorTime <= 0 的反应堆，如奥比斯大门）。
+inline constexpr uint64_t kNeverRevive = std::numeric_limits<uint64_t>::max();
+
+// 普通推进：命中落地（hit_time 到点）且上一次命中动画播完（hit_cd 到点）时，
+// 广播当前状态的 hit 动画并推进到下一状态。终态（无后继）不在这里处理，
+// 交给 RunScript 破碎。
+void ServerReactorSystem::RunHit(ServerSceneState& scene,
+                                 ServerReactorState& r) {
+  if (r.hit_time == 0 || r.hit_time > Window::dt_time_ ||
+      r.hit_cd > Window::dt_time_) {
+    return;
+  }
+  auto next_state = ServerReactorInstance::LoadNextState(r.id, r.state);
+  if (r.state == next_state) {
+    return;  // 无后继状态：破碎逻辑在 RunScript
+  }
+
+  fbs::ServerReactorT srt;
+  srt.payload = std::make_unique<fbs::ReactorT>();
+  srt.payload->reactor_index = r.index;
+  srt.payload->state = r.state;
+  srt.payload->action = "hit";
+  for (auto c : scene.clients) {
+    ServerResponse::SendToClient(c, srt);
+  }
+
+  r.hit_cd = ServerReactorInstance::LoadHitCd(r);
+  r.state = next_state;
+  r.hit_time = 0;
+}
+
+// 破碎：终态反应堆再被打中一次时触发（有命中门槛，不会进图自碎）。
+// 执行 action 脚本（掉落等），随后按地图数据的 reactorTime 排复活，
+// <= 0 的不复活。
+void ServerReactorSystem::RunScript(ServerSceneState& scene,
+                                    ServerReactorState& r) {
   if (r.revive != 0) {
     return;
   }
-  auto state = r.state;
+  if (r.hit_time == 0 || r.hit_time > Window::dt_time_ ||
+      r.hit_cd > Window::dt_time_) {
+    return;
+  }
   auto next_state = ServerReactorInstance::LoadNextState(r.id, r.state);
-  if (state == next_state && r.hit_cd <= Window::dt_time_) {
-    r.revive = Window::dt_time_ + 30000;
-    auto Script = ServerReactorInstance::LoadScript(r.id);
-    if (!Script.empty()) {
-      const auto& fns = Script::fns();
-      // 数据里引用了尚未实现的反应堆脚本时直接跳过，避免 std::out_of_range。
-      if (auto it = fns.find(Script); it != fns.end()) {
-        it->second(&r);
-      }
+  if (r.state != next_state) {
+    return;  // 还有后继状态：普通推进即可
+  }
+
+  r.hit_time = 0;
+  r.revive = r.respawn > 0 ? Window::dt_time_ + r.respawn : kNeverRevive;
+
+  auto script = ServerReactorInstance::LoadScript(r.id);
+  if (!script.empty()) {
+    const auto& fns = Script::fns();
+    // 数据里引用了尚未实现的反应堆脚本时直接跳过，避免 std::out_of_range。
+    if (auto it = fns.find(script); it != fns.end()) {
+      it->second(&r);
     }
   }
 }
 
-void ServerReactorSystem::RunRevive(ServerReactorState& r) {
-  if (r.revive == 0) {
+// 复活：到点后广播 state 0 让客户端渐显重生。
+void ServerReactorSystem::RunRevive(ServerSceneState& scene,
+                                    ServerReactorState& r) {
+  if (r.revive == 0 || r.revive == kNeverRevive) {
     return;
   }
-  if (Window::dt_time_ >= r.revive) {
-    fbs::ServerReactorT srt;
-    srt.payload = std::make_unique<fbs::ReactorT>();
-    srt.payload->reactor_index = r.index;
-    srt.payload->state = 0;
-    srt.payload->action = "revive";
-    auto scenes = ServerSceneInstance::scenes_[map_id_].clients;
-    for (auto c : scenes) {
-      ServerResponse::SendToClient(c, srt);
-    }
-    r.revive = 0;
-    r.state = 0;
-    r.hit_cd = 0;
-    r.hit_time = 0;
-  }
-  return;
-}
-
-void ServerReactorSystem::RunHit(ServerReactorState& r) {
-  if (r.hit_time == 0) {
+  if (Window::dt_time_ < r.revive) {
     return;
   }
-  auto state = r.state;
-  auto next_state = ServerReactorInstance::LoadNextState(r.id, r.state);
-  if (state == next_state) {
-    return;
-  }
-  if (r.hit_time <= Window::dt_time_) {
-    if (r.hit_cd <= Window::dt_time_) {
-      r.hit_cd = ServerReactorInstance::LoadHitCd(r);
 
-      fbs::ServerReactorT srt;
-      srt.payload = std::make_unique<fbs::ReactorT>();
-      srt.payload->reactor_index = r.index;
-      srt.payload->state = r.state;
-      srt.payload->action = "hit";
-      auto scenes = ServerSceneInstance::scenes_[map_id_].clients;
-      for (auto c : scenes) {
-        ServerResponse::SendToClient(c, srt);
-      }
-
-      r.state = ServerReactorInstance::LoadNextState(r.id, r.state);
-      r.hit_time = 0;
-    }
+  fbs::ServerReactorT srt;
+  srt.payload = std::make_unique<fbs::ReactorT>();
+  srt.payload->reactor_index = r.index;
+  srt.payload->state = 0;
+  srt.payload->action = "revive";
+  for (auto c : scene.clients) {
+    ServerResponse::SendToClient(c, srt);
   }
-  return;
+
+  r.revive = 0;
+  r.state = 0;
+  r.hit_cd = 0;
+  r.hit_time = 0;
 }
 
 bool ServerReactorSystem::Run() {
   auto& scenes = ServerSceneInstance::scenes_;
-  for (auto& sc : scenes | std::views::values) {
+  // 广播直接用正在遍历的场景，不按 map_id 回查 scenes_（组队 64 位场景键
+  // 落地后回查会错发，回查 operator[] 还会误建空场景）。
+  for (auto [key, sc] : scenes) {
     if (sc.clients.empty()) {
       continue;
     }
+    // 供 q90008 等掉落脚本取当前物理地图 id。
     map_id_ = sc.map_id;
     for (auto& r : sc.reactors) {
-      RunHit(r);
-      RunScript(r);
-      RunRevive(r);
+      RunHit(sc, r);
+      RunScript(sc, r);
+      RunRevive(sc, r);
     }
   }
 

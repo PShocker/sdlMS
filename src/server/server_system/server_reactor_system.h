@@ -1,17 +1,15 @@
 #pragma once
 
 #include "src/server/server/server_reactor.h"
+#include "src/server/server/server_scene.h"
 
 namespace sdlms {
 
 class ServerReactorSystem {
  private:
-  static uint64_t LoadHitCd(ServerReactorState& r);
-
-  static void RunScript(ServerReactorState& r);
-  static void RunRevive(ServerReactorState& r);
-  static void RunHit(ServerReactorState& r);
-  static void RunDestroy();
+  static void RunScript(ServerSceneState& scene, ServerReactorState& r);
+  static void RunRevive(ServerSceneState& scene, ServerReactorState& r);
+  static void RunHit(ServerSceneState& scene, ServerReactorState& r);
 
  public:
   static inline uint32_t map_id_ = 0;

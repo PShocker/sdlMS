@@ -36,6 +36,9 @@ class WzResource {
   static void Init();
   static std::string LoadMapPath(uint32_t map_id);
   static wz::Node* LoadMapNode(uint32_t map_id);
+  // 反应堆模板查找：沿 info/link 链解析到真实模板（095 的复用型反应堆，
+  // 如 0000002/0000008 link 到 0000001，link 目标可能再 link，限跳 8 层防环）。
+  static wz::Node* LoadLinkReactorNode(const std::u16string& id);
   static SDL_Texture* LoadTexture(wz::Node* node);
   static SDL_FPoint LoadFpoint(wz::Node* node);
   // String.img 根节点下的界面文案；缺失时返回 fallback。
