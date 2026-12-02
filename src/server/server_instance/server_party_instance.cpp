@@ -425,6 +425,19 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       return;
     }
     // 踢人（095 CP 145 step5）：仅队长。
+    // 创建队伍：自己建队并成为队长（095 CREATE 按钮）
+    case 6: {
+      if (FindClientParty(client_id) != data_.end()) {
+        return;  // 已经在队伍里
+      }
+      ServerParty party;
+      party.id = NextPartyId();
+      party.captain = client_id;
+      party.client_ids.push_back(client_id);
+      data_[client_id] = party;
+      BroadcastParty(data_[client_id]);
+      return;
+    }
     case 4: {
       auto it = FindClientParty(client_id);
       if (it == data_.end() || it->second.captain != client_id) {
@@ -567,7 +580,7 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
           add_chat(u"组队结束。");  // 095 String[325]
         }
         data = std::nullopt;
-        PartyUiSystem::Close();
+        // 退队只清空队伍数据，队伍窗口保持打开（显示 0/6 空列表）
       } else {
         if (r.x == 1) {
           // 095 String[326]：'%s'玩家从组队被退出了。

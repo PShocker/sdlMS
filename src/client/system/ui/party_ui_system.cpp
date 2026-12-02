@@ -4,6 +4,7 @@
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
+#include "src/client/game_instance/friend_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
@@ -136,7 +137,8 @@ void PartyUiSystem::RenderMembers() {
                          kMarginY;
     // 队长标记
     if (m.player.client_id == party.captain_id && leader_icon != nullptr) {
-      SDL_FRect r{base_x + 3, base_y - 3, static_cast<float>(leader_icon->w),
+      // 星标与名字垂直居中对齐（12px 字形中心约在 base_y + 10）
+      SDL_FRect r{base_x + 3, base_y + 3, static_cast<float>(leader_icon->w),
                   static_cast<float>(leader_icon->h)};
       SDL_RenderTexture(Window::renderer_, leader_icon, nullptr, &r);
     }
@@ -207,13 +209,16 @@ constexpr PartyButtonDef kPartyButtons[] = {
 
 void PartyUiSystem::RenderButtons() {
   for (const auto& def : kPartyButtons) {
+    const std::u16string nm(def.name);
     std::u16string base = std::u16string(u"UserList.img/Party/") + def.name;
     const bool hover =
         CursorGameInstance::cursor_ui_ == Render && pos_.x + def.x <= Window::mouse_pos_.x &&
         Window::mouse_pos_.x < pos_.x + def.x + 60 &&
         pos_.y + def.y <= Window::mouse_pos_.y &&
         Window::mouse_pos_.y < pos_.y + def.y + 20;
+    const bool pressed = pressed_ != nullptr && nm == pressed_;
     std::u16string path = base + (def.disabled ? u"/disabled/0"
+                                  : pressed    ? u"/pressed/0"
                                   : hover      ? u"/mouseOver/0"
                                                : u"/normal/0");
     auto* node = WzResource::ui_->find(path);
@@ -232,27 +237,51 @@ void PartyUiSystem::RenderButtons() {
 
 namespace {
 
-// 列表区：list_head（NAME/JOB/LU 表头）+ list_body（平铺的行底）
-// 位置来自 UI/UserList.img/Party/vector:list_lt = (8,57) / list_rb = (289,315)
-void RenderListFrame(float px, float py) {
+// 列表区：list_head（NAME/JOB/LU 表头）+ list_body（平铺）+ list_tail（底部收尾）
+// 位置来自 UI/UserList.img/Party/vector:list_lt=(8,57) / list_rb=(289,315)
+// 列表区高度 = list_head + 行数*行高 + list_tail（随队伍人数变化）
+float ListFrameHeight(int rows) {
+  static auto head =
+      WzResource::LoadTexture(WzResource::ui_->find(u"UserList.img/Party/list_head"));
+  static auto tail =
+      WzResource::LoadTexture(WzResource::ui_->find(u"UserList.img/Party/list_tail"));
+  const float head_h = head != nullptr ? static_cast<float>(head->h) : 18.0f;
+  const float tail_h = tail != nullptr ? static_cast<float>(tail->h) : 0.0f;
+  const int r = std::max(1, rows);
+  return head_h + 16.0f * static_cast<float>(r) + tail_h;
+}
+
+void RenderListFrame(float px, float top, float height) {
   static auto head =
       WzResource::LoadTexture(WzResource::ui_->find(u"UserList.img/Party/list_head"));
   static auto body =
       WzResource::LoadTexture(WzResource::ui_->find(u"UserList.img/Party/list_body"));
+  static auto tail =
+      WzResource::LoadTexture(WzResource::ui_->find(u"UserList.img/Party/list_tail"));
   if (head == nullptr) {
     return;
   }
-  SDL_FRect hr{px, py, static_cast<float>(head->w), static_cast<float>(head->h)};
+  // 表头
+  SDL_FRect hr{px, top, static_cast<float>(head->w), static_cast<float>(head->h)};
   SDL_RenderTexture(Window::renderer_, head, nullptr, &hr);
+  // 底部收尾（贴着列表底边）
+  const float tail_h = tail != nullptr ? static_cast<float>(tail->h) : 0.0f;
+  const float bottom = top + height;
+  if (tail != nullptr) {
+    SDL_FRect tr{px, bottom - tail_h, static_cast<float>(tail->w), tail_h};
+    SDL_RenderTexture(Window::renderer_, tail, nullptr, &tr);
+  }
+  // 中间用 list_body 平铺
   if (body == nullptr) {
     return;
   }
-  // 表头下面平铺到列表底部（57 + 258 = 315）
-  constexpr float kListBottom = 296.0f;
-  for (float y = py + static_cast<float>(head->h); y < kListBottom;
-       y += static_cast<float>(body->h)) {
-    SDL_FRect br{px, y, static_cast<float>(body->w),
-                 static_cast<float>(body->h)};
+  const float body_top = top + static_cast<float>(head->h);
+  const float body_bottom = bottom - tail_h;
+  // 逐块平铺；最后一块不足一整行时按剩余高度拉伸，保证 list_body 一定可见
+  for (float y = body_top; y < body_bottom; y += static_cast<float>(body->h)) {
+    const float remain = body_bottom - y;
+    const float draw_h = std::min(static_cast<float>(body->h), remain);
+    SDL_FRect br{px, y, static_cast<float>(body->w), draw_h};
     SDL_RenderTexture(Window::renderer_, body, nullptr, &br);
   }
 }
@@ -321,11 +350,13 @@ void RenderTexts(float px, float py) {
   }
   // Pick-Up Rights：列表下方、按钮上方，右对齐
   Freetype::LoadColor(0, 0, 0, 255);
-  const std::u16string pick = u"Pick-Up Rights: All";
+  const std::u16string pick =
+      PartyUiSystem::pickup_all_ ? u"Pick-Up Rights: All"
+                                 : u"Pick-Up Rights: Leader";
   const float pw = Freetype::LoadW(pick);
   // 右端与下方 Display HP 文字右端对齐（滚动条左缘 - 4），并上移避开复选框
   const auto& scfg = LoadListScrollCfg();
-  Freetype::DrawLine(pick, px + scfg.x - 4.0f - pw, py + scfg.y + 230.0f);
+  Freetype::DrawLine(pick, px + scfg.x - 4.0f - pw, py + scfg.y + 234.0f);
 }
 
 }  // namespace
@@ -343,7 +374,7 @@ void RenderShowHp(float px, float py) {
   const float tw = Freetype::LoadW(label);
   // Basic.img/CheckBox 的结构是 0/0..0/3：0=未选中, 2=选中
   auto* node = WzResource::ui_->find(
-      on ? u"Basic.img/CheckBox/0/2" : u"Basic.img/CheckBox/0/0");
+      on ? u"Basic.img/CheckBox/0/1" : u"Basic.img/CheckBox/0/0");
   SDL_Texture* tex = node != nullptr ? WzResource::LoadTexture(node) : nullptr;
   const float box_w = tex != nullptr ? static_cast<float>(tex->w) : 0.0f;
   const float total_w = box_w + (box_w > 0 ? 4.0f : 0.0f) + tw;
@@ -391,7 +422,7 @@ void RenderTabs(float win_x, float win_y) {
       lt = {static_cast<float>(v.x), static_cast<float>(v.y)};
     }
   }
-  constexpr int kSelected = 1;
+  const int kSelected = PartyUiSystem::active_tab_;
   float x = win_x + lt.x;
   for (int i = 0; i < 3; ++i) {
     std::u16string path = u"UserList.img/tab:mainTab/";
@@ -415,15 +446,221 @@ namespace {
 
 }  // namespace
 
+namespace {
+
+// 右上角关闭按钮（Basic.img/BtClose），位置参考其它 UI
+void RenderCloseBtn(float px, float py, float w) {
+  static auto tex = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Basic.img/BtClose/normal/0"));
+  if (tex == nullptr) {
+    return;
+  }
+  // 参考图：X 按钮在 (415..432, 12..28)/1.42 → (292..304, 8..20)
+  SDL_FRect r{px + w - static_cast<float>(tex->w) - 8.0f, py + 8.0f,
+              static_cast<float>(tex->w), static_cast<float>(tex->h)};
+  SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+}
+
+}  // namespace
+
+namespace {
+
+// Buddy / Blacklist 页：标题条 + 列表框架 + 底部信息行 + 按钮
+// 全部按 WZ 素材原尺寸绘制，节点不存在就跳过（不崩）
+// 好友/队伍计数：StatusBar.img/gauge/number 的数字 + slash
+void RenderFriendCount(float px, float py, int n, int max_n) {
+  auto draw = [&](const std::u16string& name, float x, float& adv) {
+    auto* node = WzResource::ui_->find(u"StatusBar.img/gauge/number/" + name);
+    if (node == nullptr) {
+      return;
+    }
+    auto* tex = WzResource::LoadTexture(node);
+    if (tex == nullptr) {
+      return;
+    }
+    SDL_FRect r{x, py, static_cast<float>(tex->w), static_cast<float>(tex->h)};
+    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    adv += static_cast<float>(tex->w);
+  };
+  float x = px;
+  float adv = 0.0f;
+  draw(u"[", x, adv);
+  for (char16_t c : std::to_string(n)) {
+    draw(std::u16string(1, c), x + adv, adv);
+  }
+  draw(u"slash", x + adv, adv);
+  for (char16_t c : std::to_string(max_n)) {
+    draw(std::u16string(1, c), x + adv, adv);
+  }
+  draw(u"]", x + adv, adv);
+}
+
+// Buddy/Blacklist 页的按钮：扫描 UserList.img/<page> 下有 normal/0 的子节点，
+// 按 3 列 × 2 行的网格排在窗口底部（素材宽高即为按钮尺寸）
+void RenderFriendButtons(float px, float py, const char16_t* page, float w) {
+  static bool dumped = false;
+  if (!dumped) {
+    dumped = true;
+    if (auto* r = WzResource::ui_->find(u"UserList.img/Buddy");
+        r != nullptr && r->get_children() != nullptr) {
+      for (const auto& [n, v] : *r->get_children()) {
+        std::fprintf(stderr, "[buddy] %s\n", std::string(n.begin(), n.end()).c_str());
+      }
+    }
+  }
+  auto* root = WzResource::ui_->find(std::u16string(u"UserList.img/") + page);
+  if (root == nullptr) {
+    return;
+  }
+  std::vector<SDL_Texture*> btns;
+  const auto* children = root->get_children();
+  if (children == nullptr) {
+    return;
+  }
+  for (const auto& [name, nodes] : *children) {
+    // 跳过非按钮节点
+    if (name.starts_with(u"vector:") || name == u"title" || name == u"Member") {
+      continue;
+    }
+    auto* normal = WzResource::ui_->find(std::u16string(u"UserList.img/") + page +
+                                        u"/" + name + u"/normal/0");
+    if (normal == nullptr) {
+      continue;
+    }
+    if (auto* t = WzResource::LoadTexture(normal); t != nullptr) {
+      btns.push_back(t);
+    }
+  }
+  if (btns.empty()) {
+    return;
+  }
+  constexpr int kCols = 3;
+  const float gap_x = 8.0f;
+  const float gap_y = 6.0f;
+  const float base_y = py + 330.0f;
+  for (size_t i = 0; i < btns.size(); ++i) {
+    const int col = static_cast<int>(i) % kCols;
+    const int row = static_cast<int>(i) / kCols;
+    SDL_FRect r{px + 10.0f + static_cast<float>(col) * (60.0f + gap_x),
+                base_y + static_cast<float>(row) * (18.0f + gap_y),
+                static_cast<float>(btns[i]->w), static_cast<float>(btns[i]->h)};
+    SDL_RenderTexture(Window::renderer_, btns[i], nullptr, &r);
+  }
+}
+
+
+void RenderFriendPage(float px, float py, const char16_t* page,
+                      const std::u16string& info) {
+  const auto& scfg = LoadListScrollCfg();
+  const auto childwnd = LoadChildwndLt();
+  const std::u16string base = std::u16string(u"UserList.img/") + page;
+  // 标题条
+  const std::u16string title_name =
+      std::u16string(page) == u"Buddy" ? u"title_buddy" : u"title_blacklist";
+  if (auto* tn = WzResource::ui_->find(base + u"/" + title_name);
+      tn != nullptr) {
+    if (auto* t = WzResource::LoadTexture(tn); t != nullptr) {
+    SDL_FRect r{px + childwnd.x,
+                py + scfg.y + 27.0f - static_cast<float>(t->h),
+                static_cast<float>(t->w), static_cast<float>(t->h)};
+      SDL_RenderTexture(Window::renderer_, t, nullptr, &r);
+    }
+  }
+  // 表头 + 列表体 + 收尾（节点缺失时给 nullptr，绝不能把 null 传给 LoadTexture）
+  auto load = [&](const std::u16string& name) -> SDL_Texture* {
+    auto* n = WzResource::ui_->find(name);
+    return n != nullptr ? WzResource::LoadTexture(n) : nullptr;
+  };
+  auto* head = load(base + u"/list_head");
+  auto* body = load(base + u"/list_body");
+  auto* tail = load(base + u"/list_tail");
+  const float top = py + scfg.y + 31.0f;
+  const float bottom = py + scfg.y + static_cast<float>(scfg.length);
+  if (head != nullptr) {
+    SDL_FRect hr{px + childwnd.x, top, static_cast<float>(head->w),
+                 static_cast<float>(head->h)};
+    SDL_RenderTexture(Window::renderer_, head, nullptr, &hr);
+  }
+  const float tail_h = tail != nullptr ? static_cast<float>(tail->h) : 0.0f;
+  if (tail != nullptr) {
+    SDL_FRect tr{px + childwnd.x, bottom - tail_h - 20.0f,
+                 static_cast<float>(tail->w), tail_h};
+    SDL_RenderTexture(Window::renderer_, tail, nullptr, &tr);
+  }
+  if (body != nullptr && head != nullptr) {
+    for (float y = top + head->h; y < bottom - tail_h - 20.0f;
+         y += static_cast<float>(body->h)) {
+      const float remain = bottom - tail_h - 20.0f - y;
+      SDL_FRect br{px + childwnd.x, y, static_cast<float>(body->w),
+                   std::min(static_cast<float>(body->h), remain)};
+      SDL_RenderTexture(Window::renderer_, body, nullptr, &br);
+    }
+  }
+  // 好友行（数据在客户端内存里，下线由 FriendGameInstance::Clear() 清空）
+  Freetype::LoadAligned(true);
+  Freetype::LoadSize(12);
+  float row_y = top + (head != nullptr ? static_cast<float>(head->h) : 18.0f);
+  // 分组行：Default Group (n/15)
+  {
+    Freetype::LoadColor(0, 0, 0, 255);
+    const std::string cnt = std::to_string(FriendGameInstance::friends_.size());
+    const std::u16string grp =
+        u"Default Group (" + std::u16string(cnt.begin(), cnt.end()) + u"/15)";
+    Freetype::DrawLine(grp, px + childwnd.x + 6.0f, row_y);
+    row_y += 16.0f;
+  }
+  for (const auto& f : FriendGameInstance::friends_) {
+    if (row_y + 16.0f > bottom - tail_h - 20.0f) {
+      break;
+    }
+    const bool online = FriendGameInstance::IsOnline(f.id);
+    // 离线好友用灰色
+    Freetype::LoadColor(online ? 0 : 128, online ? 0 : 128, online ? 0 : 128, 255);
+    Freetype::DrawLine(f.name, px + childwnd.x + 24.0f, row_y);
+    Freetype::DrawLine(f.job, px + childwnd.x + 122.0f, row_y);
+    if (f.level > 0) {
+      const std::string lv = std::to_string(f.level);
+      Freetype::DrawLine(std::u16string(lv.begin(), lv.end()),
+                         px + childwnd.x + 223.0f, row_y);
+    }
+    row_y += 16.0f;
+  }
+  // 底部信息行（My Location / My Status）
+  Freetype::LoadSize(12);
+  Freetype::LoadColor(0, 0, 0, 255);
+  Freetype::DrawLine(info, px + childwnd.x + 2.0f, bottom - 18.0f);
+}
+
+}  // namespace
+
 bool PartyUiSystem::Render() {
   // 没有队伍也要能打开（显示空列表 0/6）
   auto [w, h] = LoadWh();
   RenderBackgrnd(pos_.x, pos_.y, w, h);
+  if (active_tab_ != 1) {
+    // Buddy / Blacklist 页
+    const char16_t* page = active_tab_ == 0 ? u"Buddy" : u"Blacklist";
+    RenderFriendCount(pos_.x + 250.0f, pos_.y + 52.0f,
+                      static_cast<int>(FriendGameInstance::friends_.size()), 50);
+    RenderFriendPage(pos_.x, pos_.y, page,
+                     active_tab_ == 0 ? u"My Location - Orbis Tower <3rd.. My Status: Online"
+                                      : u"");
+    RenderFriendButtons(pos_.x, pos_.y, page, w);
+    RenderTabs(pos_.x, pos_.y);
+    RenderCloseBtn(pos_.x, pos_.y, w);
+    return true;
+  }
   const auto childwnd = LoadChildwndLt();
   // 列表(表头)紧接在 PARTY LIST 标题条下方
   // 标题条高 27，再留 4px 间距
-  const float list_top = pos_.y + LoadListScrollCfg().y + 31.0f;
-  RenderListFrame(pos_.x + childwnd.x, list_top);
+  const auto& scfg_list = LoadListScrollCfg();
+  const float list_top = pos_.y + scfg_list.y + 31.0f;
+  // 列表区高度随队伍人数变化
+  const int member_rows = PartyGameInstance::data_.has_value()
+                              ? static_cast<int>(PartyGameInstance::data_->members.size())
+                              : 0;
+  const float list_h = ListFrameHeight(member_rows);
+  RenderListFrame(pos_.x + childwnd.x, list_top, list_h);
   {
     const int total = PartyGameInstance::data_.has_value()
                           ? static_cast<int>(PartyGameInstance::data_->members.size())
@@ -444,6 +681,7 @@ bool PartyUiSystem::Render() {
   }
 
   RenderButtons();
+  RenderCloseBtn(pos_.x, pos_.y, w);
   return true;
 }
 
@@ -454,8 +692,10 @@ void PartyUiSystem::Open() {
   }
   it = std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
-    // 095 CUIPartyHP：默认停在左上角（聊天框下方）。
-    pos_ = {10, 130};
+    // 参考其它 UI：打开时居中
+    const auto [ww, hh] = LoadWh();
+    const auto& cam = CameraGameInstance::camera_;
+    pos_ = {(cam.w - ww) / 2.0f, (cam.h - hh) / 2.0f};
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
   }
@@ -479,17 +719,13 @@ void PartyUiSystem::EventTop() {
 
 void PartyUiSystem::EventDragStart(SDL_Event* event) {
   auto [w, h] = LoadWh();
-  // 整块面板都能按住拖动（原来只允许拖顶部 20px 的标题条）
-  SDL_FRect pos_rect = {pos_.x, pos_.y, w, h};
+  (void)h;
+  // 只有顶部标题条可以拖拽（覆盖标题条整宽，包括左侧标题区域）
+  SDL_FRect title{pos_.x, pos_.y, w, 24};
   SDL_FPoint mouse_pos = {event->button.x, event->button.y};
-  if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
-    drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
-    return;
-  }
-  // 兜底：按旧逻辑只拖标题条
-  SDL_FRect title{pos_.x, pos_.y, w, 20};
   if (SDL_PointInRectFloat(&mouse_pos, &title)) {
     drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
+    return;
   }
   return;
 }
@@ -509,6 +745,30 @@ void PartyUiSystem::EventDragMove(SDL_Event* event) {
   }
   return;
 }
+
+namespace {
+
+// 对选中成员发组队指令：step4=踢出，step5=转让队长（服务端要求队长权限）
+void SendPartyOpToSelected(int step) {
+  if (!PartyGameInstance::data_.has_value()) {
+    return;
+  }
+  const auto& party = PartyGameInstance::data_.value();
+  if (PartyUiSystem::selected_ < 0 ||
+      PartyUiSystem::selected_ >= static_cast<int>(party.members.size())) {
+    return;
+  }
+  const auto& m = party.members[static_cast<size_t>(PartyUiSystem::selected_)];
+  if (m.player.client_id == ServerMain::local_addr_) {
+    return;  // 不能对自己操作
+  }
+  fbs::ClientCharacterPartyT cp;
+  cp.step = static_cast<uint8_t>(step);
+  cp.to_id = m.player.client_id;
+  ClientRequest::SendToHost(cp);
+}
+
+}  // namespace
 
 void PartyUiSystem::EventButtonLeave() {
   // 退队（095 SendWithdrawPartyMsg → CP 145 step2）。
@@ -576,6 +836,49 @@ bool PartyUiSystem::Event(SDL_Event* event) {
           return true;
         }
       }
+      // 页签切换（Buddy / Party / Blacklist）
+      {
+        auto* tab_node = WzResource::ui_->find(u"UserList.img/tab:mainTab");
+        if (tab_node != nullptr) {
+          constexpr float kLtX = 7.0f, kLtY = 25.0f, kRbX = 184.0f;
+          const float tab_w = (kRbX - kLtX) / 3.0f;
+          SDL_FPoint mp{event->button.x, event->button.y};
+          SDL_FRect strip{pos_.x + kLtX, pos_.y + kLtY, kRbX - kLtX, 19.0f};
+          if (SDL_PointInRectFloat(&mp, &strip)) {
+            active_tab_ = std::clamp(
+                static_cast<int>((mp.x - (pos_.x + kLtX)) / tab_w), 0, 2);
+            return true;
+          }
+        }
+      }
+      // 关闭按钮
+      {
+        static auto close_tex = WzResource::LoadTexture(
+            WzResource::ui_->find(u"Basic.img/BtClose/normal/0"));
+        if (close_tex != nullptr) {
+          const auto [cw, ch] = LoadWh();
+          SDL_FRect cb{pos_.x + cw - static_cast<float>(close_tex->w) - 8.0f,
+                       pos_.y + 8.0f, static_cast<float>(close_tex->w),
+                       static_cast<float>(close_tex->h)};
+          SDL_FPoint mp{event->button.x, event->button.y};
+          if (SDL_PointInRectFloat(&mp, &cb)) {
+            Close();
+            return true;
+          }
+        }
+      }
+      // 先判标题条拖拽（整宽，包括左侧）
+      {
+        const auto [dw, dh] = LoadWh();
+        (void)dh;
+        SDL_FRect title_rect{pos_.x, pos_.y, dw, 24.0f};
+        SDL_FPoint mp{event->button.x, event->button.y};
+        if (SDL_PointInRectFloat(&mp, &title_rect)) {
+          EventDragStart(event);
+          return true;
+        }
+      }
+
       // 左键：先判断按钮，再判断成员行
       if (event->button.button == SDL_BUTTON_LEFT) {
         SDL_FPoint mp{event->button.x, event->button.y};
@@ -593,15 +896,48 @@ bool PartyUiSystem::Event(SDL_Event* event) {
           SDL_FRect br{pos_.x + def.x, pos_.y + def.y,
                        static_cast<float>(tex->w), static_cast<float>(tex->h)};
           if (SDL_PointInRectFloat(&mp, &br)) {
-            if (std::u16string(def.name) == u"button:leave") {
+            const std::u16string nm(def.name);
+            pressed_ = def.name;
+            if (nm == u"button:leave") {
               EventButtonLeave();
+            } else if (nm == u"button:expel") {
+              SendPartyOpToSelected(4);  // 踢出选中成员
+            } else if (nm == u"button:leader") {
+              SendPartyOpToSelected(5);  // 转让队长
+            } else if (nm == u"button:pickup") {
+              // 捡取模式在 All / Leader 之间切换
+              PartyUiSystem::pickup_all_ = !PartyUiSystem::pickup_all_;
+            } else if (nm == u"button:create") {
+              // 已经在队伍里就直接返回，不发包
+              if (PartyGameInstance::data_.has_value()) {
+                return true;
+              }
+              // 自己创建队伍并成为队长
+              fbs::ClientCharacterPartyT cp;
+              cp.step = 6;
+              ClientRequest::SendToHost(cp);
             }
             return true;
           }
         }
         // Display HP 复选框
         {
-          SDL_FRect cb{pos_.x + 176.0f, pos_.y + 288.0f, 90.0f, 16.0f};
+          // 命中区只取复选框本体：用和 RenderShowHp 完全相同的布局计算，
+          // 这样勾/未勾两帧宽度不同也能准确命中
+          const auto& scfg_cb = LoadListScrollCfg();
+          const bool on_cb = show_hp_;
+          auto* cb_node = WzResource::ui_->find(
+              on_cb ? u"Basic.img/CheckBox/0/1" : u"Basic.img/CheckBox/0/0");
+          auto* cb_tex =
+              cb_node != nullptr ? WzResource::LoadTexture(cb_node) : nullptr;
+          Freetype::LoadSize(12);
+          const float label_w = Freetype::LoadW(u"Display HP");
+          const float box_w = cb_tex != nullptr ? static_cast<float>(cb_tex->w) : 0.0f;
+          const float box_h = cb_tex != nullptr ? static_cast<float>(cb_tex->h) : 0.0f;
+          const float right_x = pos_.x + scfg_cb.x - 4.0f;
+          const float total_w = box_w + (box_w > 0 ? 4.0f : 0.0f) + label_w;
+          SDL_FRect cb{right_x - total_w,
+                       pos_.y + scfg_cb.y + scfg_cb.length - 12.0f, box_w, box_h};
           if (SDL_PointInRectFloat(&mp, &cb)) {
             show_hp_ = !show_hp_;
             return true;
@@ -634,6 +970,7 @@ bool PartyUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      pressed_ = nullptr;
       if (event->button.button == SDL_BUTTON_LEFT) {
         if (CursorGameInstance::cursor_ui_ == Render) {
         }
@@ -641,13 +978,15 @@ bool PartyUiSystem::Event(SDL_Event* event) {
       }
       break;
     }
-    case SDL_EVENT_MOUSE_MOTION: {
-      EventDragMove(event);
+    case SDL_EVENT_KEY_DOWN: {
+      if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
+        Close();
+        return false;
+      }
       break;
     }
-    case SDL_EVENT_KEY_DOWN: {
-      // 右键成员 / 无队伍时按 P 已由键位系统 Toggle；
-      // 这里处理：在队伍中按 ESC 附近无动作，保持简单。
+    case SDL_EVENT_MOUSE_MOTION: {
+      EventDragMove(event);
       break;
     }
     default: {

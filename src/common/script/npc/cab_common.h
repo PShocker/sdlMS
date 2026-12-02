@@ -195,10 +195,10 @@ inline void RegularSelect(const RegularCab* cab) {
   std::u16string text;
   if (IsBeginner()) {
     // 095 "We have a special 90% discount for beginners."
-    text += u"初心者可以享受九折优惠。\n";
+    text += u"初心者可以享受九折优惠.";
   }
   // 095 "Choose your destination, for fees will change from place to place."
-  text += u"要去哪里？车费因目的地而不同。";
+  text += u"要去哪里？车费因目的地而不同。\n";
   for (size_t i = 0; i < std::size(cab->dests); ++i) {
     const auto& d = cab->dests[i];
     text += u"\n#L";

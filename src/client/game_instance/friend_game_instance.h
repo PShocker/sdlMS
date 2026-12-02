@@ -14,6 +14,8 @@ class FriendGameInstance {
   struct Friend {
     uint64_t id = 0;
     std::u16string name;
+    std::u16string job;   // 职业名（显示用）
+    int level = 0;        // 等级
   };
 
   static inline std::vector<Friend> friends_;

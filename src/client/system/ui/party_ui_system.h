@@ -27,8 +27,6 @@ class PartyUiSystem {
   static SDL_FPoint LoadWh();
 
   static inline std::optional<SDL_FPoint> drag_;
-  // 当前选中的成员行（-1 = 没选）
-  static inline int selected_ = -1;
 
  public:
   static inline SDL_FPoint pos_;
@@ -37,6 +35,14 @@ class PartyUiSystem {
 
   // Display HP：勾选时显示队友头顶血条
   static inline bool show_hp_ = true;
+  // 捡取模式：true=All，false=Leader
+  static inline bool pickup_all_ = true;
+  // 0=Buddy 1=Party 2=Blacklist
+  static inline int active_tab_ = 1;
+  // 正在按下的按钮名（用于 pressed 帧）
+  static inline const char16_t* pressed_ = nullptr;
+  // 当前选中的成员行（-1 = 没选）
+  static inline int selected_ = -1;
   // 列表滚动位置（顶部行号）
   static inline int scroll_ = 0;
   static void Open();

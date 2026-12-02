@@ -17,6 +17,8 @@ class PartyHpUiSystem {
   static bool Render();
   static bool Event(SDL_Event* event);
 
+  // 点击窗口时置顶（放到光标渲染之前）
+  static void EventTop();
   static void Open();
   static void Close();
   static void Toggle();

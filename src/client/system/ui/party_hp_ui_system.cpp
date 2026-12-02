@@ -5,8 +5,10 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
+#include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/render/character_render_system.h"
+#include "src/client/system/ui/party_ui_system.h"
 #include "src/client/system/system.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -187,6 +189,10 @@ void RenderMembers() {
 }  // namespace
 
 bool PartyHpUiSystem::Render() {
+  // 队伍窗口里 Display HP 取消勾选时不显示队伍血条窗口
+  if (!PartyUiSystem::show_hp_) {
+    return true;
+  }
   if (!ServerHeartbeatInstance::client_started) {
     return true;
   }
@@ -207,10 +213,22 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
       if (event->button.button != SDL_BUTTON_LEFT) {
         break;
       }
+      // 没有队伍 / 队伍为空时不显示窗口，也不响应拖拽
+      if (!PartyGameInstance::data_.has_value() ||
+          PartyGameInstance::data_->members.empty()) {
+        break;
+      }
+      // 整块面板都能拖（高度至少 60，避免成员少时拖不到）
       const auto [w, h] = LoadWh();
-      SDL_FRect panel{pos_.x, pos_.y, w, h};
+      const float hit_h = std::max(h, 60.0f);
+      SDL_FRect panel{pos_.x, pos_.y, w, hit_h};
       SDL_FPoint mp{event->button.x, event->button.y};
       if (SDL_PointInRectFloat(&mp, &panel)) {
+        // 只在还没置顶时调用一次；反复 erase/insert 会破坏后续事件分发
+        if (System::event_systems_.empty() ||
+            System::event_systems_.front() != &Event) {
+          EventTop();
+        }
         drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
       }
       break;
@@ -229,6 +247,22 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
       break;
   }
   return true;
+}
+
+void PartyHpUiSystem::EventTop() {
+  // 置顶：从渲染/事件链里摘掉，再插到光标渲染之前
+  std::erase(System::render_systems_, Render);
+  std::erase(System::event_systems_, Event);
+  auto it = std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
+  if (it != System::render_systems_.end()) {
+    System::render_systems_.insert(it, Render);
+  }
+  auto eit = std::ranges::find(System::event_systems_, &CursorLogicSystem::Event);
+  if (eit != System::event_systems_.end()) {
+    System::event_systems_.insert(eit, Event);
+  } else {
+    System::event_systems_.insert(System::event_systems_.begin(), Event);
+  }
 }
 
 void PartyHpUiSystem::Open() {
