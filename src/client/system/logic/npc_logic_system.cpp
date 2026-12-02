@@ -15,6 +15,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
@@ -28,6 +29,10 @@ namespace {
 
 constexpr uint64_t kNpcWaitMin = 3000;
 constexpr uint64_t kNpcWaitMax = 8999;
+// 095 CNpc::Update：move 只走一小段（到边界或短时间到点就重新决策），
+// 不能沿用 stand 的 3~9 秒，否则会一直走到边界才停。
+constexpr uint64_t kNpcMoveMin = 900;
+constexpr uint64_t kNpcMoveMax = 2200;
 constexpr float kMoveForce = 1400.0f;
 
 bool IsFrameKey(const std::u16string& key) {
@@ -76,7 +81,7 @@ uint32_t FrameDelay(wz::Node* action, const std::u16string& key) {
       delay = real->get_child(u"delay");
     }
   }
-  if (delay == nullptr) {
+  if (delay == nullptr || delay->type != wz::Type::Int) {
     return 100;
   }
   return static_cast<uint32_t>(
@@ -314,9 +319,9 @@ void NpcLogicSystem::EnterAction(GameNpc& g_npc,
   ResetAnimate(g_npc);
   g_npc.hforce = std::nullopt;
   g_npc.hspeed = 0.0f;
-  g_npc.duration =
-      Window::dt_now_ +
-      std::max<uint64_t>(1000, FrameCycleMs(action_node));
+  // 单个动作最长 30 秒：素材 delay 异常时不能让 NPC 永远停在 kAction
+  const uint64_t cycle = std::min<uint64_t>(FrameCycleMs(action_node), 30000);
+  g_npc.duration = Window::dt_now_ + std::max<uint64_t>(1000, cycle);
 }
 
 void NpcLogicSystem::EnterMove(GameNpc& g_npc) {
@@ -329,6 +334,7 @@ void NpcLogicSystem::EnterMove(GameNpc& g_npc) {
 
   const float low = static_cast<float>(std::min(g_npc.rx0, g_npc.rx1));
   const float high = static_cast<float>(std::max(g_npc.rx0, g_npc.rx1));
+
   if (high - low < 2.0f) {
     EnterStand(g_npc);
     return;
@@ -350,7 +356,10 @@ void NpcLogicSystem::EnterMove(GameNpc& g_npc) {
   g_npc.hspeed = 0.0f;
   // 与 Mob/Character 一致：flip=true 表示朝右
   g_npc.flip = move_right;
-  g_npc.duration = Window::dt_now_ + RandomWait();
+  g_npc.duration =
+      Window::dt_now_ + static_cast<uint64_t>(RandomInt(
+                            static_cast<int>(kNpcMoveMin),
+                            static_cast<int>(kNpcMoveMax)));
 }
 
 bool NpcLogicSystem::RunMove(GameNpc& g_npc) {
@@ -365,11 +374,14 @@ bool NpcLogicSystem::RunMove(GameNpc& g_npc) {
   border.w = high;
 
   float vspeed = 0.0f;
-  const float force = *g_npc.hforce;
+  float force = *g_npc.hforce;   // 副本：Walk 会递减它
+  // force 用局部副本：Physic::Walk 会按摩擦递减这个引用，
+  // 直接传 g_npc.hforce 会让推力被逐帧消耗到 0，NPC 就原地踏步不动了。
   const bool walked =
       Physic::Walk(g_npc.pos, Window::delta_time_ / 1000.0f, *g_npc.hspeed,
-                   vspeed, *g_npc.hforce, -100.0f, 100.0f, 800.0f, false,
+                   vspeed, force, -100.0f, 100.0f, 800.0f, false,
                    g_npc.fh, border, FootholdGameInstance::data_);
+
   if (!walked) {
     return false;
   }
@@ -428,6 +440,7 @@ void NpcLogicSystem::ChooseNext(GameNpc& g_npc) {
   auto gestures = LoadGestureActions(npc_node);
   const bool can_move =
       HasMoveAction(npc_node) && std::abs(g_npc.rx1 - g_npc.rx0) >= 2;
+
 
   // 095: 说话由 UpdateChat 的独立计时器处理，这里只切换移动/动作/站立。
   if (can_move && RandomInt(0, 1) == 0) {

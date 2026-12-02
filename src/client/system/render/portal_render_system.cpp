@@ -20,9 +20,7 @@
 namespace sdlms {
 
 bool PortalRenderSystem::RenderPortal(GamePortal& g_portal) {
-  // 095 RestorePortal：只有 case 2/4/7 有可见图层（都画 pv）；
-  // pt1 隐形门不渲染，其余类型同样不画。
-  if (!(g_portal.pt == 2 || g_portal.pt == 4 || g_portal.pt == 7)) {
+  if (!(g_portal.pt == 1 || g_portal.pt == 2)) {
     return true;
   }
   if (g_portal.path.empty()) {

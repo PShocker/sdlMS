@@ -46,14 +46,11 @@ std::flat_multimap<std::u16string, GamePortal> PortalGameInstance::Load(
           static_cast<wz::Property<int>*>(portal_node->get_child(u"y"))->get();
       g_portal.pos = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
 
-      // 095 RestorePortal 只有 case 2/4/7 创建可见图层（三者都用 pv）；
-      // pt1 及其余类型不渲染（真隐形）。ph/psh 素材留给 pt10/11 的
-      // "靠近显形"（FindPortal_Hidden，暂未实现）。
-      if (g_portal.pt == 2 || g_portal.pt == 4 || g_portal.pt == 7) {
-        g_portal.path = u"MapHelper.img/portal/game/pv";
-      } else {
-        g_portal.path = u"";
+      if (g_portal.pt == 7) {
+        g_portal.pt = 2;
       }
+      g_portal.path = u"MapHelper.img/portal/game/" + pt_list[g_portal.pt];
+
 
       g_portal.path2 = u"/default";
 

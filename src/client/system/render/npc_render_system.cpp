@@ -205,6 +205,7 @@ bool NpcRenderSystem::RenderNpc(GameNpc& g_npc) {
       .w = static_cast<float>(texture->w),
       .h = static_cast<float>(texture->h),
   };
+
   auto& camera = CameraGameInstance::camera_;
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
