@@ -249,6 +249,11 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
     auto chance = CharacterStatGameInstance::CalcHitChance(
         static_cast<uint32_t>(LoadMobInfoInt(info, u"eva", 0)),
         static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
+    // 095 PDamage：黑暗（nDarkness）下每次攻击 20% 概率放行（独立 roll），
+    // 叠加在命中率上即 chance×0.2；MDamage 无此判定，魔法侧未区分。
+    if (g_character.debuffs.contains(GameDebuff::DebuffType::kDarkness)) {
+      chance = chance * 20 / 100;
+    }
     std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
     auto m_r_opt = MobLogicSystem::LoadRect(mob);
     if (!m_r_opt.has_value()) {
@@ -323,6 +328,11 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
     auto chance = CharacterStatGameInstance::CalcHitChance(
         static_cast<uint32_t>(LoadMobInfoInt(info, u"eva", 0)),
         static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
+    // 095 PDamage：黑暗（nDarkness）下每次攻击 20% 概率放行（独立 roll）。
+    if (CharacterGameInstance::self_.debuffs.contains(
+            GameDebuff::DebuffType::kDarkness)) {
+      chance = chance * 20 / 100;
+    }
     std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
     auto m_r_opt = MobLogicSystem::LoadRect(mob);
     if (!m_r_opt.has_value()) {
@@ -544,8 +554,10 @@ void CharacterLogicSystem::RunPick(GameCharacter& g_character) {
           continue;
         }
         auto pos = g_character.pos;
-        if (pos.x == std::clamp(pos.x, v.goal.x - 20, v.goal.x + 40) &&
-            pos.y == std::clamp(pos.y, v.goal.y - 20, v.goal.y + 20)) {
+        // 095 TryPickUpDrop：拾取框对掉落落点 x±25、y-50..+10（原
+        // x-20..+40/y±20 朝右偏且缺上方判定）。
+        if (pos.x == std::clamp(pos.x, v.goal.x - 25, v.goal.x + 25) &&
+            pos.y == std::clamp(pos.y, v.goal.y - 50, v.goal.y + 10)) {
           ccp_.map_id = SceneSystemInstance::map_id_;
           ccp_.random_id = v.random_id;
           // pet_index < 0 表示由角色自己捡（宠物捡取时填宠物栏位）。
@@ -742,6 +754,10 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
   if (g_character.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
     return false;
   }
+  // 095 nWeaken（虚弱）：跳跃禁用（HeavenMS WEAKEN）。
+  if (g_character.debuffs.contains(GameDebuff::DebuffType::kWeaken)) {
+    return false;
+  }
   if (character_action_input_.contains("jump")) {
     auto g_action = LoadActionType(g_character);
     switch (g_action) {
@@ -920,13 +936,9 @@ bool CharacterLogicSystem::RunClimbing(GameCharacter& g_character) {
 }
 
 bool CharacterLogicSystem::RunSitting(GameCharacter& g_character) {
-  if (!character_action_input_.empty()) {
-    if (self_sit_cooldown_ <= Window::dt_now_) {
-      self_sit_cooldown_ = Window::dt_now_ + 300;
-      RunUnsitChair(g_character);
-      return false;
-    }
-  }
+  // 095 IsImmovable：坐便携椅时输入被清零（走/跳/攻击不响应、不因此
+  // 起身）；起身只有再次使用椅子道具（UseItem 的 0301 分支，由
+  // self_sit_cooldown_ 防抖）。
   if (self_alert_cooldown_ > Window::dt_now_) {
     RunAction(g_character, u"alert");
     return false;
@@ -943,8 +955,17 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
   if (g_character.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
     return false;
   }
+  // 095 IsSkillAvailable：封印（nSeal）禁用全部主动技能。
+  if (g_character.debuffs.contains(GameDebuff::DebuffType::kSeal)) {
+    return false;
+  }
   // 095 CField::IsUnableToUseSkill：fieldLimit bit1 禁止使用技能。
   if (MapInfoGameInstance::IsSkillDisabled(SceneSystemInstance::map_id_)) {
+    return false;
+  }
+  // 本地 WZ req 前置表（095 reqSkill 同义）：前置技能等级不达标时不能
+  // 释放。数据驱动，各技能不再按 095 硬编码模拟（Booster 精通 5 级等）。
+  if (!JobSkillGameInstance::MeetsSkillReq(id)) {
     return false;
   }
   if (!g_character.morph.empty()) {
@@ -984,8 +1005,16 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
         return false;
       }
       const bool free_use = ski.skip_mp && ski.skip_mp();
-      const int mp_cost =
+      int mp_cost =
           free_use ? 0 : SkillGameInstance::LoadSkiMpCost(id, ski_lv);
+      // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 免费。
+      if (mp_cost > 0 && SkillGameInstance::IsKeydownSkill(id)) {
+        mp_cost = 0;
+      }
+      // 095 CheckConsumeForActiveSkill：Infinity buff 激活时 MP 消耗为 0。
+      if (mp_cost > 0 && SkillGameInstance::IsInfinityActive()) {
+        mp_cost = 0;
+      }
       if (mp_cost > 0 && CharacterStatGameInstance::GetMp() < mp_cost) {
         return false;
       }
@@ -1007,7 +1036,6 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
             Window::dt_now_ + static_cast<uint64_t>(cooldown) * 1000;
         used_skill.cd = std::max(used_skill.cd, until);
       }
-      self_alert_cooldown_ = Window::dt_now_ + 5000;
       CharacterLogicSystem::LoadSfx(g_character);
     }
   }
@@ -1269,8 +1297,10 @@ bool CharacterLogicSystem::RunSeat(GameCharacter& g_character) {
     return false;
   }
   for (const auto& seat : SeatGameInstance::data_) {
-    if (std::abs(seat.pos.x - g_character.pos.x) <= 25.0f &&
-        std::abs(seat.pos.y - g_character.pos.y) <= 30.0f) {
+    // 095 FindSeatByPosition：以玩家为基准 ±10×±30 判座位点（原来以
+    // 座位为基准 ±25 过宽，会隔空坐上旁边的椅子/坐成并排）。
+    if (std::abs(g_character.pos.x - seat.pos.x) <= 10.0f &&
+        std::abs(g_character.pos.y - seat.pos.y) <= 30.0f) {
       self_seat_ = seat.pos;
       g_character.pos = seat.pos;
       self_fh_ = 0;
@@ -1395,28 +1425,38 @@ bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
     return false;
   }
   if (self_portal_cooldown_ <= Window::dt_now_) {
-    bool up = character_action_input_.contains("up");
+    const bool up = character_action_input_.contains("up");
+    // 095 HandleUpKeyDown：按上进门要求在脚点上（空中不可进门）。
+    const bool on_ground = self_fh_ != 0;
     for (const auto& por : PortalGameInstance::data_ | std::views::values) {
-      if (por.tm == 999999999) {
-        continue;
-      }
+      // 095 FindPortal：所有传送门统一 ±20×±50 触发窗口；
+      // 碰撞门（pt3）用 FindPortal_Collision 的 hRange/vRange（默认 ±50）。
       const auto& g_pos = g_character.pos;
       const auto& p_pos = por.pos;
-      bool is_near =
-          g_pos.x == std::clamp(g_pos.x, p_pos.x - 40, p_pos.x + 40) &&
+      const int half_w = por.pt == 3 ? 50 : 20;
+      const bool is_near =
+          g_pos.x == std::clamp(g_pos.x, p_pos.x - half_w, p_pos.x + half_w) &&
           g_pos.y == std::clamp(g_pos.y, p_pos.y - 50, p_pos.y + 50);
 
-      // 095 脚本传送门（pt 6=ps / 9=pcs）：执行已注册的同名脚本。
-      if (is_near && (por.pt == 6 || por.pt == 9)) {
-        auto& fns = Script::fns();
-        if (auto it = fns.find(por.pn); it != fns.end()) {
-          it->second(std::any{});
-          self_portal_cooldown_ = Window::dt_now_ + 1000;
-          return true;
+      if (por.tm == 999999999) {
+        // 095：tm=999999999 且 type∈{7,8} 是脚本传送门，按上触发 WZ
+        // script 字段指定的脚本；未注册的脚本（目标图本地不存在等，
+        // 如 market00~03、Zakum05）静默跳过。
+        if (up && is_near && on_ground &&
+            (por.pt == 7 || por.pt == 8) && !por.script.empty()) {
+          auto& fns = Script::fns();
+          if (auto it = fns.find(por.script); it != fns.end()) {
+            it->second(std::any{});
+            self_portal_cooldown_ = Window::dt_now_ + 1000;
+            return true;
+          }
         }
+        continue;
       }
 
-      if (((por.pt == 1 || por.pt == 2) && up) || por.pt == 3) {
+      // 095 FindPortal：所有非 sp 类型都可按上进入（含 pt3 碰撞门主动
+      // 进入）；pt3 额外支持不按上键的碰撞自动进入。
+      if ((up && on_ground && por.pt >= 1 && por.pt != 5) || por.pt == 3) {
         if (is_near) {
           if (por.tm != SceneSystemInstance::map_id_) {
             // need to change map
@@ -2194,6 +2234,43 @@ void CharacterLogicSystem::RunDebuffDamage() {
 
 void CharacterLogicSystem::RunDieAction(GameCharacter& g_character) {
   RunAction(g_character, u"dead");
+
+  // 095 playerDead：死亡瞬间取消全部技能效果并驱散 debuff
+  //（cancelAllBuffs + dispelDebuffs；原来在复活按钮里的技能结束提前到这里）。
+  {
+    auto& v = SkillGameInstance::ski_;
+    std::vector<std::function<void()>> ends;
+    for (const auto& sk : v) {
+      ends.push_back(sk.end);
+    }
+    for (auto fn : ends) {
+      fn();
+    }
+    g_character.debuffs.clear();
+  }
+
+  // 095 playerDead：非初心者死亡扣经验——城里 1%，野外 LUK<50 扣 10%、
+  // LUK>=50 扣 5%（基数 = 升本级所需经验，HeavenMS XPdummy /100|/10|/20，
+  // 只扣到当前经验为止）；安全护符本地无道具数据不做；
+  // fieldLimit 0x80000（NO_EXP_DECREASE）地图免疫。
+  {
+    const auto& job = CharacterGameInstance::self_.job;
+    const bool beginner = job.empty() || job == u"0" || job == u"000";
+    const auto map_id = SceneSystemInstance::map_id_;
+    if (!beginner &&
+        (MapInfoGameInstance::LoadFieldLimit(map_id) & 0x80000) == 0) {
+      const auto exp_max = CharacterStatGameInstance::GetExpMax();
+      uint64_t loss = exp_max / 20;
+      if (MapInfoGameInstance::LoadIsTown(map_id)) {
+        loss = exp_max / 100;
+      } else if (CharacterStatGameInstance::GetLukPoint() < 50) {
+        loss = exp_max / 10;
+      }
+      loss = std::min(loss, CharacterStatGameInstance::GetExp());
+      CharacterStatGameInstance::LoseExp(static_cast<uint32_t>(loss));
+    }
+  }
+
   if (self_fh_ == 0 || self_lr_ == 0) {
     auto o_character = g_character;
     // 空中
@@ -2287,8 +2364,14 @@ float CharacterLogicSystem::LoadAttackSpeed(GameCharacter& g_character) {
   }
   auto w_speed = EquipGameInstance::LoadEquipInc(g_character.weapon->id)
                      .at(EquipGameInstance::IncType::kWeaponSpeed);
-  float speed = w_speed + g_character.attack_speed;
-  return 1.6 - speed / 10;
+  // MeowDB「Animation timing」：帧时长按 (10 + timingTier) / 16 缩放，
+  // tier = clamp(武器攻速度数 + Booster 加成, 0, 10)（越小越快；
+  // Weapon Booster 移 2 档 = 度数 -2）。
+  // 本函数的返回值是“时间流速倍率”（action_time += delta × speed），
+  // 所以取时长缩放的倒数：speed = 16 / (10 + tier)。
+  const int tier = std::clamp(
+      static_cast<int>(w_speed + g_character.attack_speed), 0, 10);
+  return 16.0f / (10.0f + static_cast<float>(tier));
 }
 
 void CharacterLogicSystem::RunSitChair(GameCharacter& g_character,

@@ -184,6 +184,7 @@ void Booster(uint32_t id, bool sword) {
     if (sword ? !IsSpear(sf) : !IsPolearm(sf)) {
       return false;
     }
+    // 前置（枪/戟精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
     const int lv = std::clamp(ski_lv, 1, 20);
     const int hp_con =
         SkillInt(U16(id), lv, u"hpCon", 0);
@@ -499,20 +500,25 @@ void UpdateSpearmanFinalAttack() {
   if (!rect.has_value()) {
     return;
   }
-  auto cm = CharacterLogicSystem::RunAttackCheck(sf, *rect, 1);
+  // 095：FA 伤害/目标数 WZ 驱动（1301006 枪 / 1301007 戟；
+  // 数据缺失时按无伤害跳过，不做硬编码兜底）。
+  const uint32_t fa_skill =
+      pending_spearman_final_attack.sword ? 1301006 : 1301007;
+  const int damage = SkillInt(
+      U16(fa_skill).c_str(), pending_spearman_final_attack.lv, u"damage", 0);
+  if (damage <= 0) {
+    return;
+  }
+  const int mob_count = SkillInt(
+      U16(fa_skill).c_str(), pending_spearman_final_attack.lv, u"mobCount", 1);
+  auto cm = CharacterLogicSystem::RunAttackCheck(sf, *rect, mob_count);
   if (cm.data.empty()) {
     return;
   }
-  const int damage =
-      pending_spearman_final_attack.lv >= 30
-          ? 260
-          : 229 + pending_spearman_final_attack.lv;
   for (auto& mob : cm.data) {
     mob.hits = {damage};
   }
-  const uint32_t hit_skill =
-      pending_spearman_final_attack.sword ? 1301006 : 1301007;
-  std::string effect = "130.img/skill/" + std::to_string(hit_skill) + "/hit/0";
+  std::string effect = "130.img/skill/" + std::to_string(fa_skill) + "/hit/0";
   auto cat = SkillGameInstance::CreateAttackPayload(
       cm, sf.pos, Window::dt_time_, 0, effect, "");
   ClientRequest::SendToHost(cat);

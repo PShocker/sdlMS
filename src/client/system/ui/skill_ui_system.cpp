@@ -56,20 +56,8 @@ std::u16string TruncateText(const std::u16string& text, float max_width) {
 }
 
 bool MeetsSkillRequirements(const std::u16string& id) {
-  auto ski_node = SkillGameInstance::LoadSkiNode(id);
-  if (ski_node == nullptr) {
-    return false;
-  }
-  if (auto req = ski_node->get_child(u"req"); req != nullptr) {
-    for (auto [k, v] : *req) {
-      auto required_level = static_cast<wz::Property<int>*>(v[0])->get();
-      auto current_level = JobSkillGameInstance::LoadSkiLevel(k);
-      if (current_level < required_level) {
-        return false;
-      }
-    }
-  }
-  return true;
+  // 本地 WZ 的 req 前置表（095 reqSkill 同义）统一走公共判定。
+  return JobSkillGameInstance::MeetsSkillReq(id);
 }
 
 bool CanUpgradeSkill(const std::u16string& id, int active_tab) {

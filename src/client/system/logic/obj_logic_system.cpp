@@ -23,7 +23,7 @@ void ObjLogicSystem::RunAnimate(GameObj& g_obj) {
   if (g_obj.ani_cycle > 0 && g_obj.move.type >= 0) {
     auto offset = Window::dt_time_ % g_obj.ani_cycle;
     g_obj.ani_time = static_cast<uint32_t>(offset);
-    auto* obj_node = WzResource::map_->find(g_obj.path);
+    auto* obj_node = LoadObjNode(g_obj.path);
     // 累加各帧 delay 定位当前帧。
     uint32_t index = 0;
     uint32_t acc = 0;
@@ -60,7 +60,7 @@ void ObjLogicSystem::RunAnimate(GameObj& g_obj) {
 
   auto index = std::to_string(g_obj.ani_index);
 
-  auto* obj_node = WzResource::map_->find(g_obj.path);
+  auto* obj_node = LoadObjNode(g_obj.path);
   if (obj_node == nullptr) {
     return;
   }
@@ -88,7 +88,7 @@ void ObjLogicSystem::RunAnimate(GameObj& g_obj) {
 }
 
 void ObjLogicSystem::RunAlpha(GameObj& g_obj) {
-  auto* obj_node = WzResource::map_->find(g_obj.path);
+  auto* obj_node = LoadObjNode(g_obj.path);
   if (obj_node == nullptr) {
     return;
   }

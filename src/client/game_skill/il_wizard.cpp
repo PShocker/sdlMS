@@ -104,7 +104,8 @@ void Meditation() {
   g_skill.id = u"2201000";
   g_skill.climb = true;
   g_skill.can_use = [](int) {
-    return JobSkillGameInstance::LoadSkiLevel(u"2200000") >= 3;
+    // 前置（MP Eater 3 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return true;
   };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.mad += SkillInt(u"2201000", lv, u"indieMad", 0);
@@ -136,7 +137,6 @@ void Meditation() {
         SkillGameInstance::CreateSkillPayload(players, 2201000, g_skill.lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, g_skill.lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
-    SkillGameInstance::Skis()[u"2201000"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -165,7 +165,8 @@ void Teleport() {
     if (!IsMagicWeapon(sf)) {
       return;
     }
-    SkillGameInstance::Skis()[u"2201001"].cd = Window::dt_now_ + 500;
+    // 095：Teleport 无 cooltime（WZ 2201001 无该字段），连发频率由
+    // 传送动作的动画时延自然限制；原先的 500ms 自创冷却已去掉。
     const int range = std::max(
         1, SkillInt(u"2201001", ski_lv, u"range", 110));
     auto up = KeyboardGameInstance::FindKeyByVal("up");
@@ -227,8 +228,8 @@ void Slow() {
   GameSkill g_skill;
   g_skill.id = u"2201002";
   g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"2201001") >= 5;
+    // 前置（Teleport 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsMagicWeapon(CharacterGameInstance::self_);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
@@ -344,9 +345,16 @@ void ThunderBolt() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
       if (stun_ms > 0) {
+        // 095：debuff 按目标逐个判定（prop 每只怪独立 roll，
+        // 不再全员同晕/同不晕）。
         std::uniform_int_distribution<int> roll(0, 99);
-        if (roll(RandomGameInstance::gen_) < prop) {
-          ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
+        for (const auto& m : cm.data) {
+          if (roll(RandomGameInstance::gen_) >= prop) {
+            continue;
+          }
+          CheckMobs one;
+          one.data.push_back(m);
+          ApplyMobDebuff(GameDebuff::DebuffType::kDizz, one, delay,
                          static_cast<uint64_t>(stun_ms));
         }
       }

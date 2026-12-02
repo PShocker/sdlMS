@@ -28,6 +28,9 @@ struct SkillBuffStat {
   int32_t mdd = 0;       // 魔法防御
   int32_t speed = 0;  // 移动速度
   int32_t jump = 0;   // 跳跃力
+  // 095 nInvincible：直接按百分比削减最终物理伤害（Invincible），
+  // 与防御值换算无关（MeowDB Incoming hits 之外的独立减伤层）。
+  int32_t damage_reduce = 0;
 };
 
 struct GameSkill {

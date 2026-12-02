@@ -253,8 +253,6 @@ static void ComboAttack() {
     g_skill.start = 0;
     ski.push_back(g_skill);
 
-    SkillGameInstance::Skis()[u"1111000"].cd = Window::dt_now_ + 1000;
-
     auto& sf = CharacterGameInstance::self_;
     auto ckt = SkillGameInstance::CreateSkillPayload(1111000, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);

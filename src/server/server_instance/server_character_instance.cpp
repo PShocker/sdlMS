@@ -285,12 +285,21 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
   auto map_id = ServerClientInstance::clients_.at(client_id).map_id;
   auto& Mobs = ServerSceneInstance::scenes_.at(map_id).mobs;
   for (const auto& a : r.payload) {
+    // 客户端权威架构：数值校验在客户端，服务端只做归属转发；
+    // 但 mob_index 是客户端可控的，越界 at() 会把主机进程打崩，
+    // 这里按“目标不存在”丢弃（294/295 同理防空指针）。
+    if (!Mobs.contains(a->mob_index)) {
+      continue;
+    }
     auto& mob = Mobs.at(a->mob_index);
-    // 死亡状态下不接受伤害；渐显判断由客户端负责。
-    if (mob.dead) {
+    // 死亡/渐显复活期不接受伤害；渐显判断由客户端负责。
+    if (mob.dead || mob.reviving) {
       continue;
     }
     auto mob_info = MobGameInstance::LoadMobInfo(mob.id);
+    if (mob_info == nullptr || mob_info->get_child(u"pushed") == nullptr) {
+      continue;
+    }
     auto pushed =
         static_cast<wz::Property<int>*>(mob_info->get_child(u"pushed"))->get();
 
@@ -663,9 +672,6 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
         .flip = false,
         .data = data,
     };
-    if (r.client_id == ServerMain::local_addr_) {
-      mob.attack_val += data.num;
-    }
     std::u16string path = u"Mob.img/" + mob.id + u"/Damage";
     AudioGameInstance::Play(path, ct->attack->delay);
     MobHit.insert(mob.index);

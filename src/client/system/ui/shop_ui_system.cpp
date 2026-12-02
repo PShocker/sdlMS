@@ -503,6 +503,14 @@ void ShopUiSystem::SellItem(int index) {
   if (itm == nullptr || (*itm)->id.empty()) {
     return;
   }
+  // 095 SendSellRequest 的保护判定：封印/任务道具无法贩卖。
+  if (ItemGameInstance::IsTradeBlockItem((*itm)->id)) {
+    NoticeUiSystem::Close();
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"已封印的道具无法贩卖。";
+    NoticeUiSystem::Open();
+    return;
+  }
   if ((*itm)->type == ItemEnum::kEquip) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopbuySell;
   } else {

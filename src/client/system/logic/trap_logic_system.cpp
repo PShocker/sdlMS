@@ -97,7 +97,7 @@ bool TrapLogicSystem::RunAttackCheck(GameObj& g_trap) {
   auto& self = CharacterGameInstance::self_;
   // 095 GetCollideObstacleRect：碰撞框取当前帧的 lt/rb（随帧动画变化，
   // 例如激光张开/收起状态各自不同的判定块）。
-  auto* obj_node = WzResource::map_->find(g_trap.path);
+  auto* obj_node = LoadObjNode(g_trap.path);
   auto* frame = ResolveFrame(obj_node, g_trap.ani_index);
   if (frame == nullptr) {
     return false;
@@ -116,7 +116,11 @@ bool TrapLogicSystem::RunAttackCheck(GameObj& g_trap) {
       static_cast<float>(rb_v.x - lt_v.x),
       static_cast<float>(rb_v.y - lt_v.y),
   };
-  return SDL_PointInRectFloat(&self.pos, &rect);
+  // 095 CUserLocal::Update 传的是玩家整个身体矩形（rcLocalUser）与障碍框
+  // 做 IntersectRect，不是脚底一点——判定框悬空的陷阱（激光/洞穴尖刺
+  // 等在锚点上下几十像素处）用点判定永远打不中人。
+  auto self_rect = CharacterLogicSystem::LoadRect(self);
+  return SDL_HasRectIntersectionFloat(&self_rect, &rect);
 }
 
 void TrapLogicSystem::RunCollision() {

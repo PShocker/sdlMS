@@ -77,6 +77,12 @@ bool ItemGameInstance::CheckItem(const std::u16string& id) {
   return true;
 }
 
+bool ItemGameInstance::IsTradeBlockItem(const std::u16string& id) {
+  // 需求变更：去掉 TradeBlock 限制，所有道具按普通物品处理（可交易/卖店/存仓/宠物拾取）。
+  (void)id;
+  return false;
+}
+
 std::u16string ItemGameInstance::LoadItemText(const std::u16string& id,
                                                const std::u16string& val) {
   // 骑宠名称代码内置（095：Hog/猪猪等，本项目 String.wz 无此条目）。
@@ -423,9 +429,19 @@ void ItemGameInstance::UseMorphItem(const std::u16string& id,
     return;
   }
   auto info = ItemGameInstance::LoadItemInfo(id, 0);
+  if (info == nullptr) {
+    return;
+  }
   info = info->find(u"../spec");
+  if (info == nullptr) {
+    return;
+  }
+  auto* morph_node = info->get_child(u"morph");
+  if (morph_node == nullptr || morph_node->type != wz::Type::Int) {
+    return;
+  }
   auto morph =
-      static_cast<wz::Property<int>*>(info->get_child(u"morph"))->get();
+      static_cast<wz::Property<int>*>(morph_node)->get();
   auto tmp = std::format("{:04d}", morph);
   g_character.morph = {tmp.begin(), tmp.end()};
 
@@ -752,8 +768,14 @@ bool ItemGameInstance::UseMobItem(std::polymorphic<GameItem>& itm) {
     return false;
   }
   auto info = ItemGameInstance::LoadItemInfo(itm->id, 0);
+  if (info == nullptr) {
+    return false;
+  }
   info = info->find(u"../mob");
-  if (info) {
+  if (info == nullptr) {
+    return false;
+  }
+  {
     auto& g_character = CharacterGameInstance::self_;
     for (auto [k, v] : *info->get_children()) {
       auto mob_id =
@@ -891,15 +913,8 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
       use_cooldown = 200;
     }
   }
-  item_use_cooldown_ = now + use_cooldown;
 
   auto& g_character = CharacterGameInstance::self_;
-  // 095：死亡状态不能使用消耗/状态类道具。
-  if (CharacterLogicSystem::LoadActionType(g_character) ==
-      CharacterLogicSystem::ActionEnum::kDead) {
-    return;
-  }
-  auto self_sit_cooldown = CharacterLogicSystem::self_sit_cooldown_;
   auto map_id = SceneSystemInstance::map_id_;
   auto cannot_here = [] {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
@@ -907,12 +922,62 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
         WzResource::LoadMSString(u"cannotHere", u"在这个地图做不了。");
     NoticeUiSystem::Open();
   };
+  // 095：死亡状态不能使用消耗/状态类道具。
+  if (CharacterLogicSystem::LoadActionType(g_character) ==
+      CharacterLogicSystem::ActionEnum::kDead) {
+    return;
+  }
+  // 095 CheckUseRequirement：reqLevel 等级门槛（错误码 2）、reqField
+  // 地图限定列表（错误码 3，如传送卷只能指定地图用）。字段缺失时跳过。
+  {
+    auto* info = LoadItemInfo(itm->id, 0);
+    if (info != nullptr) {
+      if (auto* lv = info->get_child(u"reqLevel");
+          lv != nullptr && lv->type == wz::Type::Int) {
+        const int require_lv =
+            static_cast<wz::Property<int32_t>*>(lv)->get();
+        if (static_cast<int>(g_character.level) < require_lv) {
+          auto s = std::to_string(require_lv);
+          NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+          NoticeUiSystem::notice_text_ =
+              u"Your level is too low. Required: Lv." +
+              std::u16string{s.begin(), s.end()} + u".";
+          NoticeUiSystem::Open();
+          return;
+        }
+      }
+      if (auto* fields = info->get_child(u"reqField");
+          fields != nullptr && fields->get_children() != nullptr) {
+        bool allowed = false;
+        for (const auto& [k, v] : *fields->get_children()) {
+          (void)k;
+          if (v.empty() || v[0]->type != wz::Type::Int) {
+            continue;
+          }
+          if (static_cast<uint32_t>(
+                  static_cast<wz::Property<int32_t>*>(v[0])->get()) ==
+              static_cast<uint32_t>(map_id)) {
+            allowed = true;
+            break;
+          }
+        }
+        if (!allowed) {
+          cannot_here();
+          return;
+        }
+      }
+    }
+  }
+  auto self_sit_cooldown = CharacterLogicSystem::self_sit_cooldown_;
 
   // 095 SendConsumeCashItemUseRequest：fieldLimit bit18 禁用现金道具。
   if (item_type == u"Cash" && MapInfoGameInstance::IsCashItemDisabled(map_id)) {
     cannot_here();
     return;
   }
+
+  // 所有校验通过后，才设置使用冷却（095：请求间隔只在有效操作后生效）。
+  item_use_cooldown_ = now + use_cooldown;
 
   // 095 HiredShop：雇佣商人执照 0503000x → 摆摊设置窗（雇佣模式）。
   if (item_type == u"Cash" && itm->id.starts_with(u"0503")) {

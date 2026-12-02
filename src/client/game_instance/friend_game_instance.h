@@ -1,7 +1,5 @@
 #pragma once
 
-#include "src/client/game/game_save.h"
-
 #include <cstdint>
 #include <flat_set>
 #include <string>
@@ -22,8 +20,6 @@ class FriendGameInstance {
   // 当前在线的人物 id（服务端广播维护，含非好友：方便"先加好友后查在线"）。
   static inline std::flat_set<uint64_t> online_;
 
-  static void Load(const CharacterSaveData& cs);
-  static void Save(CharacterSaveData& cs);
   // 用人物 id 添加好友；id 为 0、自己、或已存在时返回 false。
   static bool Add(uint64_t id, const std::u16string& name);
   static bool IsFriend(uint64_t id);

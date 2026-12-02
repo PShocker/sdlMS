@@ -14,6 +14,10 @@ struct ServerDrop {
   fbs::DropT dt;
   uint64_t available;
   uint64_t destroy;
+  // 095 掉落归属（dwSourceID/nOwnType）：掉落落地 15 秒内只有归属者
+  //（party_share = true 时含同队，对应 ownType=1 的怪掉落）可拾取。
+  uint64_t owner = 0;
+  bool party_share = false;
 };
 
 }  // namespace sdlms

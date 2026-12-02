@@ -17,10 +17,11 @@ struct GamePet {
   // 宠物道具 id（现金栏里的 8 位 id，如 u"05000000"）
   std::u16string id;
   std::u16string name;
-  // 095 CPet::OnValidateStat：等级、饱食度（0~100，0 时不再捡取）、亲密度
+  // 095 CPet::OnValidateStat：等级（上限 30）、饱食度（0~100，0 时不再
+  // 捡取）、亲密度（上限 30000，等级按 HeavenMS ExpTable.pet 成长）
   uint8_t level = 1;
   uint8_t fullness = 100;
-  uint8_t closeness = 0;
+  int32_t closeness = 0;
 
   std::u16string action = u"stand0";
   uint32_t ani_index = 0;

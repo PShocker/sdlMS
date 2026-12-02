@@ -6,6 +6,7 @@
 #include "src/client/game_instance/drop_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/foothold_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
@@ -572,6 +573,11 @@ void PetLogicSystem::RunPick(GamePet& pet) {
     }
     const bool is_meso = drop.data->id == u"00000000";
     if (is_meso ? !allow_meso : !allow_item) {
+      continue;
+    }
+    // 095 TryPickUpDropByPet 的保护判定（本地无 pickupBlock 数据，
+    // 按 quest 标记拦截）：任务道具宠物不捡，由主人自己拾取。
+    if (!is_meso && ItemGameInstance::IsTradeBlockItem(drop.data->id)) {
       continue;
     }
     if (PackageGameInstance::LoadEmptyIndex(drop.data).empty()) {

@@ -145,8 +145,8 @@ void BowBooster() {
   g_skill.id = u"3101001";
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
+    // 前置（弓精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
     return IsBow(sf) &&
-           JobSkillGameInstance::LoadSkiLevel(u"3100000") >= 5 &&
            CharacterStatGameInstance::GetHp() >
                SkillInt(u"3101001", ski_lv, u"hpCon", 0);
   };
@@ -186,7 +186,6 @@ void BowBooster() {
     ski.push_back(g_skill);
     SendBuffState(3101001, 1);
     SendSkill(3101001, lv, fbs::ClientCharacterAttackT{});
-    SkillGameInstance::Skis()[u"3101001"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -197,8 +196,8 @@ void SoulArrowBow() {
   g_skill.climb = true;
   g_skill.id = u"3101003";
   g_skill.can_use = [](int) {
-    return IsBow(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"3101001") >= 5;
+    // 前置（Bow Booster 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsBow(CharacterGameInstance::self_);
   };
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,
@@ -241,7 +240,6 @@ void SoulArrowBow() {
         1000;
     g_skill.destroy = Window::dt_now_ + g_skill.duration;
     SkillGameInstance::ski_.push_back(g_skill);
-    SkillGameInstance::Skis()[u"3101003"].cd = Window::dt_now_ + 1000;
     SendBuffState(3101003, 1);
     SendSkill(3101003, g_skill.lv, fbs::ClientCharacterAttackT{});
   };

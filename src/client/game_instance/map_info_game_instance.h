@@ -43,6 +43,8 @@ class MapInfoGameInstance {
   static bool IsMinigameDisabled(uint32_t map_id);   // 0x80 小游戏
   static bool IsPortalScrollDisabled(uint32_t map_id);  // 0x100 传送卷
   static bool IsCashItemDisabled(uint32_t map_id);   // 0x40000 现金道具
+  // 095 info/town（HeavenMS setTown）：城镇地图，死亡经验惩罚减档。
+  static bool LoadIsTown(uint32_t map_id);
   static uint32_t LoadReturnMap(uint32_t map_id);
   // 地图附加参数：持续扣血 / 限时 / 强制返回。
   static int32_t LoadDecHP(uint32_t map_id);

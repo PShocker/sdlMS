@@ -30,6 +30,9 @@ class ItemGameInstance {
 
   static bool CheckItem(const std::u16string& id);
 
+  // 需求变更：去掉 TradeBlock 限制，所有道具按普通物品处理（可交易/卖店/存仓/宠物拾取）。
+  static bool IsTradeBlockItem(const std::u16string& id);
+
   static std::u16string LoadItemText(const std::u16string& id,
                                      const std::u16string& val);
   static std::u16string LoadItemType(const std::u16string& id);

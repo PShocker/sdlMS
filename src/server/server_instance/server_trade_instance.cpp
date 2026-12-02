@@ -44,6 +44,26 @@ void ClearTrade(uint64_t a, uint64_t b) {
 
 }  // namespace
 
+void ServerTradeInstance::HandleClientExit(uint64_t client_id) {
+  // 095 MiniRoom OnLeave：成员掉线即关房、双方回滚。
+  // 已建立交易（pair）时掉线：通知对方取消并清理双方全部状态，
+  // 防止残留 locked 让对方永远无法成交、残留 offers 被下一个
+  // 交易对象在 step=4 时凭空取走（物品复制漏洞）。
+  if (auto it = g_trade_pair.find(client_id); it != g_trade_pair.end()) {
+    const uint64_t other = it->second;
+    fbs::ServerCharacterTradeT sct;
+    sct.step = 5;  // 对方取消
+    ServerResponse::SendToClient(other, sct);
+    ClearTrade(client_id, other);
+    return;
+  }
+  // 未成对阶段的残留（报价/锁定/撤回标记）：只清自己一侧。
+  g_trade_locked.erase(client_id);
+  g_trade_withdrawn.erase(client_id);
+  g_trade_offers.erase(client_id);
+  g_trade_meso.erase(client_id);
+}
+
 void ServerTradeInstance::HandleClient(uint64_t client_id,
                                        fbs::ClientCharacterTradeT& r) {
   switch (r.step) {
@@ -51,6 +71,10 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
       g_trade_withdrawn.erase(client_id);
       // 邀请：把发起者信息转发给对方。
       if (!ServerClientInstance::clients_.contains(r.to_id)) {
+        return;
+      }
+      // 095 CUniqueModeless：已在交易中不能再次发起邀请。
+      if (g_trade_pair.contains(client_id)) {
         return;
       }
       fbs::ServerCharacterTradeT sct;
@@ -71,6 +95,18 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
         ServerResponse::SendToClient(client_id, sct);
         return;
       }
+      // 095 CUniqueModeless：双方都已在其他交易中时拒绝。
+      if (g_trade_pair.contains(client_id) ||
+          g_trade_pair.contains(r.to_id)) {
+        return;
+      }
+      // 建立交易前清理双方可能残留的旧报价/锁定数据（防物品复制）。
+      g_trade_offers.erase(client_id);
+      g_trade_offers.erase(r.to_id);
+      g_trade_meso.erase(client_id);
+      g_trade_meso.erase(r.to_id);
+      g_trade_locked.erase(client_id);
+      g_trade_locked.erase(r.to_id);
       g_trade_pair[client_id] = r.to_id;
       g_trade_pair[r.to_id] = client_id;
 
@@ -143,12 +179,11 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
       return;
     }
     case 9: {
-      // 对方拒绝交易：通知发起方关窗
+      // 对方拒绝交易：通知发起方关窗，清理双方全部状态防物品复制。
       fbs::ServerCharacterTradeT sct;
       sct.step = 9;
       ServerResponse::SendToClient(r.to_id, sct);
-      g_trade_pair.erase(client_id);
-      g_trade_pair.erase(r.to_id);
+      ClearTrade(client_id, r.to_id);
       return;
     }
     case 10: {

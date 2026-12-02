@@ -1,7 +1,9 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game/game_mob.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
@@ -58,9 +60,6 @@ void CharacterStatGameInstance::Load(const CharacterSaveData& cs) {
   mp_point_ = std::clamp<int32_t>(
       static_cast<int32_t>(std::min<uint32_t>(cs.mp, INT32_MAX)), 1,
       mp_point_max_);
-
-  hp_point_ = 2000;
-  mp_point_ = 2000;
 }
 
 namespace {
@@ -71,6 +70,67 @@ struct HpMpCurve {
   int hp_advance;
   int mp_advance;
 };
+
+// MeowDB「Weapon actions and multipliers」：各武器的 swing / stab 倍率与
+// 远程射击 shoot。近战普通动作池按 60% swing / 40% stab 继承（见
+// RollAttackDamage）；弓/弩/拳套的射击恒用 shoot（本地不建模近战挥击）。
+struct WeaponActionMults {
+  float swing = 1.0f;
+  float stab = 1.0f;
+  float shoot = 1.0f;
+  bool ranged = false;
+};
+
+WeaponActionMults LoadWeaponActionMults() {
+  WeaponActionMults r;
+  if (!CharacterGameInstance::self_.weapon.has_value()) {
+    return r;
+  }
+  switch (EquipGameInstance::LoadWeaponEnum(
+      CharacterGameInstance::self_.weapon->id)) {
+    case EquipGameInstance::WeaponEnum::kSword1H:
+      r.swing = r.stab = 1.8f;
+      break;
+    case EquipGameInstance::WeaponEnum::kAxe1H:
+    case EquipGameInstance::WeaponEnum::kMace1H:
+      r.swing = 2.4f;
+      r.stab = 1.2f;
+      break;
+    case EquipGameInstance::WeaponEnum::kDagger:
+      r.swing = 1.0f;
+      r.stab = 2.0f;
+      break;
+    case EquipGameInstance::WeaponEnum::kSword2H:
+      r.swing = r.stab = 2.5f;
+      break;
+    case EquipGameInstance::WeaponEnum::kAxe2H:
+    case EquipGameInstance::WeaponEnum::kMace2H:
+      r.swing = 3.0f;
+      r.stab = 2.0f;
+      break;
+    case EquipGameInstance::WeaponEnum::kSpear:
+      r.swing = 1.5f;
+      r.stab = 3.5f;
+      break;
+    case EquipGameInstance::WeaponEnum::kPolearm:
+      r.swing = 3.5f;
+      r.stab = 1.5f;
+      break;
+    case EquipGameInstance::WeaponEnum::kBow:
+    case EquipGameInstance::WeaponEnum::kCrossbow:
+    case EquipGameInstance::WeaponEnum::kClaw:
+      r.ranged = true;
+      r.shoot = 2.5f;
+      break;
+    case EquipGameInstance::WeaponEnum::kWand:
+    case EquipGameInstance::WeaponEnum::kStaff:
+      r.swing = r.stab = 1.8f;
+      break;
+    default:
+      break;
+  }
+  return r;
+}
 
 // MeowDB HP/MP 表：10 级转职后的每级成长与转职奖励。
 HpMpCurve LoadHpMpCurve(JobType job) {
@@ -224,6 +284,7 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
   buff_mdd_ = 0;
   buff_speed_ = 0;
   buff_jump_ = 0;
+  buff_damage_reduce_ = 0;
   std::flat_set<std::u16string> applied;  // 同一技能只算一次
   for (auto& buff : SkillGameInstance::ski_) {
     if (!applied.insert(buff.id).second) {
@@ -244,6 +305,7 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
     buff_mdd_ += stat.mdd;
     buff_speed_ += stat.speed;
     buff_jump_ += stat.jump;
+    buff_damage_reduce_ += stat.damage_reduce;
   }
 }
 
@@ -264,6 +326,9 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
 
   equip_attack_def_ = 0;
   equip_magic_def_ = 0;
+
+  equip_speed_ = 0;
+  equip_jump_ = 0;
 
   equip_exp_ = 0;
 
@@ -295,8 +360,26 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
             case EquipGameInstance::IncType::kPdd:
               equip_attack_def_ += v;
               break;
+            case EquipGameInstance::IncType::kMdd:
+              equip_magic_def_ += v;
+              break;
             case EquipGameInstance::IncType::kAcc:
               equip_accuracy_ += static_cast<uint32_t>(v);
+              break;
+            case EquipGameInstance::IncType::kEva:
+              equip_avoid_ += static_cast<uint32_t>(v);
+              break;
+            case EquipGameInstance::IncType::kMhp:
+              equip_hp_ += v;
+              break;
+            case EquipGameInstance::IncType::kMmp:
+              equip_mp_ += v;
+              break;
+            case EquipGameInstance::IncType::kSpeed:
+              equip_speed_ += v;
+              break;
+            case EquipGameInstance::IncType::kJump:
+              equip_jump_ += v;
               break;
             default:  // 攻速/CRT 等暂不进入面板数值
               break;
@@ -305,9 +388,11 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
       };
 
   // 遍历所有已穿戴装备：本体 inc + 每个成功卷轴的 inc
-  for (const auto& opt : {sf.weapon, sf.cap, sf.cape, sf.coat, sf.glove,
-                          sf.longcoat, sf.pant, sf.shoes, sf.shield, sf.ring0,
-                          sf.ring1, sf.ring2, sf.ring3, sf.accessory}) {
+  // （含宠物装备：095 里宠物装备的能力位同样计入角色面板）
+  for (const auto& opt : {sf.weapon,   sf.cap,      sf.cape,      sf.coat,
+                          sf.glove,    sf.longcoat, sf.pant,      sf.shoes,
+                          sf.shield,   sf.ring0,    sf.ring1,     sf.ring2,
+                          sf.ring3,    sf.accessory, sf.pet_equip}) {
     if (!opt.has_value()) {
       continue;
     }
@@ -372,39 +457,18 @@ void CharacterStatGameInstance::Update() {
   // 魔法攻击力（法师公式的 MagicTotal 组成项）
   const uint32_t mad_power = equip_magic_ + item_magic_ + buff_mad_;
 
-  // ---- 武器动作倍率 W（MeowDB：普通动作包络，MIN 取最低、MAX 取最高）----
-  auto [weapon_mult_min, weapon_mult_max] = []() -> std::pair<float, float> {
-    if (!CharacterGameInstance::self_.weapon.has_value()) {
-      return {1.0f, 1.0f};
-    }
-    switch (EquipGameInstance::LoadWeaponEnum(
-        CharacterGameInstance::self_.weapon->id)) {
-      case EquipGameInstance::WeaponEnum::kSword1H:  // 单手剑
-        return {1.8f, 1.8f};                         // swing/stab 1.8
-      case EquipGameInstance::WeaponEnum::kAxe1H:    // 单手斧
-      case EquipGameInstance::WeaponEnum::kMace1H:   // 单手钝器
-        return {1.2f, 2.4f};  // stab 1.2 ~ swing 2.4（mixed 1.8 在包络内）
-      case EquipGameInstance::WeaponEnum::kDagger:   // 匕首
-        return {1.0f, 2.0f};                         // swing 1.0 ~ stab 2.0
-      case EquipGameInstance::WeaponEnum::kSword2H:  // 双手剑
-        return {2.5f, 2.5f};
-      case EquipGameInstance::WeaponEnum::kAxe2H:   // 双手斧
-      case EquipGameInstance::WeaponEnum::kMace2H:  // 双手钝器
-        return {2.0f, 3.0f};                        // stab 2.0 ~ swing 3.0
-      case EquipGameInstance::WeaponEnum::kSpear:  // 长枪：swing 1.5 / stab 3.5
-      case EquipGameInstance::WeaponEnum::kPolearm:  // 矛：swing 3.5 / stab 1.5
-        return {1.5f, 3.5f};
-      case EquipGameInstance::WeaponEnum::kBow:       // 弓
-      case EquipGameInstance::WeaponEnum::kCrossbow:  // 弩
-      case EquipGameInstance::WeaponEnum::kClaw:      // 拳套
-        return {1.0f, 2.5f};                          // 近身 1.0 ~ 射击 2.5
-      case EquipGameInstance::WeaponEnum::kWand:      // 短杖物理敲击
-      case EquipGameInstance::WeaponEnum::kStaff:     // 长杖物理敲击
-        return {1.8f, 1.8f};
-      default:  // KNUCKLE/GUN 等指南未收录，占位
-        return {1.0f, 1.0f};
-    }
-  }();
+  // ---- 武器动作倍率 W（MeowDB：面板取所有普通动作的 MIN 最低 / MAX 最高；
+  //      近战 = swing/stab 包络，远程 = 近身 1.0 ~ 射击 2.5）----
+  const auto wm = LoadWeaponActionMults();
+  float weapon_mult_min = 1.0f;
+  float weapon_mult_max = 1.0f;
+  if (wm.ranged) {
+    weapon_mult_min = 1.0f;
+    weapon_mult_max = wm.shoot;
+  } else {
+    weapon_mult_min = std::min(wm.swing, wm.stab);
+    weapon_mult_max = std::max(wm.swing, wm.stab);
+  }
 
   // ---- 熟练度：m =（MasteryLevel / 10 + 0.1）× 0.7（物理/魔法共用）----
   const int mastery_lv = static_cast<int>(
@@ -471,30 +535,57 @@ void CharacterStatGameInstance::Update() {
   attack_ = static_cast<int32_t>(atk_power);
   magic_ = static_cast<int32_t>(mad_power);
 
-  // ---- 命中 / 回避 ----
-  accuracy_ = dex_point_ + luk_point_ + ski_accuracy_ + equip_accuracy_ +
-              item_accuracy_ + buff_acc_;
-  avoid_ = ski_avoid_ + equip_avoid_ + item_avoid_ + buff_avd_;
+  // ---- 命中 / 回避（MeowDB Derived combat stats）----
+  // Common = 1.2×DEX + 2×Level + 0.6×LUK；
+  //   初心者 floor(C/2.5+5)、战士 floor(C/2.5+10)、弓手 floor(C/4.8+20)、
+  //   飞侠 floor(C/4+15)、法师 floor((1.2×INT+2×Level+0.6×LUK)/5.1+20)。
+  // EVA = floor(LUK/3) + floor(DEX/6) + 5。
+  {
+    const double level_d = static_cast<double>(
+        std::max<uint32_t>(1, CharacterGameInstance::self_.level));
+    const double dex_d = static_cast<double>(dex_point_);
+    const double luk_d = static_cast<double>(luk_point_);
+    const double int_d = static_cast<double>(int_point_);
+    const double common = 1.2 * dex_d + 2.0 * level_d + 0.6 * luk_d;
+    uint32_t base_acc = 0;
+    if (is_magician) {
+      base_acc = static_cast<uint32_t>(std::floor(
+          (1.2 * int_d + 2.0 * level_d + 0.6 * luk_d) / 5.1 + 20.0));
+    } else if (jobs.size() >= 2 && jobs[1] == JobType::kWarrior) {
+      base_acc = static_cast<uint32_t>(std::floor(common / 2.5 + 10.0));
+    } else if (jobs.size() >= 2 && jobs[1] == JobType::kBowman) {
+      base_acc = static_cast<uint32_t>(std::floor(common / 4.8 + 20.0));
+    } else if (jobs.size() >= 2 && jobs[1] == JobType::kThief) {
+      base_acc = static_cast<uint32_t>(std::floor(common / 4.0 + 15.0));
+    } else {
+      base_acc = static_cast<uint32_t>(std::floor(common / 2.5 + 5.0));
+    }
+    accuracy_ = base_acc + ski_accuracy_ + equip_accuracy_ + item_accuracy_ +
+                buff_acc_;
+    avoid_ = luk_point_ / 3 + dex_point_ / 6 + 5 + ski_avoid_ +
+             equip_avoid_ + item_avoid_ + buff_avd_;
+  }
 
-  // ---- 防御 ----
-  const int32_t pdd_base =
-      ski_attack_def_ + equip_attack_def_ + item_attack_def_ + buff_pdd_;
-  attack_def_ = pdd_base + pdd_base * std::max(0, buff_pdd_rate_) / 100;
-  magic_def_ = ski_magic_def_ + equip_magic_def_ + item_magic_def_ + buff_mdd_;
+  // ---- 防御（MeowDB Derived combat stats / EffectiveDEF）----
+  // Derived WDEF = floor(STR/4)、MDEF = floor(INT/4)；
+  // EffectiveDEF = max(0, FlatBonus + trunc((1 + PercentBonus/100) × BaseDEF))，
+  // BaseDEF 取属性衍生部分，FlatBonus 为装备/技能/道具/Buff 加算。
+  {
+    const int32_t base_pdd = static_cast<int32_t>(str_point_ / 4);
+    const int32_t flat_pdd =
+        ski_attack_def_ + equip_attack_def_ + item_attack_def_ + buff_pdd_;
+    attack_def_ = std::max<int32_t>(
+        0, flat_pdd + static_cast<int32_t>(std::trunc(
+                          (1.0 + std::max(0, buff_pdd_rate_) / 100.0) *
+                          static_cast<double>(base_pdd))));
+    magic_def_ = static_cast<int32_t>(int_point_ / 4) + ski_magic_def_ +
+                 equip_magic_def_ + item_magic_def_ + buff_mdd_;
+  }
 
   // ---- 暴击 ----
-  // MeowDB：弓箭手基础 5% 暴击；Precise Strikes 提供额外暴击率。
+  // MeowDB：基础值 c = 0.05、d = 0.20，全员适用（装备/技能/被动再加成）。
   // crit_rate_ 每次整体重算，不能把上一轮结果继续叠加。
-  uint32_t base_crit_rate = 0;
-  {
-    auto jobs =
-        JobSkillGameInstance::LoadSkiTree(CharacterGameInstance::self_.job);
-    if (jobs.size() >= 2 &&
-        (jobs[1] == JobType::kBowman || jobs[1] == JobType::kThief)) {
-      base_crit_rate = 5;
-    }
-  }
-  crit_rate_ = base_crit_rate + ski_crit_rate_;
+  crit_rate_ = 5 + ski_crit_rate_;
   crit_damage_ = 120 + ski_crit_damage_;
 
   // 速度/跳跃上限只在属性变化时刷新 (技能 buff / 药水 / 装备都会走到这里)
@@ -506,10 +597,11 @@ void CharacterStatGameInstance::Update() {
 // ============================================================
 // 速度 1 点约等于 1.25 px/s (与原 0001002 的换算一致)
 void CharacterStatGameInstance::UpdateMoveLimits() {
-  // 移速 = 技能 buff(轻功/极速等) + 道具(药水等)
-  auto speed = static_cast<float>(
-      GetBuffSpeed() + std::max(GetItemSpeed(), 0) + ski_speed_);
-  auto jump = static_cast<float>(GetBuffJump() + std::max(GetItemJump(), 0));
+  // 移速 = 装备(鞋/宠装 incSpeed) + 技能 buff(轻功/极速等) + 道具(药水等)
+  auto speed = static_cast<float>(equip_speed_ + GetBuffSpeed() +
+                                  std::max(GetItemSpeed(), 0) + ski_speed_);
+  auto jump =
+      static_cast<float>(equip_jump_ + GetBuffJump() + std::max(GetItemJump(), 0));
   // 骑宠（095 TamingMob info）：speed=200 表示 200% 移动速度，
   // 即 +100 速度点；jump=120 表示 120% 跳跃力，即 +20 跳跃点。
   const auto& mount = CharacterGameInstance::self_.mount;
@@ -588,6 +680,15 @@ void CharacterStatGameInstance::AddExp(uint32_t num) {
     next_urge = Window::dt_now_ + 420000;
     PetGameInstance::AutoSpeakEvent(1);
   }
+}
+
+void CharacterStatGameInstance::LoseExp(uint32_t num) {
+  // 095 loseExp：死亡扣经验，扣到 0 为止（HeavenMS min(curExp, loss)）。
+  if (num == 0) {
+    return;
+  }
+  exp_point_ = exp_point_ > num ? exp_point_ - num : 0;
+  Update();
 }
 
 // ============================================================
@@ -753,74 +854,157 @@ uint32_t CharacterStatGameInstance::GetMaxAtk() {
   return max_atk_;
 }
 
-uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
-                                                     bool* critical) {
-  uint32_t lo = min_atk_;
-  uint32_t hi = max_atk_;
-  if (hi < lo) {
-    std::swap(lo, hi);
+namespace {
+
+int32_t ReadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
+  if (node == nullptr) {
+    return def;
   }
-  if (hi == 0) {
-    if (critical != nullptr) {
-      *critical = false;
-    }
+  auto* child = node->get_child(key);
+  if (child == nullptr || child->type != wz::Type::Int) {
+    return def;
+  }
+  return static_cast<wz::Property<int32_t>*>(child)->get();
+}
+
+// MeowDB post-raw 修正（防御 → 元素 → 等级差；元素在本地数据中无
+// elemAttr 字段，按中性 1.0 跳过）。返回修正后的伤害。
+double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
+  auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  // 1) 防御：Raw × 100 / (EffectiveDEF + 100)。
+  //    095 怪物防御只有基值（info/PDDamage、MDDamage），无 flat/% 附加。
+  const int32_t def =
+      std::max(0, ReadMobInfoInt(info, magic ? u"MDDamage" : u"PDDamage", 0));
+  damage = damage * 100.0 / (static_cast<double>(def) + 100.0);
+
+  // 2) 等级差：Gap = MobLevel - PlayerLevel（DoT 共用同一规则，
+  //    见 CharacterStatGameInstance::GetLevelGapScale）。
+  const auto mob_level =
+      std::max<int32_t>(1, ReadMobInfoInt(info, u"level", 1));
+  damage *= CharacterStatGameInstance::GetLevelGapScale(
+      static_cast<uint32_t>(mob_level));
+  return damage;
+}
+
+}  // namespace
+
+uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
+                                                     const GameMob& mob,
+                                                     bool* critical,
+                                                     float weapon_mult,
+                                                     float mastery_override) {
+  if (critical != nullptr) {
+    *critical = false;
+  }
+  const double total_watk = static_cast<double>(equip_attack_);
+  if (total_watk <= 0.0) {
     return 1;
   }
-  std::uniform_int_distribution<uint32_t> dist(lo, hi);
-  uint64_t damage = static_cast<uint64_t>(dist(RandomGameInstance::gen_)) *
-                    skill_percent / 100;
-  // 095：伤害百分比道具（spec/damage）。
-  if (item_damage_ != 0) {
-    damage = damage * static_cast<uint64_t>(100 + item_damage_) / 100;
+  const double attack_power =
+      static_cast<double>(item_attack_ + buff_pad_);
+  const double primary = static_cast<double>(LoadPrimaryStat());
+  const double secondary = static_cast<double>(LoadSecondaryStat());
+
+  // 熟练度 m =（MasteryLevel / 10 + 0.1）× 0.7（面板同源，0.07~0.77）。
+  double m = mastery_override;
+  if (m < 0.0) {
+    const auto mastery_lv = static_cast<int>(
+        std::clamp<int64_t>(ski_pro_ + equip_pro_ + item_pro_, 0, 10));
+    m = (static_cast<double>(mastery_lv) / 10.0 + 0.1) * 0.7;
   }
+
+  // 武器动作 W：显式覆盖（Lucky Seven 3.0）> 远程 shoot > 近战
+  // 60% swing / 40% stab（MeowDB 普通近战动作继承池）。无武器按 1.0。
+  double w = weapon_mult;
+  if (w < 0.0) {
+    const auto wm = LoadWeaponActionMults();
+    if (wm.ranged) {
+      w = wm.shoot;
+    } else if (wm.swing == wm.stab) {
+      w = wm.swing;
+    } else {
+      std::bernoulli_distribution swing(0.6);
+      w = swing(RandomGameInstance::gen_) ? wm.swing : wm.stab;
+    }
+  }
+
+  // MeowDB Physical：B ~ U(0.8, 1.0)、Q ~ U(P×m, P) 两次独立均匀 roll，
+  // 分布集中在中间而不是在面板 MIN..MAX 上均匀取样。
+  std::uniform_real_distribution<double> b_dist(0.8, 1.0);
+  std::uniform_real_distribution<double> q_dist(primary * m, primary);
+  double damage = total_watk * (b_dist(RandomGameInstance::gen_) +
+                                (q_dist(RandomGameInstance::gen_) * w +
+                                 secondary) /
+                                    100.0 +
+                                attack_power / 50.0);
+
+  // 防御 / 等级差（乘性因子与技能百分比可交换，先应用目标修正）。
+  damage = ApplyMobModifiers(damage, mob, false);
+
+  // 技能百分比 S/100 与 095 伤害百分比道具（spec/damage）。
+  damage *= static_cast<double>(skill_percent) / 100.0;
+  if (item_damage_ != 0) {
+    damage *= (100.0 + static_cast<double>(item_damage_)) / 100.0;
+  }
+
+  // 暴击（在防御/等级差之后）+ 最终下限 1（不设上限）。
   std::uniform_int_distribution<uint32_t> crit_roll(0, 99);
   const bool is_critical = crit_roll(RandomGameInstance::gen_) < crit_rate_;
   if (is_critical) {
-    damage = damage * std::max<uint32_t>(100, crit_damage_) / 100;
+    damage *= static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
   }
   if (critical != nullptr) {
     *critical = is_critical;
   }
-  return static_cast<uint32_t>(std::max<uint64_t>(1, damage));
+  return static_cast<uint32_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))));
 }
 
 uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
                                                     uint32_t mastery,
+                                                    const GameMob& mob,
                                                     bool* critical) {
-  const uint32_t magic_total = static_cast<uint32_t>(int_point_ / 2) +
-                               equip_magic_ + item_magic_ + buff_mad_;
+  if (critical != nullptr) {
+    *critical = false;
+  }
+  const uint32_t magic_total = GetMagicTotal();
   if (magic_total == 0) {
-    if (critical != nullptr) {
-      *critical = false;
-    }
     return 1;
   }
 
   // Skill.wz 的 mastery 是 1..10，越高伤害浮动越小。
   const uint32_t mastery_lv = std::clamp<uint32_t>(mastery, 1, 10);
-  const float m = (static_cast<float>(mastery_lv) / 10.0f + 0.1f) * 0.7f;
-  const float magic_max = static_cast<float>(magic_total) *
-                          (1.0f + static_cast<float>(int_point_) / 125.0f);
-  const float magic_min = static_cast<float>(magic_total) *
-                          (1.0f + static_cast<float>(int_point_) * m / 125.0f);
+  const double m = (static_cast<double>(mastery_lv) / 10.0 + 0.1) * 0.7;
+  const double magic_max = static_cast<double>(magic_total) *
+                           (1.0 + static_cast<double>(int_point_) / 125.0);
+  const double magic_min =
+      static_cast<double>(magic_total) *
+      (1.0 + static_cast<double>(int_point_) * m / 125.0);
 
-  std::uniform_real_distribution<float> dist(magic_min, magic_max);
-  uint64_t damage = static_cast<uint64_t>(
-      std::max(0.0f, dist(RandomGameInstance::gen_)) * skill_percent / 100.0f);
-  // 095：伤害百分比道具（spec/damage）。
+  // MeowDB Magic：普通魔法在 MIN..MAX 之间一次均匀 roll。
+  std::uniform_real_distribution<double> dist(magic_min, magic_max);
+  double damage = dist(RandomGameInstance::gen_);
+
+  // 防御 / 等级差。
+  damage = ApplyMobModifiers(damage, mob, true);
+
+  // 技能威力 S/100 与 095 伤害百分比道具（spec/damage）。
+  damage *= static_cast<double>(skill_percent) / 100.0;
   if (item_damage_ != 0) {
-    damage = damage * static_cast<uint64_t>(100 + item_damage_) / 100;
+    damage *= (100.0 + static_cast<double>(item_damage_)) / 100.0;
   }
 
+  // 暴击 + 最终下限 1（不设上限）。
   std::uniform_int_distribution<uint32_t> crit_roll(0, 99);
   const bool is_critical = crit_roll(RandomGameInstance::gen_) < crit_rate_;
   if (is_critical) {
-    damage = damage * std::max<uint32_t>(100, crit_damage_) / 100;
+    damage *= static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
   }
   if (critical != nullptr) {
     *critical = is_critical;
   }
-  return static_cast<uint32_t>(std::max<uint64_t>(1, damage));
+  return static_cast<uint32_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))));
 }
 
 uint32_t CharacterStatGameInstance::CalcHitChance(uint32_t mob_eva,
@@ -856,10 +1040,8 @@ uint32_t CharacterStatGameInstance::CalcHitChance(uint32_t mob_eva,
       }
     }
   }
-  // 命中最少保底 5%，避免低命中角色对高回避怪物完全无法造成伤害。
-  if (chance < 0.05 && eva > 0.0 && acc > 0.0) {
-    chance = 0.05;
-  }
+  // MeowDB 命中判定无“最低保底命中率”规则：低命中角色对高回避怪物
+  // 可以完全不命中（真实 095 行为）。
   return static_cast<uint32_t>(std::clamp<int32_t>(
       static_cast<int32_t>(std::lround(chance * 100.0)), 0, 100));
 }
@@ -874,6 +1056,24 @@ uint32_t CharacterStatGameInstance::GetAcc() {
 }
 uint32_t CharacterStatGameInstance::GetAvd() {
   return avoid_;
+}
+uint32_t CharacterStatGameInstance::GetMagicTotal() {
+  return static_cast<uint32_t>(int_point_ / 2) + equip_magic_ + item_magic_ +
+         buff_mad_;
+}
+double CharacterStatGameInstance::GetLevelGapScale(uint32_t mob_level) {
+  // MeowDB：Gap 1..9 → 1/(1 + Gap²×0.005)；Gap ≥ 10 → 1/(1 + Gap×0.05)。
+  const auto player_level = static_cast<int32_t>(
+      std::max<uint32_t>(1, CharacterGameInstance::self_.level));
+  const int gap =
+      static_cast<int32_t>(std::max<uint32_t>(1, mob_level)) - player_level;
+  if (gap >= 10) {
+    return 1.0 / (1.0 + static_cast<double>(gap) * 0.05);
+  }
+  if (gap >= 1) {
+    return 1.0 / (1.0 + static_cast<double>(gap * gap) * 0.005);
+  }
+  return 1.0;
 }
 int32_t CharacterStatGameInstance::GetDef() {
   // 095 SecondaryStat nThreaten（怪物技能"虚弱"）：防御按百分比下降。

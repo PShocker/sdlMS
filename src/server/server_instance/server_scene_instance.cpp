@@ -100,6 +100,16 @@ void ServerSceneInstance::SendSceneClients(uint64_t client_id,
     mobt->state->page = m.page;
     mobt->state->x = m.pos.x;
     mobt->state->y = m.pos.y;
+    // 095：重进图补发怪物身上的 debuff（此前 states 未填充，后进图
+    // 玩家看不到（也不参与判定）怪物的冰冻/中毒/减速等状态）。
+    for (const auto& [type, sd] : m.debuffs) {
+      auto& st = mobt->states.emplace_back(std::make_unique<fbs::StateT>());
+      st->state = fbs::StateEnum_DEBUFF;
+      st->val = static_cast<int64_t>(type);
+      st->sub_val = sd.db.val;
+      st->delay = sd.db.delay;
+      st->time = sd.db.destroy;
+    }
   }
 
   ServerResponse::SendToClient(client_id, r);

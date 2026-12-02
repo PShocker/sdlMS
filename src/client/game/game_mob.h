@@ -43,9 +43,6 @@ struct GameMob {
   std::optional<GameGauge> gauge;
 
   std::flat_map<GameDebuff::DebuffType, GameDebuff> debuffs;
-
-  // 人物总共打出的伤害，分配经验，伤害统计
-  uint64_t attack_val = 0;
 };
 
 }  // namespace sdlms

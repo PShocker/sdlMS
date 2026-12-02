@@ -5,7 +5,6 @@
 #include "src/client/game/game_save.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
-#include "src/client/game_instance/friend_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
@@ -139,17 +138,6 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         state.active = c->pet->active;
         state.equip_id = c->pet->equip_id;
         cs.pets.push_back(std::move(state));
-      }
-
-      // 好友列表（用人物唯一 id 标识）
-      for (const auto& f : c->friends) {
-        if (f == nullptr) {
-          continue;
-        }
-        FriendSave fs;
-        fs.id = f->id;
-        fs.name = {f->name.begin(), f->name.end()};
-        cs.friends.push_back(std::move(fs));
       }
 
       for (const auto& quest : c->quest) {
@@ -315,9 +303,6 @@ bool GameSaveSystemInstance::SaveGame() {
     // 宠物状态（名字/等级/饱食度/是否激活）
     PetGameInstance::Save(cs);
 
-    // 好友列表
-    FriendGameInstance::Save(cs);
-
     bool replaced = false;
     for (auto& save_character : save_.characters) {
       if (save_character.character.name == character.name) {
@@ -375,17 +360,6 @@ bool GameSaveSystemInstance::SaveGame() {
       pet.active = state.active;
       pet.equip_id = state.equip_id;
       cst.pets.push_back(std::make_unique<fbs::PetSaveT>(pet));
-    }
-
-    // 好友列表
-    for (const auto& f : character_s.friends) {
-      if (f.id == 0) {
-        continue;
-      }
-      fbs::FriendSaveT fs;
-      fs.id = f.id;
-      fs.name = {f.name.begin(), f.name.end()};
-      cst.friends.push_back(std::make_unique<fbs::FriendSaveT>(fs));
     }
 
     for (auto& quest : character_s.quests) {

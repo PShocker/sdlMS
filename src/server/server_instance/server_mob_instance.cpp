@@ -615,6 +615,8 @@ void ServerMobInstance::LoadDefaultMob(const std::u16string id,
   auto* info_node = mob_node == nullptr ? nullptr : mob_node->get_child(u"info");
   mob.hp = ReadInt(info_node, u"maxHP", 1);
   mob.mp = ReadInt(info_node, u"maxMP", 100);
+  // 095 takenDamage 的分母：经验按 maxHP 做单位伤害，不随战斗变化。
+  mob.max_hp = std::max<int64_t>(mob.hp, 1);
 
   // walkSpeed = clamp(100 + speed, 10, 140) / 100 * 125，与 v95 属性表一致
   auto speed = std::clamp(ReadInt(info_node, u"speed", 0) + 100, 10, 140);
@@ -655,6 +657,15 @@ void ServerMobInstance::LoadMob(ServerSceneState& scene) {
     auto x = static_cast<wz::Property<int>*>(mob_node->get_child(u"x"))->get();
     auto m_fh = fhs.at(mob.fh);
     auto y = m_fh.k.value() * x + m_fh.intercept.value();
+    // life 的 cy 是策划摆放高度，优先使用；缺失时回退 foothold 直线方程
+    //（斜坡上摆放的怪用方程反推会有偏差）。
+    if (auto* cy_node = mob_node->get_child(u"cy");
+        cy_node != nullptr && cy_node->type == wz::Type::Int) {
+      y = static_cast<wz::Property<int32_t>*>(cy_node)->get();
+    }
+    // 095 mobTime（秒）：> 0 重生间隔；0 = 死亡动画时长；< 0（任务怪）不重生。
+    mob.respawn_ms =
+        static_cast<int64_t>(ReadInt(mob_node, u"mobTime", 0)) * 1000;
     mob.pos = {
         static_cast<float>(x),
         static_cast<float>(y),
@@ -777,6 +788,12 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
       AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Die");
       break;
     }
+    case MobLogicSystem::ActionEnum::kAttack: {
+      // 095 DoAttack 收尾 play_mob_sound(attack)：攻击动作起手播音效。
+      // skillN 动作不算 attack（技能有各自的 effect 音效）。
+      AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Attack");
+      break;
+    }
     default: {
       break;
     }
@@ -800,21 +817,27 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
 
 void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
   auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
-  float percent = (float)mob.attack_val / mob.max_hp;
-  if (percent) {
-    percent = std::min(percent, 1.0f);
-    auto info_node = MobGameInstance::LoadMobInfo(mob.id);
-    auto max_exp =
-        static_cast<wz::Property<int>*>(info_node->get_child(u"exp"))->get();
-    auto exp = percent * max_exp;
-    GainLogGameInstance::Add(u"", exp, GainEnum::kExperience);
-    CharacterStatGameInstance::AddExp(exp);
+  // 095 经验由服务器按 distributeExperience 结算（ServerMobDie.exp 携带
+  // 各客户端的分成），本机只入账自己的条目。
+  for (const auto& e : m.exp) {
+    if (e == nullptr || e->client_id != ServerMain::local_addr_) {
+      continue;
+    }
+    if (e->exp > 0) {
+      GainLogGameInstance::Add(u"", e->exp, GainEnum::kExperience);
+    }
+    // 095 队伍加成经验单独一条（HeavenMS giveExpToCharacter 的 partyExp）。
+    if (e->bonus > 0) {
+      GainLogGameInstance::Add(u"", e->bonus, GainEnum::kExperience);
+    }
+    CharacterStatGameInstance::AddExp(
+        static_cast<uint32_t>(e->exp) + e->bonus);
+    break;
   }
   if (m.client_id == ServerMain::local_addr_) {
     QuestGameInstance::UpdateCheckMob(mob.id, 1);
   } else {
   }
-  mob.attack_val = 0;
 }
 
 void ServerMobInstance::HandleServerDrop(const fbs::ServerMobDropT& m) {
@@ -943,10 +966,57 @@ void ServerMobInstance::HandleServerAttackPlayer(
   if (CharacterLogicSystem::self_invincible_cooldown_ >= Window::dt_now_) {
     return;
   }
+  // v95 CheckPDamageMiss：bCannotEvade 的怪攻击必定命中（跳过回避判定）。
+  const bool cannot_evade =
+      ServerMobInstance::LoadMobInfoInt(g_mob.id, u"cannotEvade", 0) != 0;
   SDL_FPoint target_pos = CharacterGameInstance::self_.pos;
+  const bool magic = (m.flags & 8) != 0;
 
-  // MeowDB「Damage taken」：attack × 1.2~1.4，再按 WDEF/等级减伤。
-  auto def = static_cast<double>(CharacterStatGameInstance::GetDef());
+  // MeowDB「Incoming hits」：物理攻击先做命中/回避判定（魔法攻击不走这条）。
+  //   G = max(0, PlayerLevel − MobLevel)；A = MobACC×100/(5(G+51))；
+  //   E = EVA/(1+EVA/80)/(1+G/40)；D = A−E；f = 0.15+0.2/(1+exp(D/12))。
+  //   候选命中率 P(A×R ≥ E)，E > A(1+f) 时换成 clamp(exp((A−E)/18)×0.03,
+  //   0.02, 0.03)；未命中再叠加 8% 保底命中救援。
+  //   格挡（Shield/Claw Guard）本地二转无对应技能数据，跳过。
+  if (!magic && !cannot_evade) {
+    const double player_level = static_cast<double>(
+        std::max<uint32_t>(1, CharacterGameInstance::self_.level));
+    const double mob_level = static_cast<double>(std::max<int32_t>(
+        1, LoadMobInfoInt(g_mob.id, u"level", 1)));
+    const double mob_acc = static_cast<double>(
+        std::max<int32_t>(0, LoadMobInfoInt(g_mob.id, u"acc", 0)));
+    const double g = std::max(0.0, player_level - mob_level);
+    const double a = mob_acc * 100.0 / (5.0 * (g + 51.0));
+    const double eva = static_cast<double>(
+        CharacterStatGameInstance::GetAvd());
+    const double e = eva / (1.0 + eva / 80.0) / (1.0 + g / 40.0);
+    const double d = a - e;
+    const double f = 0.15 + 0.20 / (1.0 + std::exp(d / 12.0));
+    double candidate = 0.0;
+    if (a > 0.0) {
+      const double q = e / a;
+      if (q <= 1.0 - f) {
+        candidate = 1.0;
+      } else if (q >= 1.0 + f) {
+        candidate = 0.0;
+      } else {
+        candidate = (1.0 + f - q) / (2.0 * f);
+      }
+    }
+    if (e > a * (1.0 + f)) {
+      candidate = std::clamp(std::exp((a - e) / 18.0) * 0.03, 0.02, 0.03);
+    }
+    const double final_chance = candidate + (1.0 - candidate) * 0.08;
+    std::uniform_real_distribution<double> hit_roll(0.0, 1.0);
+    if (hit_roll(RandomGameInstance::gen_) >= final_chance) {
+      return;  // 回避：本次攻击无伤害数字
+    }
+  }
+
+  // MeowDB「Damage taken」：attack × 1.2~1.4，再按 WDEF（魔法用 MDEF）/
+  // 等级减伤。
+  auto def = static_cast<double>(magic ? CharacterStatGameInstance::GetMdef()
+                                       : CharacterStatGameInstance::GetDef());
   std::uniform_real_distribution<double> dist(1.2, 1.4);
   double attack = static_cast<double>(m.payload->num) *
                   dist(RandomGameInstance::gen_);
@@ -954,9 +1024,22 @@ void ServerMobInstance::HandleServerAttackPlayer(
       attack * (1.0 - def / (def + 300.0 + 2.0 * attack)) -
       (def / 25.0 +
        static_cast<double>(CharacterGameInstance::self_.level) / 10.0);
+  // 095 nInvincible（Invincible）：x% 直接削减最终物理伤害（魔法不受影响）。
+  if (!magic && CharacterStatGameInstance::GetBuffDamageReduce() > 0) {
+    const double reduce = std::clamp<double>(
+        CharacterStatGameInstance::GetBuffDamageReduce(), 0.0, 90.0);
+    damage *= 1.0 - reduce / 100.0;
+  }
   int64_t final_damage =
       static_cast<int64_t>(std::max(1.0, std::trunc(damage)));
 
+  // v95 CalcPImmune/MImmune：物理/魔法免疫时伤害强制为 1。
+  if (!magic && ServerMobInstance::LoadMobInfoInt(g_mob.id, u"PImmune", 0) != 0) {
+    final_damage = 1;
+  } else if (magic &&
+             ServerMobInstance::LoadMobInfoInt(g_mob.id, u"MImmune", 0) != 0) {
+    final_damage = 1;
+  }
   // v95 bMPBurn：魔法攻击的伤害强制为 1
   if ((m.flags & 2) != 0) {
     final_damage = 1;
@@ -1028,6 +1111,22 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
   g_mob.ani_index = 0;
   g_mob.ani_time = 0;
   g_mob.ani_animate = true;
+
+  // 095：进图补发的怪物 debuff（服务端 scene 同步的 states）。
+  for (const auto& s : m->states) {
+    if (s->state != fbs::StateEnum_DEBUFF) {
+      continue;
+    }
+    if (s->time != 0 && s->time <= Window::dt_time_) {
+      continue;  // 已过期
+    }
+    GameDebuff db;
+    db.type = static_cast<GameDebuff::DebuffType>(s->val);
+    db.val = s->sub_val;
+    db.delay = s->delay;
+    db.destroy = s->time;
+    g_mob.debuffs[db.type] = db;
+  }
 
   auto action_type = MobLogicSystem::LoadActionType(g_mob.action);
   if (action_type == MobLogicSystem::ActionEnum::kDie) {

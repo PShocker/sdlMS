@@ -14,14 +14,14 @@
 #include "src/server/server_instance/server_client_instance.h"
 #include "src/server/server_instance/server_drop_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
+#include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
-
 #include <SDL3/SDL_rect.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <flat_map>
+#include <limits>
 #include <memory>
 #include <random>
 #include <ranges>
@@ -109,12 +109,8 @@ float MobSpeedScale(const ServerMob& mob) {
         static_cast<int32_t>(std::clamp<int64_t>(slow->second.db.val, 0, 100));
     scale *= std::max(0.1f, (100.0f - static_cast<float>(down)) / 100.0f);
   }
-  auto freeze = mob.debuffs.find(GameDebuff::DebuffType::kFreeze);
-  if (freeze != mob.debuffs.end()) {
-    const int32_t down =
-        static_cast<int32_t>(std::clamp<int64_t>(freeze->second.db.val, 0, 100));
-    scale *= std::max(0.1f, (100.0f - static_cast<float>(down)) / 100.0f);
-  }
+  // kFreeze 不在此处降速：095 DoAttack/TryDoingSkill 对 nFreeze 直接
+  // return（状态机把冻结怪整体挂起，仅 DoT 与已发射子弹继续）。
   return std::max(0.1f, scale);
 }
 
@@ -428,6 +424,11 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   const auto& state = *clients.at(mob.target_id).player_t.character->state;
   mob.flip = state.x > mob.pos.x;
 
+  // v95 IsTargetInAttackRange：非魔法攻击且目标隐身时跳过。
+  const bool player_invisible =
+      state.action == "darkSight" || state.action == "windWalk" ||
+      state.action == "sneak";
+
   auto target = LoadTargetRect(mob.target_id);
   std::vector<size_t> candidates;
   // 区域攻击的位掩码按候选下标缓存（v95 TARGETINFO.dwTargetInfo）
@@ -438,6 +439,15 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
     }
     // v95 bSpecialAttack：没有蓄力就绪时该攻击不可用
     if (attacks[i].special_attack && !mob.attack_ready) {
+      continue;
+    }
+    // v95 IsTargetInAttackRange：非魔法攻击且目标隐身 → 跳过。
+    if (!attacks[i].magic && player_invisible) {
+      continue;
+    }
+    // v95 IsTargetInAttackRange：自爆招（最后一招 + selfDestruction）不进普通候选。
+    if (ServerMobInstance::LoadMobInfoInt(mob.id, u"selfDestruction", 0) != 0 &&
+        i == attacks.size() - 1) {
       continue;
     }
     switch (attacks[i].ntype) {
@@ -468,6 +478,11 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   size_t index = candidates[dist(RandomGameInstance::gen_)];
   const auto& attack = attacks[index];
 
+  // v95 IsTargetInAttackRange：conMP > 当前 MP 时该攻击不可用
+  if (attack.con_mp > 0 && mob.mp < attack.con_mp) {
+    return false;
+  }
+
   auto delay = ServerMobInstance::LoadActionDelay(mob.id, attack.action);
   if (delay == 0) {
     delay = 500;
@@ -481,6 +496,15 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   const auto now = Window::dt_now_;
   mob.action = attack.action;
   mob.one_shot = true;
+  // v95 DoAttack：命中后蓄力清零、conMP 扣除。
+  if (attack.special_attack) {
+    mob.attack_ready = false;
+    mob.charge_count = 0;
+    mob.charge_accum = 0;
+  }
+  if (attack.con_mp > 0) {
+    mob.mp = std::max<int64_t>(0, mob.mp - attack.con_mp);
+  }
   // attackAfter 可能晚于动画结束（v95 里两者独立），此处保证动作覆盖到判定时刻
   mob.action_end = now + std::max(delay, hit_after + 100);
   // v95 DoAttack：攻击特效层在 t0 + effectAfter 出现（与判定时刻无关）。
@@ -537,7 +561,13 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
 // 把"怪物攻击玩家"事件打包下发：只给怪物攻击力，伤害浮动与减伤由客户端结算。
 void ServerMobSystem::RunSendMobDamage(ServerMob& mob, uint64_t client_id,
                                       const MobAttack& attack) {
-  int32_t pad = ServerMobInstance::LoadMobInfoInt(mob.id, u"PADamage", 0);
+  // 魔法攻击的伤害基数取 MADamage（v95 SetDamaged 同口径）。
+  int32_t pad = ServerMobInstance::LoadMobInfoInt(
+      mob.id, attack.magic ? u"MADamage" : u"PADamage", 0);
+  // MobSkill 自 buff（100/110/160/164 PAD、101/111/161/165 MAD + x）
+  if (mob.buff_end > Window::dt_time_) {
+    pad += attack.magic ? mob.buff_mad : mob.buff_pad;
+  }
   for (const auto& [type, debuff] : mob.debuffs) {
     if (type == GameDebuff::DebuffType::kDisorder) {
       pad -= static_cast<int32_t>(debuff.db.val);
@@ -549,7 +579,8 @@ void ServerMobSystem::RunSendMobDamage(ServerMob& mob, uint64_t client_id,
   }
 
   fbs::ServerMobAttackPlayerT event;
-  // v95 SetDamaged：deadlyAttack 把目标打到剩 1 HP，mpBurn 的魔法伤害强制为 1
+  // v95 SetDamaged：deadlyAttack 把目标打到剩 1 HP，mpBurn 的魔法伤害强制为 1。
+  // 8 = 魔法攻击：受伤侧改用 MDEF 曲线，不走物理回避（MeowDB Incoming hits）。
   if (attack.deadly) {
     event.flags |= 1;
   }
@@ -558,19 +589,12 @@ void ServerMobSystem::RunSendMobDamage(ServerMob& mob, uint64_t client_id,
   }
   if (attack.tremble) {
     event.flags |= 4;
+  }
+  if (attack.magic) {
+    event.flags |= 8;
   }
   event.mob_index = mob.index;
   event.client_id = client_id;
-  // v95 SetDamaged：deadlyAttack 把目标打到剩 1 HP，mpBurn 的魔法伤害强制为 1
-  if (attack.deadly) {
-    event.flags |= 1;
-  }
-  if (attack.mp_burn) {
-    event.flags |= 2;
-  }
-  if (attack.tremble) {
-    event.flags |= 4;
-  }
   event.payload = std::make_unique<fbs::AttackT>(fbs::AttackT{
       .delay = Window::dt_time_,
       .num = static_cast<uint64_t>(pad),
@@ -1003,8 +1027,10 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
   if (ServerMobInstance::LoadMobInfoInt(mob.id, u"notAttack", 0) != 0) {
     return false;
   }
-  // v95 TryDoingSkill 的门禁里没有眩晕判定，但被眩晕的怪不会思考，这里补齐
-  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
+  // v95 TryDoingSkill 的门禁里没有眩晕判定，但被眩晕的怪不会思考，这里补齐；
+  // 冻结同理（095 DoAttack/TryDoingSkill 前置 nFreeze/nStun 直接 return）。
+  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) ||
+      mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
     return false;
   }
   const auto& skills = ServerMobInstance::LoadMobSkills(mob.id);
@@ -1132,96 +1158,123 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
     return;
   }
 
-  // 技能的影响矩形（相对怪物原点，朝左镜像）
-  const SDL_FRect area = AdjustRect(level.area, mob.pos.x, mob.pos.y, !mob.flip);
-  const bool has_area = level.area.w != 0 || level.area.h != 0;
-
-  const bool magic = level.mp_con > 0 &&
-                     ServerMobInstance::LoadMobInfoInt(mob.id, u"MADamage", 0) >
-                         ServerMobInstance::LoadMobInfoInt(mob.id,
-                                                           u"PADamage", 0);
-  int64_t base = ServerMobInstance::LoadMobInfoInt(
-      mob.id, magic ? u"MADamage" : u"PADamage", 0);
-  // MobSkill.level.x 是技能数值（伤害%）——这里按百分比放大基础攻击力
-  if (level.x > 0) {
-    base = base * level.x / 100;
-  }
-  if (base <= 0) {
-    base = 1;
-  }
-
-  auto& clients = ServerClientInstance::clients_;
-  std::vector<uint64_t> hits;
-  for (const auto& [client_id, client] : clients) {
-    if (client.map_id != map_id_ || client.player_t.character == nullptr) {
-      continue;
+  // HeavenMS MobSkill.applyEffect 分发表（本地 WZ MobSkill.img 实测同源）：
+  // 120~126 = disease（封印/黑暗/虚弱/眩晕/诅咒/中毒/减速）——对范围内玩家
+  // 挂状态，不造成直接伤害；100~103、110~113、160~167 = 怪物自身
+  // 攻击/魔法提升（x 点，time 秒）；200 = 召唤。其余 id 本地无数据，
+  // 静默跳过。elemAttr 只参与伤害计算、不决定 debuff（本地 120~126 无该
+  // 字段，旧按元素字符判定 debuff 的链路全部失效，已按 skill_id 重写）。
+  if (ref.skill_id >= 120 && ref.skill_id <= 126) {
+    GameDebuff::DebuffType type{};
+    switch (ref.skill_id) {
+      case 120:
+        type = GameDebuff::DebuffType::kSeal;
+        break;
+      case 121:
+        type = GameDebuff::DebuffType::kDarkness;
+        break;
+      case 122:
+        type = GameDebuff::DebuffType::kWeaken;
+        break;
+      case 123:
+        type = GameDebuff::DebuffType::kDizz;
+        break;
+      case 124:
+        type = GameDebuff::DebuffType::kCurse;
+        break;
+      case 125:
+        type = GameDebuff::DebuffType::kPoison;
+        break;
+      case 126:
+        type = GameDebuff::DebuffType::kSlow;
+        break;
+      default:
+        return;
     }
-    const auto& state = *client.player_t.character->state;
-    if (state.action == "dead") {
-      continue;
+    if (level.duration == 0) {
+      return;  // 无持续时间：disease 无意义，静默跳过
     }
-    if (has_area) {
-      auto target = LoadTargetRect(client_id);
-      if (target.w <= 0 || !SDL_HasRectIntersectionFloat(&area, &target)) {
+
+    // 收集命中玩家：有 lt/rb 用矩形（朝左镜像）；无范围时只作用于当前
+    // 追击目标（HeavenMS 无 lt/rb 的 disease 作用于 player 参数）。
+    const SDL_FRect area =
+        AdjustRect(level.area, mob.pos.x, mob.pos.y, !mob.flip);
+    const bool has_area = level.area.w != 0 || level.area.h != 0;
+    auto& clients = ServerClientInstance::clients_;
+    std::vector<uint64_t> hits;
+    for (const auto& [client_id, client] : clients) {
+      if (client.map_id != map_id_ || client.player_t.character == nullptr) {
         continue;
       }
+      const auto& state = *client.player_t.character->state;
+      if (state.action == "dead") {
+        continue;
+      }
+      if (has_area) {
+        auto target = LoadTargetRect(client_id);
+        if (target.w <= 0 || !SDL_HasRectIntersectionFloat(&area, &target)) {
+          continue;
+        }
+      } else if (client_id != mob.target_id) {
+        continue;
+      }
+      hits.push_back(client_id);
     }
-    hits.push_back(client_id);
-  }
-  if (hits.empty()) {
-    return;
-  }
-  // v95：count 限制命中数（-1 = 不限），randomTarget 决定是否随机挑
-  if (level.count > 0 && hits.size() > static_cast<size_t>(level.count)) {
-    if (level.random_target) {
-      std::shuffle(hits.begin(), hits.end(), RandomGameInstance::gen_);
+    // v95：count 限制命中数（-1 = 不限），randomTarget 决定是否随机挑
+    if (level.count > 0 && hits.size() > static_cast<size_t>(level.count)) {
+      if (level.random_target) {
+        std::shuffle(hits.begin(), hits.end(), RandomGameInstance::gen_);
+      }
+      hits.resize(static_cast<size_t>(level.count));
     }
-    hits.resize(static_cast<size_t>(level.count));
-  }
 
-  for (auto client_id : hits) {
-    RunSendDamageValue(mob, client_id, base, mob.pos.x, mob.pos.y);
-    // 元素技能给目标挂状态：火=灼烧、冰=冰冻、雷=眩晕、毒=中毒
-    // （time 是持续时间，WZ 单位秒×1000，见 MobSkillLevel.duration）
-    if (level.duration > 0) {
-      GameDebuff::DebuffType type{};
-      bool has = true;
-      switch (level.elem) {
-        case 1:
-          type = GameDebuff::DebuffType::kBurn;
-          break;
-        case 2:
-          type = GameDebuff::DebuffType::kFreeze;
-          break;
-        case 4:
-          type = GameDebuff::DebuffType::kDizz;
-          break;
-        case 8:
-          type = GameDebuff::DebuffType::kPoison;
-          break;
-        default:
-          has = false;
-          break;
-      }
-      if (has) {
-        const int64_t value = std::clamp<int64_t>(level.x, 1, 100);
-        RunSendPlayerDebuff(client_id, type, value, level.duration);
-      }
+    for (auto client_id : hits) {
+      // 125 中毒 x=每秒伤害、126 减速 x=下降百分比；121 黑暗的 miss 惩罚
+      // 客户端按 095 PDamage 固定 80% 实现（val 不参与）；其余 val 无意义。
+      const int64_t val = std::clamp<int64_t>(level.x, 0, 100);
+      RunSendPlayerDebuff(client_id, type, val, level.duration);
     }
+    return;
   }
 
   // 召唤类技能（level 下的 0..N 是召唤模板 id）：延迟到本帧 mob 循环结束后
   // 再创建，避免在遍历 scene.mobs 的过程中插入导致迭代器失效
-  if (!level.summon_ids.empty()) {
-    PendingSummon summon;
-    summon.map_id = map_id_;
-    summon.x = mob.pos.x;
-    summon.y = mob.pos.y;
-    summon.page = mob.page;
-    summon.fh = mob.fh;
-    summon.mob_ids = level.summon_ids;
-    pending_summons_.push_back(std::move(summon));
+  if (ref.skill_id == 200) {
+    if (!level.summon_ids.empty()) {
+      PendingSummon summon;
+      summon.map_id = map_id_;
+      summon.x = mob.pos.x;
+      summon.y = mob.pos.y;
+      summon.page = mob.page;
+      summon.fh = mob.fh;
+      summon.mob_ids = level.summon_ids;
+      pending_summons_.push_back(std::move(summon));
+    }
+    return;
   }
+
+  // 怪物自身 buff：HeavenMS applyMonsterBuff（PAD/MAD + x，time 秒）。
+  // 100/110/160/164 = PAD、101/111/161/165 = MAD；PDD/MDD 两组
+  // （102/103/112/113/162/163/166/167）按客户端权威约定不参与玩家本地
+  // 伤害计算，跳过。本地数据 lt/rb 均为空 → 只作用于自身。
+  switch (ref.skill_id) {
+    case 100:
+    case 110:
+    case 160:
+    case 164:
+      mob.buff_pad = level.x;
+      break;
+    case 101:
+    case 111:
+    case 161:
+    case 165:
+      mob.buff_mad = level.x;
+      break;
+    default:
+      return;
+  }
+  mob.buff_end =
+      Window::dt_now_ + (level.duration != 0 ? level.duration : 30000);
 }
 
 SDL_FRect ServerMobSystem::LoadMobRect(const ServerMob& mob) {
@@ -1330,6 +1383,13 @@ void ServerMobSystem::RunTrySelfDestruction(ServerMob& mob) {
   if (mob.self_destroyed || mob.dead || mob.hp <= 0) {
     return;
   }
+  // v95 Update_654300：!bNotAttack && !bDisable 才调用 TryFirstSelfDestruction。
+  if (ServerMobInstance::LoadMobInfoInt(mob.id, u"notAttack", 0) != 0) {
+    return;
+  }
+  if (ServerMobInstance::LoadMobInfoInt(mob.id, u"bDisable", 0) != 0) {
+    return;
+  }
   if (ServerMobInstance::LoadMobInfoInt(mob.id, u"selfDestruction", 0) == 0) {
     return;
   }
@@ -1407,11 +1467,13 @@ void ServerMobSystem::RunDazzleBodyAttack(ServerMob& mob) {
       continue;
     }
     if (now < other.hit_by_mob) {
-      continue;  // 受方 2000ms 节流
+      continue;  // 受方节流（护送怪 1500ms，其余 2000ms）
     }
     const int64_t damage = MobVsMobDamage(mob, other, false);
     other.hp -= damage;
-    other.hit_by_mob = now + kHitByMobGapMs;
+    // v95 SetDamagedByMob：双向结算——迷惑怪自身也受伤害。
+    mob.hp -= MobVsMobDamage(other, mob, false);
+    other.hit_by_mob = now + (ServerMobInstance::LoadMobInfoInt(other.id, u"escort", 0) != 0 ? kHitByMobGapEscortMs : kHitByMobGapMs);
     mob.dazzle_cd = now + kDazzleBodyGapMs;
     RunSendHitMob(mob, other, damage);
     // 被撞的怪反手追攻击者（v95 SetDamagedByMob 里的 ChaseTarget）
@@ -1967,6 +2029,8 @@ bool ServerMobSystem::RunHitCheck(ServerMob& mob) {
   if (delay == 0) {
     delay = 300;
   }
+  // v95 GenerateMovePath：受击挂起 = max(动作delay, 1000) + now。
+  delay = std::max(delay, static_cast<uint64_t>(1000));
   if (hit_time + delay > Window::dt_time_) {
     return false;
   }
@@ -2028,6 +2092,8 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   for (auto& b : mob.hits | std::views::values) {
     if (b.hit_num != 0) {
       total_damage += b.hit_num;
+      // 095 takenDamage：按攻击者累计伤害，死亡时结算经验分成。
+      mob.damage[b.hit_id] += b.hit_num;
       b.hit_num = 0;
     }
   }
@@ -2104,11 +2170,131 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   return true;
 }
 
+// 095 MapleMonster::distributeExperience：按伤害参与度结算经验分成。
+//   无队伍攻击者：各自按 伤害/maxHP × 怪物经验 拿（soloExpDist）。
+//   有队伍：队伍伤害池按等级比例分给“同图全体队员”（未动手的也有份），
+//   MVP（伤害最高的队员）额外 +0.2 池；各队员再乘 5% × 同图队员数 的
+//   队伍加成（HeavenMS EXP_SPLIT_COMMON_MOD 0.8 / MVP 0.2 /
+//   partyBonusMod 0.05×N）。
+//   结果随 ServerMobDie 广播，客户端只入账本机条目。
+void ServerMobSystem::DistributeMobExp(ServerMob& mob,
+                                       fbs::ServerMobDieT& smd) {
+  if (mob.damage.empty() || mob.max_hp <= 0) {
+    return;
+  }
+  const int32_t mob_exp = ServerMobInstance::LoadMobInfoInt(mob.id, u"exp", 0);
+  if (mob_exp <= 0) {
+    return;
+  }
+  const double exp_per_dmg =
+      static_cast<double>(mob_exp) / static_cast<double>(mob.max_hp);
+
+  const auto& scene = ServerSceneInstance::scenes_[map_id_];
+  const auto& in_map = scene.clients;
+
+  // 攻击者按队伍分组；无队伍的按 095 soloExpDist 各自按伤害比例拿。
+  std::flat_map<uint64_t, ServerParty> parties;               // party_id -> 队伍
+  std::flat_map<uint64_t, std::flat_map<uint64_t, int64_t>> participation;
+  std::vector<std::pair<uint64_t, int64_t>> solo;
+  for (const auto& [cid, dmg] : mob.damage) {
+    if (dmg <= 0 || !in_map.contains(cid)) {
+      continue;  // 已不在本图的攻击者（095：离线算独立队伍，跳过）
+    }
+    auto party = ServerPartyInstance::LoadClientParty(cid);
+    if (party.has_value()) {
+      const auto party_id = party->id;
+      if (!parties.contains(party_id)) {
+        parties.emplace(party_id, std::move(*party));
+      }
+      participation[party_id][cid] = dmg;
+    } else {
+      solo.emplace_back(cid, dmg);
+    }
+  }
+
+  auto push = [&smd](uint64_t cid, double exp, double bonus) {
+    auto& e = smd.exp.emplace_back(std::make_unique<fbs::MobDieExpT>());
+    e->client_id = cid;
+    e->exp = static_cast<uint32_t>(std::llround(std::max(0.0, exp)));
+    e->bonus = static_cast<uint32_t>(std::llround(std::max(0.0, bonus)));
+  };
+
+  for (const auto& [cid, dmg] : solo) {
+    push(cid, static_cast<double>(dmg) * exp_per_dmg, 0);
+  }
+
+  for (const auto& [party_id, party] : parties) {
+    auto it = participation.find(party_id);
+    if (it == participation.end()) {
+      continue;
+    }
+
+    // 同图全体队员（不只攻击者）都参与等级比例分成。
+    std::vector<uint64_t> members;
+    uint64_t total_level = 0;
+    for (auto member : party.client_ids) {
+      if (!in_map.contains(member) ||
+          !ServerClientInstance::clients_.contains(member)) {
+        continue;
+      }
+      const auto& c = ServerClientInstance::clients_.at(member);
+      if (c.player_t.character == nullptr) {
+        continue;
+      }
+      members.push_back(member);
+      total_level += std::max<uint32_t>(c.player_t.character->level, 1);
+    }
+    if (members.empty() || total_level == 0) {
+      continue;
+    }
+
+    // 队伍伤害池 + MVP（伤害最高的队员）。
+    int64_t party_damage = 0;
+    uint64_t mvp = 0;
+    int64_t mvp_damage = -1;
+    for (const auto& [cid, dmg] : it->second) {
+      party_damage += dmg;
+      if (dmg > mvp_damage) {
+        mvp_damage = dmg;
+        mvp = cid;
+      }
+    }
+    const double pool = static_cast<double>(party_damage) * exp_per_dmg;
+    const size_t n = members.size();
+    const double bonus_mod = n > 1 ? 0.05 * static_cast<double>(n) : 0.0;
+
+    for (auto member : members) {
+      const auto level = std::max<uint32_t>(
+          ServerClientInstance::clients_.at(member).player_t.character->level,
+          1);
+      double frac = 0.8 * static_cast<double>(level) /
+                    static_cast<double>(total_level);
+      if (member == mvp) {
+        frac += 0.2;
+      }
+      const double base = frac * pool;
+      push(member, base, base * bonus_mod);
+    }
+  }
+}
+
 void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   mob.dead = true;
   mob.reviving = false;
-  // 死亡 6 秒后回到 WZ 初始出生点复活。
-  mob.revive = Window::dt_now_ + kReviveDelayMs;
+  // 095 SpawnPoint（HeavenMS monsterKilled 的 nextPossibleSpawn）：
+  //   mobTime > 0 → 按秒数重生；== 0 → 按死亡动画时长；< 0（任务怪）不重生。
+  uint64_t delay = kReviveDelayMs;
+  if (mob.respawn_ms > 0) {
+    delay = static_cast<uint64_t>(mob.respawn_ms);
+  } else if (mob.respawn_ms == 0) {
+    if (auto die_ms = ServerMobInstance::LoadActionDelay(mob.id, u"die1");
+        die_ms > 0) {
+      delay = die_ms;
+    }
+  }
+  mob.revive = mob.respawn_ms < 0
+                   ? std::numeric_limits<uint64_t>::max()
+                   : Window::dt_now_ + delay;
   mob.target_id = 0;
   mob.one_shot = false;
   mob.attack_hit = 0;
@@ -2121,11 +2307,29 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   mob.vspeed = 0;
   mob.hforce = 0;
   mob.input_x = 0;
-  mob.action = ServerMobInstance::LoadFineAction(mob.id, u"die1");
+  // 095 OnDie：nDieCount>1 时随机播 die1..dieN（多死亡动画的怪
+  // 不再永远只播 die1）。
+  {
+    std::u16string die = u"die1";
+    int die_count = 1;
+    for (int i = 2; i <= 9; ++i) {
+      if (ServerMobInstance::HasMobAction(mob.id, u"die" + NumToU16(i))) {
+        ++die_count;
+      } else {
+        break;
+      }
+    }
+    if (die_count > 1) {
+      std::uniform_int_distribution<int> dist(1, die_count);
+      die = u"die" + NumToU16(dist(RandomGameInstance::gen_));
+    }
+    mob.action = ServerMobInstance::LoadFineAction(mob.id, die);
+  }
 
   fbs::ServerMobDieT smd;
   smd.client_id = client_id;
   smd.mob_index = mob.index;
+  DistributeMobExp(mob, smd);
 
   fbs::MobEventUnionUnion muu;
   muu.Set(std::move(smd));
@@ -2138,7 +2342,8 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   smt.mob_index = mob.index;
   smt.drop = ServerDropInstance::CreateDts(dts, map_id_);
   for (const auto& dt : smt.drop) {
-    ServerDropInstance::SaveDrop(map_id_, *dt);
+    // 095 ownType=1：怪掉落 15 秒内归属者（击杀者）与同队可拾取。
+    ServerDropInstance::SaveDrop(map_id_, *dt, client_id, true);
   }
 
   fbs::MobEventUnionUnion mu;
@@ -2146,6 +2351,7 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   events_.payload.push_back(std::move(mu));
 
   mob.debuffs.clear();
+  mob.damage.clear();  // 095 takenDamage：经验已结算，清空本只怪的伤害记录
   ServerMobInstance::ClearPendingDebuffs(map_id_, mob.index);
 }
 
@@ -2250,6 +2456,9 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.bullets.clear();
       mob.skill_cd.clear();
       mob.skill_used.clear();
+      mob.buff_pad = 0;
+      mob.buff_mad = 0;
+      mob.buff_end = 0;
       mob.self_destroyed = false;
       mob.dazzle_owner = 0;
       mob.target_mob = 0;
@@ -2304,7 +2513,16 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
         // delay 已过但仍未死亡（例如同时间戳命中/空队列边界），补死亡
         RunDie(mob, mob.target_id);
       } else if (!hit_state && !hit_action) {
-        if (mob.one_shot) {
+        // 095 DoAttack/TryDoingSkill 前置 nFreeze：冻结怪整体挂起——
+        // 移动/思考/新攻击/待结算技能全部停止（连带取消本次攻击），
+        // 仅 DoT 与已发射的区域条目/子弹继续（上面已处理）。
+        if (mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+          mob.input_x = 0;
+          mob.hspeed = 0;
+          mob.attack_hit = 0;
+          mob.skill_hit = 0;
+          RunSetAction(mob, LoadDefaultAction(mob));
+        } else if (mob.one_shot) {
           // 一次性动作（攻击 / 受击）：推进到判定与结束时刻
           if (mob.attack_hit != 0 && Window::dt_now_ >= mob.attack_hit) {
             RunAttackHit(mob);
@@ -2325,8 +2543,37 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
           // 正常思考 / 最后一击等待死亡期间：追击 target_id 的玩家
           RunTarget(mob);
           RunTrySelfDestruction(mob);
+          // 蓄力充能：v95 CP_MobChargeCount 按时间填充，有 specialAttack
+          // 的怪需要蓄力就绪才能使用蓄力招。
+          {
+            const auto& attacks = ServerMobInstance::LoadMobAttacks(mob.id);
+            bool has_special = false;
+            for (const auto& a : attacks) {
+              if (a.special_attack) {
+                has_special = true;
+                break;
+              }
+            }
+            if (has_special && !mob.attack_ready) {
+              if (mob.charge_accum == 0) {
+                mob.charge_accum = Window::dt_now_;
+              } else if (Window::dt_now_ - mob.charge_accum >= 1000) {
+                mob.charge_accum = Window::dt_now_;
+                mob.charge_count++;
+                if (mob.charge_count >= 3) {
+                  RunSetAttackReady(mob, true);
+                }
+              }
+            }
+          }
+          // v95 DoAttack：蛛网（nWeb_）状态下怪物不能攻击，但仍可移动。
+          const bool mob_webbed =
+              mob.debuffs.contains(GameDebuff::DebuffType::kWeb);
           // v95：TryDoingSkill 优先于普通攻击
-          if (!mob.dead && !RunTrySkill(mob) && !RunTryAttack(mob)) {
+          if (!mob.dead && !mob_webbed && !RunTrySkill(mob) && !RunTryAttack(mob)) {
+            RunInput(mob);
+            RunMoveAction(mob);
+          } else if (mob_webbed) {
             RunInput(mob);
             RunMoveAction(mob);
           }

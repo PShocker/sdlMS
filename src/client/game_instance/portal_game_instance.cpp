@@ -35,17 +35,25 @@ std::flat_multimap<std::u16string, GamePortal> PortalGameInstance::Load(
       g_portal.tn = static_cast<wz::Property<std::u16string>*>(
                         portal_node->get_child(u"tn"))
                         ->get();
+      // 095 脚本门：pt7/pt8 的 script 字段（tm=999999999 时按上触发）。
+      if (auto* sc = portal_node->get_child(u"script");
+          sc != nullptr && sc->type == wz::Type::String) {
+        g_portal.script = static_cast<wz::Property<std::u16string>*>(sc)->get();
+      }
       auto x =
           static_cast<wz::Property<int>*>(portal_node->get_child(u"x"))->get();
       auto y =
           static_cast<wz::Property<int>*>(portal_node->get_child(u"y"))->get();
       g_portal.pos = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
 
-      if (g_portal.pt == 7) {
-        g_portal.pt = 2;
+      // 095 RestorePortal 只有 case 2/4/7 创建可见图层（三者都用 pv）；
+      // pt1 及其余类型不渲染（真隐形）。ph/psh 素材留给 pt10/11 的
+      // "靠近显形"（FindPortal_Hidden，暂未实现）。
+      if (g_portal.pt == 2 || g_portal.pt == 4 || g_portal.pt == 7) {
+        g_portal.path = u"MapHelper.img/portal/game/pv";
+      } else {
+        g_portal.path = u"";
       }
-
-      g_portal.path = u"MapHelper.img/portal/game/" + pt_list[g_portal.pt];
 
       g_portal.path2 = u"/default";
 

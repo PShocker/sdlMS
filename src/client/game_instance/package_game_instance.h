@@ -11,6 +11,8 @@
 
 namespace sdlms {
 
+inline constexpr uint64_t kMesoMax = INT32_MAX;
+
 class PackageGameInstance {
  public:
   // enum class package_enum { equip, consume, etc, install, cash ,deco};

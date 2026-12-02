@@ -1,6 +1,7 @@
 #include "src/client/game_instance/pet_game_instance.h"
 
 #include "src/client/game/game_item.h"
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/gain_log_game_instance.h"
@@ -35,6 +36,21 @@ namespace {
 std::u16string PetImageKey(const std::u16string& id) {
   auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
   return std::u16string(view.begin(), view.end());
+}
+
+// HeavenMS ExpTable.pet：升到 level+1 级所需的亲密度（等级上限 30）。
+constexpr int32_t kPetClosenessNeed[] = {
+    1,    1,    3,    6,    14,   31,   60,   108,  181,  287,
+    434,  632,  891,  1224, 1642, 2161, 2793, 3557, 4467, 5542,
+    6801, 8263, 9950, 11882, 14084, 16578, 19391, 22547, 26074, 30000};
+
+// 095 CPet::OnValidateStat：亲密度变化后重算等级。
+int32_t PetLevelByCloseness(int32_t closeness) {
+  int32_t level = 1;
+  while (level < 30 && closeness >= kPetClosenessNeed[level]) {
+    ++level;
+  }
+  return level;
 }
 
 // String.wz/Pet.img 的子节点就是数据里实际存在的宠物模板 id；用它来判断
@@ -566,18 +582,24 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
   state->fullness = static_cast<uint8_t>(
       std::min<uint32_t>(100, static_cast<uint32_t>(state->fullness) +
                                   static_cast<uint32_t>(repleteness)));
-  state->closeness = static_cast<uint8_t>(
-      std::min<uint32_t>(100, static_cast<uint32_t>(state->closeness) +
-                                  static_cast<uint32_t>(tameness)));
+  // 095：亲密度上限 30000（不再封顶 100），等级随亲密度成长。
+  state->closeness = std::min<int32_t>(30000, state->closeness + tameness);
+  const auto old_level = state->level;
+  state->level = static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
   // 095 CPet::OnValidateStat：亲密度变化时屏幕提示（String[394]）。
   const int gained =
       static_cast<int>(state->closeness) - static_cast<int>(old_closeness);
   if (gained > 0) {
     GainLogGameInstance::Add(u"", gained, GainEnum::kCloseness);
   }
+  if (state->level > old_level) {
+    // 095 showOwnPetLevelUp：宠物升级提示（复用升级音效）。
+    AudioGameInstance::PlayNow(u"Game.img/LevelUp");
+  }
   if (pet != nullptr) {
     pet->fullness = state->fullness;
     pet->closeness = state->closeness;
+    pet->level = state->level;
     if (!act.empty() && LoadPetNode(pet_id_)->get_child(act) != nullptr) {
       pet->action = act;
       pet->ani_index = 0;
@@ -873,21 +895,28 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
       if (!act.empty() || !dialog.empty()) {
         SendActionToServer(act, dialog);
       }
-      // 成功时按 inc 增加亲密度（095 OnValidateStat：变化时屏幕提示）。
+      // 成功时按 inc 增加亲密度（095 OnValidateStat：变化时屏幕提示）；
+      // 上限 30000，等级随亲密度成长。
       if (success && inc > 0) {
         if (auto* state = ActivePet(); state != nullptr) {
           const auto old_closeness = state->closeness;
-          state->closeness = static_cast<uint8_t>(
-              std::min<uint32_t>(100, static_cast<uint32_t>(state->closeness) +
-                                          static_cast<uint32_t>(inc)));
+          state->closeness = std::min<int32_t>(30000, state->closeness + inc);
+          const auto old_level = state->level;
+          state->level =
+              static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
           const int gained =
               static_cast<int>(state->closeness) -
               static_cast<int>(old_closeness);
           if (gained > 0) {
             GainLogGameInstance::Add(u"", gained, GainEnum::kCloseness);
           }
+          if (state->level > old_level) {
+            // 095 showOwnPetLevelUp：宠物升级提示（复用升级音效）。
+            AudioGameInstance::PlayNow(u"Game.img/LevelUp");
+          }
           if (auto* self_pet = FindPet(0); self_pet != nullptr) {
             self_pet->closeness = state->closeness;
+            self_pet->level = state->level;
           }
         }
       }

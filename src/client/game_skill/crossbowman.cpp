@@ -126,8 +126,8 @@ void BowBooster() {
   g_skill.id = u"3201001";
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
+    // 前置（弩精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
     return IsCrossbow(sf) &&
-           JobSkillGameInstance::LoadSkiLevel(u"3200000") >= 5 &&
            CharacterStatGameInstance::GetHp() >
                SkillInt(u"3201001", ski_lv, u"hpCon", 0);
   };
@@ -166,7 +166,6 @@ void BowBooster() {
     SkillGameInstance::ski_.push_back(g_skill);
     SendBuffState(3201001, 1);
     SendSkill(3201001, lv, fbs::ClientCharacterAttackT{});
-    SkillGameInstance::Skis()[u"3201001"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -177,8 +176,8 @@ void SoulArrowCrossbow() {
   g_skill.climb = true;
   g_skill.id = u"3201003";
   g_skill.can_use = [](int) {
-    return IsCrossbow(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"3201001") >= 5;
+    // 前置（Crossbow Booster 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsCrossbow(CharacterGameInstance::self_);
   };
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,
@@ -221,7 +220,6 @@ void SoulArrowCrossbow() {
         1000;
     g_skill.destroy = Window::dt_now_ + g_skill.duration;
     SkillGameInstance::ski_.push_back(g_skill);
-    SkillGameInstance::Skis()[u"3201003"].cd = Window::dt_now_ + 1000;
     SendBuffState(3201003, 1);
     SendSkill(3201003, g_skill.lv, fbs::ClientCharacterAttackT{});
   };
@@ -264,10 +262,11 @@ void IronArrowCrossbow() {
     const int base_damage =
         std::max(0, SkillInt(u"3201004", ski_lv, u"damage", 0));
     for (size_t i = 0; i < cm.data.size(); ++i) {
-      const int damage =
-          std::max(1, base_damage -
-                          base_damage * static_cast<int>(i) * 20 / 100);
-      cm.data[i].hits = {damage};
+      // MeowDB Iron Arrow：第 i 个目标乘 0.8^i（1.00 / 0.80 / 0.64 /
+      // 0.512 / 0.4096 / 0.32768），不再按每目标 -20% 线性衰减。
+      const auto damage = static_cast<int>(
+          static_cast<double>(base_damage) * std::pow(0.8, static_cast<double>(i)));
+      cm.data[i].hits = {std::max(1, damage)};
     }
 
     CheckMobs visual_cm;

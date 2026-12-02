@@ -16,6 +16,7 @@
 #include "src/common/physic/physic.h"
 #include "src/common/response/server_response.h"
 #include "src/server/server/server_drop.h"
+#include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
 #include "src/server/server_main.h"
 
@@ -27,6 +28,29 @@
 #include <utility>
 
 namespace sdlms {
+
+namespace {
+
+// 095 ITEM_EXPIRE 之外的拾取保护：掉落落地 15 秒内归属者独占。
+constexpr uint64_t kDropProtectMs = 15000;
+
+// 两个玩家是否在同一队伍（095 ownType=1 的怪掉落队友共享拾取）。
+bool IsSameParty(uint64_t a, uint64_t b) {
+  if (a == 0 || b == 0 || a == b) {
+    return a == b;
+  }
+  for (const auto& [id, party] : ServerPartyInstance::data_) {
+    (void)id;
+    const auto& members = party.client_ids;
+    if (std::find(members.begin(), members.end(), a) != members.end() &&
+        std::find(members.begin(), members.end(), b) != members.end()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
 
 float ServerDropInstance::CalAvailableTime(float y1, float y2) {
   const float VY = 400.0f;                      // 初速度（向上）
@@ -52,23 +76,31 @@ float ServerDropInstance::CalAvailableTime(float y1, float y2) {
   return rise_time + fall_time;
 }
 
-void ServerDropInstance::SaveDrop(uint64_t map_id, const fbs::DropT& drop) {
+void ServerDropInstance::SaveDrop(uint64_t map_id, const fbs::DropT& drop,
+                                  uint64_t owner, bool party_share) {
   auto& scene = ServerSceneInstance::scenes_[map_id];
   ServerDrop sd;
   sd.dt = drop;
-  sd.destroy = Window::dt_now_ + 120 * 1000;
+  // 095 ITEM_EXPIRE_TIME：地面掉落 3 分钟后消失。
+  sd.destroy = Window::dt_now_ + 180 * 1000;
   sd.available = Window::dt_now_ + CalAvailableTime(drop.y1, drop.y2) * 1000;
+  sd.owner = owner;
+  sd.party_share = party_share;
   scene.drops.emplace(drop.random_id, sd);
 }
 
 void ServerDropInstance::SaveDelayDrop(uint64_t map_id, uint64_t d,
-                                       const fbs::DropT& drop) {
+                                       const fbs::DropT& drop, uint64_t owner,
+                                       bool party_share) {
   auto& scene = ServerSceneInstance::scenes_[map_id];
   ServerDrop sd;
   sd.dt = drop;
-  sd.destroy = Window::dt_now_ + (d - Window::dt_time_) + 120 * 1000;
+  // 095 ITEM_EXPIRE_TIME：地面掉落 3 分钟后消失。
+  sd.destroy = Window::dt_now_ + (d - Window::dt_time_) + 180 * 1000;
   sd.available = Window::dt_now_ + (d - Window::dt_time_) +
                  CalAvailableTime(drop.y1, drop.y2) * 1000;
+  sd.owner = owner;
+  sd.party_share = party_share;
   scene.delay_drops[d].emplace_back(sd);
 }
 
@@ -78,7 +110,8 @@ void ServerDropInstance::HandleClientDrop(uint64_t client_id,
 
   auto dts = CreateDts({*r.payload}, map_id);
   for (const auto& dt : dts) {
-    SaveDrop(map_id, *dt);
+    // 095 ownType=0：玩家丢弃物 15 秒内仅本人可拾取。
+    SaveDrop(map_id, *dt, client_id, false);
   }
   const auto& clients = ServerSceneInstance::scenes_[map_id].clients;
   fbs::ServerCharacterDropT t;
@@ -95,6 +128,18 @@ void ServerDropInstance::HandlePick(uint64_t client_id,
   auto& scene = ServerSceneInstance::scenes_[map_id];
   if (scene.drops.contains(r.random_id)) {
     if (scene.drops[r.random_id].available <= Window::dt_now_) {
+      // 095 TryPickUpDrop：落地 15 秒保护期内只有归属者可拾取
+      //（party_share 的怪掉落含同队）。非归属者按“已被捡走”回失败包。
+      const auto& sd = scene.drops[r.random_id];
+      if (sd.owner != 0 && sd.owner != client_id &&
+          Window::dt_now_ < sd.available + kDropProtectMs &&
+          (!sd.party_share || !IsSameParty(sd.owner, client_id))) {
+        fbs::ServerCharacterPickT t;
+        t.random_id = 0;
+        t.client_id = client_id;
+        ServerResponse::SendToClient(client_id, t);
+        return;
+      }
       fbs::ServerCharacterPickT t;
       t.random_id = r.random_id;
       t.client_id = client_id;
@@ -260,10 +305,14 @@ void ServerDropInstance::HandleServerDrop(uint64_t client_id,
           }
         }
       } else {
-        // meso
+        // meso：金币丢弃需校验余额，防 uint64 下溢。
         auto item = r.payload->drop.AsItem();
-        auto num = item->item_num;
-        PackageGameInstance::meso_ -= num;
+        if (item != nullptr) {
+          auto num = item->item_num;
+          if (PackageGameInstance::meso_ >= num) {
+            PackageGameInstance::meso_ -= num;
+          }
+        }
       }
 
       CursorGameInstance::cursor_hand_ = std::nullopt;
@@ -380,7 +429,9 @@ void ServerDropInstance::HandleClientCreateDrop(uint64_t client_id,
   }
   auto dts = CreateDts(dt, map_id);
   for (const auto& dt : dts) {
-    SaveDelayDrop(map_id, r.delay, *dt);
+    // 095 ownType=1：击碎反应堆/击杀怪掉落（客户端发起的延迟掉落），
+    // 15 秒内归属者与同队可拾取。
+    SaveDelayDrop(map_id, r.delay, *dt, client_id, true);
   }
 }
 

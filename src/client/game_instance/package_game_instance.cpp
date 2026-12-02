@@ -58,8 +58,7 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
     }
     data_[type][pkg.index] = std::move(item);
   }
-  meso_ = cs.meso;
-  meso_ = 10000000;
+  meso_ = std::min<uint64_t>(cs.meso, kMesoMax);
 }
 
 std::vector<int> PackageGameInstance::LoadEmptyIndex(uint32_t tab) {
@@ -312,7 +311,8 @@ std::optional<int> PackageGameInstance::AddNewItem(
 }
 
 bool PackageGameInstance::AddMeso(uint32_t num) {
-  PackageGameInstance::meso_ += num;
+  // 095：金币上限 int32（2^31-1），封顶防溢出。
+  PackageGameInstance::meso_ = std::min(meso_ + num, kMesoMax);
   return true;
 }
 

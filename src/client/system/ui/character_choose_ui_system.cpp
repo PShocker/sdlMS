@@ -1,13 +1,12 @@
 #include "src/client/system/ui/character_choose_ui_system.h"
-
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/craft_game_instance.h"
-#include "src/client/game_instance/friend_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
+#include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
@@ -269,12 +268,24 @@ void CharacterChooseUiSystem::EventButtonSelect() {
       // load pack,ski,ap,sp
       PackageGameInstance::Load(cs);
       PetGameInstance::Load(cs);
-      FriendGameInstance::Load(cs);
       CraftGameInstance::Load(cs);
       CharacterStatGameInstance::Load(cs);
       JobSkillGameInstance::Load(cs);
       KeyboardGameInstance::Load(cs);
       QuestGameInstance::Load(cs);
+
+      // 095 respawn：死亡状态下退出的存档（HP=0）登录时按复活规则处理
+      //——回该图的返回城镇、出生点 0、HP 恢复 50（HeavenMS respawn 的
+      // updateHp(50)；安全护符 30% 分支本地无道具数据不做，MP 不动）。
+      // 与 ReviveUiSystem::EventButtonOk 的复活路径保持同一套规则。
+      if (cs.hp == 0) {
+        auto r_map = MapInfoGameInstance::LoadReturnMap(cs.map_id);
+        if (r_map != 0) {
+          map_id = r_map;
+          portal_id = 0;
+        }
+        CharacterStatGameInstance::SetHp(50);
+      }
     }
   }
   PopupTipGameInstance::EndLoad();

@@ -10,6 +10,7 @@
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/effect_logic_system.h"
@@ -26,8 +27,9 @@
 #include <SDL3/SDL_rect.h>
 #include <wz/Node.h>
 #include <wz/Property.h>
-
 #include <algorithm>
+#include <cmath>
+#include <random>
 #include <any>
 #include <cstdint>
 #include <memory>
@@ -95,7 +97,8 @@ void Teleport() {
     if (!IsMagicWeapon(sf)) {
       return;
     }
-    SkillGameInstance::Skis()[u"2301000"].cd = Window::dt_now_ + 500;
+    // 095：Teleport 无 cooltime（WZ 2301000 无该字段），连发频率由
+    // 传送动作的动画时延自然限制；原先的 500ms 自创冷却已去掉。
     const int range = std::max(1, SkillInt(u"2301000", ski_lv, u"range", 110));
     auto up = KeyboardGameInstance::FindKeyByVal("up");
     auto down = KeyboardGameInstance::FindKeyByVal("down");
@@ -171,7 +174,6 @@ void Heal() {
       CharacterLogicSystem::self_climb_animate_cooldown_ =
           Window::dt_now_ + 700;
     }
-    SkillGameInstance::Skis()[u"2301001"].cd = Window::dt_now_ + 1000;
 
     const int heal_base = std::max(1, SkillInt(u"2301001", ski_lv, u"x", 40));
     const int heal = heal_base + CharacterStatGameInstance::GetMagic() / 2;
@@ -191,9 +193,32 @@ void Heal() {
           static_cast<wz::Property<int>*>(undead)->get() == 0) {
         continue;
       }
-      mob.hits = {heal};
-      mob.raw_damage = true;
       damage_cm.data.push_back(std::move(mob));
+    }
+    if (!damage_cm.data.empty()) {
+      // MeowDB Heal（对不死怪伤害分支）：
+      //   Pool = ((INT×r + LUK) / 1000 + 2.5) × MagicTotal × S，
+      //   r ~ U(0.1, 1.2)，S = 治愈率 x / 100；
+      //   t = max(2, 人物 + 不死怪数)，每只伤害 = Pool×(1+0.5×(t-1))/t/1.5。
+      //   注：+1 为施法者自己；组队时范围内队友也应计入 t（当前未检测队友）。
+      // 治疗量本身（对自己/队友）保持本地现有规则（指南未确认 receiver 侧）。
+      std::uniform_real_distribution<double> r_dist(0.1, 1.2);
+      const double r = r_dist(RandomGameInstance::gen_);
+      const double pool =
+          ((static_cast<double>(CharacterStatGameInstance::GetIntPoint()) * r +
+            static_cast<double>(CharacterStatGameInstance::GetLukPoint())) /
+               1000.0 +
+           2.5) *
+          static_cast<double>(CharacterStatGameInstance::GetMagicTotal()) *
+          (static_cast<double>(heal_base) / 100.0);
+      const int t = std::max(2, static_cast<int>(damage_cm.data.size()) + 1);
+      const auto damage = static_cast<uint32_t>(std::max<int64_t>(
+          1, static_cast<int64_t>(
+                 std::trunc(pool * (1.0 + 0.5 * (t - 1)) / t / 1.5))));
+      for (auto& mob : damage_cm.data) {
+        mob.hits = {damage};
+        mob.raw_damage = true;
+      }
     }
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     fbs::ClientCharacterAttackT cat;
@@ -212,11 +237,12 @@ void Invincible() {
   g_skill.id = u"2301002";
   g_skill.climb = true;
   g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"2301001") >= 5;
+    // 前置（Heal 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsMagicWeapon(CharacterGameInstance::self_);
   };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    stat.pdd_rate += SkillInt(u"2301002", lv, u"x", 0);
+    // 095 nInvincible：x% 直接削减最终物理伤害（不是加防）。
+    stat.damage_reduce += SkillInt(u"2301002", lv, u"x", 0);
   };
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,
@@ -245,7 +271,6 @@ void Invincible() {
             Window::dt_now_ + 700;
       }
       SendSkill(2301002, g_skill.lv, fbs::ClientCharacterAttackT{});
-      SkillGameInstance::Skis()[u"2301002"].cd = Window::dt_now_ + 1000;
     }
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
@@ -257,8 +282,8 @@ void Bless() {
   g_skill.id = u"2301003";
   g_skill.climb = true;
   g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"2301002") >= 5;
+    // 前置（Invincible 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsMagicWeapon(CharacterGameInstance::self_);
   };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.acc += SkillInt(u"2301003", lv, u"indieAcc", 0);
@@ -298,7 +323,6 @@ void Bless() {
         SkillGameInstance::CreateSkillPayload(players, 2301003, g_skill.lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, g_skill.lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
-    SkillGameInstance::Skis()[u"2301003"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -324,15 +348,16 @@ void HolyArrow() {
         std::max(1, SkillInt(u"2301004", ski_lv, u"attackCount", 1));
     const int bullet_count =
         std::max(1, SkillInt(u"2301004", ski_lv, u"bulletCount", 3));
-    // 三角形判定只选离人物最近的一个目标。
-    constexpr int kTargetCount = 1;
+    // 095：弹道穿透型技能，目标数取 WZ mobCount（本地 2301004 = 3）。
+    const int target_count =
+        std::max(1, SkillInt(u"2301004", ski_lv, u"mobCount", 1));
 
     GameTriangle tri = {{
         SDL_FPoint{-400, -100},
         SDL_FPoint{-400, 100},
         SDL_FPoint{0, -30},
     }};
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, kTargetCount);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, target_count);
     for (auto& mob : cm.data) {
       // One damage packet for all three arrows: 3 hits, 120ms apart.
       mob.hits.assign(static_cast<size_t>(attack_count * bullet_count), mad);

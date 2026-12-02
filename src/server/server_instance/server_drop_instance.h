@@ -15,9 +15,14 @@ class ServerDropInstance {
   static float CalAvailableTime(float y1, float y2);
 
  public:
-  static void SaveDrop(uint64_t map_id, const fbs::DropT& drop);
+  // 095 掉落归属：owner = 归属者 client_id（0 = 无归属），party_share =
+  // true 时同队可拾取（怪掉落的 ownType=1 语义）。落地 15 秒保护期内
+  // 非归属者拾取会被服务端拒绝。
+  static void SaveDrop(uint64_t map_id, const fbs::DropT& drop,
+                       uint64_t owner = 0, bool party_share = false);
   static void SaveDelayDrop(uint64_t map_id, uint64_t d,
-                            const fbs::DropT& drop);
+                            const fbs::DropT& drop, uint64_t owner = 0,
+                            bool party_share = false);
 
   static std::vector<std::unique_ptr<fbs::DropT>> CreateDts(
       const std::vector<fbs::DropT>& dts, uint32_t map_id);

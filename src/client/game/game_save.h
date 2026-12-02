@@ -55,18 +55,12 @@ struct PetSaveData {
   std::u16string name;
   uint8_t level = 1;
   uint8_t fullness = 100;
-  // 亲密度（095 CPet m_nCloseness）：宠物食品的 incTameness 增加。
-  uint8_t closeness = 0;
+  // 亲密度（095 CPet m_nCloseness）：上限 30000，等级随亲密度成长。
+  int32_t closeness = 0;
   bool active = false;
   // 宠物装备道具 id（如 05010000）；0 = 没有穿戴。穿戴时随宠物消息
   // 同步给其他玩家（远端据此画宠物装备层并计算能力位）。
   uint32_t equip_id = 0;
-};
-
-// 好友存档：id 为好友的人物唯一标识（高32位创建时间戳+低32位随机数）。
-struct FriendSave {
-  uint64_t id = 0;
-  std::u16string name;
 };
 
 struct CharacterSaveData {
@@ -77,7 +71,6 @@ struct CharacterSaveData {
   std::vector<uint32_t> remain_sp;
   std::vector<PackageSaveData> package;
   std::vector<PetSaveData> pets;
-  std::vector<FriendSave> friends;
   uint64_t meso;
   uint32_t map_id;
   uint32_t return_map_id;

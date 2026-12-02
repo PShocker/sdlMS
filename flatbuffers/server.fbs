@@ -46,9 +46,19 @@ table ServerMobState {
     payload:[State];
 }
 
+// 095 distributeExperience：服务器按伤害参与度结算的单人经验分成。
+// exp 为基础分成（无队伍=伤害比例；有队伍=等级比例），
+// bonus 为 095 队伍加成（5% × 同图队员数）。
+table MobDieExp {
+    client_id:uint64;
+    exp:uint32;
+    bonus:uint32;
+}
+
 table ServerMobDie {
     client_id:uint64;
     mob_index:uint32;
+    exp:[MobDieExp];
 }
 
 table ServerMobDrop {
@@ -57,7 +67,8 @@ table ServerMobDrop {
 }
 
 // 怪物攻击命中玩家：client_id 是被命中的一方
-// flags 位：1 = 固定打掉到 1 HP（deadlyAttack），2 = 魔法伤害强制为 1（mpBurn）
+// flags 位：1 = 固定打掉到 1 HP（deadlyAttack），2 = 魔法伤害强制为 1（mpBurn），
+// 8 = 魔法攻击（受伤侧用 MDEF 曲线，不走物理回避）
 table ServerMobAttackPlayer {
     mob_index:uint32;
     client_id:uint64;

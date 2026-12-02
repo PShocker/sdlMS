@@ -7,24 +7,6 @@
 
 namespace sdlms {
 
-void FriendGameInstance::Load(const CharacterSaveData& cs) {
-  friends_.clear();
-  online_.clear();
-  for (const auto& f : cs.friends) {
-    if (f.id == 0) {
-      continue;
-    }
-    friends_.push_back({f.id, f.name});
-  }
-}
-
-void FriendGameInstance::Save(CharacterSaveData& cs) {
-  cs.friends.clear();
-  for (const auto& f : friends_) {
-    cs.friends.push_back({f.id, f.name});
-  }
-}
-
 bool FriendGameInstance::Add(uint64_t id, const std::u16string& name) {
   if (id == 0 || id == CharacterGameInstance::self_.id) {
     return false;

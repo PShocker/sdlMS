@@ -158,7 +158,6 @@ static void DarkSight() {
 
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
-    SkillGameInstance::Skis()[u"2001000"].cd = Window::dt_now_ + 1000;
     if (IsBuffActive(u"4001001")) {
       g_skill.end();
       g_skill.state(&sf, 0);
@@ -320,6 +319,9 @@ static void LuckySeven() {
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, mob_count);
     for (auto& mob : cm.data) {
       mob.hits.assign(static_cast<size_t>(hit_count), damage);
+      // MeowDB：Lucky Seven 强制 WeaponMult = 3.0、mastery M = 0.5。
+      mob.weapon_mult = 3.0f;
+      mob.mastery_override = 0.5f;
     }
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);

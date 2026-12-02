@@ -65,28 +65,21 @@ bool ServerHeartbeatSystem::RunServerHeartbeat() {
   // 服务端主动检查心跳
   auto current_time = Window::dt_now_;
   auto& clients = ServerClientInstance::clients_;
-  for (auto it = clients.begin(); it != clients.end();) {
+  std::vector<uint64_t> timed_out;
+  for (auto const& [cid, client] : clients) {
     // 主机客户端不参与服务端心跳超时检查。
-    if (it->first == ServerMain::local_addr_) {
-      ++it;
+    if (cid == ServerMain::local_addr_) {
       continue;
     }
-    auto client = it->second;
     if (current_time - client.heartbeat >=
         ServerHeartbeatInstance::heartbeat_timeout_ms) {
-      it = clients.erase(it);
-      auto& scenes = ServerSceneInstance::scenes_[client.map_id];
-      scenes.clients.erase(client.client_id);
-      for (const auto other : scenes.clients) {
-        fbs::ServerCharacterOutT r;
-        r.client_id = client.client_id;
-        ServerResponse::SendToClient(other, r);
-      }
-    } else {
-      ++it;
+      timed_out.push_back(cid);
     }
   }
-
+  for (auto cid : timed_out) {
+    // ClientExit 内部清理 clients_、场景、交易/组队/摆摊状态。
+    ServerClientInstance::ClientExit(cid);
+  }
   return true;
 }
 

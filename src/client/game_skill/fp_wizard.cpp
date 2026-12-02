@@ -27,7 +27,7 @@
 #include "src/server/server_instance/server_mob_instance.h"
 
 #include <SDL3/SDL_rect.h>
-
+#include <wz/Property.h>
 #include <algorithm>
 #include <any>
 #include <array>
@@ -87,9 +87,23 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     md->payload->val = static_cast<int64_t>(type);
     if (type == GameDebuff::DebuffType::kBurn ||
         type == GameDebuff::DebuffType::kPoison) {
-      // DOT：低 16 位为每跳伤害（基础魔法攻击 + WZ dot），高 16 位为间隔。
+      // MeowDB：DoT 对高于自身等级的目标使用与普通命中相同的等级差
+      // 缩放（1..9 级 1/(1+Gap²×0.005)，≥10 级 1/(1+Gap×0.05)），
+      // 每只怪按自己的等级结算。
+      auto* mob_info = MobGameInstance::LoadMobInfo(it->second.mob.id);
+      int32_t mob_lv = 1;
+      if (auto* lv_node =
+              mob_info == nullptr ? nullptr : mob_info->get_child(u"level");
+          lv_node != nullptr && lv_node->type == wz::Type::Int) {
+        mob_lv = static_cast<wz::Property<int32_t>*>(lv_node)->get();
+      }
+      const auto scaled = static_cast<int64_t>(
+          static_cast<double>(dot_damage) *
+          CharacterStatGameInstance::GetLevelGapScale(
+              static_cast<uint32_t>(std::max<int32_t>(1, mob_lv))));
+      // DOT：低 16 位为每跳伤害（已按等级差缩放），高 16 位为间隔。
       md->payload->sub_val =
-          (dot_damage & 0xFFFF) | ((dot_interval & 0xFFFF) << 16);
+          (scaled & 0xFFFF) | ((dot_interval & 0xFFFF) << 16);
     } else {
       md->payload->sub_val = sub_val;
     }
@@ -129,9 +143,19 @@ void FireArrow() {
     const int dot = std::max(0, SkillInt(u"2101003", ski_lv, u"dot", 0));
     const int dot_time =
         std::max(0, SkillInt(u"2101003", ski_lv, u"dotTime", 0));
+    const int dot_interval =
+        std::max(1, SkillInt(u"2101003", ski_lv, u"dotInterval", 1)) * 1000;
+    // MeowDB Damage over time：每跳 = (dot / 100) × MagicTotal ×
+    // (TotalINT / 125 + 1)，WZ 的 dot 即 ConfiguredDoT，dotInterval 秒一拍。
     const int dot_damage =
         dot > 0 && dot_time > 0
-            ? CharacterStatGameInstance::GetMagic() + dot
+            ? static_cast<int>(
+                  (static_cast<double>(dot) / 100.0) *
+                  CharacterStatGameInstance::GetMagicTotal() *
+                  (static_cast<double>(
+                       CharacterStatGameInstance::GetIntPoint()) /
+                       125.0 +
+                   1.0))
             : 0;
 
     GameTriangle tri = {{
@@ -162,7 +186,7 @@ void FireArrow() {
       ClientRequest::SendToHost(cat);
       ApplyMobDebuff(GameDebuff::DebuffType::kBurn, cm, d,
                      static_cast<uint64_t>(dot_time) * 1000, 0, dot_damage,
-                     1000);
+                     dot_interval);
     }
     SendSkill(2101003, ski_lv, cat);
   };
@@ -191,9 +215,19 @@ void PoisonBreath() {
     const int dot = std::max(0, SkillInt(u"2101005", ski_lv, u"dot", 0));
     const int dot_time =
         std::max(0, SkillInt(u"2101005", ski_lv, u"dotTime", 0));
+    const int dot_interval =
+        std::max(1, SkillInt(u"2101005", ski_lv, u"dotInterval", 1)) * 1000;
+    // MeowDB Damage over time：每跳 = (dot / 100) × MagicTotal ×
+    // (TotalINT / 125 + 1)，dotInterval 秒一拍。
     const int dot_damage =
         dot > 0 && dot_time > 0
-            ? CharacterStatGameInstance::GetMagic() + dot
+            ? static_cast<int>(
+                  (static_cast<double>(dot) / 100.0) *
+                  CharacterStatGameInstance::GetMagicTotal() *
+                  (static_cast<double>(
+                       CharacterStatGameInstance::GetIntPoint()) /
+                       125.0 +
+                   1.0))
             : 0;
     const int mob_count =
         std::max(1, SkillInt(u"2101005", ski_lv, u"mobCount", 4));
@@ -244,7 +278,7 @@ void PoisonBreath() {
         if (roll(RandomGameInstance::gen_) < prop) {
           ApplyMobDebuff(GameDebuff::DebuffType::kPoison, cm, impact,
                          static_cast<uint64_t>(dot_time) * 1000, 0,
-                         dot_damage, 1000);
+                         dot_damage, dot_interval);
         }
       }
     }
@@ -258,7 +292,8 @@ void Meditation() {
   g_skill.id = u"2101000";
   g_skill.climb = true;
   g_skill.can_use = [](int) {
-    return JobSkillGameInstance::LoadSkiLevel(u"2100000") >= 3;
+    // 前置（MP Eater 3 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return true;
   };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.mad += SkillInt(u"2101000", lv, u"indieMad", 0);
@@ -290,7 +325,6 @@ void Meditation() {
         SkillGameInstance::CreateSkillPayload(players, 2101000, g_skill.lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, g_skill.lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
-    SkillGameInstance::Skis()[u"2101000"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -318,7 +352,8 @@ void Teleport() {
     if (!IsMagicWeapon(sf)) {
       return;
     }
-    SkillGameInstance::Skis()[u"2101001"].cd = Window::dt_now_ + 500;
+    // 095：Teleport 无 cooltime（WZ 2101001 无该字段），连发频率由
+    // 传送动作的动画时延自然限制；原先的 500ms 自创冷却已去掉。
     const int range = std::max(
         1, SkillInt(u"2101001", ski_lv, u"range", 110));
     auto up = KeyboardGameInstance::FindKeyByVal("up");
@@ -379,8 +414,8 @@ void Slow() {
   GameSkill g_skill;
   g_skill.id = u"2101002";
   g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"2101001") >= 5;
+    // 前置（Teleport 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsMagicWeapon(CharacterGameInstance::self_);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;

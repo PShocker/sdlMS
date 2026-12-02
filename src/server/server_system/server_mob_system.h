@@ -128,6 +128,8 @@ class ServerMobSystem {
   static void RunHitAction(ServerMob& mob);
   static void RunDot(ServerMob& mob);
   static void RunDie(ServerMob& mob, uint64_t client_id);
+  // 095 distributeExperience：把经验分成填进 ServerMobDie（随事件广播）。
+  static void DistributeMobExp(ServerMob& mob, fbs::ServerMobDieT& smd);
 
   // ---- 同步 ----
   static void RunNetworkSyncPos(ServerMob& mob, ServerMob& o_mob);

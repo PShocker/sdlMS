@@ -772,7 +772,9 @@ void TradeUiSystem::ApplyTrade() {
   if (my_meso_ > 0 && PackageGameInstance::meso_ >= my_meso_) {
     PackageGameInstance::meso_ -= my_meso_;
   }
-  PackageGameInstance::meso_ += other_meso_;
+  // 095：金币上限 int32，交易收入封顶。
+  PackageGameInstance::meso_ =
+      std::min(PackageGameInstance::meso_ + other_meso_, kMesoMax);
   my_meso_ = 0;
   other_meso_ = 0;
 }
@@ -942,6 +944,15 @@ bool TradeUiSystem::Event(SDL_Event* event) {
               if (dup) {
                 // 同一件物品已经在交易格里了：直接丢弃这次拖拽（不播放不存在的音效）
                 CursorGameInstance::cursor_hand_.reset();
+                return true;
+              }
+              // 095 IsTradeBlockItem/IsQuestItem：封印与任务道具不能交易。
+              if (ItemGameInstance::IsTradeBlockItem(pvec[hand.sub_val]->id)) {
+                CursorGameInstance::cursor_hand_.reset();
+                NoticeUiSystem::Close();
+                NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+                NoticeUiSystem::notice_text_ = u"该道具无法交易。";
+                NoticeUiSystem::Open();
                 return true;
               }
               // 飞镖当作整体交易：整组直接进交易格，不填数量。

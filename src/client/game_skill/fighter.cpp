@@ -145,9 +145,12 @@ void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
   g_skill.fall = false;
-  g_skill.can_use = [sword](int) {
+  g_skill.can_use = [sword](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
-    return sword ? IsSword(sf) : IsAxe(sf);
+    // 前置（剑/斧精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return (sword ? IsSword(sf) : IsAxe(sf)) &&
+           CharacterStatGameInstance::GetHp() >
+               SkillInt(sword ? u"1101002" : u"1101003", ski_lv, u"hpCon", 0);
   };
   g_skill.use = [g_skill, sword, id](uint64_t, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
@@ -543,19 +546,24 @@ void UpdateFinalAttack() {
   if (!rect.has_value()) {
     return;
   }
-  auto cm = CharacterLogicSystem::RunAttackCheck(sf, *rect, 3);
-  if (cm.data.empty()) {
+  // 095：FA 是普通主动攻击技能，伤害/目标数取 WZ damage/mobCount
+  //（1101006 剑 / 1101007 斧；数据缺失时按无伤害跳过，不做硬编码兜底）。
+  const uint32_t fa_skill = pending_final_attack.sword ? 1101006 : 1101007;
+  const int damage = SkillInt(
+      U16(fa_skill).c_str(), pending_final_attack.lv, u"damage", 0);
+  if (damage <= 0) {
     return;
   }
-  int damage = 109 + pending_final_attack.lv;
-  if (pending_final_attack.lv >= 30) {
-    damage = 140;
+  const int mob_count = SkillInt(
+      U16(fa_skill).c_str(), pending_final_attack.lv, u"mobCount", 3);
+  auto cm = CharacterLogicSystem::RunAttackCheck(sf, *rect, mob_count);
+  if (cm.data.empty()) {
+    return;
   }
   for (auto& mob : cm.data) {
     mob.hits = {damage};
   }
-  const uint32_t hit_skill = pending_final_attack.sword ? 1101006 : 1101007;
-  std::string effect = "110.img/skill/" + std::to_string(hit_skill) + "/hit/0";
+  std::string effect = "110.img/skill/" + std::to_string(fa_skill) + "/hit/0";
   auto cat = SkillGameInstance::CreateAttackPayload(
       cm, sf.pos, Window::dt_time_, 0, effect, "");
   ClientRequest::SendToHost(cat);

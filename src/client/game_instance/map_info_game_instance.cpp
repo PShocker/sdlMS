@@ -311,6 +311,21 @@ bool MapInfoGameInstance::IsSkillDisabled(uint32_t map_id) {
   return (LoadFieldLimit(map_id) & 0x2) != 0;
 }
 
+bool MapInfoGameInstance::LoadIsTown(uint32_t map_id) {
+  // 值用 uint8_t 而不是 bool：flat_map 的 vector<bool> 位代理无法按引用赋值。
+  static std::flat_map<uint32_t, uint8_t> cache;
+  if (!cache.contains(map_id)) {
+    bool town = false;
+    auto* map_info = Load(map_id);
+    if (auto* node = map_info->get_child(u"town");
+        node != nullptr && node->type == wz::Type::Int) {
+      town = static_cast<wz::Property<int32_t>*>(node)->get() != 0;
+    }
+    cache[map_id] = town ? 1 : 0;
+  }
+  return cache.at(map_id) != 0;
+}
+
 bool MapInfoGameInstance::IsShopDisabled(uint32_t map_id) {
   // 095 SendMigrateToShopRequest：fieldLimit bit4。
   return (LoadFieldLimit(map_id) & 0x10) != 0;

@@ -76,6 +76,10 @@ static void ClawMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"4100000", lv, u"mastery", 0));
+    // 095：精通的暴击率是 level/prop（5~25），本地 WZ 另有平行字段 x
+    //（1~20，非 095 语义），不消费。
+    CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
+        std::max(0, SkillInt(u"4100000", lv, u"prop", 0))));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -123,8 +127,8 @@ static void ClawBooster() {
   g_skill.id = u"4101000";
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
+    // 前置（爪精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
     return IsClaw(sf) &&
-           JobSkillGameInstance::LoadSkiLevel(u"4100000") >= 5 &&
            CharacterStatGameInstance::GetHp() >
                SkillInt(u"4101000", ski_lv, u"hpCon", 0);
   };
@@ -163,7 +167,6 @@ static void ClawBooster() {
     SkillGameInstance::ski_.push_back(g_skill);
     SendBuffState(4101000, 1);
     SendSkill(4101000, lv, fbs::ClientCharacterAttackT{});
-    SkillGameInstance::Skis()[u"4101000"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -211,7 +214,6 @@ static void Haste() {
         SkillGameInstance::CreateSkillPayload(players, 4101001, g_skill.lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, g_skill.lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
-    SkillGameInstance::Skis()[u"4101001"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -263,15 +265,17 @@ static void Drain() {
           cm, sf.pos, impact, 0, "410.img/skill/4101002/effect/0", "");
       ClientRequest::SendToHost(cat);
 
-      const int rolled =
-          static_cast<int>(CharacterStatGameInstance::RollAttackDamage(
-              static_cast<uint32_t>(damage)));
-      const int max_hp =
-          std::max(1, CharacterStatGameInstance::GetHpMax());
-      const int heal = std::clamp(
-          rolled * absorb_rate / 100, 0,
-          std::min(max_hp / 4,
-                   static_cast<int>(cm.data[0].mob.max_hp)));
+      // 095：吸血 = 本次实际造成的伤害 × x%（与攻击同一次结算，
+      // 不再独立 roll；095 无 25% 上限，仅 clamp 到最大 HP）。
+      int64_t actual = 0;
+      for (const auto& p : cat.payload) {
+        if (p->attack != nullptr) {
+          actual += static_cast<int64_t>(p->attack->num);
+        }
+      }
+      const int max_hp = std::max(1, CharacterStatGameInstance::GetHpMax());
+      const int heal =
+          std::clamp<int64_t>(actual * absorb_rate / 100, 0, max_hp);
       if (heal > 0) {
         CharacterStatGameInstance::SetHp(
             std::min(max_hp, CharacterStatGameInstance::GetHp() + heal));

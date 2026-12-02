@@ -440,7 +440,7 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       LeaveParty(it, r.to_id, true);
       return;
     }
-    // 转让队长（095 CP 145 step6）：仅队长，必须是队员。
+    // 转让队长（095 CP 145 step6）：仅队长，必须是队员，且必须同图。
     case 5: {
       auto it = FindClientParty(client_id);
       if (it == data_.end() || it->second.captain != client_id) {
@@ -451,6 +451,15 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       }
       if (!std::ranges::contains(it->second.client_ids, r.to_id) ||
           r.to_id == client_id) {
+        return;
+      }
+      // 095：转让队长必须同图（String[4089] "能转让给同一个场地的组队成员"）。
+      auto& captain_client = ServerClientInstance::clients_.at(client_id);
+      auto& target_client = ServerClientInstance::clients_.at(r.to_id);
+      if (captain_client.map_id != target_client.map_id) {
+        fbs::ServerCharacterPartyT m;
+        m.step = 17;
+        SendToClient(client_id, m);
         return;
       }
       it->second.captain = r.to_id;

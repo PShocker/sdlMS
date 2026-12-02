@@ -800,6 +800,15 @@ void PlayerShopUiSystem::EventButtonSellOk() {
   if (num == 0 || price == 0 || num > sell_max_num_) {
     return;
   }
+  // 095 PutItem：单价×数量超过 2^31-1 拒绝上架（"总金额超过了一次销售
+  // 限度"）；金币上限即 int32。
+  if (price > kMesoMax / num) {
+    NoticeUiSystem::Close();
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"总金额超过了一次销售限度。";
+    NoticeUiSystem::Open();
+    return;
+  }
   // 同物品重复上架：合并覆盖。
   for (auto& g : goods_) {
     if (g.item_id == sell_item_id_) {
@@ -1171,7 +1180,9 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
       if (r.y > 0) {
         my_goods_[index].num =
             my_goods_[index].num >= r.y ? my_goods_[index].num - r.y : 0;
-        PackageGameInstance::meso_ += r.meso;
+        // 095：金币上限 int32，售出/领收入封顶。
+        PackageGameInstance::meso_ =
+            std::min(PackageGameInstance::meso_ + r.meso, kMesoMax);
         income_ += r.meso;
         // 已售记录（095 SoldItems）。
         SoldRecord s;
@@ -1251,7 +1262,9 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
         pos_.y = static_cast<float>((camera.h - kWinH) / 2);
       }
       if (r.meso > 0) {
-        PackageGameInstance::meso_ += r.meso;
+        // 095：金币上限 int32，售出/领收入封顶。
+        PackageGameInstance::meso_ =
+            std::min(PackageGameInstance::meso_ + r.meso, kMesoMax);
         auto s = std::to_string(r.meso);
         NoticeUiSystem::notice_text_ =
             u"领取雇佣商店收入 +" + std::u16string{s.begin(), s.end()};
@@ -1272,7 +1285,9 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
     // 雇佣商店离线收入领取结果。
     case 8: {
       if (r.meso > 0) {
-        PackageGameInstance::meso_ += r.meso;
+        // 095：金币上限 int32，售出/领收入封顶。
+        PackageGameInstance::meso_ =
+            std::min(PackageGameInstance::meso_ + r.meso, kMesoMax);
         auto s = std::to_string(r.meso);
         NoticeUiSystem::notice_text_ =
             u"领取雇佣商店收入 +" + std::u16string{s.begin(), s.end()};

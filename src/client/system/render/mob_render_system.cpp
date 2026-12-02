@@ -104,6 +104,12 @@ bool MobRenderSystem::RenderGauge(GameMob& g_mob) {
     return false;
   }
   if (g_mob.gauge.has_value()) {
+    // 095 CMob::Update：普通怪血条在最后受击（m_tLastHitted）5 秒后隐藏。
+    if (g_mob.gauge->last_hit == 0 ||
+        Window::dt_now_ - g_mob.gauge->last_hit > 5000) {
+      g_mob.gauge.reset();
+      return false;
+    }
     auto r = MobLogicSystem::LoadRect(g_mob);
     if (!r.has_value()) {
       return false;
@@ -113,6 +119,10 @@ bool MobRenderSystem::RenderGauge(GameMob& g_mob) {
     pos.y = pos.y + head->y - 20;
     auto hp_percent_now = (float)g_mob.hp / g_mob.max_hp;
     hp_percent_now = std::max(0.0f, hp_percent_now);
+    // 目标血量变化 = 新一次受击，刷新显示窗口。
+    if (g_mob.gauge->hp_percent_now != hp_percent_now) {
+      g_mob.gauge->last_hit = Window::dt_now_;
+    }
     g_mob.gauge->hp_percent =
         std::lerp(g_mob.gauge->hp_percent, hp_percent_now, 0.03);
     g_mob.gauge->hp_percent_now = hp_percent_now;

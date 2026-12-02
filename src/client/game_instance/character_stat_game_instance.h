@@ -6,6 +6,8 @@
 
 namespace sdlms {
 
+struct GameMob;
+
 class CharacterStatGameInstance {
  private:
   // ============ 私有静态方法 ============
@@ -99,6 +101,10 @@ class CharacterStatGameInstance {
   static inline int32_t equip_attack_def_ = 0;
   static inline int32_t equip_magic_def_ = 0;
 
+  // 装备的移速/跳跃加成（095 incSpeed/incJump；计入 UpdateMoveLimits）
+  static inline int32_t equip_speed_ = 0;
+  static inline int32_t equip_jump_ = 0;
+
   static inline uint32_t equip_exp_ = 0;
 
   // ============ 道具加成 (item_) ============
@@ -132,6 +138,8 @@ class CharacterStatGameInstance {
   static inline int32_t buff_mdd_ = 0;     // 魔防
   static inline int32_t buff_speed_ = 0;  // 移速
   static inline int32_t buff_jump_ = 0;   // 跳跃
+  // 095 nInvincible：百分比直接削减最终物理伤害（Invincible）
+  static inline int32_t buff_damage_reduce_ = 0;
   static inline int32_t item_speed_ = 0;   // 道具(药水等)给的移速
   static inline int32_t item_jump_ = 0;    // 道具(药水等)给的跳跃
   static inline int32_t item_damage_ = 0;  // 道具给的伤害百分比
@@ -158,7 +166,11 @@ class CharacterStatGameInstance {
   // ============================================================
   // 经验 / 更新 / 加载
   // ============================================================
+  // 受伤侧读取（Invincible 减伤层）。095：物理伤害百分比直接削减。
+  static int32_t GetBuffDamageReduce() { return buff_damage_reduce_; }
   static void AddExp(uint32_t num);
+  // 095 loseExp：死亡扣经验（下穿到 0 为止，不触发升级判断）。
+  static void LoseExp(uint32_t num);
   static void Update();
   static void Load(const CharacterSaveData& cs);
 
@@ -218,11 +230,18 @@ class CharacterStatGameInstance {
   static uint32_t GetMinAtk();
   static uint32_t GetMaxAtk();
   // 按当前面板伤害和技能百分比掷出一次实际伤害。
+  // MeowDB Physical：B/Q 两次独立均匀 roll，再按目标做 防御/等级差、
+  // 暴击后取下限 1（伤害不设上限）。weapon_mult/mastery_override < 0 时
+  // 用默认（武器动作表 60% swing / 40% stab；Lucky Seven 传 W=3.0、m=0.5）。
   // critical 非空时回传本次是否暴击。
-  static uint32_t RollAttackDamage(uint32_t skill_percent,
-                                   bool* critical = nullptr);
-  // 按法师技能自带的 mastery 计算魔法伤害浮动。
+  static uint32_t RollAttackDamage(uint32_t skill_percent, const GameMob& mob,
+                                   bool* critical = nullptr,
+                                   float weapon_mult = -1.0f,
+                                   float mastery_override = -1.0f);
+  // 按法师技能自带的 mastery 计算魔法伤害浮动（U(MIN,MAX) 均匀分布），
+  // 同样应用目标防御/等级差，暴击后取下限 1（不设上限）。
   static uint32_t RollMagicDamage(uint32_t skill_percent, uint32_t mastery,
+                                  const GameMob& mob,
                                   bool* critical = nullptr);
   // v95 calc_accr：返回 0..100 的命中率。
   static uint32_t CalcHitChance(uint32_t mob_eva, uint32_t mob_level);
@@ -230,6 +249,13 @@ class CharacterStatGameInstance {
   static uint32_t GetCritDamage();
   static uint32_t GetAcc();
   static uint32_t GetAvd();
+  // MeowDB：MagicTotal = floor(TotalINT / 2) + 装备/卷轴/Buff 魔法攻击。
+  // 魔法伤害与 DoT / Heal 不死伤害公式共用。
+  static uint32_t GetMagicTotal();
+  // MeowDB 等级差缩放：Gap = MobLevel − PlayerLevel；Gap 1..9 为
+  // 1/(1 + Gap²×0.005)，Gap ≥ 10 为 1/(1 + Gap×0.05)。普通命中与
+  // DoT 共用同一条规则（DoT 在施加时按目标等级缩放每跳伤害）。
+  static double GetLevelGapScale(uint32_t mob_level);
   static int32_t GetDef();
   static int32_t GetMdef();
   static int32_t GetAttack();

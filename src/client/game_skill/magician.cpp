@@ -211,8 +211,6 @@ static void MagicGuard() {
 
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
-    // Magic Guard 开/关都进入 1 秒冷却。
-    SkillGameInstance::Skis()[u"2001000"].cd = Window::dt_now_ + 1000;
     if (IsBuffActive(u"2001000")) {
       g_skill.end();
       return;

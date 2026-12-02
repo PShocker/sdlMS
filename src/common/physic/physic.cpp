@@ -110,17 +110,6 @@ bool Physic::Walk(SDL_FPoint& pos, float delta_time, float& hspeed,
       return false;
     }
   }
-  // 往左走
-  while (true) {
-    const auto& c_fh = fhs.at(current_fh);
-    if (pos.x >= c_fh.l) {
-      break;
-    }
-    auto prev_fh = c_fh.prev;
-    if (WalkFh(pos, fall, prev_fh, current_fh, hspeed, vspeed, fhs) == false) {
-      return false;
-    }
-  }
   // 往右走
   while (true) {
     const auto& c_fh = fhs.at(current_fh);

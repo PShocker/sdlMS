@@ -176,8 +176,17 @@ struct ServerMob {
 
   int64_t hp = 0;
   int64_t mp = 0;
+  // 095 重生间隔（地图 life 的 mobTime，单位 ms）：> 0 = 指定秒数；
+  // 0 = 死亡动画时长（HeavenMS SpawnPoint 的 aniTime 默认）；< 0 = 不重生
+  //（任务怪，如 PQ 内的 -1）。只在 LoadMob 时赋值。
+  int64_t respawn_ms = 0;
+  int64_t max_hp = 1;  // 模板 maxHP（expPerDmg 的分母，不随战斗变化）
   // 已执行 RunDie：避免重复死亡事件，并让死亡动画期间停止物理下落
   bool dead = false;
+
+  // 095 takenDamage：各攻击者的累计伤害（RunHitting 结算时累计），
+  // 死亡时 distributeExperience 按此结算经验分成。
+  std::flat_map<uint64_t, int64_t> damage;
 
   uint8_t page = 0;
   bool flip = false;
@@ -233,6 +242,8 @@ struct ServerMob {
   uint32_t target_mob = 0;      // 迷惑怪追击的怪（v95 m_pvcActive->m_pTarget）
   bool self_destroyed = false;  // 自爆已触发（v95 bFirstSelfDestruction 只触发一次）
   bool attack_ready = false;    // v95 m_bAttackReady：bSpecialAttack 的蓄力就绪
+  uint64_t charge_accum = 0;    // 蓄力累计时刻（上次充能时间戳）
+  int32_t charge_count = 0;     // 当前蓄力值（0=未满）
 
   // ---- 怪物技能（v95 info/skill + MobSkill.img）----
   uint64_t skill_hit = 0;     // 本次技能的结算时刻，0 表示没有待结算技能
@@ -241,6 +252,13 @@ struct ServerMob {
   int32_t skill_slv = 0;      // 技能等级
   std::flat_map<int32_t, uint64_t> skill_cd;     // 技能 id -> 下次可用时刻
   std::flat_map<int32_t, int32_t> skill_used;    // 技能 id -> 已施放次数（limit）
+
+  // ---- MobSkill 自 buff（HeavenMS applyMonsterBuff：PAD/MAD + x，time 秒）----
+  // 100/110/160/164 PAD、101/111/161/165 MAD；PDD/MDD 类按客户端权威约定
+  // 不参与玩家本地伤害计算，不记录。到期后失效（buff_end）。
+  int32_t buff_pad = 0;
+  int32_t buff_mad = 0;
+  uint64_t buff_end = 0;
 
   // ---- 护送怪（moveAbility 6，v95 OnEscortFullPath）----
   // v95 的路线完全由服务器下发（opcode 0x130），客户端不做本地寻路；

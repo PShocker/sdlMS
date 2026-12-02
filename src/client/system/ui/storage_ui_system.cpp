@@ -779,6 +779,14 @@ void StorageUiSystem::EventButtonPut() {
     index = std::nullopt;
     return;
   }
+  // 095：封印/任务道具不能存入仓库。
+  if (ItemGameInstance::IsTradeBlockItem(itm->id)) {
+    NoticeUiSystem::Close();
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"该道具无法存入仓库。";
+    NoticeUiSystem::Open();
+    return;
+  }
 
   const bool stackable =
       itm->type == ItemEnum::kConsume || itm->type == ItemEnum::kEtc;
@@ -846,7 +854,9 @@ void StorageUiSystem::EventButtonOutCoin() {
       return;
     }
     storage.meso -= input;
-    PackageGameInstance::meso_ += input;
+    // 095：金币上限 int32，取款封顶。
+    PackageGameInstance::meso_ =
+        std::min(PackageGameInstance::meso_ + input, kMesoMax);
   };
   NoticeUiSystem::Open();
 }

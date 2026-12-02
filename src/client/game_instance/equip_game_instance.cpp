@@ -523,6 +523,8 @@ std::flat_set<JobType> EquipGameInstance::LoadEquipJob(
 
   auto req_job = ReadEquipInt(equip_info, u"reqJob");
 
+  // 095 IsAbleToEquip：reqJob=-1 表示"仅初心者"可穿（职业位掩码取反后
+  // 落到 0 位——初心者专属装备）；0 = 全职业；1/2/4/8 = 战/法/弓/飞。
   if (req_job == 0) {
     r = {
 
@@ -531,6 +533,9 @@ std::flat_set<JobType> EquipGameInstance::LoadEquipJob(
         JobType::kBowman,   JobType::kThief,
 
     };
+
+  } else if (req_job == -1) {
+    r.insert(JobType::kBeginner);
 
   } else {
     if (req_job & 1) {
@@ -561,17 +566,24 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadEquipInc(
 
   auto equip_info = LoadEquipInfo(id);
 
+  // 095 RegisterEquipItemInfo 的全套 inc 字段（本地 WZ 实测：武器用
+  // incWAT/incMAD/incCRD，防具用 incPDD，其余字段按 095 标准名补全，
+  // 数据缺失时自然为 0）。注意魔攻字段是 incMAD（incMMP 是 MP 上限）。
   static const std::flat_map<std::u16string, IncType> incs = {
 
       {u"attackSpeed", EquipGameInstance::IncType::kWeaponSpeed},
 
       {u"incWAT", EquipGameInstance::IncType::kWeaponPad},
 
-      {u"incMMP", EquipGameInstance::IncType::kWeaponMad},
+      {u"incMAD", EquipGameInstance::IncType::kWeaponMad},
 
       {u"incPDD", EquipGameInstance::IncType::kPdd},
 
+      {u"incMDD", EquipGameInstance::IncType::kMdd},
+
       {u"incACC", EquipGameInstance::IncType::kAcc},
+
+      {u"incEVA", EquipGameInstance::IncType::kEva},
 
       {u"incSTR", EquipGameInstance::IncType::kStr},
 
@@ -580,6 +592,14 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadEquipInc(
       {u"incINT", EquipGameInstance::IncType::kInt},
 
       {u"incLUK", EquipGameInstance::IncType::kLuk},
+
+      {u"incMHP", EquipGameInstance::IncType::kMhp},
+
+      {u"incMMP", EquipGameInstance::IncType::kMmp},
+
+      {u"incSpeed", EquipGameInstance::IncType::kSpeed},
+
+      {u"incJump", EquipGameInstance::IncType::kJump},
 
   };
 
@@ -611,11 +631,15 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadScrollInc(
 
       {u"incWAT", EquipGameInstance::IncType::kWeaponPad},
 
-      {u"incMMP", EquipGameInstance::IncType::kWeaponMad},
+      {u"incMAD", EquipGameInstance::IncType::kWeaponMad},
 
       {u"incPDD", EquipGameInstance::IncType::kPdd},
 
+      {u"incMDD", EquipGameInstance::IncType::kMdd},
+
       {u"incACC", EquipGameInstance::IncType::kAcc},
+
+      {u"incEVA", EquipGameInstance::IncType::kEva},
 
       {u"incSTR", EquipGameInstance::IncType::kStr},
 
@@ -624,6 +648,14 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadScrollInc(
       {u"incINT", EquipGameInstance::IncType::kInt},
 
       {u"incLUK", EquipGameInstance::IncType::kLuk},
+
+      {u"incMHP", EquipGameInstance::IncType::kMhp},
+
+      {u"incMMP", EquipGameInstance::IncType::kMmp},
+
+      {u"incSpeed", EquipGameInstance::IncType::kSpeed},
+
+      {u"incJump", EquipGameInstance::IncType::kJump},
 
       {u"incCRT", EquipGameInstance::IncType::kCrtr},
 
@@ -708,12 +740,50 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
     character.pant = equip;
 
   } else if (type == u"Ring") {
+    // 095：4 个戒指槽（kRing0~3）。slot -1 = 背包双击按空槽顺位，
+    // 0~3 = 装备栏指定槽位（由 UI 点击时传入）。
     if (slot == -1) {
-    } else {
+      if (!character.ring0.has_value()) {
+        character.ring0 = equip;
+      } else if (!character.ring1.has_value()) {
+        character.ring1 = equip;
+      } else if (!character.ring2.has_value()) {
+        character.ring2 = equip;
+      } else if (!character.ring3.has_value()) {
+        character.ring3 = equip;
+      }
+    } else if (slot >= 0 && slot <= 3) {
+      switch (slot) {
+        case 0:
+          character.ring0 = equip;
+          break;
+        case 1:
+          character.ring1 = equip;
+          break;
+        case 2:
+          character.ring2 = equip;
+          break;
+        case 3:
+          character.ring3 = equip;
+          break;
+        default:
+          break;
+      }
     }
-
   } else if (type == u"Shield") {
     CharacterGameInstance::AddShield(character, equip.id);
+
+    // 095 IsAbleToEquip：穿盾时若当前武器是双手武器，卸武器。
+    if (character.weapon.has_value()) {
+      auto wenum = LoadWeaponEnum(character.weapon->id);
+      if (wenum == WeaponEnum::kSword2H || wenum == WeaponEnum::kAxe2H ||
+          wenum == WeaponEnum::kMace2H || wenum == WeaponEnum::kSpear ||
+          wenum == WeaponEnum::kPolearm || wenum == WeaponEnum::kBow ||
+          wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
+          wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
+        character.weapon = std::nullopt;
+      }
+    }
 
     character.shield = equip;
 
@@ -723,6 +793,17 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
     character.shoes = equip;
 
   } else if (type == u"Weapon") {
+    // 095 IsAbleToEquip：穿双手武器时卸盾。
+    {
+      auto wenum = LoadWeaponEnum(equip.id);
+      if (wenum == WeaponEnum::kSword2H || wenum == WeaponEnum::kAxe2H ||
+          wenum == WeaponEnum::kMace2H || wenum == WeaponEnum::kSpear ||
+          wenum == WeaponEnum::kPolearm || wenum == WeaponEnum::kBow ||
+          wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
+          wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
+        character.shield = std::nullopt;
+      }
+    }
     CharacterGameInstance::AddWeapon(character, equip.id);
 
     character.weapon = equip;
@@ -825,6 +906,14 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
       show(u"This pet cannot equip this item.");
       return false;
     }
+  }
+
+  // 095：4 个戒指槽全满时不能再穿（slot -1 顺位填充的前提）。
+  if (LoadEquipType(equip.id) == u"Ring" && slot == -1 &&
+      character.ring0.has_value() && character.ring1.has_value() &&
+      character.ring2.has_value() && character.ring3.has_value()) {
+    show(u"You cannot equip more rings.");
+    return false;
   }
 
   AddEquip(equip, character, slot);
@@ -1242,8 +1331,14 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
 
   auto tuc = EquipGameInstance::LoadEquipTuc(eqp.id);
 
-  // 095：强化次数用尽（或装备本身不可砸卷）时不再消耗卷轴。
-  if (tuc == 0 || eqp.scroll.size() >= tuc) {
+  // 095 ItemOptionModifyEquipItem：只有成功才消耗 tuc，失败不消耗。
+  int success_count = 0;
+  for (const auto& s : eqp.scroll) {
+    if (s.success) {
+      ++success_count;
+    }
+  }
+  if (tuc == 0 || success_count >= tuc) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
     NoticeUiSystem::notice_text_ = u"This item cannot be upgraded further.";
     NoticeUiSystem::Open();
@@ -1413,7 +1508,7 @@ int EquipGameInstance::UseDeco(int i, int slot) {
     return 0;
   }
 
-  if (!EquipGameInstance::AddEquipDeco(de, sf, 0)) {
+  if (!EquipGameInstance::AddEquipDeco(de, sf, -1)) {
     return 0;
   }
 
@@ -1431,7 +1526,7 @@ int EquipGameInstance::UseDeco(int i, int slot) {
 
 
 std::optional<GameEquipItem>* EquipGameInstance::LoadEquip(int index) {
-  std::optional<GameEquipItem>* equip;
+  std::optional<GameEquipItem>* equip = nullptr;
 
   auto& self = CharacterGameInstance::self_;
 
@@ -1494,15 +1589,22 @@ std::optional<GameEquipItem>* EquipGameInstance::LoadEquip(int index) {
       break;
     }
 
-    case EquipMouseIndex::kRing0:
-
-    case EquipMouseIndex::kRing1:
-
-    case EquipMouseIndex::kRing2:
-
-    case EquipMouseIndex::kRing3:
-
+    case EquipMouseIndex::kRing0: {
+      equip = &self.ring0;
       break;
+    }
+    case EquipMouseIndex::kRing1: {
+      equip = &self.ring1;
+      break;
+    }
+    case EquipMouseIndex::kRing2: {
+      equip = &self.ring2;
+      break;
+    }
+    case EquipMouseIndex::kRing3: {
+      equip = &self.ring3;
+      break;
+    }
 
     case EquipMouseIndex::kPetEquip: {
       equip = &self.pet_equip;
@@ -1575,15 +1677,22 @@ std::optional<GameDecoItem>* EquipGameInstance::LoadDeco(int index) {
       break;
     }
 
-    case EquipMouseIndex::kRing0:
-
-    case EquipMouseIndex::kRing1:
-
-    case EquipMouseIndex::kRing2:
-
-    case EquipMouseIndex::kRing3:
-
+    case EquipMouseIndex::kRing0: {
+      deco = &self.ring0_deco;
       break;
+    }
+    case EquipMouseIndex::kRing1: {
+      deco = &self.ring1_deco;
+      break;
+    }
+    case EquipMouseIndex::kRing2:
+    case EquipMouseIndex::kRing3: {
+      // 点装戒指只有 ring0/ring1 两个槽（095 g_anDecoRingBodyPart），
+      // 2/3 槽没有点装形态，返回空占位。
+      static std::optional<GameDecoItem> empty_ring_deco;
+      deco = &empty_ring_deco;
+      break;
+    }
 
     case EquipMouseIndex::kPetEquip: {
       // 宠物装备没有对应的点装（deco）槽，返回一个空的占位。
@@ -1604,7 +1713,11 @@ int EquipGameInstance::UnuseEquip(int i) {
     NoticeUiSystem::Open();
     return 0;
   }
-  auto eqp = std::polymorphic<GameItem>(LoadEquip(i)->value());
+  auto* equip_ptr = LoadEquip(i);
+  if (equip_ptr == nullptr || !equip_ptr->has_value()) {
+    return 0;
+  }
+  auto eqp = std::polymorphic<GameItem>(equip_ptr->value());
 
   if (!PackageGameInstance::AddItem(eqp)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kEquipNoSpace;
@@ -1614,7 +1727,7 @@ int EquipGameInstance::UnuseEquip(int i) {
     return 0;
   }
 
-  (*LoadEquip(i)) = std::nullopt;
+  *equip_ptr = std::nullopt;
 
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
 

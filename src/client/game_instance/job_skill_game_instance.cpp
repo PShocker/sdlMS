@@ -14,6 +14,32 @@
 
 namespace sdlms {
 
+bool JobSkillGameInstance::MeetsSkillReq(const std::u16string& id) {
+  auto* ski_node = SkillGameInstance::LoadSkiNode(id);
+  if (ski_node == nullptr) {
+    return false;
+  }
+  // 本地 WZ 的前置技能表：skill 节点的 req/<前置技能id>=<要求等级>
+  //（名字与 095 的 reqSkill 不同、语义相同；本地实测一/二/三转共 69 条，
+  // 如 1101002 Booster 需要 1100000 剑精通 5 级）。学习侧（skill_ui 的
+  // 加点/灰显）与使用侧（RunSkill）统一走这里，不在各技能里按 095 模拟。
+  auto* req = ski_node->get_child(u"req");
+  if (req == nullptr || req->get_children() == nullptr) {
+    return true;
+  }
+  for (const auto& [k, v] : *req->get_children()) {
+    if (v.empty() || v[0]->type != wz::Type::Int) {
+      continue;
+    }
+    const int required_level =
+        static_cast<wz::Property<int32_t>*>(v[0])->get();
+    if (LoadSkiLevel(k) < required_level) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void JobSkillGameInstance::Load(const CharacterSaveData& cs) {
   skill_point_ = cs.sp.ski_sp;
   remain_point_ = cs.remain_sp;

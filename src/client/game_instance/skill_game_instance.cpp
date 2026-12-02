@@ -399,6 +399,32 @@ int SkillGameInstance::LoadSkiCooldown(const std::u16string& id,
   return 0;
 }
 
+bool SkillGameInstance::IsKeydownSkill(const std::u16string& id) {
+  // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 消耗为 0。
+  // Skill.wz level/<lv>/keydown 存在且非零即为咏唱技能。
+  auto ski_node = LoadSkiLevelNode(id, 1);
+  if (ski_node == nullptr) {
+    return false;
+  }
+  auto* node = ski_node->get_child(u"keydown");
+  if (node == nullptr) {
+    return false;
+  }
+  if (node->type == wz::Type::Int) {
+    return static_cast<wz::Property<int32_t>*>(node)->get() != 0;
+  }
+  return false;
+}
+
+bool SkillGameInstance::IsInfinityActive() {
+  // 095 CheckConsumeForActiveSkill：Infinity buff（priest 2311000）激活时
+  // MP 消耗为 0。检查 ski_ 中是否有该技能的 buff 条目。
+  const std::u16string infinity_id = u"2311000";
+  return std::ranges::any_of(ski_, [&](const GameSkill& s) {
+    return s.id == infinity_id;
+  });
+}
+
 void SkillGameInstance::AddMissEffect(const CheckMobs::Mobs& mob,
                                                uint64_t delay) {
   DamageData data{
@@ -456,10 +482,12 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
         bool critical = false;
         if (mob.magic_mastery >= 0) {
           ct.attack->num = CharacterStatGameInstance::RollMagicDamage(
-              percent, static_cast<uint32_t>(mob.magic_mastery), &critical);
+              percent, static_cast<uint32_t>(mob.magic_mastery), mb,
+              &critical);
         } else {
-          ct.attack->num =
-              CharacterStatGameInstance::RollAttackDamage(percent, &critical);
+          ct.attack->num = CharacterStatGameInstance::RollAttackDamage(
+              percent, mb, &critical, mob.weapon_mult,
+              mob.mastery_override);
         }
         if (critical) {
           ct.attack->type =
@@ -485,6 +513,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       GameGauge g;
       g.hp_percent = (float)mob.mob.hp / mob.mob.max_hp;
       g.hp_percent_now = g.hp_percent;
+      g.last_hit = Window::dt_now_;
       mb.gauge = g;
     }
   }

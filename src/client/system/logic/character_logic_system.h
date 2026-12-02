@@ -29,6 +29,9 @@ struct CheckMobs {
     bool raw_damage = false;
     // >=0 表示使用法师技能 mastery 计算伤害浮动。
     int magic_mastery = -1;
+    // MeowDB 特殊动作覆盖（Lucky Seven 强制 W=3.0、m=0.5）；<0 用默认。
+    float weapon_mult = -1.0f;
+    float mastery_override = -1.0f;
   };
   std::vector<Mobs> data;
   std::vector<Mobs> miss;

@@ -115,8 +115,10 @@ void DaggerMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"4200000", lv, u"mastery", 0));
+    // 095：精通的暴击率是 level/prop（1~20）；本地 WZ 的 x 与 prop 数值
+    // 巧合相同，但语义以 095 为准读 prop。
     CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
-        std::max(0, SkillInt(u"4200000", lv, u"x", 0))));
+        std::max(0, SkillInt(u"4200000", lv, u"prop", 0))));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -146,8 +148,8 @@ void DaggerBooster() {
   g_skill.id = u"4201000";
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
+    // 前置（短刀精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
     return IsDagger(sf) &&
-           JobSkillGameInstance::LoadSkiLevel(u"4200000") >= 5 &&
            CharacterStatGameInstance::GetHp() >
                SkillInt(u"4201000", ski_lv, u"hpCon", 0);
   };
@@ -186,7 +188,6 @@ void DaggerBooster() {
     SkillGameInstance::ski_.push_back(g_skill);
     SendBuffState(4201000, 1);
     SendSkill(4201000, lv, fbs::ClientCharacterAttackT{});
-    SkillGameInstance::Skis()[u"4201000"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -234,7 +235,6 @@ void Haste() {
         SkillGameInstance::CreateSkillPayload(players, 4201001, g_skill.lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, g_skill.lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
-    SkillGameInstance::Skis()[u"4201001"].cd = Window::dt_now_ + 1000;
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -246,8 +246,8 @@ void Steal() {
   GameSkill g_skill;
   g_skill.id = u"4201002";
   g_skill.can_use = [](int) {
-    return IsDagger(CharacterGameInstance::self_) &&
-           JobSkillGameInstance::LoadSkiLevel(u"4201001") >= 5;
+    // 前置（Haste 5 级）走本地 WZ req 表（RunSkill 统一判定）。
+    return IsDagger(CharacterGameInstance::self_);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     static bool in_use = false;

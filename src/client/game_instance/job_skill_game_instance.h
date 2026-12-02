@@ -32,6 +32,10 @@ class JobSkillGameInstance {
   static void Load(const CharacterSaveData& cs);
 
   static uint8_t LoadSkiLevel(const std::u16string& id);
+  // 本地 WZ 前置技能表（skill 节点 req/<前置id>=<等级>，095 reqSkill 同义）：
+  // 前置技能等级全部达标（或无前置）返回 true。学习/使用两侧统一判定，
+  // 不在各技能里按 095 硬编码模拟。
+  static bool MeetsSkillReq(const std::u16string& id);
   static std::vector<JobType> LoadSkiTree(const std::u16string& id);
   static std::vector<JobType> LoadSkiTree(int i);
   static std::u16string LoadJobId(JobType type);

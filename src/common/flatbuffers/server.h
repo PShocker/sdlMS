@@ -49,6 +49,10 @@ struct ServerMobState;
 struct ServerMobStateBuilder;
 struct ServerMobStateT;
 
+struct MobDieExp;
+struct MobDieExpBuilder;
+struct MobDieExpT;
+
 struct ServerMobDie;
 struct ServerMobDieBuilder;
 struct ServerMobDieT;
@@ -1132,10 +1136,99 @@ inline ::flatbuffers::Offset<ServerMobState> CreateServerMobStateDirect(
 
 ::flatbuffers::Offset<ServerMobState> CreateServerMobState(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobStateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct MobDieExpT : public ::flatbuffers::NativeTable {
+  typedef MobDieExp TableType;
+  uint64_t client_id = 0;
+  uint32_t exp = 0;
+  uint32_t bonus = 0;
+};
+
+struct MobDieExp FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef MobDieExpT NativeTableType;
+  typedef MobDieExpBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CLIENT_ID = 4,
+    VT_EXP = 6,
+    VT_BONUS = 8
+  };
+  uint64_t client_id() const {
+    return GetField<uint64_t>(VT_CLIENT_ID, 0);
+  }
+  bool mutate_client_id(uint64_t _client_id = 0) {
+    return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  uint32_t exp() const {
+    return GetField<uint32_t>(VT_EXP, 0);
+  }
+  bool mutate_exp(uint32_t _exp = 0) {
+    return SetField<uint32_t>(VT_EXP, _exp, 0);
+  }
+  uint32_t bonus() const {
+    return GetField<uint32_t>(VT_BONUS, 0);
+  }
+  bool mutate_bonus(uint32_t _bonus = 0) {
+    return SetField<uint32_t>(VT_BONUS, _bonus, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           VerifyField<uint32_t>(verifier, VT_EXP, 4) &&
+           VerifyField<uint32_t>(verifier, VT_BONUS, 4) &&
+           verifier.EndTable();
+  }
+  MobDieExpT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(MobDieExpT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<MobDieExp> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MobDieExpT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct MobDieExpBuilder {
+  typedef MobDieExp Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_client_id(uint64_t client_id) {
+    fbb_.AddElement<uint64_t>(MobDieExp::VT_CLIENT_ID, client_id, 0);
+  }
+  void add_exp(uint32_t exp) {
+    fbb_.AddElement<uint32_t>(MobDieExp::VT_EXP, exp, 0);
+  }
+  void add_bonus(uint32_t bonus) {
+    fbb_.AddElement<uint32_t>(MobDieExp::VT_BONUS, bonus, 0);
+  }
+  explicit MobDieExpBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<MobDieExp> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<MobDieExp>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<MobDieExp> CreateMobDieExp(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t client_id = 0,
+    uint32_t exp = 0,
+    uint32_t bonus = 0) {
+  MobDieExpBuilder builder_(_fbb);
+  builder_.add_client_id(client_id);
+  builder_.add_bonus(bonus);
+  builder_.add_exp(exp);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<MobDieExp> CreateMobDieExp(::flatbuffers::FlatBufferBuilder &_fbb, const MobDieExpT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct ServerMobDieT : public ::flatbuffers::NativeTable {
   typedef ServerMobDie TableType;
   uint64_t client_id = 0;
   uint32_t mob_index = 0;
+  std::vector<std::unique_ptr<fbs::MobDieExpT>> exp{};
+  ServerMobDieT() = default;
+  ServerMobDieT(const ServerMobDieT &o);
+  ServerMobDieT(ServerMobDieT&&) FLATBUFFERS_NOEXCEPT = default;
+  ServerMobDieT &operator=(ServerMobDieT o) FLATBUFFERS_NOEXCEPT;
 };
 
 struct ServerMobDie FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1143,7 +1236,8 @@ struct ServerMobDie FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ServerMobDieBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CLIENT_ID = 4,
-    VT_MOB_INDEX = 6
+    VT_MOB_INDEX = 6,
+    VT_EXP = 8
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -1157,11 +1251,20 @@ struct ServerMobDie FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_mob_index(uint32_t _mob_index = 0) {
     return SetField<uint32_t>(VT_MOB_INDEX, _mob_index, 0);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *exp() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *>(VT_EXP);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *mutable_exp() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *>(VT_EXP);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
            VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
+           VerifyOffset(verifier, VT_EXP) &&
+           verifier.VerifyVector(exp()) &&
+           verifier.VerifyVectorOfTables(exp()) &&
            verifier.EndTable();
   }
   ServerMobDieT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1179,6 +1282,9 @@ struct ServerMobDieBuilder {
   void add_mob_index(uint32_t mob_index) {
     fbb_.AddElement<uint32_t>(ServerMobDie::VT_MOB_INDEX, mob_index, 0);
   }
+  void add_exp(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>>> exp) {
+    fbb_.AddOffset(ServerMobDie::VT_EXP, exp);
+  }
   explicit ServerMobDieBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1193,11 +1299,26 @@ struct ServerMobDieBuilder {
 inline ::flatbuffers::Offset<ServerMobDie> CreateServerMobDie(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t client_id = 0,
-    uint32_t mob_index = 0) {
+    uint32_t mob_index = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>>> exp = 0) {
   ServerMobDieBuilder builder_(_fbb);
   builder_.add_client_id(client_id);
+  builder_.add_exp(exp);
   builder_.add_mob_index(mob_index);
   return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<ServerMobDie> CreateServerMobDieDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t client_id = 0,
+    uint32_t mob_index = 0,
+    const std::vector<::flatbuffers::Offset<fbs::MobDieExp>> *exp = nullptr) {
+  auto exp__ = exp ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDieExp>>(*exp) : 0;
+  return fbs::CreateServerMobDie(
+      _fbb,
+      client_id,
+      mob_index,
+      exp__);
 }
 
 ::flatbuffers::Offset<ServerMobDie> CreateServerMobDie(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobDieT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -5520,6 +5641,52 @@ inline ::flatbuffers::Offset<ServerMobState> ServerMobState::Pack(::flatbuffers:
       _payload);
 }
 
+inline MobDieExpT *MobDieExp::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<MobDieExpT>(new MobDieExpT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void MobDieExp::UnPackTo(MobDieExpT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = client_id(); _o->client_id = _e; }
+  { auto _e = exp(); _o->exp = _e; }
+  { auto _e = bonus(); _o->bonus = _e; }
+}
+
+inline ::flatbuffers::Offset<MobDieExp> CreateMobDieExp(::flatbuffers::FlatBufferBuilder &_fbb, const MobDieExpT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return MobDieExp::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<MobDieExp> MobDieExp::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MobDieExpT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MobDieExpT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _client_id = _o->client_id;
+  auto _exp = _o->exp;
+  auto _bonus = _o->bonus;
+  return fbs::CreateMobDieExp(
+      _fbb,
+      _client_id,
+      _exp,
+      _bonus);
+}
+
+inline ServerMobDieT::ServerMobDieT(const ServerMobDieT &o)
+      : client_id(o.client_id),
+        mob_index(o.mob_index) {
+  exp.reserve(o.exp.size());
+  for (const auto &exp_ : o.exp) { exp.emplace_back((exp_) ? new fbs::MobDieExpT(*exp_) : nullptr); }
+}
+
+inline ServerMobDieT &ServerMobDieT::operator=(ServerMobDieT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(client_id, o.client_id);
+  std::swap(mob_index, o.mob_index);
+  std::swap(exp, o.exp);
+  return *this;
+}
+
 inline ServerMobDieT *ServerMobDie::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ServerMobDieT>(new ServerMobDieT());
   UnPackTo(_o.get(), _resolver);
@@ -5531,6 +5698,7 @@ inline void ServerMobDie::UnPackTo(ServerMobDieT *_o, const ::flatbuffers::resol
   (void)_resolver;
   { auto _e = client_id(); _o->client_id = _e; }
   { auto _e = mob_index(); _o->mob_index = _e; }
+  { auto _e = exp(); if (_e) { _o->exp.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->exp[_i]) { _e->Get(_i)->UnPackTo(_o->exp[_i].get(), _resolver); } else { _o->exp[_i] = std::unique_ptr<fbs::MobDieExpT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->exp.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<ServerMobDie> CreateServerMobDie(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobDieT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -5543,10 +5711,12 @@ inline ::flatbuffers::Offset<ServerMobDie> ServerMobDie::Pack(::flatbuffers::Fla
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobDieT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
   auto _mob_index = _o->mob_index;
+  auto _exp = _o->exp.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDieExp>> (_o->exp.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDieExp(*__va->__fbb, __va->__o->exp[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerMobDie(
       _fbb,
       _client_id,
-      _mob_index);
+      _mob_index,
+      _exp);
 }
 
 inline ServerMobDropT::ServerMobDropT(const ServerMobDropT &o)

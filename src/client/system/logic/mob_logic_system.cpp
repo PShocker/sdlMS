@@ -260,6 +260,18 @@ void MobLogicSystem::RunCollision() {
     if (!m_r.has_value()) {
       continue;
     }
+    // 095 CMob::Update：只有模板标记 bodyAttack 的怪才造成碰撞伤害。
+    {
+      auto* info = MobGameInstance::LoadMobInfo(m.mob.id);
+      if (info == nullptr) {
+        continue;
+      }
+      auto* ba = info->get_child(u"bodyAttack");
+      if (ba == nullptr || ba->type != wz::Type::Int ||
+          static_cast<wz::Property<int32_t>*>(ba)->get() == 0) {
+        continue;
+      }
+    }
     auto c_r = CharacterLogicSystem::LoadRect(self);
     if (SDL_HasRectIntersectionFloat(&m_r.value(), &c_r)) {
       auto dx = self.pos.x - m.mob.pos.x;
