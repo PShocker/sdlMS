@@ -749,8 +749,14 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
       break;
     }
     case NpcGameInstance::NpcType::kScript: {
-      auto node = WzResource::npc_->find(npc_id + u".img");
-      auto script_node = node->find(u"info/script/0/script");
+      auto* node = WzResource::npc_->find(npc_id + u".img");
+      // UOL 节点（如出租车 NPC）需解析到实际模板才能读 info/script。
+      if (node != nullptr && node->type == wz::Type::UOL) {
+        node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
+      }
+      auto script_node = node != nullptr
+                             ? node->find(u"info/script/0/script")
+                             : nullptr;
       if (script_node == nullptr) {
         break;
       }

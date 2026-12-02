@@ -297,12 +297,16 @@ NpcGameInstance::NpcType NpcGameInstance::LoadNpcType(
        id == u"0000511")) {
     return NpcType::kScript;
   }
-  auto npc_node = WzResource::npc_->find(id + u".img");
+  auto* npc_node = WzResource::npc_->find(id + u".img");
+  // UOL 节点（如出租车 NPC）需解析到实际模板才能读 info/script。
+  if (npc_node != nullptr && npc_node->type == wz::Type::UOL) {
+    npc_node = static_cast<wz::Property<wz::WzUOL>*>(npc_node)->get_uol();
+  }
   if (!QuestGameInstance::LoadNpcQuest(id).empty() ||
       !NpcGameInstance::LoadProgressCompleteQuest(id).empty()) {
     return NpcType::kQuest;
   }
-  if (npc_node->find(u"info/script")) {
+  if (npc_node != nullptr && npc_node->find(u"info/script")) {
     return NpcType::kScript;
   }
   return NpcType::kNone;
