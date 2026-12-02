@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <flat_map>
 #include <optional>
+#include <cstdio>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -342,7 +343,9 @@ bool MobLogicSystem::RunAnimate(GameMob& g_mob) {
   auto frame_index = LoadFrameIndex(g_mob.ani_index, canvas_count, zigzag);
   uint32_t delay = LoadFrameDelay(action_node, frame_index);
 
+
   bool r = false;
+
   if (g_mob.ani_time >= delay) {
     g_mob.ani_index += 1;
     r = g_mob.ani_index >= size;

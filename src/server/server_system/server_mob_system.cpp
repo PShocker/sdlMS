@@ -2029,8 +2029,8 @@ bool ServerMobSystem::RunHitCheck(ServerMob& mob) {
   if (delay == 0) {
     delay = 300;
   }
-  // v95 GenerateMovePath：受击挂起 = max(动作delay, 1000) + now。
-  delay = std::max(delay, static_cast<uint64_t>(1000));
+  // 受击状态时长为 hit1 动画总 delay（v95 的 max(delay,1000) 属于
+  // GenerateMovePath 的移动挂起，不是受击动画时长，不能套用在这里）。
   if (hit_time + delay > Window::dt_time_) {
     return false;
   }
@@ -2287,10 +2287,13 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   if (mob.respawn_ms > 0) {
     delay = static_cast<uint64_t>(mob.respawn_ms);
   } else if (mob.respawn_ms == 0) {
-    if (auto die_ms = ServerMobInstance::LoadActionDelay(mob.id, u"die1");
-        die_ms > 0) {
-      delay = die_ms;
+    // mobTime 缺省时按死亡动画 + 重生淡入，但不短于默认重生间隔，
+    // 否则怪几乎秒刷（die1 动画通常只有几百毫秒）。
+    uint64_t die_ms = 0;
+    if (auto v = ServerMobInstance::LoadActionDelay(mob.id, u"die1"); v > 0) {
+      die_ms = v;
     }
+    delay = std::max(die_ms + kReviveFadeMs, kReviveDelayMs);
   }
   mob.revive = mob.respawn_ms < 0
                    ? std::numeric_limits<uint64_t>::max()
