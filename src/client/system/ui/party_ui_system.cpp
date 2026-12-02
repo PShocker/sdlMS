@@ -600,15 +600,6 @@ void RenderFriendPage(float px, float py, const char16_t* page,
   Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   float row_y = top + (head != nullptr ? static_cast<float>(head->h) : 18.0f);
-  // 分组行：Default Group (n/15)
-  {
-    Freetype::LoadColor(0, 0, 0, 255);
-    const std::string cnt = std::to_string(FriendGameInstance::friends_.size());
-    const std::u16string grp =
-        u"Default Group (" + std::u16string(cnt.begin(), cnt.end()) + u"/15)";
-    Freetype::DrawLine(grp, px + childwnd.x + 6.0f, row_y);
-    row_y += 16.0f;
-  }
   for (const auto& f : FriendGameInstance::friends_) {
     if (row_y + 16.0f > bottom - tail_h - 20.0f) {
       break;

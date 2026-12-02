@@ -250,17 +250,13 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
 }
 
 void PartyHpUiSystem::EventTop() {
-  // 置顶：从渲染/事件链里摘掉，再插到光标渲染之前
+  // 参考 SkillUiSystem::EventTop：
+  // 渲染插到光标之前，事件插到事件链最前面
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   auto it = std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
     System::render_systems_.insert(it, Render);
-  }
-  auto eit = std::ranges::find(System::event_systems_, &CursorLogicSystem::Event);
-  if (eit != System::event_systems_.end()) {
-    System::event_systems_.insert(eit, Event);
-  } else {
     System::event_systems_.insert(System::event_systems_.begin(), Event);
   }
 }
