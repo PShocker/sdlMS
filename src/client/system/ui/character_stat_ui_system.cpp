@@ -107,32 +107,40 @@ void CharacterStatUiSystem::RenderText() {
   auto fame2 = std::u16string{fame1.begin(), fame1.end()};
   Freetype::DrawLine(fame2, p.x, p.y);
 
-  // str
+  // str（显示总属性值，格式：200(AP+附加)）
   p = {pos_.x + 60, pos_.y + 175};
-  auto str = CharacterStatGameInstance::GetStrAp();
-  auto str1 = std::to_string(str);
-  auto str2 = std::u16string{str1.begin(), str1.end()};
+  auto str = CharacterStatGameInstance::GetStrPoint();
+  auto str_ap = CharacterStatGameInstance::GetStrAp();
+  auto str_extra = str - str_ap;
+  auto str_full = std::to_string(str) + "(" + std::to_string(str_ap) + "+" + std::to_string(str_extra) + ")";
+  auto str2 = std::u16string{str_full.begin(), str_full.end()};
   Freetype::DrawLine(str2, p.x, p.y);
 
   // dex
   p = {pos_.x + 60, pos_.y + 193};
-  auto dex = CharacterStatGameInstance::GetDexAp();
-  auto dex1 = std::to_string(dex);
-  auto dex2 = std::u16string{dex1.begin(), dex1.end()};
+  auto dex = CharacterStatGameInstance::GetDexPoint();
+  auto dex_ap = CharacterStatGameInstance::GetDexAp();
+  auto dex_extra = dex - dex_ap;
+  auto dex_full = std::to_string(dex) + "(" + std::to_string(dex_ap) + "+" + std::to_string(dex_extra) + ")";
+  auto dex2 = std::u16string{dex_full.begin(), dex_full.end()};
   Freetype::DrawLine(dex2, p.x, p.y);
 
   // int
   p = {pos_.x + 60, pos_.y + 211};
-  auto in = CharacterStatGameInstance::GetIntAp();
-  auto in1 = std::to_string(in);
-  auto in2 = std::u16string{in1.begin(), in1.end()};
+  auto in = CharacterStatGameInstance::GetIntPoint();
+  auto int_ap = CharacterStatGameInstance::GetIntAp();
+  auto int_extra = in - int_ap;
+  auto in_full = std::to_string(in) + "(" + std::to_string(int_ap) + "+" + std::to_string(int_extra) + ")";
+  auto in2 = std::u16string{in_full.begin(), in_full.end()};
   Freetype::DrawLine(in2, p.x, p.y);
 
   // luk
   p = {pos_.x + 60, pos_.y + 229};
-  auto luk = CharacterStatGameInstance::GetLukAp();
-  auto luk1 = std::to_string(luk);
-  auto luk2 = std::u16string{luk1.begin(), luk1.end()};
+  auto luk = CharacterStatGameInstance::GetLukPoint();
+  auto luk_ap = CharacterStatGameInstance::GetLukAp();
+  auto luk_extra = luk - luk_ap;
+  auto luk_full = std::to_string(luk) + "(" + std::to_string(luk_ap) + "+" + std::to_string(luk_extra) + ")";
+  auto luk2 = std::u16string{luk_full.begin(), luk_full.end()};
   Freetype::DrawLine(luk2, p.x, p.y);
 }
 
@@ -183,12 +191,12 @@ UIComponents& CharacterStatUiSystem::GetComponent() {
   };
   std::vector<bool> disable = {};
   auto ap = CharacterStatGameInstance::GetRemainAp();
-  if (ap) {
-    disable = {
-        false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
-    };
-  } else {
+  // 无 AP 时禁用所有属性按钮（保留关闭/详情）。
+  disable = {
+      false, false, false, false, false, false, false,
+      false, false, false, false, false, false, false,
+  };
+  if (ap == 0) {
     disable = {
         false, true, true, true, true, true, true,
         true,  true, true, true, true, true, true,
