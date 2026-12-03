@@ -772,6 +772,8 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
       NpcDlgUiSystem::on_ok_ = nullptr;
       NpcDlgUiSystem::on_yes_ = nullptr;
       NpcDlgUiSystem::on_no_ = nullptr;
+      // 设置 npc_id_ 供脚本函数区分同名脚本的不同 NPC（如 sell_ticket 对应 322/1000）。
+      NpcDlgUiSystem::npc_id_ = npc_id;
       it->second(nullptr);
       r = true;
       break;

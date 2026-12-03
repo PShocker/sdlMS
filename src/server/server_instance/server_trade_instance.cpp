@@ -40,6 +40,8 @@ void ClearTrade(uint64_t a, uint64_t b) {
   g_trade_offers.erase(b);
   g_trade_meso.erase(a);
   g_trade_meso.erase(b);
+  g_trade_withdrawn.erase(a);
+  g_trade_withdrawn.erase(b);
 }
 
 }  // namespace

@@ -257,7 +257,8 @@ void ServerDropInstance::HandleServerSceneDt(const fbs::DropT& dt) {
 }
 
 void ServerDropInstance::HandleServerDrop(uint64_t client_id,
-                                          fbs::ServerCharacterDropT& r) {
+                                           fbs::ServerCharacterDropT& r) {
+  bool skip_drop = false;
   if (CursorGameInstance::cursor_hand_net_.has_value()) {
     if (r.client_id == ServerMain::local_addr_) {
       CursorGameInstance::cursor_hand_net_ = std::nullopt;
@@ -311,6 +312,9 @@ void ServerDropInstance::HandleServerDrop(uint64_t client_id,
           auto num = item->item_num;
           if (PackageGameInstance::meso_ >= num) {
             PackageGameInstance::meso_ -= num;
+          } else {
+            // 余额不足：不扣金币，标记跳过掉落创建（防凭空刷金）。
+            skip_drop = true;
           }
         }
       }
@@ -318,7 +322,10 @@ void ServerDropInstance::HandleServerDrop(uint64_t client_id,
       CursorGameInstance::cursor_hand_ = std::nullopt;
     }
   }
-  HandleServerDt(*r.payload);
+  // 余额不足时不创建地面掉落。
+  if (!skip_drop) {
+    HandleServerDt(*r.payload);
+  }
   AudioGameInstance::PlayNow(u"Game.img/DropItem");
 }
 

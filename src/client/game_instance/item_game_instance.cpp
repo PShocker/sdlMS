@@ -810,6 +810,9 @@ bool ItemGameInstance::UseMobItem(std::polymorphic<GameItem>& itm) {
 bool ItemGameInstance::UseConsumeItem(const std::u16string& id) {
   bool r = false;
   auto info = ItemGameInstance::LoadItemInfo(id, 0);
+  if (info == nullptr) {
+    return false;
+  }
   info = info->find(u"../spec");
   if (info == nullptr) {
     return false;

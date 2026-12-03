@@ -57,7 +57,7 @@ class SkillGameInstance {
   // 主动技能冷却（秒，Skill.wz level/<lv>/cooltime）。
   static int LoadSkiCooldown(const std::u16string& id, uint8_t lv);
   // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 免费。
-  static bool IsKeydownSkill(const std::u16string& id);
+  static bool IsKeydownSkill(const std::u16string& id, uint8_t lv);
   // 095 CheckConsumeForActiveSkill：Infinity buff 激活时 MP 消耗为 0。
   static bool IsInfinityActive();
 

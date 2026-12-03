@@ -399,10 +399,10 @@ int SkillGameInstance::LoadSkiCooldown(const std::u16string& id,
   return 0;
 }
 
-bool SkillGameInstance::IsKeydownSkill(const std::u16string& id) {
+bool SkillGameInstance::IsKeydownSkill(const std::u16string& id, uint8_t lv) {
   // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 消耗为 0。
   // Skill.wz level/<lv>/keydown 存在且非零即为咏唱技能。
-  auto ski_node = LoadSkiLevelNode(id, 1);
+  auto ski_node = LoadSkiLevelNode(id, lv);
   if (ski_node == nullptr) {
     return false;
   }
@@ -412,6 +412,14 @@ bool SkillGameInstance::IsKeydownSkill(const std::u16string& id) {
   }
   if (node->type == wz::Type::Int) {
     return static_cast<wz::Property<int32_t>*>(node)->get() != 0;
+  }
+  if (node->type == wz::Type::String) {
+    auto text = static_cast<wz::Property<std::u16string>*>(node)->get();
+    try {
+      return std::stoi(std::string(text.begin(), text.end())) != 0;
+    } catch (...) {
+      return false;
+    }
   }
   return false;
 }

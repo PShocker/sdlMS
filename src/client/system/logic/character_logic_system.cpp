@@ -1008,7 +1008,7 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       int mp_cost =
           free_use ? 0 : SkillGameInstance::LoadSkiMpCost(id, ski_lv);
       // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 免费。
-      if (mp_cost > 0 && SkillGameInstance::IsKeydownSkill(id)) {
+      if (mp_cost > 0 && SkillGameInstance::IsKeydownSkill(id, ski_lv)) {
         mp_cost = 0;
       }
       // 095 CheckConsumeForActiveSkill：Infinity buff 激活时 MP 消耗为 0。

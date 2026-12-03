@@ -1040,18 +1040,18 @@ void ServerMobInstance::HandleServerAttackPlayer(
              ServerMobInstance::LoadMobInfoInt(g_mob.id, u"MImmune", 0) != 0) {
     final_damage = 1;
   }
-  // v95 bMPBurn：魔法攻击的伤害强制为 1
+  // v95 bDeadlyAttack：把目标打到剩 1 HP（先于 bMPBurn）。
+  if ((m.flags & 1) != 0) {
+    final_damage = std::max<int64_t>(
+        1, static_cast<int64_t>(CharacterStatGameInstance::GetHp()) - 1);
+  }
+  // v95 bMPBurn：魔法攻击的伤害强制为 1（后于 bDeadlyAttack，覆盖之）。
   if ((m.flags & 2) != 0) {
     final_damage = 1;
   }
   // v95 bTremble：命中震屏（强度 30.0、1 次，约 300ms）
   if ((m.flags & 4) != 0) {
     CameraGameInstance::Shake(30.0f, 300);
-  }
-  // v95 bDeadlyAttack：把目标打到剩 1 HP
-  if ((m.flags & 1) != 0) {
-    final_damage = std::max<int64_t>(
-        1, static_cast<int64_t>(CharacterStatGameInstance::GetHp()) - 1);
   }
 
   // 人物受伤：095 玩家受伤数字为紫色（BasicEff.img/NoViolet0）。

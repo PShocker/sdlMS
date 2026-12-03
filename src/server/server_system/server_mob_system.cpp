@@ -415,6 +415,10 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   if (attacks.empty()) {
     return false;
   }
+  // v95 IsTargetInAttackRange：bDisable 时不能攻击。
+  if (ServerMobInstance::LoadMobInfoInt(mob.id, u"bDisable", 0) != 0) {
+    return false;
+  }
   auto& clients = ServerClientInstance::clients_;
   if (!clients.contains(mob.target_id) ||
       clients.at(mob.target_id).player_t.character == nullptr) {
@@ -450,6 +454,10 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
         i == attacks.size() - 1) {
       continue;
     }
+    // v95 IsTargetInAttackRange：conMP > 当前 MP 时该攻击不进候选。
+    if (attacks[i].con_mp > 0 && mob.mp < attacks[i].con_mp) {
+      continue;
+    }
     switch (attacks[i].ntype) {
       case MobAttack::NType::kAreaGround:
       case MobAttack::NType::kAreaSelf: {
@@ -477,11 +485,6 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
   size_t index = candidates[dist(RandomGameInstance::gen_)];
   const auto& attack = attacks[index];
-
-  // v95 IsTargetInAttackRange：conMP > 当前 MP 时该攻击不可用
-  if (attack.con_mp > 0 && mob.mp < attack.con_mp) {
-    return false;
-  }
 
   auto delay = ServerMobInstance::LoadActionDelay(mob.id, attack.action);
   if (delay == 0) {
@@ -1027,6 +1030,10 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
   if (ServerMobInstance::LoadMobInfoInt(mob.id, u"notAttack", 0) != 0) {
     return false;
   }
+  // v95 TryDoingSkill：bDisable 时不能使用技能。
+  if (ServerMobInstance::LoadMobInfoInt(mob.id, u"bDisable", 0) != 0) {
+    return false;
+  }
   // v95 TryDoingSkill 的门禁里没有眩晕判定，但被眩晕的怪不会思考，这里补齐；
   // 冻结同理（095 DoAttack/TryDoingSkill 前置 nFreeze/nStun 直接 return）。
   if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) ||
@@ -1391,6 +1398,10 @@ void ServerMobSystem::RunTrySelfDestruction(ServerMob& mob) {
     return;
   }
   if (ServerMobInstance::LoadMobInfoInt(mob.id, u"selfDestruction", 0) == 0) {
+    return;
+  }
+  // v95 RegisterMob：bFirstSelfDestruction 也必须为 1 才触发首次自爆。
+  if (ServerMobInstance::LoadMobInfoInt(mob.id, u"firstSelfDestruction", 0) == 0) {
     return;
   }
   const auto& attacks = ServerMobInstance::LoadMobAttacks(mob.id);

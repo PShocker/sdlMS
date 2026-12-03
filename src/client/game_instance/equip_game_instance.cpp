@@ -401,11 +401,12 @@ EquipGameInstance::WeaponType EquipGameInstance::LoadWeaponType(
   auto g_weapon = g_character.weapon->id;
 
   auto g_weapon_info = EquipGameInstance::LoadEquipInfo(g_weapon);
+  if (g_weapon_info == nullptr) {
+    return WeaponType::kNone;
+  }
 
   auto attack_type =
-
       static_cast<wz::Property<int16_t>*>(g_weapon_info->get_child(u"attack"))
-
           ->get();
 
   return (WeaponType)attack_type;
@@ -603,6 +604,10 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadEquipInc(
 
   };
 
+  if (equip_info == nullptr) {
+    return r;
+  }
+
   for (auto [k, v] : incs) {
     if (equip_info->get_children()->contains(k)) {
       auto node = equip_info->get_child(k);
@@ -773,7 +778,7 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
   } else if (type == u"Shield") {
     CharacterGameInstance::AddShield(character, equip.id);
 
-    // 095 IsAbleToEquip：穿盾时若当前武器是双手武器，卸武器。
+    // 095 IsAbleToEquip：穿盾时若当前武器是双手武器，卸武器并放回背包。
     if (character.weapon.has_value()) {
       auto wenum = LoadWeaponEnum(character.weapon->id);
       if (wenum == WeaponEnum::kSword2H || wenum == WeaponEnum::kAxe2H ||
@@ -781,7 +786,10 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
           wenum == WeaponEnum::kPolearm || wenum == WeaponEnum::kBow ||
           wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
           wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
+          auto old_weapon = std::move(character.weapon.value());
         character.weapon = std::nullopt;
+        std::polymorphic<GameItem> w_item{std::move(old_weapon)};
+        PackageGameInstance::AddItem(w_item);
       }
     }
 
@@ -793,7 +801,7 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
     character.shoes = equip;
 
   } else if (type == u"Weapon") {
-    // 095 IsAbleToEquip：穿双手武器时卸盾。
+    // 095 IsAbleToEquip：穿双手武器时卸盾并放回背包。
     {
       auto wenum = LoadWeaponEnum(equip.id);
       if (wenum == WeaponEnum::kSword2H || wenum == WeaponEnum::kAxe2H ||
@@ -801,7 +809,12 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
           wenum == WeaponEnum::kPolearm || wenum == WeaponEnum::kBow ||
           wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
           wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
-        character.shield = std::nullopt;
+        if (character.shield.has_value()) {
+          auto old_shield = std::move(character.shield.value());
+          character.shield = std::nullopt;
+          std::polymorphic<GameItem> s_item{std::move(old_shield)};
+          PackageGameInstance::AddItem(s_item);
+        }
       }
     }
     CharacterGameInstance::AddWeapon(character, equip.id);
