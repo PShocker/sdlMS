@@ -9,9 +9,9 @@ namespace sdlms {
 
 // 095 CUIPartyHP：组队时列出所有队员的 HP 条窗口。
 // 素材全部来自 UI/PartyHP.img（九宫格背景 + GaugeBar/bar,gauge,graduation）。
-// 和 UserList.img 的组队管理界面（PartyUiSystem）是两套不同的 UI：
+// 和 UserList.img 的组队管理界面（UserListUiSystem）是两套不同的 UI：
 //   - PartyHpUiSystem：看血量
-//   - PartyUiSystem  ：管理（邀请/踢人/创建队伍）
+//   - UserListUiSystem  ：管理（邀请/踢人/创建队伍）
 class PartyHpUiSystem {
  public:
   static bool Render();

@@ -940,7 +940,12 @@ void ServerCharacterInstance::LoadGCharacter(
 
   g_character.pet_equip = std::nullopt;
 
+  // 广播重建是「还原快照」：正常顺序应用（盾、武器各自就位），
+  // 然后把武器单独补回去 —— AddEquip 的 095 互斥逻辑会互相清掉武器/盾。
   for (auto& equip : c->equips) {
+    if (equip == nullptr) {
+      continue;
+    }
     tmp = std::format("{:08d}", equip->equip_id);
     GameEquipItem e;
     e.id = {tmp.begin(), tmp.end()};
@@ -949,6 +954,27 @@ void ServerCharacterInstance::LoadGCharacter(
       e.scroll.push_back({{tmp.begin(), tmp.end()}, scroll->success});
     }
     EquipGameInstance::AddEquip(e, g_character, -1);
+  }
+  // 兜底：AddEquip 里「装盾卸双手武器 / 装双手武器卸盾」会互相清除，
+  // 背包态快照必须原样保留，这里按上报数据把武器重新固定回去。
+  for (auto& equip : c->equips) {
+    if (equip == nullptr) {
+      continue;
+    }
+    const int id = equip->equip_id;
+    const int cat = id / 10000 % 100;
+    if (cat < 30 || cat > 49) {
+      continue;
+    }
+    tmp = std::format("{:08d}", id);
+    GameEquipItem e;
+    e.id = {tmp.begin(), tmp.end()};
+    for (const auto& scroll : equip->scroll) {
+      tmp = std::format("{:08d}", scroll->scroll_id);
+      e.scroll.push_back({{tmp.begin(), tmp.end()}, scroll->success});
+    }
+    g_character.weapon = e;
+    break;
   }
   for (auto& deco : c->decos) {
     tmp = std::format("{:08d}", deco->deco_id);
@@ -968,6 +994,10 @@ GameCharacter ServerCharacterInstance::LoadGCharacter(
 fbs::CharacterT ServerCharacterInstance::LoadCharactert(
     const GameCharacter& g) {
   fbs::CharacterT c;
+
+  // 角色唯一 id（高32位时间戳+低32位随机数）：客户端靠它做好友/组队/交易定位，
+  // 之前漏了这行，导致客户端 self_.id 和 others_ 里的 id 全是 0。
+  c.id = g.id;
 
   c.appearance = std::make_unique<fbs::CharacterAppearanceT>();
   c.state = std::make_unique<fbs::LifeStateT>();

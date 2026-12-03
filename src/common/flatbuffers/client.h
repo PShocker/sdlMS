@@ -101,6 +101,10 @@ struct ClientCharacterFc;
 struct ClientCharacterFcBuilder;
 struct ClientCharacterFcT;
 
+struct ClientFriend;
+struct ClientFriendBuilder;
+struct ClientFriendT;
+
 struct ClientCharacterParty;
 struct ClientCharacterPartyBuilder;
 struct ClientCharacterPartyT;
@@ -215,20 +219,11 @@ struct ClientScene FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool fade() const {
     return GetField<uint8_t>(VT_FADE, 0) != 0;
   }
-  bool mutate_fade(bool _fade = 0) {
-    return SetField<uint8_t>(VT_FADE, static_cast<uint8_t>(_fade), 0);
-  }
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Character *character() const {
     return GetPointer<const fbs::Character *>(VT_CHARACTER);
-  }
-  fbs::Character *mutable_character() {
-    return GetPointer<fbs::Character *>(VT_CHARACTER);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -299,9 +294,6 @@ struct ClientCharacterAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   };
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>> *>(VT_PAYLOAD);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>> *mutable_payload() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>> *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -381,38 +373,20 @@ struct ClientCharacterSkill FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   uint32_t ski_id() const {
     return GetField<uint32_t>(VT_SKI_ID, 0);
   }
-  bool mutate_ski_id(uint32_t _ski_id = 0) {
-    return SetField<uint32_t>(VT_SKI_ID, _ski_id, 0);
-  }
   uint8_t ski_lv() const {
     return GetField<uint8_t>(VT_SKI_LV, 0);
-  }
-  bool mutate_ski_lv(uint8_t _ski_lv = 0) {
-    return SetField<uint8_t>(VT_SKI_LV, _ski_lv, 0);
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSkill>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSkill>> *>(VT_PAYLOAD);
   }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSkill>> *mutable_payload() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSkill>> *>(VT_PAYLOAD);
-  }
   int32_t x() const {
     return GetField<int32_t>(VT_X, 0);
-  }
-  bool mutate_x(int32_t _x = 0) {
-    return SetField<int32_t>(VT_X, _x, 0);
   }
   int32_t y() const {
     return GetField<int32_t>(VT_Y, 0);
   }
-  bool mutate_y(int32_t _y = 0) {
-    return SetField<int32_t>(VT_Y, _y, 0);
-  }
   bool flip() const {
     return GetField<uint8_t>(VT_FLIP, 0) != 0;
-  }
-  bool mutate_flip(bool _flip = 0) {
-    return SetField<uint8_t>(VT_FLIP, static_cast<uint8_t>(_flip), 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -522,9 +496,6 @@ struct ClientCharacterBall FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   const fbs::CharacterBall *payload() const {
     return GetPointer<const fbs::CharacterBall *>(VT_PAYLOAD);
   }
-  fbs::CharacterBall *mutable_payload() {
-    return GetPointer<fbs::CharacterBall *>(VT_PAYLOAD);
-  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -585,14 +556,8 @@ struct ClientMobAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Attack *payload() const {
     return GetPointer<const fbs::Attack *>(VT_PAYLOAD);
-  }
-  fbs::Attack *mutable_payload() {
-    return GetPointer<fbs::Attack *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -660,14 +625,8 @@ struct ClientCharacterChat FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::CharacterChat *payload() const {
     return GetPointer<const fbs::CharacterChat *>(VT_PAYLOAD);
-  }
-  fbs::CharacterChat *mutable_payload() {
-    return GetPointer<fbs::CharacterChat *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -735,14 +694,8 @@ struct ClientCharacterPet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::PetSave *pet() const {
     return GetPointer<const fbs::PetSave *>(VT_PET);
-  }
-  fbs::PetSave *mutable_pet() {
-    return GetPointer<fbs::PetSave *>(VT_PET);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -812,32 +765,17 @@ struct ClientCharacterPetAction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const ::flatbuffers::String *action() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ACTION);
-  }
-  ::flatbuffers::String *mutable_action() {
-    return GetPointer<::flatbuffers::String *>(VT_ACTION);
   }
   const ::flatbuffers::Vector<uint16_t> *chat() const {
     return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
-  ::flatbuffers::Vector<uint16_t> *mutable_chat() {
-    return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
-  }
   float x() const {
     return GetField<float>(VT_X, 0.0f);
   }
-  bool mutate_x(float _x = 0.0f) {
-    return SetField<float>(VT_X, _x, 0.0f);
-  }
   float y() const {
     return GetField<float>(VT_Y, 0.0f);
-  }
-  bool mutate_y(float _y = 0.0f) {
-    return SetField<float>(VT_Y, _y, 0.0f);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -948,44 +886,23 @@ struct ClientCharacterPetMove FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   float x() const {
     return GetField<float>(VT_X, 0.0f);
-  }
-  bool mutate_x(float _x = 0.0f) {
-    return SetField<float>(VT_X, _x, 0.0f);
   }
   float y() const {
     return GetField<float>(VT_Y, 0.0f);
   }
-  bool mutate_y(float _y = 0.0f) {
-    return SetField<float>(VT_Y, _y, 0.0f);
-  }
   uint8_t page() const {
     return GetField<uint8_t>(VT_PAGE, 0);
-  }
-  bool mutate_page(uint8_t _page = 0) {
-    return SetField<uint8_t>(VT_PAGE, _page, 0);
   }
   bool flip() const {
     return GetField<uint8_t>(VT_FLIP, 0) != 0;
   }
-  bool mutate_flip(bool _flip = 0) {
-    return SetField<uint8_t>(VT_FLIP, static_cast<uint8_t>(_flip), 0);
-  }
   const ::flatbuffers::String *action() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ACTION);
   }
-  ::flatbuffers::String *mutable_action() {
-    return GetPointer<::flatbuffers::String *>(VT_ACTION);
-  }
   uint32_t ani_index() const {
     return GetField<uint32_t>(VT_ANI_INDEX, 0);
-  }
-  bool mutate_ani_index(uint32_t _ani_index = 0) {
-    return SetField<uint32_t>(VT_ANI_INDEX, _ani_index, 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1104,14 +1021,8 @@ struct ClientCharacterDrop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Drop *payload() const {
     return GetPointer<const fbs::Drop *>(VT_PAYLOAD);
-  }
-  fbs::Drop *mutable_payload() {
-    return GetPointer<fbs::Drop *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1179,14 +1090,8 @@ struct ClientCharacter FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Character *payload() const {
     return GetPointer<const fbs::Character *>(VT_PAYLOAD);
-  }
-  fbs::Character *mutable_payload() {
-    return GetPointer<fbs::Character *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1252,20 +1157,11 @@ struct ClientCharacterPick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   uint64_t random_id() const {
     return GetField<uint64_t>(VT_RANDOM_ID, 0);
   }
-  bool mutate_random_id(uint64_t _random_id = 0) {
-    return SetField<uint64_t>(VT_RANDOM_ID, _random_id, 0);
-  }
   int8_t pet_index() const {
     return GetField<int8_t>(VT_PET_INDEX, 0);
-  }
-  bool mutate_pet_index(int8_t _pet_index = 0) {
-    return SetField<int8_t>(VT_PET_INDEX, _pet_index, 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1332,9 +1228,6 @@ struct ClientCharacterInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint64_t payload() const {
     return GetField<uint64_t>(VT_PAYLOAD, 0);
   }
-  bool mutate_payload(uint64_t _payload = 0) {
-    return SetField<uint64_t>(VT_PAYLOAD, _payload, 0);
-  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -1397,38 +1290,20 @@ struct ClientCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
   }
-  bool mutate_step(uint8_t _step = 0) {
-    return SetField<uint8_t>(VT_STEP, _step, 0);
-  }
   uint64_t to_id() const {
     return GetField<uint64_t>(VT_TO_ID, 0);
-  }
-  bool mutate_to_id(uint64_t _to_id = 0) {
-    return SetField<uint64_t>(VT_TO_ID, _to_id, 0);
   }
   const ::flatbuffers::Vector<uint8_t> *payload_type() const {
     return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_PAYLOAD_TYPE);
   }
-  ::flatbuffers::Vector<uint8_t> *mutable_payload_type() {
-    return GetPointer<::flatbuffers::Vector<uint8_t> *>(VT_PAYLOAD_TYPE);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *>(VT_PAYLOAD);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<void>> *mutable_payload() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<void>> *>(VT_PAYLOAD);
   }
   uint64_t meso() const {
     return GetField<uint64_t>(VT_MESO, 0);
   }
-  bool mutate_meso(uint64_t _meso = 0) {
-    return SetField<uint64_t>(VT_MESO, _meso, 0);
-  }
   const ::flatbuffers::String *msg() const {
     return GetPointer<const ::flatbuffers::String *>(VT_MSG);
-  }
-  ::flatbuffers::String *mutable_msg() {
-    return GetPointer<::flatbuffers::String *>(VT_MSG);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1544,14 +1419,8 @@ struct ClientCharacterState FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>> *>(VT_PAYLOAD);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>> *mutable_payload() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>> *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1631,14 +1500,8 @@ struct ClientCharacterMv FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table 
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Movement *payload() const {
     return GetPointer<const fbs::Movement *>(VT_PAYLOAD);
-  }
-  fbs::Movement *mutable_payload() {
-    return GetPointer<fbs::Movement *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1706,14 +1569,8 @@ struct ClientCharacterFlip FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Flip *payload() const {
     return GetPointer<const fbs::Flip *>(VT_PAYLOAD);
-  }
-  fbs::Flip *mutable_payload() {
-    return GetPointer<fbs::Flip *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1781,14 +1638,8 @@ struct ClientCharacterAction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Action *payload() const {
     return GetPointer<const fbs::Action *>(VT_PAYLOAD);
-  }
-  fbs::Action *mutable_payload() {
-    return GetPointer<fbs::Action *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1856,14 +1707,8 @@ struct ClientCharacterDie FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Die *payload() const {
     return GetPointer<const fbs::Die *>(VT_PAYLOAD);
-  }
-  fbs::Die *mutable_payload() {
-    return GetPointer<fbs::Die *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1931,14 +1776,8 @@ struct ClientCharacterFc FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table 
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Face *payload() const {
     return GetPointer<const fbs::Face *>(VT_PAYLOAD);
-  }
-  fbs::Face *mutable_payload() {
-    return GetPointer<fbs::Face *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1986,6 +1825,70 @@ inline ::flatbuffers::Offset<ClientCharacterFc> CreateClientCharacterFc(
 
 ::flatbuffers::Offset<ClientCharacterFc> CreateClientCharacterFc(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterFcT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ClientFriendT : public ::flatbuffers::NativeTable {
+  typedef ClientFriend TableType;
+  uint8_t step = 0;
+  uint64_t to_id = 0;
+};
+
+struct ClientFriend FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientFriendT NativeTableType;
+  typedef ClientFriendBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_STEP = 4,
+    VT_TO_ID = 6
+  };
+  uint8_t step() const {
+    return GetField<uint8_t>(VT_STEP, 0);
+  }
+  uint64_t to_id() const {
+    return GetField<uint64_t>(VT_TO_ID, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_STEP, 1) &&
+           VerifyField<uint64_t>(verifier, VT_TO_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientFriendT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientFriendT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientFriend> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientFriendT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientFriendBuilder {
+  typedef ClientFriend Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_step(uint8_t step) {
+    fbb_.AddElement<uint8_t>(ClientFriend::VT_STEP, step, 0);
+  }
+  void add_to_id(uint64_t to_id) {
+    fbb_.AddElement<uint64_t>(ClientFriend::VT_TO_ID, to_id, 0);
+  }
+  explicit ClientFriendBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientFriend> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientFriend>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientFriend> CreateClientFriend(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint8_t step = 0,
+    uint64_t to_id = 0) {
+  ClientFriendBuilder builder_(_fbb);
+  builder_.add_to_id(to_id);
+  builder_.add_step(step);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientFriend> CreateClientFriend(::flatbuffers::FlatBufferBuilder &_fbb, const ClientFriendT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct ClientCharacterPartyT : public ::flatbuffers::NativeTable {
   typedef ClientCharacterParty TableType;
   uint8_t step = 0;
@@ -2002,14 +1905,8 @@ struct ClientCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
   }
-  bool mutate_step(uint8_t _step = 0) {
-    return SetField<uint8_t>(VT_STEP, _step, 0);
-  }
   uint64_t to_id() const {
     return GetField<uint64_t>(VT_TO_ID, 0);
-  }
-  bool mutate_to_id(uint64_t _to_id = 0) {
-    return SetField<uint64_t>(VT_TO_ID, _to_id, 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2076,14 +1973,8 @@ struct ClientReactor FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Reactor *payload() const {
     return GetPointer<const fbs::Reactor *>(VT_PAYLOAD);
-  }
-  fbs::Reactor *mutable_payload() {
-    return GetPointer<fbs::Reactor *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2145,9 +2036,6 @@ struct ClientCharacterLvUp FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2207,14 +2095,8 @@ struct ClientCreateMob FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Mob>> *mobs() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Mob>> *>(VT_MOBS);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Mob>> *mutable_mobs() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Mob>> *>(VT_MOBS);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2294,14 +2176,8 @@ struct ClientTrapAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const fbs::Attack *payload() const {
     return GetPointer<const fbs::Attack *>(VT_PAYLOAD);
-  }
-  fbs::Attack *mutable_payload() {
-    return GetPointer<fbs::Attack *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2365,14 +2241,8 @@ struct ClientDropFade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const ::flatbuffers::Vector<uint64_t> *random_id() const {
     return GetPointer<const ::flatbuffers::Vector<uint64_t> *>(VT_RANDOM_ID);
-  }
-  ::flatbuffers::Vector<uint64_t> *mutable_random_id() {
-    return GetPointer<::flatbuffers::Vector<uint64_t> *>(VT_RANDOM_ID);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2451,14 +2321,8 @@ struct ClientRSkill FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>> *>(VT_PAYLOAD);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>> *mutable_payload() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>> *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2538,14 +2402,8 @@ struct ClientMobDebuff FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *>(VT_PAYLOAD);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *mutable_payload() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2627,20 +2485,11 @@ struct ClientCreateDrop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   uint64_t delay() const {
     return GetField<uint64_t>(VT_DELAY, 0);
   }
-  bool mutate_delay(uint64_t _delay = 0) {
-    return SetField<uint64_t>(VT_DELAY, _delay, 0);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *drops() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *>(VT_DROPS);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *mutable_drops() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *>(VT_DROPS);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2728,26 +2577,14 @@ struct ClientCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
   }
-  bool mutate_step(uint8_t _step = 0) {
-    return SetField<uint8_t>(VT_STEP, _step, 0);
-  }
   uint8_t x() const {
     return GetField<uint8_t>(VT_X, 0);
-  }
-  bool mutate_x(uint8_t _x = 0) {
-    return SetField<uint8_t>(VT_X, _x, 0);
   }
   uint8_t y() const {
     return GetField<uint8_t>(VT_Y, 0);
   }
-  bool mutate_y(uint8_t _y = 0) {
-    return SetField<uint8_t>(VT_Y, _y, 0);
-  }
   const ::flatbuffers::Vector<uint16_t> *chat() const {
     return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
-  }
-  ::flatbuffers::Vector<uint16_t> *mutable_chat() {
-    return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -2856,56 +2693,29 @@ struct ClientCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
   }
-  bool mutate_step(uint8_t _step = 0) {
-    return SetField<uint8_t>(VT_STEP, _step, 0);
-  }
   uint64_t to_id() const {
     return GetField<uint64_t>(VT_TO_ID, 0);
-  }
-  bool mutate_to_id(uint64_t _to_id = 0) {
-    return SetField<uint64_t>(VT_TO_ID, _to_id, 0);
   }
   uint8_t x() const {
     return GetField<uint8_t>(VT_X, 0);
   }
-  bool mutate_x(uint8_t _x = 0) {
-    return SetField<uint8_t>(VT_X, _x, 0);
-  }
   uint32_t y() const {
     return GetField<uint32_t>(VT_Y, 0);
-  }
-  bool mutate_y(uint32_t _y = 0) {
-    return SetField<uint32_t>(VT_Y, _y, 0);
   }
   const ::flatbuffers::Vector<uint16_t> *chat() const {
     return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
-  ::flatbuffers::Vector<uint16_t> *mutable_chat() {
-    return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::ShopGoods>> *goods() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::ShopGoods>> *>(VT_GOODS);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::ShopGoods>> *mutable_goods() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::ShopGoods>> *>(VT_GOODS);
   }
   uint32_t hired_item() const {
     return GetField<uint32_t>(VT_HIRED_ITEM, 0);
   }
-  bool mutate_hired_item(uint32_t _hired_item = 0) {
-    return SetField<uint32_t>(VT_HIRED_ITEM, _hired_item, 0);
-  }
   int32_t pos_x() const {
     return GetField<int32_t>(VT_POS_X, 0);
   }
-  bool mutate_pos_x(int32_t _pos_x = 0) {
-    return SetField<int32_t>(VT_POS_X, _pos_x, 0);
-  }
   int32_t pos_y() const {
     return GetField<int32_t>(VT_POS_Y, 0);
-  }
-  bool mutate_pos_y(int32_t _pos_y = 0) {
-    return SetField<int32_t>(VT_POS_Y, _pos_y, 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -3043,26 +2853,14 @@ struct ClientCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
   }
-  bool mutate_step(uint8_t _step = 0) {
-    return SetField<uint8_t>(VT_STEP, _step, 0);
-  }
   uint64_t to_id() const {
     return GetField<uint64_t>(VT_TO_ID, 0);
-  }
-  bool mutate_to_id(uint64_t _to_id = 0) {
-    return SetField<uint64_t>(VT_TO_ID, _to_id, 0);
   }
   uint8_t x() const {
     return GetField<uint8_t>(VT_X, 0);
   }
-  bool mutate_x(uint8_t _x = 0) {
-    return SetField<uint8_t>(VT_X, _x, 0);
-  }
   const ::flatbuffers::Vector<uint16_t> *chat() const {
     return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
-  }
-  ::flatbuffers::Vector<uint16_t> *mutable_chat() {
-    return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -3155,20 +2953,11 @@ struct ClientCharacterWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
-  bool mutate_map_id(uint32_t _map_id = 0) {
-    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
-  }
   uint32_t item_id() const {
     return GetField<uint32_t>(VT_ITEM_ID, 0);
   }
-  bool mutate_item_id(uint32_t _item_id = 0) {
-    return SetField<uint32_t>(VT_ITEM_ID, _item_id, 0);
-  }
   const ::flatbuffers::Vector<uint16_t> *message() const {
     return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_MESSAGE);
-  }
-  ::flatbuffers::Vector<uint16_t> *mutable_message() {
-    return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_MESSAGE);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -4055,6 +3844,35 @@ inline ::flatbuffers::Offset<ClientCharacterFc> ClientCharacterFc::Pack(::flatbu
       _fbb,
       _map_id,
       _payload);
+}
+
+inline ClientFriendT *ClientFriend::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientFriendT>(new ClientFriendT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientFriend::UnPackTo(ClientFriendT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = step(); _o->step = _e; }
+  { auto _e = to_id(); _o->to_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientFriend> CreateClientFriend(::flatbuffers::FlatBufferBuilder &_fbb, const ClientFriendT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientFriend::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientFriend> ClientFriend::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientFriendT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientFriendT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _step = _o->step;
+  auto _to_id = _o->to_id;
+  return fbs::CreateClientFriend(
+      _fbb,
+      _step,
+      _to_id);
 }
 
 inline ClientCharacterPartyT *ClientCharacterParty::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

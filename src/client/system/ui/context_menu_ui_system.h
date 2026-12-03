@@ -14,6 +14,8 @@ namespace sdlms {
 class ContextMenuUiSystem : public UiComponentHost<ContextMenuUiSystem> {
  private:
   static SDL_FPoint LoadWh();
+  // 当前可见选项行数（决定菜单高度）
+  static inline int row_count_ = 6;
   static void RenderBackgrnd();
 
   static void EventClose();

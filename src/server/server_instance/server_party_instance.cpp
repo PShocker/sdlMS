@@ -5,7 +5,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
-#include "src/client/system/ui/party_ui_system.h"
+#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/maple_chat_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -518,13 +518,13 @@ void ServerPartyInstance::SyncClientParty(uint64_t client_id) {
 void ServerPartyInstance::HandleServerParty(uint64_t client_id,
                                             fbs::ServerCharacterPartyT& r) {
   auto& data = PartyGameInstance::data_;
-  auto* chat = &PartyUiSystem::chat_log_;
+  auto* chat = &UserListUiSystem::chat_log_;
   auto add_chat = [&](const std::u16string& line) {
     chat->push_back(line);
     if (chat->size() > 100) {
       chat->erase(chat->begin());
     }
-    // 095：组队系统消息进聊天框（原来只塞进没人渲染的 PartyUiSystem::chat_log_，
+    // 095：组队系统消息进聊天框（原来只塞进没人渲染的 UserListUiSystem::chat_log_，
     // 玩家看不到“已邀请/已在其他组/成员已满/被踢出”等提示）。
     MapleChatUiSystem::AddChat(line);
   };

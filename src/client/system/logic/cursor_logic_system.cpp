@@ -28,7 +28,7 @@
 #include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
-#include "src/client/system/ui/party_ui_system.h"
+#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/player_shop_ui_system.h"
 #include "src/client/system/ui/pet_info_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
@@ -311,8 +311,8 @@ void CursorLogicSystem::RunCursorUi() {
       if (ContextMenuUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
-    } else if (fn == PartyUiSystem::Render) {
-      if (PartyUiSystem::CursorIn()) {
+    } else if (fn == UserListUiSystem::Render) {
+      if (UserListUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == StatusbarMenuUiSystem::Render) {

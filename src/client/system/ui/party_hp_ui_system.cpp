@@ -8,7 +8,7 @@
 #include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/render/character_render_system.h"
-#include "src/client/system/ui/party_ui_system.h"
+#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/system.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -190,7 +190,7 @@ void RenderMembers() {
 
 bool PartyHpUiSystem::Render() {
   // 队伍窗口里 Display HP 取消勾选时不显示队伍血条窗口
-  if (!PartyUiSystem::show_hp_) {
+  if (!UserListUiSystem::show_hp_) {
     return true;
   }
   if (!ServerHeartbeatInstance::client_started) {
@@ -230,16 +230,32 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
           EventTop();
         }
         drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
+        // 点在 PartyHpUiSystem 面板内：消费掉这次点击，不让事件穿透到下层 UI
+        return false;
       }
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      const bool was_dragging = drag_.has_value();
       drag_ = std::nullopt;
+      if (was_dragging) {
+        return false;  // 拖拽结束事件也消费掉，避免下层 UI 收到
+      }
       break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
       if (drag_.has_value()) {
         pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
+        return false;  // 拖拽中的移动事件不往下传
+      }
+      // 鼠标悬停在面板内时也不让下层 UI 收到移动（避免它们误判 hover）
+      {
+        const auto [mw, mh] = LoadWh();
+        SDL_FRect area{pos_.x, pos_.y, mw, std::max(mh, 60.0f)};
+        SDL_FPoint mp{event->motion.x, event->motion.y};
+        if (SDL_PointInRectFloat(&mp, &area)) {
+          return false;
+        }
       }
       break;
     }

@@ -1,5 +1,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 
+#include <chrono>
+
 #include "src/client/game/game_character.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
@@ -170,6 +172,16 @@ void CharacterGameInstance::InitDefaultClothes() {
 }
 
 void CharacterGameInstance::LoadSelfCharacter() {
+  // 角色唯一 id 正常应从人物存档读取；存档里没有时先随机一个，
+  // 保证好友/组队等按 id 定位的功能可用。
+  if (self_.id == 0) {
+    const uint64_t now_s = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    self_.id = (now_s << 32) |
+               (static_cast<uint64_t>(RandomGameInstance::gen_()) & 0xFFFFFFFFULL);
+  }
   AddBody(self_, u"00002000");
   AddHead(self_, u"00012000");
   AddCoat(self_, u"01040002");

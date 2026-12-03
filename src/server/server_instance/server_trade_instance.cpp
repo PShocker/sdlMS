@@ -260,8 +260,15 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
     case 9: {
       // 对方拒绝交易：弹提示，点确定后关交易栏。
       // 拒绝后不再渲染对方人物（partner_left_ 会让 RenderAvatars 只画自己）
+      // 只有发起方还停留在交易栏（waiting_ 或交易窗开着）时才弹提示，
+      // 已经关窗/离开的玩家不该被打扰。
+      const bool still_in_trade = TradeUiSystem::waiting_ ||
+                                  TradeUiSystem::IsOpen();
       TradeUiSystem::waiting_ = false;
       TradeUiSystem::partner_left_ = true;
+      if (!still_in_trade) {
+        break;
+      }
       NoticeUiSystem::Close();  // 先关掉可能还挂着的提示，保证这次能弹出来
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
       NoticeUiSystem::notice_text_ = u"\u5bf9\u65b9\u62d2\u7edd\u4e86\u4ea4\u6613\u3002";

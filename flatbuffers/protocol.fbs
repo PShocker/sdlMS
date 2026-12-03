@@ -24,6 +24,7 @@ union NetPayload {
     ClientCharacterInfo,
     ClientCharacterTrade,
     ClientCharacterParty,
+    ClientFriend,
     ClientReactor,
     ClientCharacterLvUp,
     ClientCreateMob,
@@ -86,7 +87,9 @@ union NetPayload {
     // 天气道具（追加在末尾）
     ClientCharacterWeather,
     ServerCharacterWeather,
-    // 好友上线/下线通知（追加在末尾）
+    // 好友请求 / 结果 / 上线通知
+    ServerFriendRequest,
+    ServerFriendResult,
     ServerFriendOnline,
 }
 // 统一的网络包（最外层包装）

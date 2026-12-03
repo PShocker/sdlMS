@@ -12,7 +12,7 @@
 #include "src/client/system/ui/minimap_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
-#include "src/client/system/ui/party_ui_system.h"
+#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system/ui/skill_ui_system.h"
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
@@ -42,10 +42,10 @@ void InputSystem::HandleUiInput(GameInput& g_input) {
       {"option", OptionUiSystem::Toggle},
       {"menu", StatusbarMenuUiSystem::Toggle},
       {"miniMap", MinimapUiSystem::Cycle},
-      {"buddy", UserListUiSystem::Toggle},
-      {"toBuddy", UserListUiSystem::Toggle},
-      {"party", PartyUiSystem::Toggle},
-      {"toParty", PartyUiSystem::Toggle},
+      {"buddy", UserListUiSystem::BuddyKey},
+      {"toBuddy", UserListUiSystem::BuddyKey},
+      {"party", UserListUiSystem::PartyKey},
+      {"toParty", UserListUiSystem::PartyKey},
       {"mapleChat", MapleChatUiSystem::Toggle},
   };
   if (fns.contains(g_input.val)) {

@@ -6,6 +6,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/friend_game_instance.h"
+#include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
@@ -28,8 +29,19 @@
 namespace sdlms {
 
 SDL_FPoint ContextMenuUiSystem::LoadWh() {
-  // 8 行：Info/Save/Whisper/Party/Trade/Friend/聊天邀请/摆摊。
-  return {100, 138};
+  // 高度按当前实际可见的选项行数动态算：
+  // 顶部贴图 t2 + 每行 16px + 底部贴图 s
+  static auto t2 = WzResource::LoadTexture(
+      WzResource::ui_->find(u"ContextMenu.img/ContextMenu/t2"));
+  static auto s = WzResource::LoadTexture(
+      WzResource::ui_->find(u"ContextMenu.img/ContextMenu/s"));
+  // 选项行从 y=6 开始、每行 16px、行高 14px，所以最后一行底部 = 6+16*(rows-1)+14
+  // 再留 2px 让底图刚好贴住最后一项
+  const int rows = std::max(1, ContextMenuUiSystem::row_count_);
+  const float last_row_bottom =
+      6.0f + 16.0f * static_cast<float>(rows - 1) + 14.0f;
+  (void)s;
+  return {100, last_row_bottom + 6.0f};
 }
 
 bool ContextMenuUiSystem::CursorIn() {
@@ -89,9 +101,6 @@ UIComponents& ContextMenuUiSystem::GetComponent() {
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtParty"),
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtTrade"),
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtFriend"),
-      WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtMapleChat"),
-      // 摆摊行无专用贴图（BtMapleChat 已归位聊天邀请），自绘文字。
-      static_cast<wz::Node*>(nullptr),
   };
   std::array buttons_rect = {
       SDL_FRect{pos_.x + 9, pos_.y + 6, 85, 14},
@@ -100,12 +109,11 @@ UIComponents& ContextMenuUiSystem::GetComponent() {
       SDL_FRect{pos_.x + 9, pos_.y + 54, 85, 14},
       SDL_FRect{pos_.x + 9, pos_.y + 70, 85, 14},
       SDL_FRect{pos_.x + 9, pos_.y + 86, 85, 14},
-      SDL_FRect{pos_.x + 9, pos_.y + 102, 85, 14},
-      SDL_FRect{pos_.x + 9, pos_.y + 118, 85, 14},
   };
   std::vector<bool> disable = {
-      false, false, false, false, false, false, false, false,
+      false, false, false, false, false, false,
   };
+  ContextMenuUiSystem::row_count_ = static_cast<int>(buttons_nodes.size());
   for (size_t i = 0; i < buttons_nodes.size(); ++i) {
     SDL_FRect rect = buttons_rect[i];
     rect.x = (int)rect.x;
@@ -126,22 +134,6 @@ UIComponents& ContextMenuUiSystem::GetComponent() {
 bool ContextMenuUiSystem::Render() {
   RenderBackgrnd();
   RenderUI();
-  // 摆摊行（无贴图）：自绘 SHOP 文字，悬停高亮。
-  {
-    auto& comps = GetComponent();
-    if (!comps.empty()) {
-      auto* shop = std::get_if<Button>(&comps.back());
-      if (shop != nullptr && shop->Hover()) {
-        SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(Window::renderer_, 70, 110, 180, 160);
-        SDL_RenderFillRect(Window::renderer_, &shop->rect);
-      }
-      Freetype::LoadSize(10);
-      Freetype::LoadAligned(true);
-      Freetype::LoadColor(40, 40, 40, 255);
-      Freetype::DrawLine(u"SHOP", pos_.x + 42, pos_.y + 121);
-    }
-  }
   return true;
 }
 
@@ -211,13 +203,39 @@ void ContextMenuUiSystem::EventButtonFriend() {
     target_id = g.id;
     target_name = g.name;
   }
+  std::fprintf(stderr,
+               "[friend] enter target=%llu self=%llu others=%zu client_id_=%llu\n",
+               (unsigned long long)target_id,
+               (unsigned long long)CharacterGameInstance::self_.id,
+               CharacterGameInstance::others_.size(),
+               (unsigned long long)client_id_);
   if (target_id == 0 || target_id == CharacterGameInstance::self_.id) {
     return;
   }
-  if (FriendGameInstance::Add(target_id, target_name)) {
+  // 加好友需要 FadeYesNo 确认后再真正添加
+  std::fprintf(stderr, "[friend] ctx add click target=%llu\n",
+               (unsigned long long)target_id);
+  // client_id_ 存的是角色唯一 id（GameCharacter::id），others_ 的 key 是
+  // 网络 client_id，需要按 g_character.id 反查一遍。
+  // client_id_ / g_character.id 目前可能都是 0（角色唯一 id 还没下发），
+  // 用一个稳妥的兜底：优先按 id 匹配，匹配不到就取当前地图唯一的其它玩家。
+  const CharacterOtherData* picked = nullptr;
+  for (const auto& [cid, other] : CharacterGameInstance::others_) {
+    if (client_id_ != 0 && other.g_character.id == client_id_) {
+      picked = &other;
+      break;
+    }
+  }
+  if (picked == nullptr && CharacterGameInstance::others_.size() == 1) {
+    picked = &CharacterGameInstance::others_.begin()->second;
+  }
+  // 发起方不再本地弹确认框：直接发请求，由对方弹 FadeYesNo 决定同意/拒绝
+  if (picked != nullptr && picked->player_t.client_id != 0) {
+    fbs::ClientFriendT cf;
+    cf.step = 0;
+    cf.to_id = picked->player_t.client_id;
+    ClientRequest::SendToHost(cf);
     AudioGameInstance::PlayNow(u"UI.img/ScrollUp");
-    // 加好后直接打开好友列表方便查看。
-    UserListUiSystem::Open();
   }
 }
 

@@ -1,5 +1,6 @@
 #include "src/client/system/ui/notice_ui_system.h"
 
+#include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/game/game_shop.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
@@ -45,6 +46,7 @@ void NoticeUiSystem::RenderBackgrnd() {
   wz::Node* node;
 
   switch (type_) {
+    case NoticeEnum::kBuddyAdd:
     case NoticeEnum::kWorldmapDisable:
 
     case NoticeEnum::kWorldmapTeleport:
@@ -184,6 +186,7 @@ UIComponents& NoticeUiSystem::GetComponent() {
 
     case NoticeEnum::kShopbuySellNoNum:
 
+    case NoticeEnum::kBuddyAdd:
     case NoticeEnum::kCannotThrow:
 
     case NoticeEnum::kCannotChangeEquip:
@@ -266,7 +269,8 @@ UIComponents& NoticeUiSystem::GetComponent() {
   switch (type_) {
     case NoticeEnum::kShopbuy:
 
-    case NoticeEnum::kShopbuyMul: {
+
+  case NoticeEnum::kShopbuyMul: {
       std::get<Button>(components_[0]).callback = EventButtonShopbuy;
 
       std::get<Button>(components_[1]).callback = Close;
@@ -391,7 +395,13 @@ void NoticeUiSystem::RenderText() {
       break;
     }
 
-    case NoticeEnum::kShopbuyMul: {
+    case NoticeEnum::kBuddyAdd: {
+    text = u"请输入要添加的好友名字：";
+    p = {20, 20};
+    break;
+  }
+
+  case NoticeEnum::kShopbuyMul: {
       auto n =
 
           WzResource::ms_->get_root()->find(u"String.img/buyItemMul");
@@ -931,6 +941,10 @@ uint64_t NoticeUiSystem::LoadInputNumber() {
 }
 
 void NoticeUiSystem::Close() {
+  // 交易拒绝提示关闭时同时关交易栏（OK / Cancel / X 三个入口都会走到这里）
+  if (type_ == NoticeEnum::kShopNotice && TradeUiSystem::IsOpen()) {
+    TradeUiSystem::Close();  // 交易拒绝提示关闭时同时关交易栏
+  }
   std::erase(System::render_systems_, Render);
 
   std::erase(System::event_systems_, Event);
@@ -941,6 +955,7 @@ void NoticeUiSystem::Close() {
 
 SDL_FPoint NoticeUiSystem::LoadWh() {
   switch (type_) {
+    case NoticeEnum::kBuddyAdd:
     case NoticeEnum::kWorldmapDisable:
 
     case NoticeEnum::kWorldmapTeleport:

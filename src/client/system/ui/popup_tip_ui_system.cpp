@@ -3,6 +3,8 @@
 
 #include "src/client/game_instance/camera_game_instance.h"
 
+#include "src/client/game_instance/audio_game_instance.h"
+
 #include "src/client/game_instance/cursor_game_instance.h"
 
 #include "src/client/game_instance/popup_tip_game_instance.h"
@@ -121,6 +123,30 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
       return;
     }
 
+    // 好友请求：和组队邀请同一套气泡位置，图标换成 icon5
+    case PopupTipEnums::kFriendRequest: {
+      auto p = PartyPopPos(t.slot);
+      static auto friend_bg = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/backgrnd0"));
+      static auto friend_icon = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/icon1"));
+      if (friend_bg != nullptr) {
+        SDL_SetTextureAlphaMod(friend_bg, static_cast<uint8_t>(t.alpha));
+        SDL_FRect r{p.x, p.y, static_cast<float>(friend_bg->w),
+                    static_cast<float>(friend_bg->h)};
+        SDL_RenderTexture(Window::renderer_, friend_bg, nullptr, &r);
+      }
+      if (friend_icon != nullptr) {
+        const float icon_y =
+            p.y + (kPartyPopH - static_cast<float>(friend_icon->h)) / 2.0f;
+        SDL_FRect r{p.x + 8.0f, icon_y, static_cast<float>(friend_icon->w),
+                    static_cast<float>(friend_icon->h)};
+        SDL_SetTextureAlphaMod(friend_icon, static_cast<uint8_t>(t.alpha));
+        SDL_RenderTexture(Window::renderer_, friend_icon, nullptr, &r);
+      }
+      return;
+    }
+
     // 交易邀请：和组队邀请同一套蓝色气泡（backgrnd0 + icon2 红色指针图标）
     case PopupTipEnums::kTrade: {
       auto p = PartyPopPos(t.slot);
@@ -146,7 +172,8 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
     }
 
     case PopupTipEnums::kMinigame:
-    case PopupTipEnums::kMapleChat: {
+    case PopupTipEnums::kMapleChat:
+    case PopupTipEnums::kFriendAdd: {
       auto p = FadeYesBoxPos();
       static auto bg = WzResource::LoadTexture(
           WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/backgrnd3"));
@@ -326,7 +353,7 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
     }
     // 组队邀请（095 CUIFadeYesNo CreatePartyInvite）：文字在加号图标右侧
     case PopupTipEnums::kParty: {
-      auto p = PartyPopPos();
+      auto p = PartyPopPos(t.slot);
       auto* player = std::any_cast<fbs::PlayerT>(&t.data);
       if (player != nullptr && player->character != nullptr) {
         std::u16string name{player->character->name.begin(),
@@ -339,8 +366,24 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
       }
       break;
     }
+    // 好友请求：和组队邀请同一个气泡位置，文字用请求方名字
+    case PopupTipEnums::kFriendRequest: {
+      auto p = PartyPopPos(t.slot);
+      auto* player = std::any_cast<fbs::PlayerT>(&t.data);
+      if (player != nullptr && player->character != nullptr) {
+        std::u16string name{player->character->name.begin(),
+                            player->character->name.end()};
+        Freetype::LoadSize(12);
+        Freetype::LoadColor(255, 255, 255, t.alpha);
+        Freetype::LoadAligned(true);
+        Freetype::DrawLine(u"Friend request from", p.x + 28.0f, p.y + 1.0f);
+        Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
+      }
+      break;
+    }
     // MapleChat 聊天邀请（095 String[797]：'%s'玩家邀请你聊天。是否同意？）。
-    case PopupTipEnums::kMapleChat: {
+    case PopupTipEnums::kMapleChat:
+    case PopupTipEnums::kFriendAdd: {
       auto p = FadeYesBoxPos();
       auto* inv = std::any_cast<GameMapleChatInviteTip>(&t.data);
       if (inv != nullptr && inv->player.character != nullptr) {
@@ -367,7 +410,8 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
 
   switch (t.type) {
     // 组队邀请：按钮跟着加宽后的气泡走（贴在气泡右侧）
-    case PopupTipEnums::kParty: {
+    case PopupTipEnums::kParty:
+    case PopupTipEnums::kFriendRequest: {
       auto draw_party_btn = [&](const char16_t* base, SDL_FRect r) {
         bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &r);
         std::u16string path =
@@ -382,8 +426,9 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
                      static_cast<float>(tex->h)};
         SDL_RenderTexture(Window::renderer_, tex, nullptr, &rr);
       };
-      draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtOK", PartyOkRect());
-      draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtCancel", PartyCancelRect());
+      draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtOK", PartyOkRect(t.slot));
+      draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtCancel",
+                     PartyCancelRect(t.slot));
       return;
     }
 
@@ -409,7 +454,8 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
     }
 
     case PopupTipEnums::kMinigame:
-    case PopupTipEnums::kMapleChat: {
+    case PopupTipEnums::kMapleChat:
+    case PopupTipEnums::kFriendAdd: {
       auto p = FadeYesBoxPos();
       auto draw_btn = [&](const char16_t* base, SDL_FRect r) {
         bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &r);
@@ -591,7 +637,24 @@ void PopupTipUiSystem::EventButtonOk(GamePopupTip& t) {
       break;
     }
 
-    case PopupTipEnums::kMapleChat: {
+    case PopupTipEnums::kFriendRequest: {
+      // 同意好友请求：把请求方的网络 client_id 发回服务端
+      auto* rp = std::any_cast<fbs::PlayerT>(&t.data);
+      if (rp != nullptr && rp->client_id != 0) {
+        fbs::ClientFriendT cf;
+        cf.step = 1;
+        cf.to_id = rp->client_id;
+        ClientRequest::SendToHost(cf);
+        AudioGameInstance::PlayNow(u"UI.img/ScrollUp");
+      }
+      // 处理完立刻移除气泡，否则会一直挂在屏幕上重复点击
+      std::erase_if(PopupTipGameInstance::data_,
+                    [&t](const auto& tip) { return &t == &tip; });
+      break;
+    }
+
+    case PopupTipEnums::kMapleChat:
+    case PopupTipEnums::kFriendAdd: {
       EventButtonMapleChat(t, 1);
 
       break;
@@ -680,20 +743,26 @@ bool PopupTipUiSystem::EventUI(SDL_Event* event) {
         }
         break;
       }
-      case PopupTipEnums::kParty: {
+      case PopupTipEnums::kParty:
+      case PopupTipEnums::kFriendRequest: {
         SDL_FRect ok = PartyOkRect(t.slot);
+        std::fprintf(stderr,
+                     "[pop] type=%d slot=%d mouse=(%.0f,%.0f) ok=(%.0f,%.0f,%.0f,%.0f)\n",
+                     (int)t.type, t.slot, Window::mouse_pos_.x,
+                     Window::mouse_pos_.y, ok.x, ok.y, ok.w, ok.h);
         SDL_FRect cancel = PartyCancelRect(t.slot);
         if (SDL_PointInRectFloat(&Window::mouse_pos_, &ok)) {
-          EventButtonParty(t, 1);  // 接受
+          EventButtonOk(t);  // 接受
           return true;
         }
         if (SDL_PointInRectFloat(&Window::mouse_pos_, &cancel)) {
-          EventButtonParty(t, 0);  // 拒绝
+          EventButtonCancel(t);  // 拒绝
           return true;
         }
         break;
       }
-      case PopupTipEnums::kMapleChat: {
+      case PopupTipEnums::kMapleChat:
+    case PopupTipEnums::kFriendAdd: {
         auto p = FadeYesBoxPos();
         SDL_FRect ok = FadeYesOkRect(p);
         SDL_FRect cancel = FadeYesCancelRect(p);

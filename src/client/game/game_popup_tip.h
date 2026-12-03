@@ -18,6 +18,10 @@ enum class PopupTipEnums {
   kMapleChat,
   // 好友上线通知（纯提示，无按钮，自动消失；data = 好友名字 u16string）。
   kFriendOnline,
+  // 添加好友确认（FadeYesNo，data = fbs::PlayerT）。
+  kFriendAdd,
+  // 收到好友请求（FadeYesNo，data = fbs::PlayerT 里放 id+名字）。
+  kFriendRequest,
 };
 
 // 五子棋请求提示：kind 对应 ClientCharacterMinigame 的 6=悔棋 / 8=求和。

@@ -18,19 +18,23 @@ void PopupTipGameInstance::AddTip(PopupTipEnums type, fbs::PlayerT player_t) {
   // 已有同类型邀请时往上叠一层，避免新的把旧的盖住
   int slot = 0;
   for (const auto& t : data_) {
-    if (t.type == PopupTipEnums::kParty || t.type == PopupTipEnums::kTrade) {
+    if (t.type == PopupTipEnums::kParty || t.type == PopupTipEnums::kTrade ||
+        t.type == PopupTipEnums::kFriendRequest) {
       ++slot;
     }
   }
 
+  std::fprintf(stderr, "[friend] AddTip type=%d ok=%d\n", (int)type,
+               (int)CheckType(type));
   if (!CheckType(type)) {
     return;
   }
   GamePopupTip tp;
   tp.type = type;
   tp.data = player_t;
-  // 组队/交易邀请按已有条数往上叠，新的不会盖住旧的
-  if (type == PopupTipEnums::kParty || type == PopupTipEnums::kTrade) {
+  // 组队/交易/好友请求按已有条数往上叠，新的不会盖住旧的
+  if (type == PopupTipEnums::kParty || type == PopupTipEnums::kTrade ||
+      type == PopupTipEnums::kFriendRequest) {
     tp.slot = slot;
   }
   data_.emplace_back(tp);

@@ -1075,7 +1075,7 @@ void StatusbarUiSystem::Reset() {
       .r =
           SDL_Rect{
               static_cast<int>(base_x + 85),
-              static_cast<int>(base_y + 6),
+              static_cast<int>(base_y + 4),
               420,
               25,
           },

@@ -29,7 +29,20 @@ bool FriendGameInstance::Remove(uint64_t id) {
          0;
 }
 
-bool FriendGameInstance::IsOnline(uint64_t id) { return online_.contains(id); }
+bool FriendGameInstance::IsOnline(uint64_t id) {
+  if (online_.contains(id)) {
+    return true;
+  }
+  // 好友就在当前地图上（others_ 里能查到）也算在线：
+  // 好友是客户端内存列表，服务端的下线广播不一定能覆盖到。
+  if (CharacterGameInstance::others_.contains(id)) {
+    return true;
+  }
+  return std::ranges::any_of(
+      CharacterGameInstance::others_, [id](const auto& kv) {
+        return kv.second.g_character.id == id;
+      });
+}
 
 bool FriendGameInstance::SetOnlineState(uint64_t id, const std::u16string& name,
                                         bool online) {

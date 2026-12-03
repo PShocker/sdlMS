@@ -1,5 +1,5 @@
 #include "src/client/system/render/character_render_system.h"
-#include "src/client/system/ui/party_ui_system.h"
+#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/server/server_main.h"
 #include "src/server/server_instance/server_heartbeat_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
@@ -266,7 +266,7 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
 
 void CharacterRenderSystem::RenderPartyHpBars() {
   // 队伍窗口里 Display HP 未勾选时不画（095 的复选框）
-  if (!PartyUiSystem::show_hp_) {
+  if (!UserListUiSystem::show_hp_) {
     return;
   }
   // 用队伍数据 + others_ 逐个队友画，避免依赖 RenderCharacter 的调用顺序
