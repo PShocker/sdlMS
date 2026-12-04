@@ -432,7 +432,7 @@ EquipGameInstance::WeaponEnum EquipGameInstance::LoadWeaponEnum(
 
 
 std::u16string EquipGameInstance::LoadEquipName(const std::u16string& id) {
-  static auto str_node = WzResource::string_->find(u"Eqp.img/ClassicWorld");
+  static auto str_node = WzResource::LoadStringNode(u"Eqp.img/ClassicWorld");
 
   auto type = LoadEquipType(id);
 
@@ -481,7 +481,7 @@ int EquipGameInstance::LoadEquipGrade(const GameEquipItem& equip) {
 
 
 std::u16string EquipGameInstance::LoadEquipDesc(const std::u16string& id) {
-  static auto str_node = WzResource::string_->find(u"Eqp.img/ClassicWorld");
+  static auto str_node = WzResource::LoadStringNode(u"Eqp.img/ClassicWorld");
 
   auto type = LoadEquipType(id);
 

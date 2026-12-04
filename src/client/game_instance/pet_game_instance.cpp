@@ -59,7 +59,7 @@ int32_t PetLevelByCloseness(int32_t closeness) {
 const std::flat_set<std::u16string>& PetTemplateKeys() {
   static const std::flat_set<std::u16string> keys = [] {
     std::flat_set<std::u16string> r;
-    auto* image = WzResource::string_->find(u"Pet.img");
+    auto* image = WzResource::LoadStringNode(u"Pet.img");
     if (image != nullptr && image->get_children() != nullptr) {
       for (const auto& [key, value] : *image->get_children()) {
         r.insert(key);
@@ -113,7 +113,7 @@ std::u16string PetGameInstance::LoadPetName(const std::u16string& id) {
   if (key.empty()) {
     return u"";
   }
-  auto* image = WzResource::string_->find(u"Pet.img");
+  auto* image = WzResource::LoadStringNode(u"Pet.img");
   if (image == nullptr) {
     return u"";
   }
@@ -833,7 +833,7 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
     if (command.empty()) {
       continue;
     }
-    auto* aliases_node = WzResource::string_->find(
+    auto* aliases_node = WzResource::LoadStringNode(
         u"PetCommand.img/" + pet_key + u"/" + command);
     if (aliases_node == nullptr) {
       continue;
@@ -877,7 +877,7 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
       std::u16string dialog;
       if (!dialog_keys.empty()) {
         std::uniform_int_distribution<size_t> pick(0, dialog_keys.size() - 1);
-        auto* dialog_node = WzResource::string_->find(
+        auto* dialog_node = WzResource::LoadStringNode(
             u"PetDialog.img/" + pet_key + u"/" +
             dialog_keys[pick(RandomGameInstance::gen_)]);
         dialog = ReadNodeString(dialog_node);
@@ -982,7 +982,7 @@ bool PetGameInstance::LoadFoodReaction(const GamePet& pet, bool full,
   if (!dialog_keys.empty()) {
     std::uniform_int_distribution<size_t> pick(0, dialog_keys.size() - 1);
     auto pet_key = LoadPetImageKey(pet.id);
-    dialog = ReadNodeString(WzResource::string_->find(
+    dialog = ReadNodeString(WzResource::LoadStringNode(
         u"PetDialog.img/" + pet_key + u"/" +
         dialog_keys[pick(RandomGameInstance::gen_)]));
   }
@@ -1012,7 +1012,7 @@ void PetGameInstance::AutoSpeakEvent(int event) {
   if (key.empty()) {
     return;
   }
-  auto dialog = ReadNodeString(WzResource::string_->find(
+  auto dialog = ReadNodeString(WzResource::LoadStringNode(
       u"PetDialog.img/" + key + u"/" + kLabels[event]));
   if (dialog.empty()) {
     return;
@@ -1036,7 +1036,7 @@ void PetGameInstance::AutoSpeakRandom() {
     return;
   }
   auto* node =
-      WzResource::string_->find(u"PetDialog.img/" + key + u"/autoSpekaing");
+      WzResource::LoadStringNode(u"PetDialog.img/" + key + u"/autoSpekaing");
   if (node == nullptr || node->get_children() == nullptr) {
     return;
   }

@@ -492,8 +492,9 @@ void TradeUiSystem::OpenTradeCount(uint8_t tab, uint32_t index,
   NoticeUiSystem::Close();
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
   NoticeUiSystem::notice_text_ =
-      u"\u8f93\u5165\u8981\u4ea4\u6613\u7684\u6570\u91cf\uff081-\u6700\u5927 " +
-      ToU16(static_cast<uint64_t>(max_num)) + u"\uff09\uff1a";
+      WzResource::LoadMSString(u"tradeEnterCountPrefix") +
+      ToU16(static_cast<uint64_t>(max_num)) +
+      WzResource::LoadMSString(u"tradeEnterCountSuffix");
   NoticeUiSystem::number_value_ = static_cast<uint64_t>(max_num);
   NoticeUiSystem::on_confirm_ = [tab, index, max_num] {
     const uint64_t v = NoticeUiSystem::LoadInputNumber();
@@ -512,7 +513,7 @@ void TradeUiSystem::EventMesoInput() {
   }
   // 095：点金币图标弹出输入框，键入金额
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
-  NoticeUiSystem::notice_text_ = u"\u8bf7\u8f93\u5165\u4ea4\u6613\u91d1\u5e01\u6570\u91cf\uff1a";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeEnterMeso");
   NoticeUiSystem::number_value_ = my_meso_;
   NoticeUiSystem::on_confirm_ = [] {
     const uint64_t v = NoticeUiSystem::LoadInputNumber();
@@ -578,7 +579,7 @@ if (waiting_) {
     Freetype::LoadAligned(false);
     Freetype::LoadSize(12);
     Freetype::LoadColor(120, 120, 120, 255);
-    Freetype::DrawLine(u"waiting for the other player...",
+    Freetype::DrawLine(WzResource::LoadMSString(u"tradeWaiting"),
                        std::round(pos_.x + kChatX + 2.0f),
                        std::round(pos_.y + kChatY + 4.0f));
   }
@@ -674,7 +675,7 @@ void TradeUiSystem::EventButtonTrade() {
   // 点 TRADE 先弹 NoticeUi 确认，确认后才锁定并进入白色遮罩状态
   NoticeUiSystem::Close();
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-  NoticeUiSystem::notice_text_ = u"\u786e\u5b9a\u8981\u786e\u8ba4\u4ea4\u6613\u5417\uff1f";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeConfirm");
   NoticeUiSystem::on_confirm_ = [] {
     TradeUiSystem::my_locked_ = true;
     fbs::ClientCharacterTradeT ct;
@@ -766,7 +767,7 @@ void TradeUiSystem::ApplyTrade() {
   // 095：交易成功提示
   NoticeUiSystem::Close();
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-  NoticeUiSystem::notice_text_ = u"\u4ea4\u6613\u6210\u529f\u3002";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeSuccess");
   NoticeUiSystem::Open();
   // 閲戝竵缁撶畻
   if (my_meso_ > 0 && PackageGameInstance::meso_ >= my_meso_) {
@@ -951,7 +952,8 @@ bool TradeUiSystem::Event(SDL_Event* event) {
                 CursorGameInstance::cursor_hand_.reset();
                 NoticeUiSystem::Close();
                 NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-                NoticeUiSystem::notice_text_ = u"该道具无法交易。";
+                NoticeUiSystem::notice_text_ =
+                    WzResource::LoadMSString(u"tradeBlockItem");
                 NoticeUiSystem::Open();
                 return true;
               }

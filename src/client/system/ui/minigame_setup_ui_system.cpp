@@ -272,15 +272,15 @@ void MinigameSetupUiSystem::RenderTexts() {
   Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
 
-  // 标题（英文文案）。
+  // 标题。
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::DrawLine(u"Please enter the game room name.",
+  Freetype::DrawLine(WzResource::LoadMSString(u"minigameRoomNamePrompt"),
                      std::floor(pos_.x + layout.title.x),
                      std::floor(pos_.y + layout.title.y));
 
   // 密码标签。
   Freetype::LoadColor(110, 110, 110, 255);
-  Freetype::DrawLine(u"Password",
+  Freetype::DrawLine(WzResource::LoadMSString(u"minigamePassword"),
                      std::floor(pos_.x + layout.password_label.x),
                      std::floor(pos_.y + layout.password_label.y));
 

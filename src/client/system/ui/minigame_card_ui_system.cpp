@@ -583,8 +583,9 @@ void MinigameCardUiSystem::RenderTurn() {
   Freetype::LoadColor(235, 235, 235, 255);
   const std::u16string turn_text =
       phase_ == Phase::kPlaying
-          ? (my_turn_ ? u"Your turn." : u"Opponent's turn.")
-          : u"Ready.";
+          ? (my_turn_ ? WzResource::LoadMSString(u"minigameYourTurn")
+                      : WzResource::LoadMSString(u"minigameOpponentTurn"))
+          : WzResource::LoadMSString(u"minigameReady");
   Freetype::DrawLine(turn_text, std::floor(pos_.x + 14.0f), text_y);
 
   // 准备/等待阶段显示本回合的总时长（30s），对局中显示剩余秒数。
@@ -596,7 +597,9 @@ void MinigameCardUiSystem::RenderTurn() {
   } else {
     left = kTurnTimeoutMs / 1000;
   }
-  auto time_text = u"Time: " + U16FromNum(static_cast<uint32_t>(left)) + u"s";
+  auto time_text = WzResource::LoadMSString(u"minigameTimePrefix") +
+                   U16FromNum(static_cast<uint32_t>(left)) +
+                   WzResource::LoadMSString(u"minigameTimeSuffix");
   Freetype::LoadColor(255, 220, 120, 255);
   // 闹钟图标右侧 6px 起画。
   Freetype::DrawLine(time_text, std::floor(pos_.x + 282.0f), text_y);

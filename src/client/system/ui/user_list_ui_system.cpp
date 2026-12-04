@@ -149,13 +149,11 @@ void UserListUiSystem::RenderMembers() {
     if (m.player.character != nullptr) {
       name.assign(m.player.character->name.begin(),
                   m.player.character->name.end());
-      // 职业 id -> 职业名（String.img/<job>）
+      // 职业 id -> 当前语言的职业名。
       const std::u16string job_id{m.player.character->job.begin(),
                                   m.player.character->job.end()};
       if (!job_id.empty()) {
-        if (auto* node =
-                WzResource::ms_->get_root()->find(u"String.img/" + job_id);
-            node != nullptr) {
+        if (auto* node = WzResource::LoadMSNode(job_id); node != nullptr) {
           job = static_cast<wz::Property<std::u16string>*>(node)->get();
         }
       }

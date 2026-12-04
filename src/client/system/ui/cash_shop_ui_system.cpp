@@ -1005,12 +1005,12 @@ std::u16string LoadItemName(const std::u16string& id8) {
   for (const char16_t* img : {u"Cash.img/", u"Pet.img/", u"Ins.img/",
                               u"Consume.img/", u"Etc.img/Etc/", u"Etc.img/"}) {
     auto name = ReadStringChild(
-        WzResource::string_->find(std::u16string(img) + raw), u"name");
+        WzResource::LoadStringNode(std::u16string(img) + raw), u"name");
     if (!name.empty()) {
       return name;
     }
   }
-  auto* eqp = WzResource::string_->find(u"Eqp.img/ClassicWorld");
+  auto* eqp = WzResource::LoadStringNode(u"Eqp.img/ClassicWorld");
   if (eqp != nullptr) {
     for (const auto& pair : *eqp->get_children()) {
       auto name = ReadStringChild(eqp->find(pair.first + u"/" + raw), u"name");
@@ -1316,7 +1316,7 @@ std::u16string LoadJobName() {
   if (self.job.empty() || WzResource::ms_ == nullptr) {
     return {};
   }
-  auto* node = WzResource::ms_->get_root()->find(u"String.img/" + self.job);
+  auto* node = WzResource::LoadMSNode(self.job);
   if (node == nullptr || node->type != wz::Type::String) {
     return {};
   }
@@ -2700,7 +2700,7 @@ bool HasItemString(const std::u16string& id) {
     return false;
   }
   auto type = ItemGameInstance::LoadItemType(id);
-  auto* img = WzResource::string_->find(type + u".img");
+  auto* img = WzResource::LoadStringNode(type + u".img");
   if (img == nullptr) {
     return false;
   }

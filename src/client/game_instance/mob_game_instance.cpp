@@ -67,7 +67,7 @@ std::u16string MobGameInstance::LoadMobName(const std::u16string& id) {
   auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
 
   std::u16string result(view.begin(), view.end());
-  auto str_node = WzResource::string_->find(u"Mob.img/" + result + u"/name");
+  auto str_node = WzResource::LoadStringNode(u"Mob.img/" + result + u"/name");
   auto str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
   return str;
 }

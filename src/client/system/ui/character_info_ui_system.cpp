@@ -501,9 +501,7 @@ void CharacterInfoUiSystem::RenderText() {
 
   // job
 
-  auto job_node =
-
-      WzResource::ms_->get_root()->find(u"String.img/" + character_.job);
+  auto job_node = WzResource::LoadMSNode(character_.job);
 
   auto job_name = static_cast<wz::Property<std::u16string>*>(job_node)->get();
 

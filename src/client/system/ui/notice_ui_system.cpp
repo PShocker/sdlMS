@@ -386,7 +386,7 @@ void NoticeUiSystem::RenderText() {
 
   switch (type_) {
     case NoticeEnum::kShopbuy: {
-      auto n = WzResource::ms_->get_root()->find(u"String.img/buyItem");
+      auto n = WzResource::LoadMSNode(u"buyItem");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -404,7 +404,7 @@ void NoticeUiSystem::RenderText() {
   case NoticeEnum::kShopbuyMul: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/buyItemMul");
+          WzResource::LoadMSNode(u"buyItemMul");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -414,7 +414,7 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kShopbuyNoMeso: {
-      auto n = WzResource::ms_->get_root()->find(u"String.img/noMeso");
+      auto n = WzResource::LoadMSNode(u"noMeso");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -426,7 +426,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kNoEquipSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noEqpSpace");
+          WzResource::LoadMSNode(u"noEqpSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -438,7 +438,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kNoConsumeSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noConSpace");
+          WzResource::LoadMSNode(u"noConSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -450,7 +450,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kNoInstallSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noInsSpace");
+          WzResource::LoadMSNode(u"noInsSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -462,7 +462,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kNoEtcSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noEtcSpace");
+          WzResource::LoadMSNode(u"noEtcSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -474,7 +474,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kNoCashSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noCashSpace");
+          WzResource::LoadMSNode(u"noCashSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -486,7 +486,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kNoDecoSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noDecoSpace");
+          WzResource::LoadMSNode(u"noDecoSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -496,9 +496,9 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kNoStorageSpace: {
-      auto n = WzResource::ms_->get_root()->find(
+      auto n = WzResource::LoadMSNode(
 
-          u"String.img/noStorageSpace");
+          u"noStorageSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -510,7 +510,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kEquipNoAbility: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noAbility");
+          WzResource::LoadMSNode(u"noAbility");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -522,7 +522,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kEquipNoSpace: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/noEqpSpace");
+          WzResource::LoadMSNode(u"noEqpSpace");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -532,7 +532,7 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kShopbuySell: {
-      auto n = WzResource::ms_->get_root()->find(u"String.img/sellItem");
+      auto n = WzResource::LoadMSNode(u"sellItem");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -544,7 +544,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kShopbuySellMul: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/sellItemMul");
+          WzResource::LoadMSNode(u"sellItemMul");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -554,7 +554,7 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kCannotThrow: {
-      text = u"You cannot drop this item in alert.";
+      text = WzResource::LoadMSString(u"cannotDropItemAlert");
 
       p = {20, 20};
 
@@ -562,13 +562,13 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kCraftState: {
-      text = u"You cannot craft while not standing.";
+      text = WzResource::LoadMSString(u"cannotCraftNotStanding");
       p = {20, 20};
       break;
     }
     case NoticeEnum::kShopPrice: {
       // 摆摊上架单价输入（095 PutItem）。
-      text = u"输入上架单价（mesos）：";
+      text = WzResource::LoadMSString(u"shopPricePrompt");
       p = {20, 20};
       break;
     }
@@ -582,12 +582,12 @@ void NoticeUiSystem::RenderText() {
       break;
     }
     case NoticeEnum::kMinigameRoomFull: {
-      text = u"That minigame room is already in a game.";
+      text = WzResource::LoadMSString(u"minigameRoomInGame");
       p = {20, 20};
       break;
     }
     case NoticeEnum::kCannotChangeEquip: {
-      text = u"You cannot change equipment in alert.";
+      text = WzResource::LoadMSString(u"cannotChangeEquipAlert");
 
       p = {20, 20};
 
@@ -597,7 +597,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kShopbuySellNoNum: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/sellNoNum");
+          WzResource::LoadMSNode(u"sellNoNum");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -620,7 +620,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kWorldmapDisable: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/worldMapDis");
+          WzResource::LoadMSNode(u"worldMapDis");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -632,7 +632,7 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kWorldmapTeleport: {
       auto n =
 
-          WzResource::ms_->get_root()->find(u"String.img/worldMapTel");
+          WzResource::LoadMSNode(u"worldMapTel");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 
@@ -642,7 +642,7 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kThrowMul: {
-      auto n = WzResource::ms_->get_root()->find(u"String.img/throwMul");
+      auto n = WzResource::LoadMSNode(u"throwMul");
 
       text = static_cast<wz::Property<std::u16string>*>(n)->get();
 

@@ -114,6 +114,29 @@ wz::Node* WzResource::LoadMapNode(uint32_t map_id) {
   return map_node_cache_.at(map_id);
 }
 
+wz::Node* WzResource::LoadStringNode(const std::u16string& path) {
+  if (ms_ != nullptr) {
+    if (auto* node = ms_->get_root()->find(u"String.img/" + path);
+        node != nullptr) {
+      return node;
+    }
+  }
+  return string_ != nullptr ? string_->find(path) : nullptr;
+}
+
+
+wz::Node* WzResource::LoadQuestNode(const std::u16string& path) {
+  if (ms_ != nullptr &&
+      (path == u"QuestData" || path.starts_with(u"QuestData/"))) {
+    auto aggregate_path = u"QuestData.img" + path.substr(9);
+    if (auto* node = ms_->get_root()->find(aggregate_path); node != nullptr) {
+      return node;
+    }
+  }
+  return quest_ != nullptr ? quest_->find(path) : nullptr;
+}
+
+
 wz::Node* WzResource::LoadLinkReactorNode(const std::u16string& id) {
   auto node = reactor_->find(id + u".img");
   // 095 的 link 链可能引用另一个 link 反应堆，限制跳转次数并防止空节点。
@@ -311,18 +334,41 @@ SDL_FPoint WzResource::LoadFpoint(wz::Node* node) {
 }
 
 
+void WzResource::SetLanguage(WzLanguage language) {
+  language_ = language;
+}
+
+
+WzLanguage WzResource::GetLanguage() {
+  return language_;
+}
+
+
+wz::Node* WzResource::LoadMSNode(const std::u16string& key) {
+  if (ms_ == nullptr) {
+    return nullptr;
+  }
+
+  const auto* image_name =
+      language_ == WzLanguage::kEnglish ? u"String_en.img/" : u"String_cn.img/";
+  auto* node = ms_->get_root()->find(std::u16string(image_name) + key);
+
+  // 兼容尚未迁移到双语 IMG 的旧键。
+  if (node == nullptr) {
+    node = ms_->get_root()->find(u"String.img/" + key);
+  }
+  return node;
+}
+
+
 std::u16string WzResource::LoadMSString(const std::u16string& key,
 
                                         const std::u16string& fallback) {
-  if (ms_ == nullptr) {
-    return fallback;
-  }
-
-  auto* node = ms_->get_root()->find(u"String.img/" + key);
-
+  auto* node = LoadMSNode(key);
   if (node == nullptr) {
     return fallback;
   }
+
 
   if (node->type == wz::Type::UOL) {
     node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();

@@ -481,7 +481,7 @@ std::u16string CharacterGameInstance::LoadStyleName(const std::u16string& id,
              (hair ? u"Hair/" : u"Face/");
   key += std::u16string(digits.begin(), digits.end());
   key += u"/name";
-  auto* node = WzResource::string_->find(key);
+  auto* node = WzResource::LoadStringNode(key);
   if (node == nullptr || node->type != wz::Type::String) {
     return u"";
   }

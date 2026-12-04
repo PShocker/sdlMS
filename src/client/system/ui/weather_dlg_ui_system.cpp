@@ -180,8 +180,7 @@ void WeatherDlgUiSystem::RenderText() {
   Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
-  auto text = WzResource::LoadMSString(u"weatherPrompt",
-                                       u"请输入要显示的文字。");
+  auto text = WzResource::LoadMSString(u"weatherPrompt");
   auto w = Freetype::LoadW(text);
   Freetype::DrawLine(text, pos_.x + (kWinW - w) / 2, pos_.y + 36);
 }

@@ -295,7 +295,7 @@ std::vector<OptionUiSystem::Element> OptionUiSystem::LoadElements(uint8_t tab) {
       }
       // 参考客户端里这些标签是固定两行；本 WZ �?StringTable 用空格代替了
       // 换行，这里补回来，保证行数和参考图一致�?
-static const std::flat_map<std::u16string, std::u16string> kLabelLines = {
+      const std::flat_map<std::u16string, std::u16string> kLabelLines = {
           {u"BackgroundQualityLabel",
            WzResource::LoadMSString(u"optionBgQuality",
                                     u"Background\nQuality")},
@@ -393,7 +393,7 @@ std::u16string OptionUiSystem::LoadText(const std::u16string& sid) {
   if (sid.empty() || WzResource::string_ == nullptr) {
     return u"";
   }
-  auto* node = WzResource::string_->find(u"StringTable.img/" + sid);
+  auto* node = WzResource::LoadStringNode(u"StringTable.img/" + sid);
   if (node == nullptr || node->type != wz::Type::String) {
     return u"";
   }

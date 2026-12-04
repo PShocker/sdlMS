@@ -311,7 +311,8 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(u"Trade request from", p.x + 28.0f, p.y + 1.0f);
+        Freetype::DrawLine(WzResource::LoadMSString(u"popupTradeRequestFrom"),
+                           p.x + 28.0f, p.y + 1.0f);
         Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
       }
       break;
@@ -324,9 +325,7 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        auto text =
-            *name + WzResource::LoadMSString(u"friendOnlineSuffix",
-                                             u" has logged in.");
+        auto text = *name + WzResource::LoadMSString(u"friendOnlineSuffix");
         Freetype::DrawLine(text, x + 28, y + 9);
       }
       break;
@@ -345,9 +344,9 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
         Freetype::DrawLine(name, p.x + 14, p.y + 7);
-        Freetype::DrawLine(req->kind == 6 ? u"asks for an undo."
-                                          : u"asks for a draw.",
-                           p.x + 14, p.y + 21);
+        const auto request_text = WzResource::LoadMSString(
+            req->kind == 6 ? u"popupMinigameUndo" : u"popupMinigameDraw");
+        Freetype::DrawLine(request_text, p.x + 14, p.y + 21);
       }
       break;
     }
@@ -361,7 +360,8 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(u"Party invite from", p.x + 28.0f, p.y + 1.0f);
+        Freetype::DrawLine(WzResource::LoadMSString(u"popupPartyInviteFrom"),
+                           p.x + 28.0f, p.y + 1.0f);
         Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
       }
       break;
@@ -376,7 +376,8 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(u"Friend request from", p.x + 28.0f, p.y + 1.0f);
+        Freetype::DrawLine(WzResource::LoadMSString(u"popupFriendRequestFrom"),
+                           p.x + 28.0f, p.y + 1.0f);
         Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
       }
       break;
@@ -392,8 +393,9 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadSize(11);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
-        Freetype::DrawLine(name + u" invites you to chat.", p.x + 14,
-                           p.y + 16);
+        Freetype::DrawLine(
+            name + WzResource::LoadMSString(u"popupChatInviteSuffix"), p.x + 14,
+            p.y + 16);
       }
       break;
     }

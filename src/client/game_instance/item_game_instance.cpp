@@ -97,7 +97,7 @@ std::u16string ItemGameInstance::LoadItemText(const std::u16string& id,
   auto item_type = LoadItemType(id);
   // 小游戏桌（0408）的使用类型是 Ins，但名称在 String.wz/Etc.img 下。
   auto str_type = IsMinigameTable(id) ? u"Etc" : item_type;
-  auto str_node = WzResource::string_->find(str_type + u".img");
+  auto str_node = WzResource::LoadStringNode(str_type + u".img");
   if (str_type == u"Etc") {
     str_node = str_node->get_child("Etc");
   }
@@ -921,8 +921,7 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   auto map_id = SceneSystemInstance::map_id_;
   auto cannot_here = [] {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
-        WzResource::LoadMSString(u"cannotHere", u"在这个地图做不了。");
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"cannotHere");
     NoticeUiSystem::Open();
   };
   // 095：死亡状态不能使用消耗/状态类道具。
@@ -943,8 +942,9 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
           auto s = std::to_string(require_lv);
           NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
           NoticeUiSystem::notice_text_ =
-              u"Your level is too low. Required: Lv." +
-              std::u16string{s.begin(), s.end()} + u".";
+              WzResource::LoadMSString(u"itemLevelTooLowPrefix") +
+              std::u16string{s.begin(), s.end()} +
+              WzResource::LoadMSString(u"itemLevelTooLowSuffix");
           NoticeUiSystem::Open();
           return;
         }
@@ -995,8 +995,7 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   if (item_type == u"Cash" && itm->id.starts_with(u"0512")) {
     if (WeatherGameInstance::Exists()) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
-          u"weatherExist", u"当前地图已经有天气效果了。");
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"weatherExist");
       NoticeUiSystem::Open();
       return;
     }

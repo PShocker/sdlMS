@@ -12,6 +12,11 @@
 
 namespace sdlms {
 
+enum class WzLanguage : uint8_t {
+  kChinese,
+  kEnglish,
+};
+
 class WzResource {
  public:
   static inline wz::Files* character_;
@@ -36,14 +41,23 @@ class WzResource {
   static void Init();
   static std::string LoadMapPath(uint32_t map_id);
   static wz::Node* LoadMapNode(uint32_t map_id);
+  // 名称文本默认读 sdlMS.wz/String.img，缺失时回退原 String 文件。
+  static wz::Node* LoadStringNode(const std::u16string& path);
+  // 任务默认读 sdlMS.wz/QuestData.img，其他任务资源回退原 Quest 文件。
+  static wz::Node* LoadQuestNode(const std::u16string& path);
   // 反应堆模板查找：沿 info/link 链解析到真实模板（095 的复用型反应堆，
   // 如 0000002/0000008 link 到 0000001，link 目标可能再 link，限跳 8 层防环）。
   static wz::Node* LoadLinkReactorNode(const std::u16string& id);
   static SDL_Texture* LoadTexture(wz::Node* node);
   static SDL_FPoint LoadFpoint(wz::Node* node);
-  // String.img 根节点下的界面文案；缺失时返回 fallback。
+  // 按当前语言查找 String_cn.img / String_en.img，缺失时回退 String.img。
+  static wz::Node* LoadMSNode(const std::u16string& key);
+  // 按当前语言读取界面文案，缺失时返回 fallback。
   static std::u16string LoadMSString(const std::u16string& key,
                                      const std::u16string& fallback = u"");
+  // 语言切换不重建 WZ 文件；新读取的文案立即使用所选语言。
+  static void SetLanguage(WzLanguage language);
+  static WzLanguage GetLanguage();
 
  private:
   static void InitKey();
@@ -51,6 +65,7 @@ class WzResource {
   static wz::Node* LoadRealNodeTexture(wz::Node* node);
   static SDL_Texture* LoadNodeTexture(wz::Node* node);
 
+  static inline WzLanguage language_ = WzLanguage::kChinese;
   static inline std::flat_map<wz::Node*, SDL_Texture*> texture_cache_;
   static inline std::flat_map<uint32_t, wz::Node*> map_node_cache_;
 };

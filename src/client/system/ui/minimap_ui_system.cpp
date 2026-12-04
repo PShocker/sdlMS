@@ -499,7 +499,7 @@ void MinimapUiSystem::RenderMark() {
 MinimapUiSystem::MapName MinimapUiSystem::LoadMapName(uint32_t map_id) {
   static std::flat_map<uint32_t, MapName> cache;
   if (!cache.contains(map_id)) {
-    auto node = WzResource::string_->find(u"Map.img");
+    auto node = WzResource::LoadStringNode(u"Map.img");
     for (auto [k, v] : *node->get_children()) {
       for (auto [k2, v2] : *v[0]->get_children()) {
         auto id = std::stoi(std::string{k2.begin(), k2.end()});

@@ -656,7 +656,8 @@ void ConfirmBeautySalon(const std::u16string& npc_id, bool hair) {
   if (CountCoupon(coupon.id) <= 0) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
     NoticeUiSystem::notice_text_ =
-        u"You don't have a " + coupon.name + u".";
+        WzResource::LoadMSString(u"beautyCouponMissingPrefix") + coupon.name +
+        WzResource::LoadMSString(u"beautyCouponMissingSuffix");
     NoticeUiSystem::Open();
     return;
   }
@@ -679,8 +680,8 @@ void ConfirmBeautySalon(const std::u16string& npc_id, bool hair) {
       before, CharacterGameInstance::self_,
       CharacterGameInstance::LoadStyleName(current, hair),
       CharacterGameInstance::LoadStyleName(next, hair), npc_id,
-      hair ? u"Here is the mirror. What do you think of your new hairdo?"
-           : u"Here is the mirror. What do you think of your new look?");
+      hair ? WzResource::LoadMSString(u"beautyResultHair")
+           : WzResource::LoadMSString(u"beautyResultFace"));
 }
 
 // 美容 NPC 的选择页：台词 + 两张券的图标 + 两个可选项。
@@ -694,10 +695,11 @@ void ShowBeautySalon(const std::u16string& npc_id, bool hair) {
     auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
     return std::u16string(view.begin(), view.end());
   };
-  text += u"If you have #i" + icon_id(coupons[0].id) + u"# #i" +
-          icon_id(coupons[1].id) + u"#, allow me to take care of your ";
-  text += hair ? u"hairdo." : u"face.";
-  text += u" Please choose the one you want.\n";
+  text += WzResource::LoadMSString(u"beautySalonIntroPrefix") + u"#i" +
+          icon_id(coupons[0].id) + u"# #i" + icon_id(coupons[1].id) + u"#" +
+          WzResource::LoadMSString(hair ? u"beautySalonActionHair"
+                                        : u"beautySalonActionFace");
+  text += WzResource::LoadMSString(u"beautySalonChoose");
   for (size_t i = 0; i < coupons.size(); ++i) {
     text += u"\n#L";
     text += static_cast<char16_t>(u'0' + i);

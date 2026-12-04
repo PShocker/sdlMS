@@ -64,8 +64,10 @@ void GainLogUiSystem::RenderText() {
         // （String[394] "亲密度增加 (+%d)" / String[395] "亲密度下降 (%d)"）。
         auto num_str = std::to_string(std::abs(g_log.num));
         auto num2 = std::u16string{num_str.begin(), num_str.end()};
-        text = g_log.num >= 0 ? u"亲密度增加 (+" + num2 + u")"
-                              : u"亲密度下降 (" + num2 + u")";
+        text = WzResource::LoadMSString(g_log.num >= 0
+                                            ? u"gainClosenessUpPrefix"
+                                            : u"gainClosenessDownPrefix") +
+               num2 + u")";
         break;
       }
     }

@@ -202,8 +202,7 @@ void CharacterChooseUiSystem::RenderCharacterBoard(uint8_t i) {
       return std::u16string{str.begin(), str.end()};
     };
 
-    auto job_node =
-        WzResource::ms_->get_root()->find(u"String.img/" + cs.character.job);
+    auto job_node = WzResource::LoadMSNode(cs.character.job);
     if (job_node != nullptr) {
       draw_center(static_cast<wz::Property<std::u16string>*>(job_node)->get(),
                   0.0f);

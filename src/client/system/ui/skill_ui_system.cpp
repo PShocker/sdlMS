@@ -385,7 +385,7 @@ void SkillUiSystem::RenderBook() {
   SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
 
   auto book_node =
-      WzResource::string_->find(u"Skill.img/" + job_str + u"/bookName");
+      WzResource::LoadStringNode(u"Skill.img/" + job_str + u"/bookName");
   auto book_name = static_cast<wz::Property<std::u16string>*>(book_node)->get();
   Freetype::LoadAligned(true);
   Freetype::LoadSize(12);

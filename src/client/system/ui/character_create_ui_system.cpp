@@ -264,11 +264,11 @@ void CharacterCreateUiSystem::RenderCustomItem(float cx, float cy,
     case ChooseType::kGender: {
       if (!gender_) {
         auto str_node =
-            WzResource::ms_->get_root()->find(u"String.img/gender/0");
+            WzResource::LoadMSNode(u"gender/0");
         item_name = static_cast<wz::Property<std::u16string>*>(str_node)->get();
       } else {
         auto str_node =
-            WzResource::ms_->get_root()->find(u"String.img/gender/1");
+            WzResource::LoadMSNode(u"gender/1");
         item_name = static_cast<wz::Property<std::u16string>*>(str_node)->get();
       }
       if (choose_index_ == 0) {
@@ -327,7 +327,7 @@ void CharacterCreateUiSystem::RenderCustomItem(float cx, float cy,
                   std::views::drop_while([](char16_t c) { return c == u'0'; });
       std::u16string skin_id(view.begin(), view.end());
       static auto skin_node =
-          WzResource::string_->find(u"Eqp.img/ClassicWorld/Skin");
+          WzResource::LoadStringNode(u"Eqp.img/ClassicWorld/Skin");
       auto name_node = skin_node->get_child(skin_id)->get_child(u"name");
       item_name = static_cast<wz::Property<std::u16string>*>(name_node)->get();
       if (choose_index_ == 4) {

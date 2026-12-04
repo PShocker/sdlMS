@@ -44,7 +44,7 @@ void EnsureJobIntroQuests() {
   }
   done = true;
 
-  auto* data = WzResource::quest_->find(u"QuestData");
+  auto* data = WzResource::LoadQuestNode(u"QuestData");
   if (data == nullptr) {
     return;
   }
@@ -108,7 +108,7 @@ void EnsureJobIntroQuests() {
 std::vector<GameQuest> QuestGameInstance::LoadNpc(const std::u16string& id) {
   EnsureJobIntroQuests();
   std::vector<GameQuest> q;
-  auto node = WzResource::quest_->find(u"QuestData");
+  auto node = WzResource::LoadQuestNode(u"QuestData");
   for (auto [k, v] : *node) {
     auto npc = node->find(k + u"/Check/0/npc");
     if (npc != nullptr) {
@@ -262,7 +262,7 @@ std::optional<GameQuest> QuestGameInstance::LoadAvaliableQuest(
 
 std::vector<GameQuest> QuestGameInstance::LoadAvaliableQuest() {
   EnsureJobIntroQuests();
-  static auto node = WzResource::quest_->find(u"QuestData");
+  static auto node = WzResource::LoadQuestNode(u"QuestData");
   std::vector<GameQuest> q;
   for (auto k : *node->get_children() | std::views::keys) {
     auto qs = LoadAvaliableQuest(k);
@@ -325,7 +325,7 @@ QuestGameInstance::LoadUiCompleteQuest() {
 }
 
 int QuestGameInstance::LoadQuestIndex(const std::u16string& id) {
-  auto node = WzResource::quest_->find(u"QuestData/" + id + u"/Act");
+  auto node = WzResource::LoadQuestNode(u"QuestData/" + id + u"/Act");
   return node->children_count() - 1;
 }
 
@@ -339,7 +339,7 @@ int QuestGameInstance::LoadQuestProgress(const std::u16string& id) {
 std::u16string QuestGameInstance::LoadAreaName(int area) {
   static std::flat_map<int, std::u16string> cache;
   if (!cache.contains(area)) {
-    auto node = WzResource::quest_->find(u"QuestCategory.img");
+    auto node = WzResource::LoadQuestNode(u"QuestCategory.img");
     for (int i = 0;; i++) {
       auto n = node->find(std::to_string(i));
       if (n == nullptr) {
@@ -358,7 +358,7 @@ std::u16string QuestGameInstance::LoadAreaName(int area) {
 
 wz::Node* QuestGameInstance::LoadQuestNode(const std::u16string& id) {
   EnsureJobIntroQuests();
-  auto node = WzResource::quest_->find(u"QuestData/" + id);
+  auto node = WzResource::LoadQuestNode(u"QuestData/" + id);
   return node;
 }
 

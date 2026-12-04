@@ -5,7 +5,7 @@
 /build
 /.cache
 /.vscode
-
+/.temp
 
 *.sln
 *.vcproj

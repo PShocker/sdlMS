@@ -152,7 +152,7 @@ void ShopUiSystem::RenderItem(std::vector<GameShopItem>& items, int page,
     SDL_RenderTexture(Window::renderer_, meso, nullptr, &pos_rect);
     auto tmp = std::to_string(item.price);
     std::u16string tmp2{tmp.begin(), tmp.end()};
-    auto n = WzResource::ms_->get_root()->find(u"String.img/mesos");
+    auto n = WzResource::LoadMSNode(u"mesos");
     tmp2 = tmp2 + u" " + static_cast<wz::Property<std::u16string>*>(n)->get();
     Freetype::DrawLine(tmp2, pos_rect.x + 15, pos_rect.y - 4);
   }

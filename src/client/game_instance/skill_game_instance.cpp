@@ -174,7 +174,7 @@ SkillGameInstance::SkillName SkillGameInstance::LoadSkiName(
     const std::u16string& id) {
   static std::flat_map<std::u16string, SkillName> cache;
   if (!cache.contains(id)) {
-    static auto ski_node = WzResource::string_->find(u"Skill.img");
+    static auto ski_node = WzResource::LoadStringNode(u"Skill.img");
     auto node = ski_node->get_child(id);
     SkillName ski_name;
     // 隐藏技能可能在 Skill.wz 有节点但 String.wz 没有文本；避免 UI 空指针。

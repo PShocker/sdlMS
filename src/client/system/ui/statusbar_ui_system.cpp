@@ -356,8 +356,8 @@ void StatusbarUiSystem::RenderCharacterStat() {
   SDL_RenderTexture(Window::renderer_, gauge_cover, nullptr, &pos_rect);
 
   // job
-  auto job_node = WzResource::ms_->get_root()->find(
-      u"String.img/" + CharacterGameInstance::self_.job);
+  auto job_node =
+      WzResource::LoadMSNode(CharacterGameInstance::self_.job);
   auto job_name = static_cast<wz::Property<std::u16string>*>(job_node)->get();
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);

@@ -34,7 +34,7 @@ std::u16string NpcGameInstance::LoadNpcText(const std::u16string& id,
   auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
 
   std::u16string result(view.begin(), view.end());
-  auto str_node = WzResource::string_->find(u"Npc.img/" + result);
+  auto str_node = WzResource::LoadStringNode(u"Npc.img/" + result);
   if (str_node == nullptr) {
     return r;
   }

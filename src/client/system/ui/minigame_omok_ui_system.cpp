@@ -428,11 +428,13 @@ void MinigameOmokUiSystem::RenderTurn() {
   Freetype::LoadAligned(true);
   // 动作按钮已经挪到右侧面板，棋盘底栏左侧恢复显示回合文字。
   Freetype::LoadColor(235, 235, 235, 255);
-  Freetype::DrawLine(phase_ == Phase::kPlaying
-                         ? (turn_color_ == my_color_ ? u"Your turn."
-                                                     : u"Opponent's turn.")
-                         : u"Ready.",
-                     std::floor(pos_.x + 14.0f), text_y);
+  Freetype::DrawLine(
+      phase_ == Phase::kPlaying
+          ? (turn_color_ == my_color_
+                 ? WzResource::LoadMSString(u"minigameYourTurn")
+                 : WzResource::LoadMSString(u"minigameOpponentTurn"))
+          : WzResource::LoadMSString(u"minigameReady"),
+      std::floor(pos_.x + 14.0f), text_y);
 
   // 准备/等待阶段显示本回合的总时长（30s），对局中显示剩余秒数。
   uint64_t left = 0;
@@ -443,7 +445,9 @@ void MinigameOmokUiSystem::RenderTurn() {
   } else {
     left = kTurnTimeoutMs / 1000;
   }
-  auto time_text = u"Time: " + U16FromNum(static_cast<uint32_t>(left)) + u"s";
+  auto time_text = WzResource::LoadMSString(u"minigameTimePrefix") +
+                   U16FromNum(static_cast<uint32_t>(left)) +
+                   WzResource::LoadMSString(u"minigameTimeSuffix");
   Freetype::LoadColor(255, 220, 120, 255);
   Freetype::DrawLine(time_text, std::floor(pos_.x + 282.0f), text_y);
   Freetype::LoadAligned(false);
