@@ -7,6 +7,7 @@
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/system/input/keyboard_input_system.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
@@ -78,6 +79,11 @@ void ReviveUiSystem::Open() {
     pos_.x = (camera.w - wh.x) / 2;
     pos_.y = (camera.h - wh.y) / 2;
 
+    // 复活窗是模态框（Event 返回 false 会把后面所有事件系统都短路掉），
+    // 死亡瞬间仍按着的方向键在窗口打开期间收不到 key-up。这里先清空按键，
+    // 否则复活后角色会一直朝那个方向移动。与仓库/商店窗口的处理一致。
+    KeyboardInputSystem::Reset();
+
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
   }
@@ -86,6 +92,8 @@ void ReviveUiSystem::Open() {
 void ReviveUiSystem::Close() {
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
+  // 关闭时同样清空按键，避免模态期间残留的方向键让角色继续移动。
+  KeyboardInputSystem::Reset();
 }
 
 void ReviveUiSystem::Toggle() {

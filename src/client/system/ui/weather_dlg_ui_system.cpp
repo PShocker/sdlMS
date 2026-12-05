@@ -80,6 +80,9 @@ void WeatherDlgUiSystem::Open(const std::u16string& item_id) {
   System::event_systems_.insert(System::event_systems_.begin(), Event);
 
   input_.Active();
+  // 打开输入框时键盘系统会被摘掉（输入期间屏蔽游戏键盘），死亡/走路时按住的
+  // 方向键收不到 key-up，关闭后人物会一直朝那个方向走；先清掉按键状态。
+  KeyboardInputSystem::Reset();
   std::erase(System::event_systems_, KeyboardInputSystem::Event);
 }
 

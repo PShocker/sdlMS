@@ -5,7 +5,7 @@
 
 namespace sdlms {
 
-enum class GainEnum { kItem, kExperience, kCloseness };
+enum class GainEnum { kItem, kExperience, kPartyExperience, kCloseness };
 
 struct GameGainLog {
   std::u16string id;

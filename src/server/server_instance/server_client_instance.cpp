@@ -15,6 +15,13 @@ void ServerClientInstance::ClientExit(uint64_t client_id) {
     auto map_id = clients_[client_id].map_id;
     auto& map_clients = ServerSceneInstance::scenes_.at(map_id).clients;
     map_clients.erase(client_id);
+    // 通知同图其它客户端移除该角色，否则掉线玩家会一直留在别人画面里。
+    // （UDP 没有断开事件，只能靠心跳超时触发这里；和切图时的 CleanClient 一致。）
+    fbs::ServerCharacterOutT out;
+    out.client_id = client_id;
+    for (const auto other : map_clients) {
+      ServerResponse::SendToClient(other, out);
+    }
     ServerClientInstance::clients_.erase(client_id);
   }
   // 断线的玩家不再保留宠物状态。

@@ -131,6 +131,9 @@ void MinigameSetupUiSystem::Open(int game_type) {
 
   name_input_.Active();
   password_input_.Close();
+  // 输入期间游戏键盘被摘掉，走路时按着的方向键收不到 key-up，关闭弹窗后
+  // 人物会一直朝那个方向走；打开时先清掉残留按键。
+  KeyboardInputSystem::Reset();
   std::erase(System::event_systems_, KeyboardInputSystem::Event);
 
   System::render_systems_.insert(it, Render);

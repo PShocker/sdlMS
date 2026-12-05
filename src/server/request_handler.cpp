@@ -192,6 +192,14 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       ServerTradeInstance::HandleClient(client_id, r);
       break;
     }
+    case fbs::NetPayload_ClientCharacterParty: {
+      // 组队请求（创建/邀请/接受/拒绝/退队/踢人/转让队长）。
+      auto payload = packet->payload_as_ClientCharacterParty();
+      fbs::ClientCharacterPartyT r;
+      payload->UnPackTo(&r);
+      ServerPartyInstance::HandleParty(client_id, r);
+      break;
+    }
     case fbs::NetPayload_ClientCharacterMinigame: {
       auto payload = packet->payload_as_ClientCharacterMinigame();
       fbs::ClientCharacterMinigameT r;

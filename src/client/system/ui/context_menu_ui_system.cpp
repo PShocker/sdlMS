@@ -135,6 +135,8 @@ bool ContextMenuUiSystem::Render() {
 }
 
 void ContextMenuUiSystem::EventButtonInfo() {
+  // 信息窗里的 PARTY / TRADE 按钮要用 client_id_ 定位玩家（自己为 0 时按钮不生效）。
+  CharacterInfoUiSystem::client_id_ = client_id_;
   if (client_id_ == ServerMain::local_addr_) {
     // self
     CharacterInfoUiSystem::character_ = CharacterGameInstance::self_;

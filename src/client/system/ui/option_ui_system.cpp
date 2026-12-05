@@ -40,8 +40,8 @@ constexpr float kPanelH = 495.0f;
 // tab 个数
 constexpr uint8_t kTabCount = 5;
 // 字号：标�?fType 280、说�?数�?fType 283
-constexpr uint8_t kLabelSize = 11;
-constexpr uint8_t kSmallSize = 11;
+constexpr uint8_t kLabelSize = 12;
+constexpr uint8_t kSmallSize = 12;
 // 行距（按字体行高倍数�?
 constexpr float kLineSpacing = 1.0f;
 // 下拉列表每项高度，也用作滑块轨道的点击高�?
@@ -1001,6 +1001,14 @@ void OptionUiSystem::EventMotionBtAudio(SDL_Event* event) {
 bool OptionUiSystem::Event(SDL_Event* event) {
   bool r = true;
   switch (event->type) {
+    case SDL_EVENT_KEY_DOWN: {
+      if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
+        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+        Close();
+        return false;
+      }
+      break;
+    }
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button == SDL_BUTTON_LEFT &&
           CursorGameInstance::cursor_ui_ == Render) {

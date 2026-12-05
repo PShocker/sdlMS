@@ -8,6 +8,7 @@
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
+#include "src/client/system/input/keyboard_input_system.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
@@ -220,6 +221,9 @@ void TradeUiSystem::Close() {
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   other_id_ = 0;
+  // 交易期间 InputSystem::HandleActionInput 会直接丢弃按键事件，残留的方向键
+  // 收不到 key-up；关闭时清空，避免人物一直朝某个方向走。
+  KeyboardInputSystem::Reset();
 }
 
 void TradeUiSystem::Open() {
@@ -271,6 +275,10 @@ void TradeUiSystem::Open() {
         static_cast<int>(kEditW),
         static_cast<int>(kEditH),
     };
+
+    // 打开交易时清掉按键状态：交易期间按键事件被 InputSystem 丢弃，
+    // 走路中打开交易后松开方向键不会收到 key-up，人物会一直朝那个方向走。
+    KeyboardInputSystem::Reset();
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);

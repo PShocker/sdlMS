@@ -1128,7 +1128,16 @@ bool CharacterInfoUiSystem::CursorIn() {
 
 
 
-void CharacterInfoUiSystem::EventButtonParty() {}
+void CharacterInfoUiSystem::EventButtonParty() {
+  // 095 CUIUserInfo 的 PARTY 按钮：邀请当前查看的玩家入队（CP 145 step 4）。
+  if (client_id_ == 0 || client_id_ == ServerMain::local_addr_) {
+    return;
+  }
+  fbs::ClientCharacterPartyT cp;
+  cp.step = 0;
+  cp.to_id = client_id_;
+  ClientRequest::SendToHost(cp);
+}
 
 
 

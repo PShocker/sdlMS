@@ -218,7 +218,8 @@ void MinigameOmokUiSystem::EnterRoomByItem() {
 void MinigameOmokUiSystem::EnsureTableItem() {
   auto& items = PackageGameInstance::data_[(int)ItemEnum::kInstall];
   for (auto& itm : items) {
-    if (itm->id.starts_with(u"0408")) {
+    // 注意：卡片桌是 04080100，用 "0408" 判断会把它当五子棋桌，导致五子棋桌永远补不上。
+    if (itm->id.starts_with(u"040800")) {
       return;
     }
   }
@@ -360,8 +361,9 @@ void MinigameOmokUiSystem::RenderStoneBoxes() {
 }
 
 void MinigameOmokUiSystem::RenderStones() {
-  // 095 Omok/stone：每颗子 3 帧、delay 100ms 循环播放（蘑菇上下 1px 呼吸）。
-  // 所有棋子共用同一个动画时钟；绘制坐标全部取整，避免半像素导致发虚。
+  // 095 Omok/stone：每颗子 3 帧、delay 100ms。
+  // 只有最后一手（last_stone_）播放动画：落子时 180ms 弹入，之后 3 帧呼吸；
+  // 其余棋子全部定格在第 0 帧。悔棋后 last_stone_ 指回上一颗，动画也跟着回去。
   constexpr int kFrames = 3;
   constexpr uint64_t kFrameMs = 100;
   static std::array<SDL_Texture*, kFrames> black{};
@@ -377,8 +379,13 @@ void MinigameOmokUiSystem::RenderStones() {
           u"Minigame.img/Omok/stone/0/white/" + std::u16string{fs.begin(), fs.end()}));
     }
   }
-  const int frame =
+  const int anim_frame =
       static_cast<int>((Window::dt_now_ / kFrameMs) % static_cast<uint64_t>(kFrames));
+
+  // 最后一手是否有效（没下过/刚 ResetRound 过为 false）。
+  const bool has_last = last_stone_[0] >= 0 && last_stone_[0] < kBoardSize &&
+                        last_stone_[1] >= 0 && last_stone_[1] < kBoardSize &&
+                        board_[last_stone_[1]][last_stone_[0]] != 0;
 
   for (int row = 0; row < kBoardSize; ++row) {
     for (int col = 0; col < kBoardSize; ++col) {
@@ -386,6 +393,10 @@ void MinigameOmokUiSystem::RenderStones() {
       if (cell == 0) {
         continue;
       }
+      const bool is_last =
+          has_last && row == last_stone_[1] && col == last_stone_[0];
+      // 落定的棋子固定画第 0 帧，只有最后一手跟着时钟走。
+      const int frame = is_last ? anim_frame : 0;
       auto* stone = (cell == 1 ? black[frame] : white[frame]);
       if (stone == nullptr) {
         stone = cell == 1 ? black[0] : white[0];
@@ -399,7 +410,7 @@ void MinigameOmokUiSystem::RenderStones() {
           pos_.y + kBoardOriginY + row * kBoardSpacing));
       // 落子“插入”动画（095 InsertStoneCheckerLayer）：新子 180ms 内从 55% 弹到 100%。
       float scale = 1.0f;
-      if (placed_at_[row][col] != 0) {
+      if (is_last && placed_at_[row][col] != 0) {
         constexpr uint64_t kPopMs = 180;
         const uint64_t el = Window::dt_now_ - placed_at_[row][col];
         if (el < kPopMs) {
@@ -860,6 +871,9 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
           SendChat();
         } else {
           chat_input_.Active();
+          // 打字期间键盘系统被摘掉，之前按住的方向键收不到 key-up，退出聊天后
+          // 人物会一直朝那个方向走；开始输入时先清掉按键状态。
+          KeyboardInputSystem::Reset();
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
         }
         r = false;

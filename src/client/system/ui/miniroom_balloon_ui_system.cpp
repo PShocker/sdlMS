@@ -133,7 +133,7 @@ bool MiniRoomBalloonUiSystem::Render() {
   constexpr float kBalloonBottomOffset = 49.0f;
 
   const auto& camera = CameraGameInstance::camera_;
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
 
   for (const auto& [client_id, info] : balloons_) {
@@ -162,7 +162,8 @@ bool MiniRoomBalloonUiSystem::Render() {
       Freetype::LoadColor(0, 0, 0, 255);
       Freetype::DrawLine(info.title, std::floor(bg.x + 6.0f),
                          std::floor(bg.y + 3.0f));
-      Freetype::LoadSize(11);
+      Freetype::LoadSize(12);
+      Freetype::LoadAligned(true);
     }
 
     // 095 气泡 112x63：状态牌占左上，锁/类型图标/人数三者排在右下方那一格。

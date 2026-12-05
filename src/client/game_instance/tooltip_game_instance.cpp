@@ -82,7 +82,7 @@ bool TooltipGameInstance::Render() {
       continue;
     }
 
-    Freetype::LoadSize(11);
+    Freetype::LoadSize(12);
     Freetype::LoadBold(false);
     Freetype::LoadAligned(true);
     auto w = Freetype::LoadW(tip.path);

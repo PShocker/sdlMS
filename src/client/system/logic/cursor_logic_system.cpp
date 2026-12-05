@@ -30,6 +30,11 @@
 #include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/player_shop_ui_system.h"
+#include "src/client/system/ui/popup_tip_ui_system.h"
+#include "src/client/system/ui/video_ui_system.h"
+#include "src/client/system/ui/cash_shop_ui_system.h"
+#include "src/client/system/ui/beauty_ui_system.h"
+#include "src/client/system/ui/maple_chat_ui_system.h"
 #include "src/client/system/ui/pet_info_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
@@ -355,6 +360,27 @@ void CursorLogicSystem::RunCursorUi() {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == LoginNoticeUiSystem::Render) {
+      CursorGameInstance::modal_overlay_ = fn;
+    } else if (fn == PlayerShopUiSystem::Render) {
+      // 玩家商店窗口：挡住下层窗口（否则下层 tooltip 会盖在它上面）。
+      if (PlayerShopUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == MapleChatUiSystem::Render) {
+      // 聊天室窗口：同上。
+      if (MapleChatUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == BeautyUiSystem::Render) {
+      // 美容/整容窗口：同上。
+      if (BeautyUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == CashShopUiSystem::Render) {
+      // 现金商店是整屏覆盖层：下层不参与 hover/输入。
+      CursorGameInstance::modal_overlay_ = fn;
+    } else if (fn == VideoUiSystem::Render) {
+      // 视频播放在最顶层整屏覆盖：同上。
       CursorGameInstance::modal_overlay_ = fn;
     }
     if (CursorGameInstance::cursor_ui_ != nullptr ||

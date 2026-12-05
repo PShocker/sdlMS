@@ -281,7 +281,7 @@ void PlayerShopUiSystem::RenderOwner() {
               static_cast<float>(name_tag->w),
               static_cast<float>(name_tag->h)};
   SDL_RenderTexture(Window::renderer_, name_tag, nullptr, &r);
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(name, r.x + 6, r.y + 3);
@@ -299,7 +299,8 @@ void PlayerShopUiSystem::RenderOwner() {
   }
 
   // 金币（mesoText：显示自己余额，与商店一致）。
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
+  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   auto meso =
       TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
@@ -318,7 +319,7 @@ void PlayerShopUiSystem::RenderVisitor() {
               static_cast<float>(name_tag->w),
               static_cast<float>(name_tag->h)};
   SDL_RenderTexture(Window::renderer_, name_tag, nullptr, &r);
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(CharacterGameInstance::self_.name, r.x + 6, r.y + 3);
@@ -336,7 +337,7 @@ void PlayerShopUiSystem::RenderGoodsList() {
       WzResource::ui_->find(u"UIShop.img/Shop/meso"));
   const auto& list = (mode_ == Mode::kSelling) ? my_goods_ : goods_;
 
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadBold(false);
 
@@ -388,7 +389,7 @@ void PlayerShopUiSystem::RenderGoodsList() {
 }
 
 void PlayerShopUiSystem::RenderChatPane() {
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadBold(false);
 
@@ -455,7 +456,7 @@ void PlayerShopUiSystem::RenderChatPane() {
 
 void PlayerShopUiSystem::RenderFeeText() {
   // feeText 区（095：手续费说明位）：摊主显示收入，顾客显示提示。
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   if (mode_ == Mode::kSelling) {
@@ -484,7 +485,7 @@ void PlayerShopUiSystem::RenderSellEdit() {
   SDL_FRect r{x, y, kSellW, kSellH};
   SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &r);
 
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   // 物品图标与名字。
@@ -528,7 +529,7 @@ void PlayerShopUiSystem::RenderSoldList() {
   SDL_FRect r{x, y, kSoldW, kSoldH};
   SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &r);
 
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   Freetype::DrawLine(u"已售列表", x + kSoldLogX + 8, y + 8);
@@ -594,7 +595,7 @@ bool PlayerShopUiSystem::RenderStalls() {
   static auto sign = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/Popup/icon_public"));
   const auto& camera = CameraGameInstance::camera_;
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(12);
   Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   for (const auto& [client_id, title] : stalls_) {
@@ -934,6 +935,8 @@ bool PlayerShopUiSystem::Event(SDL_Event* event) {
             }
           } else {
             chat_input_.Active();
+            // 打字期间键盘系统被摘掉，残留方向键会让人物一直走；开始输入时清键。
+            KeyboardInputSystem::Reset();
             std::erase(System::event_systems_, KeyboardInputSystem::Event);
           }
         } else {

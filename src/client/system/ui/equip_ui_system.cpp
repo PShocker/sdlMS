@@ -176,7 +176,11 @@ void EquipUiSystem::RenderDeco() {
 
 bool EquipUiSystem::RenderInfo() {
   auto index = mouse_index_;
-  if (index.has_value() && !CursorGameInstance::modal_overlay_) {
+  // RenderInfo 是插在 Cursor 之前的独立渲染项（EventMotion 每次都把它顶到最上层），
+  // 所以不能只看 modal_overlay_：被其它窗口挡住时，光标命中的 UI 已经不是装备窗，
+  // 这时再画 tooltip 会盖在上层窗口上面。只有装备窗是最上层时才显示。
+  if (index.has_value() && !CursorGameInstance::modal_overlay_ &&
+      CursorGameInstance::cursor_ui_ == EquipUiSystem::Render) {
     auto& mouse_pos = Window::mouse_pos_;
     SDL_FPoint show_pos = {mouse_pos.x + 15, mouse_pos.y + 15};
     if (active_tab_ == 0) {

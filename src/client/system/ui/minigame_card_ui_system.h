@@ -27,6 +27,16 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
   static constexpr float kCardW = 49;
   static constexpr float kCardH = 62;
 
+  // 开局预览节奏：单张翻面时长 / 相邻两张开始翻的间隔 / 最后一张展示后的停顿。
+  // 顺序固定为从左到右、从上到下（按索引 0..kCardCount-1）。
+  static constexpr uint64_t kFlipMs = 160;
+  static constexpr uint64_t kPreviewStaggerMs = 100;
+  static constexpr uint64_t kPreviewHoldMs = 5000;
+  // 整个预览序列的时长：逐张翻完 + 停 5s + 全体翻回。
+  // 服务端这一局第一次超时判负要把这段补上（预览期间不计时）。
+  static constexpr uint64_t kPreviewMs =
+      (kCardCount - 1) * kPreviewStaggerMs + kFlipMs + kPreviewHoldMs + kFlipMs;
+
   // 卡面显示状态。
   enum class Face {
     kBack = 0,    // 背面
@@ -103,10 +113,9 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
   // 配对失败的两张：到时翻回（095 TurnUpCard_Back 延时翻回）。
   static inline int flip_back_[2] = {-1, -1};
   static inline uint64_t flip_back_at_ = 0;
-  // 开局预览：全部正面展示一段时间（095 m_bShowAndHide 简化版）。
-  static inline uint64_t preview_until_ = 0;
-  // 预览（开局展示全部正面）结束时，统一翻回背面并播放过渡。
-  static inline bool preview_fx_pending_ = false;
+  // 开局预览（095 m_bShowAndHide）：开始前全是背面，然后按从左到右、从上到下
+  // 逐张翻开，最后一张展示完停 5s，再全体过渡回背面，之后才允许玩家翻牌。
+  static inline uint64_t preview_start_ = 0;  // 序列起点，0 = 没有预览
   static inline uint64_t turn_deadline_ = 0;
   // 配对成功特效：卡索引 → 开始时刻（095 DrawEffect：发光边框放大出现）。
   static inline uint64_t match_fx_at_[kCardCount] = {};

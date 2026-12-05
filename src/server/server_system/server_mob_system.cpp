@@ -2223,11 +2223,21 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
     return true;
   }
 
-  // 5) 受击目标就是攻击者：之后 AI 统一追击 target_id。
+  // 5) 095 CMob::ShowHitEffect / AddDamageInfo：本次命中伤害 < 怪物
+  //    info/pushed（GetPushedDamage）时，只结算伤害，不播受击动作、
+  //    不击退；但伤害依然会拉仇恨，怪物要进入追击（bChase）。
+  if (!first.hit_push) {
+    mob.target_id = last.hit_id;
+    mob.chase_end = Window::dt_now_ + kChaseMs;
+    mob.hits.erase(mob.hits.begin());
+    return false;
+  }
+
+  // 6) 受击目标就是攻击者：之后 AI 统一追击 target_id。
   mob.target_id = last.hit_id;
   mob.chase_end = Window::dt_now_ + kChaseMs;
 
-  // 6) 095：命中进入 hit 状态；hit_push 只决定是否击退。
+  // 7) 095：命中进入 hit 状态（伤害 >= pushed 才会走到这里）。
   mob.flip = !first.left;
   mob.hspeed = 0.0f;
   mob.hforce = 0.0f;
@@ -2235,7 +2245,7 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
     RunInterruptDistance(mob, first.knockback, first.left,
                          first.knockback_speed);
-  } else if (first.hit_push && (mob.fh != 0 || mob.move_ability == 4)) {
+  } else if (mob.fh != 0 || mob.move_ability == 4) {
     // 095 的击退距离由 RunInterrupt 的 nMoveType 0 档负责，不用 hforce。
     const float dir = first.left ? 1.0f : -1.0f;
     RunInterrupt(mob, 0, mob.pos.x + dir * 130.0f, mob.pos.y);
@@ -2346,7 +2356,13 @@ void ServerMobSystem::DistributeMobExp(ServerMob& mob,
         frac += 0.2;
       }
       const double base = frac * pool;
-      push(member, base, base * bonus_mod);
+      // 095/HeavenMS 的组队加成 = base × 5%×同图人数；低经验怪取整后会是 0，
+      // 这里至少给 1 点，保证有队伍时黄字（组队加成）一定能看到。
+      double bonus = base * bonus_mod;
+      if (bonus_mod > 0.0 && std::llround(std::max(0.0, base)) > 0) {
+        bonus = std::max(1.0, static_cast<double>(std::llround(bonus)));
+      }
+      push(member, base, bonus);
     }
   }
 }

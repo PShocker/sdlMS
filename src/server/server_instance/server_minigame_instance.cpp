@@ -340,6 +340,8 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
         it->card_score[0] = 0;
         it->card_score[1] = 0;
         it->turn = 0;  // 房主先翻
+        // 开局预览（逐张翻开 + 停 5s + 全体翻回）期间不计时。
+        it->turn_start = Window::dt_now_ + MinigameCardUiSystem::kPreviewMs;
         for (int i = 0; i < 2; ++i) {
           fbs::ServerCharacterMinigameT m = MakeStep(3);
           m.x = it->turn;  // 先手 slot
@@ -732,7 +734,9 @@ bool ServerMinigameInstance::Run() {
       continue;
     }
     // 超时判负（095 m_nTimeLeft = 30 秒）。
-    if (room.playing && Window::dt_now_ - room.turn_start >= kTurnTimeoutMs) {
+    // 卡片开局预览时 turn_start 被设到未来，这期间不能判超时。
+    if (room.playing && Window::dt_now_ >= room.turn_start &&
+        Window::dt_now_ - room.turn_start >= kTurnTimeoutMs) {
       SendResult(room, static_cast<uint8_t>(1 - room.turn));
     }
     ++it;
@@ -863,10 +867,9 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
           C::face_[i] = C::Face::kBack;
         }
         C::my_turn_ = r.x == r.color;
-        // 095 OnUserStart→Update m_bShowAndHide：开局预览全部牌面。
-        C::preview_until_ = Window::dt_now_ + 3000;
-        C::preview_fx_pending_ = true;
-        C::turn_deadline_ = Window::dt_now_ + kTurnTimeoutMs;
+        // 开局预览：先全背面，再按顺序逐张翻开，最后一张停 5s 后全体翻回。
+        C::preview_start_ = Window::dt_now_;
+        C::turn_deadline_ = Window::dt_now_ + C::kPreviewMs + kTurnTimeoutMs;
         C::AddChat(C::my_turn_ ? u"对局开始，你先翻。" : u"对局开始，对方先翻。");
         AudioGameInstance::PlayNow(u"MiniGame.img/Enter");
         return;

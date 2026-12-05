@@ -297,18 +297,24 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
       continue;
     }
     auto mob_info = MobGameInstance::LoadMobInfo(mob.id);
-    if (mob_info == nullptr || mob_info->get_child(u"pushed") == nullptr) {
-      continue;
+    // 095 CMob::GetPushedDamage：info/pushed 是受击/击退的伤害门槛。
+    // 缺字段按 0 处理（任何伤害都能打出受击反应），不能把整次伤害丢掉。
+    int32_t pushed = 0;
+    if (mob_info != nullptr) {
+      if (auto* pushed_node = mob_info->get_child(u"pushed");
+          pushed_node != nullptr && pushed_node->type == wz::Type::Int) {
+        pushed = static_cast<wz::Property<int>*>(pushed_node)->get();
+      }
     }
-    auto pushed =
-        static_cast<wz::Property<int>*>(mob_info->get_child(u"pushed"))->get();
+    pushed = std::max<int32_t>(0, pushed);
 
     MobHit mh;
     mh.left = a->left;
     mh.hit_id = client_id;
     mh.hit_time = a->attack->delay;
     mh.hit_num = a->attack->num;
-    mh.hit_push = mh.hit_num >= pushed;
+    // 095 ShowHitEffect：伤害 < pushed 的命中不播受击动作、不改怪物逻辑。
+    mh.hit_push = mh.hit_num >= static_cast<uint64_t>(pushed);
     mh.knockback = a->attack->knockback;
     mh.knockback_speed =
         mh.knockback > 0.0f ? a->attack->knockback_speed : 1.0f;

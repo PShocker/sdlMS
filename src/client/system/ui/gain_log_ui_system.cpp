@@ -59,6 +59,14 @@ void GainLogUiSystem::RenderText() {
                exp_str2 + u")";
         break;
       }
+      case GainEnum::kPartyExperience: {
+        // 095 String[3805]：组队加成经验单独一条，用黄色显示。
+        auto exp_str = std::to_string(g_log.num);
+        auto exp_str2 = std::u16string{exp_str.begin(), exp_str.end()};
+        text = WzResource::LoadMSString(u"gainPartyExp", u"组队加经验(+") +
+               exp_str2 + u")";
+        break;
+      }
       case GainEnum::kCloseness: {
         // 095 CPet::OnValidateStat：亲密度变化时屏幕提示
         // （String[394] "亲密度增加 (+%d)" / String[395] "亲密度下降 (%d)"）。
@@ -74,7 +82,12 @@ void GainLogUiSystem::RenderText() {
     if (g_log.destroy > Window::dt_now_) {
       float alpha = g_log.destroy - Window::dt_now_;
       alpha = (alpha / 10000) * 255;
-      Freetype::LoadColor(255, 255, 255, alpha);
+      // 095：组队加成经验是黄色（CUIScreenMsg 黄色字），普通经验仍是白色。
+      if (g_log.type == GainEnum::kPartyExperience) {
+        Freetype::LoadColor(255, 220, 0, alpha);
+      } else {
+        Freetype::LoadColor(255, 255, 255, alpha);
+      }
       auto text_w = Freetype::LoadW(text);
       auto base_x = screen_w - text_w;
       Freetype::DrawLine(text, base_x, base_y);

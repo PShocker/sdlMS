@@ -300,7 +300,7 @@ void CraftUiSystem::RenderCategory() {
                    static_cast<float>(texture->h)};
     SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
   }
-  Text(CraftHint(selected_tab_), pos_.x + 15, pos_.y + 88, 11, 64, 64, 64);
+  Text(CraftHint(selected_tab_), pos_.x + 15, pos_.y + 88, 12, 64, 64, 64);
 }
 
 void CraftUiSystem::RenderRecipes() {
@@ -365,7 +365,7 @@ void CraftUiSystem::RenderRecipes() {
          static_cast<float>(static_cast<int>(y) + 1), 12);
     Text(u"LEVEL " + Num(recipe.level),
          static_cast<float>(static_cast<int>(x) + 42),
-         static_cast<float>(static_cast<int>(y) + 19), 11, 80, 80, 80);
+         static_cast<float>(static_cast<int>(y) + 19), 12, 80, 80, 80);
     SDL_FRect hit{static_cast<float>(x), static_cast<float>(y), kRecipeW,
                   kRecipeH};
     if (SDL_PointInRectFloat(&Window::mouse_pos_, &hit)) {
@@ -407,7 +407,7 @@ void CraftUiSystem::RenderDetail() {
   }
   Text(result_name, pos_.x + 268, pos_.y + 131, 14, 255, 255, 255, true);
   Text(u"Craft " + Num(recipe.result.count) + u" " + result_name, pos_.x + 268,
-       pos_.y + 150, 11, 225, 225, 225);
+       pos_.y + 150, 12, 225, 225, 225);
 
   Text(CraftToolName(selected_tab_), pos_.x + 207, pos_.y + 210, 12);
 
@@ -477,11 +477,11 @@ void CraftUiSystem::RenderDetail() {
     const bool enough = own >= need;
     Text(label.empty() ? name : label,
          static_cast<float>(static_cast<int>(x) + 44),
-         static_cast<float>(static_cast<int>(y) + 2), 11, enough ? 0 : 200, 0,
+         static_cast<float>(static_cast<int>(y) + 2), 12, enough ? 0 : 200, 0,
          0);
     Text(Num(own) + u"/" + Num(need),
          static_cast<float>(static_cast<int>(x) + 44),
-         static_cast<float>(static_cast<int>(y) + 20), 11, enough ? 0 : 200, 0,
+         static_cast<float>(static_cast<int>(y) + 20), 12, enough ? 0 : 200, 0,
          0);
     ++slot;
   };
@@ -510,7 +510,7 @@ void CraftUiSystem::RenderDetail() {
 }
 void CraftUiSystem::RenderBottom() {
   SDL_FPoint count_box{pos_.x + 369, pos_.y + 378};
-  Text(Num(craft_count_), count_box.x, count_box.y, 11);
+  Text(Num(craft_count_), count_box.x, count_box.y, 12);
 
   static auto check_unchecked =
       WzResource::LoadTexture(WzResource::ui_->find(u"Basic.img/CheckBox/0/0"));
@@ -963,6 +963,14 @@ bool CraftUiSystem::CursorIn() {
 bool CraftUiSystem::Event(SDL_Event* event) {
   bool r = true;
   switch (event->type) {
+    case SDL_EVENT_KEY_DOWN: {
+      if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
+        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+        Close();
+        return false;
+      }
+      break;
+    }
     case SDL_EVENT_MOUSE_WHEEL: {
       if (CursorGameInstance::cursor_ui_ == Render) {
         const SDL_FPoint mouse = Window::mouse_pos_;

@@ -685,6 +685,10 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
         if (cr) {
           // close input
           System::event_systems_.push_back(KeyboardInputSystem::Event);
+        } else {
+          // 点进聊天框开始打字：键盘系统被摘掉后，之前按着的方向键收不到
+          // key-up，退出聊天会让人物一直朝那个方向走；先清掉按键状态。
+          KeyboardInputSystem::Reset();
         }
         r = false;
       }

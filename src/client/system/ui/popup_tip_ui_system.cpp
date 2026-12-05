@@ -285,7 +285,7 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
                             req->player.character->name.end()};
         // 弹框只有 173x44，右侧 136..148 是 O/X 按钮：名字和请求分两行画，
         // 否则长名字会压到按钮上。
-        Freetype::LoadSize(11);
+        Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
         Freetype::DrawLine(name, p.x + 14, p.y + 7);
@@ -318,7 +318,7 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
       if (inv != nullptr && inv->player.character != nullptr) {
         std::u16string name{inv->player.character->name.begin(),
                             inv->player.character->name.end()};
-        Freetype::LoadSize(11);
+        Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::LoadAligned(true);
         Freetype::DrawLine(

@@ -166,7 +166,7 @@ void MinigameCardUiSystem::ResetRound() {
   for (auto& t : flip_at_) {
     t = 0;
   }
-  preview_fx_pending_ = false;
+  preview_start_ = 0;
   for (auto& t : flip_to_) {
     t = 0;
   }
@@ -176,7 +176,6 @@ void MinigameCardUiSystem::ResetRound() {
   flip_back_[0] = -1;
   flip_back_[1] = -1;
   flip_back_at_ = 0;
-  preview_until_ = 0;
   result_ = -1;
   my_turn_ = false;
   draw_pending_ = false;
@@ -310,22 +309,48 @@ void MinigameCardUiSystem::RenderCards() {
     return WzResource::LoadTexture(node);
   };
 
-  bool preview = Window::dt_now_ < preview_until_;
-  // 预览结束的瞬间：给全部牌打上“正面→背面”的翻转动画。
-  if (preview_fx_pending_ && !preview) {
-    preview_fx_pending_ = false;
+  // ---- 开局预览序列：逐张翻开 → 最后一张停 5s → 全体翻回 ----
+  // 时间轴全部由 preview_start_ 推出来，不额外存状态：
+  //   第 i 张在 i*kPreviewStaggerMs 开始翻，kRevealSpanMs 时最后一张翻完，
+  //   停 kPreviewHoldMs 后在 kBackAtMs 全体翻回，kEndAtMs 预览结束、开放翻牌。
+  constexpr uint64_t kRevealSpanMs =
+      (kCardCount - 1) * kPreviewStaggerMs + kFlipMs;
+  constexpr uint64_t kBackAtMs = kRevealSpanMs + kPreviewHoldMs;
+  constexpr uint64_t kEndAtMs = kBackAtMs + kFlipMs;
+  const uint64_t now = Window::dt_now_;
+  bool preview = preview_start_ != 0;
+  uint64_t preview_el = 0;
+  if (preview) {
+    preview_el = now - preview_start_;
+    // 逐张打上“背面→正面”的翻转动画（重复调用不会覆盖已有时间戳）。
     for (int i = 0; i < kCardCount; ++i) {
-      flip_at_[i] = Window::dt_now_;
-      flip_to_[i] = 1;
+      const uint64_t at = static_cast<uint64_t>(i) * kPreviewStaggerMs;
+      if (preview_el >= at && flip_at_[i] == 0) {
+        flip_at_[i] = preview_start_ + at;
+        flip_to_[i] = 0;
+      }
+    }
+    // 停顿结束：还没翻回的全部打上“正面→背面”的动画。
+    if (preview_el >= kBackAtMs) {
+      for (int i = 0; i < kCardCount; ++i) {
+        if (flip_to_[i] == 0) {
+          flip_at_[i] = preview_start_ + kBackAtMs;
+          flip_to_[i] = 1;
+        }
+      }
+    }
+    if (preview_el >= kEndAtMs) {
+      preview = false;
+      preview_start_ = 0;  // 序列结束，玩家可以开始翻牌
     }
   }
+
   for (int i = 0; i < kCardCount; ++i) {
     float x = pos_.x + kCardOriginX + (i % kCardCols) * kCardGapX;
     float y = pos_.y + kCardOriginY + (i / kCardCols) * kCardGapY;
 
     // 翻牌特效（095 TurnUpCard_Pic/TurnUpCard_Back）：160ms 内宽度 1→0→1，
     // 前半段还是背面，后半段换成正面，看起来像真的把牌翻过来。
-    constexpr uint64_t kFlipMs = 160;
     bool flipping = false;
     bool show_back_mid = false;
     float sx = 1.0f;
@@ -344,8 +369,12 @@ void MinigameCardUiSystem::RenderCards() {
     const float draw_w = kCardW * sx;
     SDL_FRect r{x + (kCardW - draw_w) / 2.0f, y, draw_w, kCardH};
 
+    // 预览里这张牌是否已经在展示正面（翻回阶段交给下面的翻转动画）。
+    const bool preview_open =
+        preview && preview_el < kBackAtMs &&
+        preview_el >= static_cast<uint64_t>(i) * kPreviewStaggerMs;
     bool open = face_[i] == Face::kOpen || face_[i] == Face::kMatched ||
-                preview;
+                preview_open;
     if (flipping) {
       if (flip_to_[i] == 0) {
         // 翻开：前半段背面收窄，后半段正面展开。
@@ -364,23 +393,33 @@ void MinigameCardUiSystem::RenderCards() {
       SDL_RenderTexture(Window::renderer_, back, nullptr, &r);
     }
 
-    // 配对成功光效：出现时从 3 倍缩到 1 倍（zoom 300），之后常驻。
-    auto* match_fx = fx_of(i);
-    if (match_fx != nullptr && face_[i] == Face::kMatched &&
-        match_fx_at_[i] != 0) {
+    // 卡面光效（095 DrawEffect）：出现时从 3 倍缩到 1 倍（zoom 300），之后常驻。
+    //   配对成功 → 配对者的颜色（effect0 绿 / effect1 蓝）；
+    //   玩家选中（翻开的牌还没判定）→ 中性粉框 effect2。
+    SDL_Texture* fx = nullptr;
+    uint64_t fx_at = 0;
+    if (face_[i] == Face::kMatched) {
+      fx = fx_of(i);
+      fx_at = match_fx_at_[i];
+    } else if (face_[i] == Face::kOpen) {
+      fx = fx2;
+      // 翻开瞬间开始放大出现；翻回的牌 face_ 先变回背面，光效跟着消失。
+      fx_at = flip_at_[i];
+    }
+    if (fx != nullptr && fx_at != 0) {
       constexpr uint64_t kFxMs = 300;
       float scale = 1.0f;
-      uint64_t el = Window::dt_now_ - match_fx_at_[i];
+      uint64_t el = Window::dt_now_ - fx_at;
       if (el < kFxMs) {
         scale = 3.0f - 2.0f * el / kFxMs;
       }
       // origin (6,5)：绘制左上角 = 卡左上角 - origin，缩放以卡中心为锚。
       float cx = x + kCardW / 2;
       float cy = y + kCardH / 2;
-      float w = match_fx->w * scale;
-      float h = match_fx->h * scale;
-      SDL_FRect fx{cx - w / 2, cy - h / 2, w, h};
-      SDL_RenderTexture(Window::renderer_, match_fx, nullptr, &fx);
+      float w = fx->w * scale;
+      float h = fx->h * scale;
+      SDL_FRect fx_rect{cx - w / 2, cy - h / 2, w, h};
+      SDL_RenderTexture(Window::renderer_, fx, nullptr, &fx_rect);
     }
   }
 }
@@ -589,11 +628,13 @@ void MinigameCardUiSystem::RenderTurn() {
   Freetype::DrawLine(turn_text, std::floor(pos_.x + 14.0f), text_y);
 
   // 准备/等待阶段显示本回合的总时长（30s），对局中显示剩余秒数。
+  // 开局预览期间 turn_deadline_ 已经把预览时长补进去了，显示上仍然封顶 30s。
   uint64_t left = 0;
   if (phase_ == Phase::kPlaying) {
     if (Window::dt_now_ < turn_deadline_) {
       left = (turn_deadline_ - Window::dt_now_) / 1000;
     }
+    left = std::min<uint64_t>(left, kTurnTimeoutMs / 1000);
   } else {
     left = kTurnTimeoutMs / 1000;
   }
@@ -836,7 +877,9 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
         if (!EventUI(event)) {
           // 点击翻卡（095 OnMouseButton：轮到自己时连点两张）。
-          if (phase_ == Phase::kPlaying && my_turn_ && picked_ < 2) {
+          // 开局预览还没放完时吞掉输入，等牌全部翻回背面才开始。
+          if (phase_ == Phase::kPlaying && my_turn_ && picked_ < 2 &&
+              preview_start_ == 0) {
             int idx = CardAt(Window::mouse_pos_.x, Window::mouse_pos_.y);
             if (idx >= 0 && face_[idx] == Face::kBack) {
               SendStep(4, static_cast<uint8_t>(idx));
@@ -915,6 +958,9 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
           SendChat();
         } else {
           chat_input_.Active();
+          // 打字期间键盘系统被摘掉，之前按住的方向键收不到 key-up，退出聊天后
+          // 人物会一直朝那个方向走；开始输入时先清掉按键状态。
+          KeyboardInputSystem::Reset();
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
         }
         r = false;

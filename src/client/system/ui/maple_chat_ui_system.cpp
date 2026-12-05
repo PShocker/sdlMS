@@ -487,7 +487,7 @@ void MapleChatUiSystem::RenderUsers() {
     auto* tex = present ? name_tag(slot) : tag_empty;
     SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
 
-    Freetype::LoadSize(11);
+    Freetype::LoadSize(12);
     Freetype::LoadAligned(true);
     Freetype::LoadColor(255, 255, 255, 255);
     if (!present) {
@@ -526,7 +526,7 @@ void MapleChatUiSystem::RenderUsers() {
     SDL_RenderFillRect(Window::renderer_, &box);
     SDL_SetRenderDrawColor(Window::renderer_, 110, 110, 110, 255);
     SDL_RenderRect(Window::renderer_, &box);
-    Freetype::LoadSize(11);
+    Freetype::LoadSize(12);
     Freetype::LoadAligned(true);
     Freetype::LoadColor(70, 70, 70, 255);
     Freetype::DrawLine(u"邀请:", pos_.x + 28, pos_.y + 52);
@@ -584,7 +584,7 @@ void MapleChatUiSystem::RenderInput() {
   SDL_RenderTexture(Window::renderer_, textbox, nullptr, &r);
 
   if (!chat_input_.active && chat_input_.text.empty()) {
-    Freetype::LoadSize(11);
+    Freetype::LoadSize(12);
     Freetype::LoadAligned(true);
     Freetype::LoadColor(150, 150, 150, 255);
     Freetype::DrawLine(u"按 ENTER 发言", pos_.x + 12, pos_.y + 271 + dy);
@@ -758,7 +758,9 @@ void MapleChatUiSystem::EventButtonInvite() {
     invite_input_.cur = 0;
     invite_input_.composition.clear();
     invite_input_.Active();
-    // 输入期间屏蔽游戏键盘（与聊天输入一致）。
+    // 输入期间屏蔽游戏键盘（与聊天输入一致）。键盘系统被摘掉后，之前按住的
+    // 方向键收不到 key-up，退出输入后会一直朝那个方向走，所以先清按键状态。
+    KeyboardInputSystem::Reset();
     std::erase(System::event_systems_, KeyboardInputSystem::Event);
   } else {
     invite_input_.Close();
@@ -997,6 +999,8 @@ bool MapleChatUiSystem::Event(SDL_Event* event) {
           ProcessChat();
         } else {
           chat_input_.Active();
+          // 打字期间键盘系统被摘掉，残留方向键会让人物一直走；开始输入时清键。
+          KeyboardInputSystem::Reset();
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
         }
         r = false;

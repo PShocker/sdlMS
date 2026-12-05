@@ -828,9 +828,10 @@ void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
     if (e->exp > 0) {
       GainLogGameInstance::Add(u"", e->exp, GainEnum::kExperience);
     }
-    // 095 队伍加成经验单独一条（HeavenMS giveExpToCharacter 的 partyExp）。
+    // 095 队伍加成经验单独一条（HeavenMS giveExpToCharacter 的 partyExp），
+    // 客户端 gaintip 里用黄色显示（String[3805] "组队加经验(+%d)"）。
     if (e->bonus > 0) {
-      GainLogGameInstance::Add(u"", e->bonus, GainEnum::kExperience);
+      GainLogGameInstance::Add(u"", e->bonus, GainEnum::kPartyExperience);
     }
     CharacterStatGameInstance::AddExp(
         static_cast<uint32_t>(e->exp) + e->bonus);
