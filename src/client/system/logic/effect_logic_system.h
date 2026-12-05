@@ -10,6 +10,7 @@ class EffectLogicSystem {
  private:
   static bool RunDamage(GameEffect& g_effect);
   static bool RunSkillAffected(GameEffect& g_effect);
+  static bool RunMobSkillAffected(GameEffect& g_effect);
   static bool RunSkillHit(GameEffect& g_effect);
   static bool RunSkillRegion(GameEffect& g_effect);
 

@@ -1,6 +1,5 @@
 #include "src/server/request_handler.h"
 
-#include "src/server/server_instance/server_friend_instance.h"
 
 #include "src/client/game/game_character.h"
 #include "src/client/game_instance/audio_game_instance.h"
@@ -226,21 +225,6 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ClientCharacterBallT r;
       payload->UnPackTo(&r);
       ServerBallInstance::HandleBall(client_id, r);
-      break;
-    }
-      case fbs::NetPayload_ClientFriend: {
-        auto fp = packet->payload_as_ClientFriend();
-        fbs::ClientFriendT fr;
-        fp->UnPackTo(&fr);
-        ServerFriendInstance::HandleFriend(client_id, fr);
-        break;
-      }
-
-    case fbs::NetPayload_ClientCharacterParty: {
-      auto payload = packet->payload_as_ClientCharacterParty();
-      fbs::ClientCharacterPartyT r;
-      payload->UnPackTo(&r);
-      ServerPartyInstance::HandleParty(client_id, r);
       break;
     }
     case fbs::NetPayload_ClientCharacterState: {
@@ -548,47 +532,9 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       }
       break;
     }
-    // 好友上线/下线通知：维护在线集合，好友首次上线弹 poptip。
-    case fbs::NetPayload_ServerFriendRequest: {
-      auto payload = packet->payload_as_ServerFriendRequest();
-      fbs::ServerFriendRequestT req;
-      payload->UnPackTo(&req);
-      std::fprintf(stderr, "[friend] recv request from=%llu\n",
-                   (unsigned long long)req.from_id);
-      fbs::PlayerT p;
-      p.client_id = req.from_id;
-      if (p.character == nullptr) {
-        p.character = std::make_unique<fbs::CharacterT>();
-      }
-      p.character->name.assign(req.from_name.begin(), req.from_name.end());
-      PopupTipGameInstance::AddTip(PopupTipEnums::kFriendRequest, p);
-      break;
-    }
+    
 
-    case fbs::NetPayload_ServerFriendResult: {
-      auto payload = packet->payload_as_ServerFriendResult();
-      fbs::ServerFriendResultT res;
-      payload->UnPackTo(&res);
-      std::fprintf(stderr, "[friend] recv result id=%llu ok=%d\n",
-                   (unsigned long long)res.friend_id, (int)res.accepted);
-      if (res.accepted) {
-        const std::u16string fname(res.friend_name.begin(),
-                                   res.friend_name.end());
-        FriendGameInstance::Add(res.friend_id, fname);
-      }
-      break;
-    }
 
-    case fbs::NetPayload_ServerFriendOnline: {
-      auto payload = packet->payload_as_ServerFriendOnline();
-      fbs::ServerFriendOnlineT r;
-      payload->UnPackTo(&r);
-      std::u16string name{r.name.begin(), r.name.end()};
-      if (FriendGameInstance::SetOnlineState(r.id, name, r.online)) {
-        PopupTipGameInstance::AddFriendOnlineTip(name);
-      }
-      break;
-    }
     case fbs::NetPayload_ServerCharacterBall: {
       auto payload = packet->payload_as_ServerCharacterBall();
       fbs::ServerCharacterBallT r;

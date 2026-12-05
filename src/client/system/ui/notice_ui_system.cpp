@@ -46,7 +46,6 @@ void NoticeUiSystem::RenderBackgrnd() {
   wz::Node* node;
 
   switch (type_) {
-    case NoticeEnum::kBuddyAdd:
     case NoticeEnum::kWorldmapDisable:
 
     case NoticeEnum::kWorldmapTeleport:
@@ -186,7 +185,6 @@ UIComponents& NoticeUiSystem::GetComponent() {
 
     case NoticeEnum::kShopbuySellNoNum:
 
-    case NoticeEnum::kBuddyAdd:
     case NoticeEnum::kCannotThrow:
 
     case NoticeEnum::kCannotChangeEquip:
@@ -394,12 +392,6 @@ void NoticeUiSystem::RenderText() {
 
       break;
     }
-
-    case NoticeEnum::kBuddyAdd: {
-    text = u"请输入要添加的好友名字：";
-    p = {20, 20};
-    break;
-  }
 
   case NoticeEnum::kShopbuyMul: {
       auto n =
@@ -955,7 +947,6 @@ void NoticeUiSystem::Close() {
 
 SDL_FPoint NoticeUiSystem::LoadWh() {
   switch (type_) {
-    case NoticeEnum::kBuddyAdd:
     case NoticeEnum::kWorldmapDisable:
 
     case NoticeEnum::kWorldmapTeleport:

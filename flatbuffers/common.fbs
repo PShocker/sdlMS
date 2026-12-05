@@ -201,6 +201,10 @@ table State{
     sub_val:int64;
     time:uint64;
     delay:uint64;
+    // 施加该状态的来源怪物技能（DEBUFF 用）：技能 id / 等级。
+    // 客户端据此播放 MobSkill/<id>.img/level/<lv>/affected 的头顶特效。
+    src_skill:uint32;
+    src_lv:uint8;
 }
 
 table Reactor{

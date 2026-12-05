@@ -302,13 +302,9 @@ std::u16string EquipGameInstance::LoadEquipType(const std::u16string& id) {
       {u"003", u"Hair"},
 
   };
-
   if (equip_type.contains(result)) {
-    const auto& fallback = equip_type.at(result);
-
-    return WzResource::LoadMSString(u"equipType" + fallback, fallback);
+    return equip_type.at(result);
   }
-
   return u"";
 }
 
@@ -786,7 +782,7 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
           wenum == WeaponEnum::kPolearm || wenum == WeaponEnum::kBow ||
           wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
           wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
-          auto old_weapon = std::move(character.weapon.value());
+        auto old_weapon = std::move(character.weapon.value());
         character.weapon = std::nullopt;
         std::polymorphic<GameItem> w_item{std::move(old_weapon)};
         PackageGameInstance::AddItem(w_item);
@@ -912,10 +908,14 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
 
   // 095：宠物装备的图片按宠物 id 分目录，只有当前宠物能穿的那件才能装备
   // （装备说明里也写了限定哪些宠物）。
-  if (LoadEquipType(equip.id) == u"PetEquip" && !PetGameInstance::data_.empty()) {
-    auto pet_key = PetGameInstance::LoadPetImageKey(PetGameInstance::data_.front().id);
-    auto* image = WzResource::character_->find(u"PetEquip/" + equip.id + u".img");
-    if (image == nullptr || pet_key.empty() || image->get_child(pet_key) == nullptr) {
+  if (LoadEquipType(equip.id) == u"PetEquip" &&
+      !PetGameInstance::data_.empty()) {
+    auto pet_key =
+        PetGameInstance::LoadPetImageKey(PetGameInstance::data_.front().id);
+    auto* image =
+        WzResource::character_->find(u"PetEquip/" + equip.id + u".img");
+    if (image == nullptr || pet_key.empty() ||
+        image->get_child(pet_key) == nullptr) {
       show(u"This pet cannot equip this item.");
       return false;
     }
@@ -1366,15 +1366,14 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
 
   int success = 100;
   if (item_info->get_child(u"success")) {
-    success =
-        static_cast<wz::Property<int>*>(item_info->get_child(u"success"))
-            ->get();
+    success = static_cast<wz::Property<int>*>(item_info->get_child(u"success"))
+                  ->get();
   }
 
   int cursed = 0;
   if (item_info->get_child(u"cursed")) {
-    cursed = static_cast<wz::Property<int>*>(item_info->get_child(u"cursed"))
-                 ->get();
+    cursed =
+        static_cast<wz::Property<int>*>(item_info->get_child(u"cursed"))->get();
   }
 
   std::uniform_int_distribution<int> dist(0, 99);
@@ -1399,10 +1398,9 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
   if (destroyed) {
     // 卷轴失败且触发诅咒：装备被破坏（穿戴中则直接卸下）。
     bool was_equipped = false;
-    for (auto* opt :
-         {&sf.weapon, &sf.cap, &sf.cape, &sf.coat, &sf.glove, &sf.longcoat,
-          &sf.pant, &sf.shoes, &sf.shield, &sf.ring0, &sf.ring1, &sf.ring2,
-          &sf.ring3, &sf.accessory}) {
+    for (auto* opt : {&sf.weapon, &sf.cap, &sf.cape, &sf.coat, &sf.glove,
+                      &sf.longcoat, &sf.pant, &sf.shoes, &sf.shield, &sf.ring0,
+                      &sf.ring1, &sf.ring2, &sf.ring3, &sf.accessory}) {
       if (opt->has_value() && &opt->value() == &eqp) {
         opt->reset();
         was_equipped = true;

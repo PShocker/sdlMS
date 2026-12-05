@@ -317,7 +317,11 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       ScreenNoticeUiSystem::Render,
   };
   FadeSystemInstance::EnterOut();
-  CharacterGameInstance::self_.effect.clear();
+  // 换图不清 debuff：debuff 状态本身跨图保留，affected 动画层也要一起留着，
+  // 否则切图后状态还在、图标/动画却消失（其他一次性特效仍清掉）。
+  std::erase_if(CharacterGameInstance::self_.effect, [](const GameEffect& e) {
+    return e.type != GameEffect::EffectType::kMobSkillAffected;
+  });
   Window::delta_time_ = 0;
 }
 

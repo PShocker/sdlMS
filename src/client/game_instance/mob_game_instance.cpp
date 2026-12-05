@@ -68,6 +68,10 @@ std::u16string MobGameInstance::LoadMobName(const std::u16string& id) {
 
   std::u16string result(view.begin(), view.end());
   auto str_node = WzResource::LoadStringNode(u"Mob.img/" + result + u"/name");
+  // String.wz 缺条目时不能让空指针直接解引用（血条/名字标签会走这里）。
+  if (str_node == nullptr || str_node->type != wz::Type::String) {
+    return u"";
+  }
   auto str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
   return str;
 }

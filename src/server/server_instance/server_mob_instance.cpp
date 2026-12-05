@@ -569,6 +569,8 @@ MobSkillLevel ServerMobInstance::LoadMobSkillLevel(int32_t skill_id,
           static_cast<wz::Property<int32_t>*>(list[0])->get());
     }
   }
+  // 施法特效挂点（v95 CMob::LoadLayer 的 nPos，读 effect/pos）
+  out.effect_pos = ReadInt(lv->get_child(u"effect"), u"pos", 0);
   out.valid = true;
   cache.emplace(key, out);
   return out;

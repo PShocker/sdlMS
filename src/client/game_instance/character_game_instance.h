@@ -104,6 +104,10 @@ class CharacterGameInstance {
   static void AddRing0Deco(GameCharacter& g, const std::u16string& val);
   static void AddRing1Deco(GameCharacter& g, const std::u16string& val);
 
+  // 当前动作帧的脸部锚点（脸画布的 origin 落在人物原点 pos 上的偏移）。
+  // v95 CAvatar::GetFaceOrigin：怪物技能 affected 里 pos=1 的特效挂在这里。
+  static std::optional<SDL_FPoint> LoadFaceOrigin(const GameCharacter& g);
+
   static inline std::flat_map<uint64_t, CharacterOtherData> others_;
 
   static inline std::flat_map<std::u16string,

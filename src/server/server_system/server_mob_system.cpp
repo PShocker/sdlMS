@@ -17,6 +17,8 @@
 #include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
 #include <SDL3/SDL_rect.h>
+#include <wz/Property.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -182,6 +184,47 @@ FootholdAxis LoadAxis(const GameFoothold& fh) {
   axis.uvy = dy / axis.len;
   axis.valid = true;
   return axis;
+}
+
+// v95 CMob::GetBodyRect + LoadLayer(pos == 3)：动作帧身体矩形的中心，
+// 相对怪物原点（脚底）的偏移。怪物施法特效（MobSkill effect/pos = 3）
+// 挂在身体中心，而不是脚底、也不是头顶。
+bool LoadMobBodyCenter(const ServerMob& mob, SDL_FPoint* out) {
+  auto* node = ServerMobInstance::LoadMobNode(mob.id);
+  if (node == nullptr) {
+    return false;
+  }
+  auto* action = node->get_child(mob.action);
+  if (action == nullptr) {
+    return false;
+  }
+  for (auto&& [name, list] : action->children) {
+    if (name.empty() || name[0] < u'0' || name[0] > u'9') {
+      continue;
+    }
+    auto* frame = list.empty() ? nullptr : list[0];
+    if (frame == nullptr) {
+      continue;
+    }
+    if (frame->type == wz::Type::UOL) {
+      frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
+    }
+    if (frame == nullptr) {
+      continue;
+    }
+    auto* lt = frame->get_child(u"lt");
+    auto* rb = frame->get_child(u"rb");
+    if (lt == nullptr || rb == nullptr || lt->type != wz::Type::Vector2D ||
+        rb->type != wz::Type::Vector2D) {
+      continue;
+    }
+    auto ltv = static_cast<wz::Property<wz::WzVec2D>*>(lt)->get();
+    auto rbv = static_cast<wz::Property<wz::WzVec2D>*>(rb)->get();
+    out->x = (static_cast<float>(ltv.x) + static_cast<float>(rbv.x)) * 0.5f;
+    out->y = (static_cast<float>(ltv.y) + static_cast<float>(rbv.y)) * 0.5f;
+    return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -1141,10 +1184,24 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
   ++mob.skill_used[ref.skill_id];
   // MobSkill 的施法特效：Skill/MobSkill.img/<id>/level/<slv>/effect
   if (ServerMobInstance::HasMobSkillEffect(ref.skill_id, ref.slv)) {
+    // v95 CMob::LoadLayer：effect/pos 决定特效挂点——
+    //   3 = 身体矩形中心（本地数据里 27 个 mob 技能特效全是 3，
+    //       例如封印 120 / 诅咒 124，挂在怪物身体中心）；
+    //   5 = 身体矩形底部中心（≈脚底）；
+    //   1/2/4 = 动作层/命中层原点或显式偏移（本工程用怪物原点近似）。
+    // 以前一律按脚底发，特效会偏低半个身体，看起来像贴在脚下。
+    float effect_x = mob.pos.x;
+    float effect_y = mob.pos.y;
+    if (level.effect_pos == 3) {
+      SDL_FPoint center{};
+      if (LoadMobBodyCenter(mob, &center)) {
+        effect_y += center.y;
+      }
+    }
     RunSendEffect(mob, 1,
-              u"MobSkill/" + NumToU16(ref.skill_id) + u".img/level/" +
-                  NumToU16(ref.slv) + u"/effect",
-              mob.pos.x, mob.pos.y, !mob.flip, ref.effect_after);
+                  u"MobSkill/" + NumToU16(ref.skill_id) + u".img/level/" +
+                      NumToU16(ref.slv) + u"/effect",
+                  effect_x, effect_y, !mob.flip, ref.effect_after);
   }
   mob.input_x = 0;
   mob.hspeed = 0;
@@ -1239,7 +1296,8 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
       // 125 中毒 x=每秒伤害、126 减速 x=下降百分比；121 黑暗的 miss 惩罚
       // 客户端按 095 PDamage 固定 80% 实现（val 不参与）；其余 val 无意义。
       const int64_t val = std::clamp<int64_t>(level.x, 0, 100);
-      RunSendPlayerDebuff(client_id, type, val, level.duration);
+      RunSendPlayerDebuff(client_id, type, val, level.duration, ref.skill_id,
+                          static_cast<uint8_t>(ref.slv));
     }
     return;
   }
@@ -1364,13 +1422,17 @@ void ServerMobSystem::RunSetAttackReady(ServerMob& mob, bool ready) {
 // 给玩家挂状态：走既有的角色状态通道（ServerCharacterState + StateEnum_DEBUFF）
 void ServerMobSystem::RunSendPlayerDebuff(uint64_t client_id,
                                           GameDebuff::DebuffType type,
-                                          int64_t val, uint64_t duration_ms) {
+                                          int64_t val, uint64_t duration_ms,
+                                          uint32_t src_skill, uint8_t src_lv) {
   auto state = std::make_unique<fbs::StateT>();
   state->state = fbs::StateEnum_DEBUFF;
   state->val = static_cast<int64_t>(type);
   state->sub_val = val;
   state->time = Window::dt_time_ + duration_ms;
   state->delay = Window::dt_time_;
+  // 来源怪物技能：客户端据此在人物头顶播 MobSkill/<id>/level/<lv>/affected。
+  state->src_skill = src_skill;
+  state->src_lv = src_lv;
 
   fbs::ServerCharacterStateT t;
   t.client_id = client_id;
@@ -2720,7 +2782,15 @@ bool ServerMobSystem::RunEscort(ServerMob& mob) {
 
 // 爬梯/绳：目标在高处、附近 ±10 内有梯绳且高度覆盖目标时吸附
 bool ServerMobSystem::RunTryRope(ServerMob& mob) {
-  if (mob.on_rope || mob.move_ability == 0 || mob.move_ability == 4) {
+  // v95 CVecCtrlMob::IsAbleToClimbLadderOrRope 只对 nMoveAbility == 6（护送怪）
+  // 返回真：普通地面怪（0/1/3）/飞行怪（4）根本不会去抓梯绳。
+  // 之前这里没有这道门槛，追击中的普通怪会突然吸附到旁边 ±10px 的梯绳上，
+  // 再配合下面 RunRope 每帧 375px 的爬速，怪物会瞬间窜出画面——
+  // 表现就是"怪物追击我时突然消失"。
+  if (mob.move_ability != 6) {
+    return false;
+  }
+  if (mob.on_rope) {
     return false;
   }
   if (mob.target_id == 0 || mob.fh == 0) {
@@ -2769,7 +2839,9 @@ bool ServerMobSystem::RunTryRope(ServerMob& mob) {
   return true;
 }
 
-// 爬梯推进：每帧按 walkSpeed × inputY × 3（v95 不乘 dt），到端点脱钩
+// 爬梯推进：v95 WorkUpdateActiveLadderOrRope 的 walkSpeed*nInputY*3 是
+// "每个 update" 的固定步长；本工程按 px/s 记速，必须乘 dt，否则 60fps 下
+// 每帧移动 375px，怪物会直接瞬移出画面。
 void ServerMobSystem::RunRope(ServerMob& mob) {
   auto it = LadderropeGameInstance::data_.find(mob.rope_id);
   if (it == LadderropeGameInstance::data_.end()) {
@@ -2791,21 +2863,23 @@ void ServerMobSystem::RunRope(ServerMob& mob) {
   if (std::fabs(dy) > 10.0f) {
     input_y = dy < 0.0f ? -1 : 1;
   }
-  // v95：爬速每帧乘 3，不乘 dt
-  mob.pos.y += static_cast<float>(input_y) * mob.hspeed_max * kRopeClimbScale;
+  const float dt = static_cast<float>(delta_time_) / 1000.0f;
+  mob.pos.y +=
+      static_cast<float>(input_y) * mob.hspeed_max * kRopeClimbScale * dt;
 
   bool detach = false;
-  if (mob.pos.y >= bottom) {
+  if (input_y < 0 && mob.pos.y <= top) {
+    // 到顶：v95 在有上层落脚点（uf）时走到 y1-5 并脱钩站上去，否则停在梯顶
+    mob.pos.y = top;
+    if (lr.uf == 1) {
+      mob.pos.y = top - 5.0f;
+      detach = true;
+    }
+  } else if (input_y > 0 && mob.pos.y >= bottom) {
     mob.pos.y = bottom + 1.0f;  // 到底 → 脱钩站到地面
     detach = true;
-  } else if (mob.pos.y <= top) {
-    mob.pos.y = top;
-    if (input_y < 0) {
-      detach = true;  // 到顶且没有上层地板 → 脱钩（落在梯顶平台上由 RunFall 处理）
-    }
   }
-  RunSetAction(mob, ServerMobInstance::LoadFineAction(
-                        mob.id, std::fabs(dy) > 10.0f ? u"rope" : u"rope"));
+  RunSetAction(mob, ServerMobInstance::LoadFineAction(mob.id, u"rope"));
   if (detach) {
     mob.on_rope = false;
     mob.fh = 0;  // 交给 RunFall 重新落地

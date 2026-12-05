@@ -40,6 +40,9 @@ struct GameEffect {
     kDamage,
     kSkillUse,
     kSkillAffected,
+    // 怪物技能给玩家挂 debuff 时，受害者头顶播的
+    // MobSkill/<id>.img/level/<lv>/affected（id 存不带前导零的技能 id）
+    kMobSkillAffected,
     kSkillHit,
     kSkillCustom,
     kSkillRegion,

@@ -27,6 +27,9 @@ class SkillGameInstance {
   static wz::Node* LoadSkiNode(const std::string& id);
   static wz::Node* LoadSkiNode(const std::u16string& id);
   static wz::Node* LoadSkiLevelNode(const std::u16string& id, uint8_t l);
+  // 怪物技能 level 节点：Skill.wz/MobSkill/<id>.img/level/<lv>
+  // （玩家技能走 <id>.img/skill/<id>，两者布局不同）。
+  static wz::Node* LoadMobSkillLevelNode(uint32_t id, uint8_t lv);
   // 从 level 节点解析这个技能 buff 提供哪些属性
   static SkillBuffStat LoadSkiBuffStat(const std::u16string& id, uint8_t lv);
   // 读 level 节点里的 int 字段 (字符串数字也解析), 取不到返回 def

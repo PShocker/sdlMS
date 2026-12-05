@@ -95,10 +95,12 @@ class ServerMobSystem {
   static void RunTrySelfDestruction(ServerMob& mob);
   // bSpecialAttack 的蓄力就绪（v95 CP_MobChargeCount → m_bAttackReady）
   static void RunSetAttackReady(ServerMob& mob, bool ready);
-  // 给玩家挂状态（v95 怪物技能的元素效果）：广播 ServerCharacterState(DEBUFF)
+  // 给玩家挂状态（v95 怪物技能的元素效果）：广播 ServerCharacterState(DEBUFF)。
+  // src_skill/src_lv 是来源怪物技能（120~126），客户端据此播头顶 affected 特效。
   static void RunSendPlayerDebuff(uint64_t client_id,
                                   GameDebuff::DebuffType type, int64_t val,
-                                  uint64_t duration_ms);
+                                  uint64_t duration_ms, uint32_t src_skill = 0,
+                                  uint8_t src_lv = 0);
 
   // ---- 护送（moveAbility 6）----
   // 没有路线时返回 false（v95：没有路径不巡游，原地不动）

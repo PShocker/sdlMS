@@ -3,6 +3,7 @@
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_region_skill.h"
 #include "src/client/game_instance/camera_game_instance.h"
+#include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/window/window.h"
@@ -13,11 +14,79 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
 namespace sdlms {
 
+namespace {
+
+// MobSkill/<id>.img/level/<lv>/affected/<frame>：怪物技能挂 debuff 时
+// 受害者头顶播的动画（affected 里除帧外还有 pos/repeat 配置项）。
+wz::Node* LoadMobSkillAffectedFrame(const GameEffect& g_effect) {
+  uint32_t skill_id = 0;
+  for (char16_t c : g_effect.id) {
+    if (c < u'0' || c > u'9') {
+      return nullptr;
+    }
+    skill_id = skill_id * 10 + static_cast<uint32_t>(c - u'0');
+  }
+  auto* level = SkillGameInstance::LoadMobSkillLevelNode(skill_id, g_effect.lv);
+  if (level == nullptr) {
+    return nullptr;
+  }
+  auto* affected = level->get_child(u"affected");
+  if (affected == nullptr) {
+    return nullptr;
+  }
+  return affected->get_child(std::to_string(g_effect.index));
+}
+
+}  // namespace
+
+void EffectRenderSystem::RenderMobSkillAffected(SDL_FPoint pos,
+                                                GameEffect& g_effect,
+                                                bool flip) {
+  auto* frame = LoadMobSkillAffectedFrame(g_effect);
+  if (frame == nullptr) {
+    return;
+  }
+  if (frame->type == wz::Type::UOL) {
+    frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
+  }
+  if (frame == nullptr) {
+    return;
+  }
+  // 帧节点可能是 _outlink 模板（真正画布在 Skill/MobSkill/_Canvas/...），
+  // LoadTexture 内部会解 outlink。
+  if (frame->type != wz::Type::Canvas &&
+      frame->get_child(u"_outlink") == nullptr) {
+    return;
+  }
+  auto texture = WzResource::LoadTexture(frame);
+  if (texture == nullptr) {
+    return;
+  }
+  auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
+  SDL_FRect pos_rect = {
+      .x = pos.x - origin.x,
+      .y = pos.y - origin.y,
+      .w = static_cast<float>(texture->w),
+      .h = static_cast<float>(texture->h),
+  };
+  if (flip) {
+    pos_rect.x = pos.x - (texture->w - origin.x);
+  }
+  auto& camera = CameraGameInstance::camera_;
+  if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
+    pos_rect.x -= camera.x;
+    pos_rect.y -= camera.y;
+    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+                             nullptr,
+                             flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+  }
+}
 
 void EffectRenderSystem::RenderEffect(SDL_FPoint pos, GameEffect& g_effect) {
   auto current_time = Window::dt_time_;
@@ -388,6 +457,10 @@ bool EffectRenderSystem::Render(SDL_FPoint pos, GameEffect& g_effect,
       RenderSkiAffected(pos, g_effect, flip);
       break;
     }
+    case GameEffect::EffectType::kMobSkillAffected: {
+      RenderMobSkillAffected(pos, g_effect, flip);
+      break;
+    }
     case GameEffect::EffectType::kSkillHit: {
       RenderSkiHit(pos, g_effect, flip);
       break;
@@ -420,7 +493,22 @@ bool EffectRenderSystem::RenderCharacterEffects(GameCharacter* g_character,
   for (auto it = effect.begin(); it != effect.end();) {
     auto& e = *it;
     if (e.z.has_value() && e.z.value() == front) {
-      auto r = Render(g_character->pos, e, g_character->flip);
+      // 怪物技能 debuff 的 affected 按 v95 CUser::LoadLayer 的 pos 决定挂点：
+      //   1 = 脸部/头顶锚点（封印/黑暗/虚弱/眩晕/中毒/减速）；
+      //   0(缺省)/3 = 人物原点（诅咒 124 等）；
+      //   2 = 身体矩形中心（本地数据里没有该类 debuff，退化到原点）。
+      SDL_FPoint pos = g_character->pos;
+      if (e.type == GameEffect::EffectType::kMobSkillAffected) {
+        const uint8_t affected_pos = e.order.has_value() ? e.order.value() : 0;
+        if (affected_pos == 1) {
+          if (auto face = CharacterGameInstance::LoadFaceOrigin(*g_character)) {
+            // 095 翻面时面部锚点 x 取反（FixCharacterPosition 里 -ptBrow.x）。
+            pos.x += g_character->flip == 1 ? -face->x : face->x;
+            pos.y += face->y;
+          }
+        }
+      }
+      auto r = Render(pos, e, g_character->flip);
       if (r == false) {
         it = effect.erase(it);
         continue;

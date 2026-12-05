@@ -148,6 +148,10 @@ struct MobSkillLevel {
   int32_t limit = 0;  // 累计施放次数上限
   SDL_FRect area{0, 0, 0, 0};       // lt..rb（相对怪物原点）
   std::vector<int32_t> summon_ids;  // level 下 "0","1"… 召唤模板 id
+  // effect/pos：施法特效的挂点（v95 CMob::LoadLayer 的 nPos）：
+  // 0/缺省 = 自身原点，1/2 = 动作/命中层原点，3 = 身体矩形中心，
+  // 4 = 原点 + 偏移，5 = 身体矩形底部中心。
+  int32_t effect_pos = 0;
   uint64_t anim_ms = 0;             // 动作总时长（Σdelay，用于结算时刻兜底）
   bool valid = false;               // wz 里是否存在该等级数据
 };

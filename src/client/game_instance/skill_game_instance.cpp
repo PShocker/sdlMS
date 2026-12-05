@@ -27,6 +27,26 @@
 
 namespace sdlms {
 
+// 怪物技能 level 节点：Skill.wz/MobSkill/<id>.img/level/<lv>
+// （玩家的主动技能在 <job>.img/skill/<id> 下，两种布局不能混用）。
+wz::Node* SkillGameInstance::LoadMobSkillLevelNode(uint32_t id, uint8_t lv) {
+  static std::flat_map<uint64_t, wz::Node*> cache;
+  const uint64_t key = (static_cast<uint64_t>(id) << 8) | lv;
+  if (!cache.contains(key)) {
+    std::u16string id2;
+    for (char c : std::to_string(id)) {
+      id2.push_back(static_cast<char16_t>(c));
+    }
+    std::u16string lv2;
+    for (char c : std::to_string(lv)) {
+      lv2.push_back(static_cast<char16_t>(c));
+    }
+    auto* level = WzResource::skill_->find(u"MobSkill/" + id2 + u".img/level");
+    cache[key] = level != nullptr ? level->get_child(lv2) : nullptr;
+  }
+  return cache.at(key);
+}
+
 wz::Node* SkillGameInstance::LoadSkiLevelNode(const std::u16string& id,
                                               uint8_t l) {
   auto skill_node = LoadSkiNode(id);

@@ -18,23 +18,19 @@ void PopupTipGameInstance::AddTip(PopupTipEnums type, fbs::PlayerT player_t) {
   // 已有同类型邀请时往上叠一层，避免新的把旧的盖住
   int slot = 0;
   for (const auto& t : data_) {
-    if (t.type == PopupTipEnums::kParty || t.type == PopupTipEnums::kTrade ||
-        t.type == PopupTipEnums::kFriendRequest) {
+    if (t.type == PopupTipEnums::kParty || t.type == PopupTipEnums::kTrade) {
       ++slot;
     }
   }
 
-  std::fprintf(stderr, "[friend] AddTip type=%d ok=%d\n", (int)type,
-               (int)CheckType(type));
   if (!CheckType(type)) {
     return;
   }
   GamePopupTip tp;
   tp.type = type;
   tp.data = player_t;
-  // 组队/交易/好友请求按已有条数往上叠，新的不会盖住旧的
-  if (type == PopupTipEnums::kParty || type == PopupTipEnums::kTrade ||
-      type == PopupTipEnums::kFriendRequest) {
+  // 组队/交易邀请按已有条数往上叠，新的不会盖住旧的
+  if (type == PopupTipEnums::kParty || type == PopupTipEnums::kTrade) {
     tp.slot = slot;
   }
   data_.emplace_back(tp);
@@ -87,19 +83,6 @@ void PopupTipGameInstance::AddMapleChatTip(uint64_t sn, fbs::PlayerT player_t) {
   inv.sn = sn;
   inv.player = std::move(player_t);
   tp.data = std::move(inv);
-  data_.emplace_back(tp);
-  AudioGameInstance::PlayNow(u"UI.img/Invite");
-}
-
-void PopupTipGameInstance::AddFriendOnlineTip(const std::u16string& name) {
-  // 纯通知：不占用确认框，和任务提示一样自动消失。
-  if (!CheckType(PopupTipEnums::kFriendOnline)) {
-    return;
-  }
-  GamePopupTip tp;
-  tp.type = PopupTipEnums::kFriendOnline;
-  tp.data = name;
-  tp.destroy = Window::dt_now_ + 6 * 1000;
   data_.emplace_back(tp);
   AudioGameInstance::PlayNow(u"UI.img/Invite");
 }

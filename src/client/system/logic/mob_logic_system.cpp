@@ -39,7 +39,7 @@ namespace {
 constexpr uint64_t kReviveFadeMs = 1000;
 
 
-// 帧号到 wz 里的画布下标（zigzag 动作是往返播放）
+
 std::string LoadFrameIndex(uint32_t ani_index, int32_t canvas_count,
                            bool zigzag) {
   if (canvas_count <= 0) {
@@ -56,15 +56,30 @@ std::string LoadFrameIndex(uint32_t ani_index, int32_t canvas_count,
   return std::to_string(ani_index);
 }
 
-// 动作节点的有效帧数（zigzag 时末尾的逆序帧也算）
+// 动作节点下的纯数字帧数。不能直接用 children_count()：攻击动作
+// （attack1..8/attackF）在帧之外还挂着 info 子节点（攻击判定数据），
+// 把 info 当成一帧会让动画多走一格并停在 info 上，
+// RenderMob 取不到该帧就不画，怪物会在攻击动作末尾"消失"。
+int32_t CountFrameChildren(wz::Node* action_node) {
+  if (action_node == nullptr) {
+    return 0;
+  }
+  int32_t count = 0;
+  for (auto&& [name, nodes] : action_node->children) {
+    (void)nodes;
+    if (!name.empty() && name[0] >= u'0' && name[0] <= u'9') {
+      ++count;
+    }
+  }
+  return count;
+}
+
+
 uint32_t LoadFrameCount(wz::Node* action_node, bool zigzag) {
   if (action_node == nullptr) {
     return 0;
   }
-  int32_t canvas_count = action_node->children_count();
-  if (zigzag) {
-    canvas_count -= 1;
-  }
+  int32_t canvas_count = CountFrameChildren(action_node);
   if (canvas_count <= 0) {
     return 0;
   }
@@ -109,7 +124,7 @@ int32_t LoadInt(wz::Node* node, const char16_t* key, int32_t def) {
   return static_cast<wz::Property<int32_t>*>(child)->get();
 }
 
-// MeowDB「Damage taken」：怪物攻击 × 1.2~1.4，再按 WDEF/等级减伤。
+
 int32_t AdjustMobDamageByDefense(double attack, int32_t pdd,
                                  int32_t player_level) {
   double t = attack;
@@ -136,8 +151,8 @@ MobLogicSystem::ActionEnum MobLogicSystem::LoadActionType(
       {u"attack5", ActionEnum::kAttack}, {u"attack6", ActionEnum::kAttack},
       {u"attack7", ActionEnum::kAttack}, {u"attack8", ActionEnum::kAttack},
       {u"attackF", ActionEnum::kAttack},
-      // 怪物技能动作 skill1..skill16（v95 动作表 22..37），
-      // 一次性动作播完回落到循环动作
+
+
       {u"skill1", ActionEnum::kAttack},  {u"skill2", ActionEnum::kAttack},
       {u"skill3", ActionEnum::kAttack},  {u"skill4", ActionEnum::kAttack},
       {u"skill5", ActionEnum::kAttack},  {u"skill6", ActionEnum::kAttack},
@@ -146,7 +161,7 @@ MobLogicSystem::ActionEnum MobLogicSystem::LoadActionType(
       {u"skill11", ActionEnum::kAttack}, {u"skill12", ActionEnum::kAttack},
       {u"skill13", ActionEnum::kAttack}, {u"skill14", ActionEnum::kAttack},
       {u"skill15", ActionEnum::kAttack}, {u"skill16", ActionEnum::kAttack},
-      // 爬梯 / 爬绳（v95 动作表索引 4）
+
       {u"rope", ActionEnum::kMove},
   };
   auto it = MapName.find(action);
@@ -166,15 +181,15 @@ std::optional<SDL_FRect> MobLogicSystem::LoadRect(const GameMob& g_mob) {
     return std::nullopt;
   }
   auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  if (mob_node == nullptr) {
+    return std::nullopt;
+  }
   auto mob_action_node = mob_node->get_child(g_mob.action);
   if (mob_action_node == nullptr) {
     return std::nullopt;
   }
   bool zigzag = mob_action_node->get_child(u"zigzag") == nullptr ? false : true;
-  int32_t canvas_count = mob_action_node->children_count();
-  if (zigzag) {
-    canvas_count -= 1;
-  }
+  int32_t canvas_count = CountFrameChildren(mob_action_node);
   auto frame_index = LoadFrameIndex(g_mob.ani_index, canvas_count, zigzag);
 
   auto texture_node = mob_action_node->get_child(frame_index);
@@ -185,7 +200,7 @@ std::optional<SDL_FRect> MobLogicSystem::LoadRect(const GameMob& g_mob) {
     texture_node =
         static_cast<wz::Property<wz::WzUOL>*>(texture_node)->get_uol();
   }
-  if (texture_node->get_child(u"lt") == nullptr) {
+  if (texture_node == nullptr || texture_node->get_child(u"lt") == nullptr) {
     return std::nullopt;
   }
   auto lt = WzResource::LoadFpoint(texture_node->get_child(u"lt"));
@@ -209,15 +224,15 @@ std::optional<SDL_FPoint> MobLogicSystem::LoadHead(const GameMob& g_mob) {
     return std::nullopt;
   }
   auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  if (mob_node == nullptr) {
+    return std::nullopt;
+  }
   auto mob_action_node = mob_node->get_child(g_mob.action);
   if (mob_action_node == nullptr) {
     return std::nullopt;
   }
   bool zigzag = mob_action_node->get_child(u"zigzag") == nullptr ? false : true;
-  int32_t canvas_count = mob_action_node->children_count();
-  if (zigzag) {
-    canvas_count -= 1;
-  }
+  int32_t canvas_count = CountFrameChildren(mob_action_node);
   auto frame_index = LoadFrameIndex(g_mob.ani_index, canvas_count, zigzag);
 
   auto texture_node = mob_action_node->get_child(frame_index);
@@ -228,7 +243,7 @@ std::optional<SDL_FPoint> MobLogicSystem::LoadHead(const GameMob& g_mob) {
     texture_node =
         static_cast<wz::Property<wz::WzUOL>*>(texture_node)->get_uol();
   }
-  if (texture_node->get_child(u"head") == nullptr) {
+  if (texture_node == nullptr || texture_node->get_child(u"head") == nullptr) {
     return std::nullopt;
   }
   auto head = WzResource::LoadFpoint(texture_node->get_child(u"head"));
@@ -261,7 +276,7 @@ void MobLogicSystem::RunCollision() {
     if (!m_r.has_value()) {
       continue;
     }
-    // 095 CMob::Update：只有模板标记 bodyAttack 的怪才造成碰撞伤害。
+
     {
       auto* info = MobGameInstance::LoadMobInfo(m.mob.id);
       if (info == nullptr) {
@@ -283,7 +298,7 @@ void MobLogicSystem::RunCollision() {
   }
   if (!Mobs.empty()) {
     auto& mob = Mobs.begin()->second;
-    // MeowDB「Damage taken」：怪物 PADamage 的 1.2~1.4 倍，再按玩家 WDEF/等级减伤。
+
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
     int32_t pad = LoadInt(info, u"PADamage", 0);
     if (pad <= 0) {
@@ -321,16 +336,16 @@ bool MobLogicSystem::RunAnimate(GameMob& g_mob) {
   if (!g_mob.ani_animate) {
     return false;
   }
-  auto action_node =
-      MobGameInstance::LoadLinkMobNode(g_mob.id)->get_child(g_mob.action);
+  auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  if (mob_node == nullptr) {
+    return false;
+  }
+  auto action_node = mob_node->get_child(g_mob.action);
   if (action_node == nullptr) {
     return false;
   }
   bool zigzag = action_node->get_child(u"zigzag") == nullptr ? false : true;
-  int32_t canvas_count = action_node->children_count();
-  if (zigzag) {
-    canvas_count -= 1;
-  }
+  int32_t canvas_count = CountFrameChildren(action_node);
   uint32_t size = LoadFrameCount(action_node, zigzag);
   if (size == 0) {
     return false;
@@ -350,7 +365,7 @@ bool MobLogicSystem::RunAnimate(GameMob& g_mob) {
     g_mob.ani_index += 1;
     r = g_mob.ani_index >= size;
     if (r && IsOneShotAction(LoadActionType(g_mob.action))) {
-      // 一次性动作停在最后一帧
+
       g_mob.ani_index = size - 1;
     } else {
       g_mob.ani_index = g_mob.ani_index % size;
@@ -361,16 +376,16 @@ bool MobLogicSystem::RunAnimate(GameMob& g_mob) {
 }
 
 void MobLogicSystem::RunAlpha(GameMob& g_mob) {
-  auto node =
-      MobGameInstance::LoadLinkMobNode(g_mob.id)->get_child(g_mob.action);
+  auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  if (mob_node == nullptr) {
+    return;
+  }
+  auto node = mob_node->get_child(g_mob.action);
   if (node == nullptr) {
     return;
   }
   bool zigzag = node->get_child(u"zigzag") == nullptr ? false : true;
-  int32_t canvas_count = node->children_count();
-  if (zigzag) {
-    canvas_count -= 1;
-  }
+  int32_t canvas_count = CountFrameChildren(node);
   auto frame_index = LoadFrameIndex(g_mob.ani_index, canvas_count, zigzag);
 
   if (auto canvas_node = node->get_child(frame_index)) {
@@ -385,8 +400,15 @@ void MobLogicSystem::RunAlpha(GameMob& g_mob) {
           static_cast<wz::Property<int>*>(canvas_node->get_child(u"a1"))->get();
     }
     uint32_t delay = LoadFrameDelay(node, frame_index);
-    float t = (float)g_mob.ani_time / (float)delay;
-    g_mob.alpha = a0 + (a1 - a0) * t;
+
+
+    float t = delay > 0 ? static_cast<float>(g_mob.ani_time) /
+                              static_cast<float>(delay)
+                        : 1.0f;
+    g_mob.alpha = static_cast<uint8_t>(
+        std::clamp(static_cast<float>(a0) +
+                       static_cast<float>(a1 - a0) * t,
+                   0.0f, 255.0f));
   }
 }
 
@@ -397,16 +419,24 @@ void MobLogicSystem::RunMv() {
       continue;
     }
     auto mv = mvs[0];
-    auto per = Window::delta_time_ / (float)mv.time;
-    // 计算当前点在线段上的进度（基于 x 和 y）
+
+
+
+
+    const float seg_time = mv.time > 0 ? static_cast<float>(mv.time) : 1.0f;
+    auto per = static_cast<float>(Window::delta_time_) / seg_time;
+
     float dx = mv.x2 - mv.x1;
     float dy = mv.y2 - mv.y1;
     float length_sq = dx * dx + dy * dy;
 
     if (length_sq > 0) {
-      // 投影参数 t：当前点在线段上的位置（0=起点，1=终点）
+
       float t =
           ((c.mob.pos.x - mv.x1) * dx + (c.mob.pos.y - mv.y1) * dy) / length_sq;
+      if (!std::isfinite(t)) {
+        t = 0.0f;
+      }
       t = std::clamp(t, 0.0f, 1.0f);
       per += t;
     }
@@ -414,6 +444,11 @@ void MobLogicSystem::RunMv() {
 
     auto per_x = mv.x1 + (mv.x2 - mv.x1) * per;
     auto per_y = mv.y1 + (mv.y2 - mv.y1) * per;
+    if (!std::isfinite(per_x) || !std::isfinite(per_y)) {
+      per_x = mv.x2;
+      per_y = mv.y2;
+      per = 1.0f;
+    }
     c.mob.pos.x = per_x;
     c.mob.pos.y = per_y;
     c.mob.page = mv.page;
@@ -445,7 +480,7 @@ void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
       return;
     }
     if (IsOneShotAction(action_type)) {
-      // 攻击 / 受击动作只播一次，停在最后一帧等服务器切动作
+
       g_mob.ani_animate = false;
     }
   }

@@ -18,23 +18,50 @@
 
 namespace sdlms {
 
+namespace {
+
+// 动作节点下的纯数字帧数：攻击动作在帧之外还挂着 info 子节点，
+// 直接 children_count() 会多算一帧，ani_index 走到 info 上就取不到画布。
+int32_t CountFrameChildren(wz::Node* action_node) {
+  if (action_node == nullptr) {
+    return 0;
+  }
+  int32_t count = 0;
+  for (auto&& [name, nodes] : action_node->children) {
+    (void)nodes;
+    if (!name.empty() && name[0] >= u'0' && name[0] <= u'9') {
+      ++count;
+    }
+  }
+  return count;
+}
+
+}  // namespace
+
 bool MobRenderSystem::RenderMob(GameMob& g_mob) {
   auto action_type = MobLogicSystem::LoadActionType(g_mob.action);
   if (action_type == MobLogicSystem::ActionEnum::kRevive) {
     return false;
   }
   auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  if (mob_node == nullptr) {
+    return false;
+  }
 
   auto action_node = mob_node->get_child(g_mob.action);
+  if (action_node == nullptr) {
+    // 兜底：动作名在 WZ 里不存在时退回 stand/fly，不让怪物整只消失。
+    action_node = mob_node->get_child(u"stand");
+    if (action_node == nullptr) {
+      action_node = mob_node->get_child(u"fly");
+    }
+  }
   if (action_node == nullptr) {
     return false;
   }
 
   bool zigzag = action_node->get_child(u"zigzag") == nullptr ? false : true;
-  int32_t canvas_count = action_node->children_count();
-  if (zigzag) {
-    canvas_count -= 1;
-  }
+  int32_t canvas_count = CountFrameChildren(action_node);
   if (canvas_count <= 0) {
     return false;
   }
@@ -49,6 +76,11 @@ bool MobRenderSystem::RenderMob(GameMob& g_mob) {
   }
 
   mob_node = action_node->get_child(frame_index);
+  if (mob_node == nullptr) {
+    // 兜底：帧号超出数据（老存档/异常动作）时退回第 0 帧，
+    // 宁可画错一帧也不要让整只怪凭空消失。
+    mob_node = action_node->get_child(u"0");
+  }
   if (mob_node == nullptr) {
     return false;
   }
@@ -116,6 +148,10 @@ bool MobRenderSystem::RenderGauge(GameMob& g_mob) {
     }
     auto pos = g_mob.pos;
     auto head = MobLogicSystem::LoadHead(g_mob);
+    // 动作帧没有 head 标记时 LoadHead 返回 nullopt，直接解引用会读野指针。
+    if (!head.has_value()) {
+      return false;
+    }
     pos.y = pos.y + head->y - 20;
     auto hp_percent_now = (float)g_mob.hp / g_mob.max_hp;
     hp_percent_now = std::max(0.0f, hp_percent_now);

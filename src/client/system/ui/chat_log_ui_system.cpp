@@ -57,7 +57,10 @@ std::vector<std::u16string> ChatLogUiSystem::LoadChatLines() {
   Freetype::LoadSize(chat_font_size_);
   std::vector<std::u16string> lines;
   for (const auto& chat : ChatGameInstance::chats_) {
-    auto str = chat.owner + u":" + chat.text;
+    // 系统提示（095 CHATLOG_ADD type 7）没有发送者，不带“名字:”前缀。
+    auto str = chat.type == GameChatEnum::kSystem
+                   ? chat.text
+                   : chat.owner + u":" + chat.text;
     auto wrapped = WrapChatLine(str);
     lines.insert(lines.end(), wrapped.begin(), wrapped.end());
   }

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 
 namespace sdlms {
 
@@ -18,13 +19,21 @@ void AudioGameInstance::Init() {
 
 GameAudioCache& AudioGameInstance::LoadCache(const std::u16string& path) {
   if (!cache_.contains(path)) {
-    auto audio_node = WzResource::sound_->find(path);
-    if (audio_node->type == wz::Type::UOL) {
+    GameAudioCache audio{};
+    auto* audio_node = WzResource::sound_->find(path);
+    if (audio_node != nullptr && audio_node->type == wz::Type::UOL) {
       audio_node = static_cast<wz::Property<wz::WzUOL>*>(audio_node)->get_uol();
     }
-    auto audio = static_cast<wz::Property<wz::WzSound>*>(audio_node);
-    auto audio_data = audio->get_raw_data();
-    cache_[path] = Ffmpeg::DecodeAudioPcm(audio_data);
+    // 资源缺失 / 不是 Sound：缓存一个空项，播放侧按空数据跳过。
+    // 以前这里直接对空指针解引用：有些怪没有 Attack 音效
+    // （例如 Jr. Boogie 0000033 的 Mob.img/0000033 只有 Damage/Die），
+    // 它一放技能（skill1 被当成 attack 动作）游戏就闪退。
+    if (audio_node != nullptr && audio_node->type == wz::Type::Sound) {
+      auto audio_prop = static_cast<wz::Property<wz::WzSound>*>(audio_node);
+      auto audio_data = audio_prop->get_raw_data();
+      audio = Ffmpeg::DecodeAudioPcm(audio_data);
+    }
+    cache_[path] = std::move(audio);
   }
   return cache_.at(path);
 }
@@ -53,12 +62,16 @@ void AudioGameInstance::SetVolume(float master, float bgm, float sfx) {
 }
 
 void AudioGameInstance::LoadAudio(const std::u16string& path, uint64_t delay) {
+  auto& data = LoadCache(path);
+  if (data.data.empty()) {
+    return;  // 音效资源缺失：不建流，调用方按"没有新增"处理
+  }
   GameAudio audio{
       .path = path,
       .delay = delay,
       .fade = 0,
   };
-  auto spec = LoadCache(path).spec;
+  auto spec = data.spec;
   audio.stream = SDL_CreateAudioStream(&spec, NULL);
   SDL_SetAudioStreamGain(audio.stream, SfxGain());
   SDL_BindAudioStream(device_id_, audio.stream);
@@ -66,9 +79,10 @@ void AudioGameInstance::LoadAudio(const std::u16string& path, uint64_t delay) {
 }
 
 void AudioGameInstance::PlayNow(const std::u16string& path) {
+  const size_t before = audios_.size();
   LoadAudio(path, 0);
   // 音效资源不存在时 LoadAudio 不会新增，这里必须防御，否则 back() 直接崩
-  if (audios_.empty()) {
+  if (audios_.size() == before) {
     return;
   }
   auto& audio = audios_.back();
@@ -100,7 +114,11 @@ void AudioGameInstance::LoadBackgrndAudio(const std::u16string& path) {
       .delay = 0,
       .fade = 0,
   };
-  auto spec = LoadCache(path).spec;
+  auto& bgm = LoadCache(path);
+  if (bgm.data.empty()) {
+    return;  // BGM 资源缺失：不建流，避免空 spec/空数据
+  }
+  auto spec = bgm.spec;
   backgrnd.stream = SDL_CreateAudioStream(&spec, NULL);
   // 新地图 BGM 必须继承当前选项音量，否则 master/bgm 为 0 时会恢复默认音量。
   SDL_SetAudioStreamGain(backgrnd.stream, BgmGain());

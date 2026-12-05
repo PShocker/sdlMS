@@ -526,7 +526,7 @@ constexpr FriendButtonDef kFriendButtons[] = {
     {u"button:whisper", 239, 342},     {u"button:delete", 87, 353},
     {u"button:creategroup", 146, 363},  {u"button:talk", 239, 363},
 };
-// ADD 按钮固定禁用（加好友只走右键菜单 / CharacterInfo）
+// ADD 按钮固定禁用（加好友功能已移除）
 const std::u16string kDisabledFriendButton = u"button:add";
 
 void RenderFriendButtons(float px, float py, const char16_t* page, float w) {
@@ -625,9 +625,8 @@ void RenderFriendPage(float px, float py, const char16_t* page,
     if (row_y + 16.0f > bottom - tail_h - 20.0f) {
       break;
     }
-    const bool online = FriendGameInstance::IsOnline(f.id);
-    // 离线好友用灰色
-    Freetype::LoadColor(online ? 0 : 128, online ? 0 : 128, online ? 0 : 128, 255);
+    // 好友名字统一黑色（不再区分在线/离线灰显）
+    Freetype::LoadColor(0, 0, 0, 255);
     // 名字左对齐到 NAME 列表头文字的左边缘（表头圆点在 +8，文字从 +16 起）
     Freetype::DrawLine(f.name, px + childwnd.x + 8.0f, row_y);
     Freetype::DrawLine(f.job, px + childwnd.x + 122.0f, row_y);
@@ -902,7 +901,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
             continue;
           }
           UserListUiSystem::pressed_ = hit.name;
-          // ADD 按钮置灰，加好友走右键菜单 / CharacterInfo
+          // ADD 按钮置灰（加好友功能已移除）
           return true;
         }
       }

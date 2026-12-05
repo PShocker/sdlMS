@@ -15,11 +15,112 @@
 #include <wz/Property.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <optional>
 #include <ranges>
 #include <string>
 
 namespace sdlms {
 
+namespace {
+
+// affected 节点下的纯数字帧数：affected 里除了 "0".."N" 还可能有 pos/repeat 等
+// 配置项，直接 children_count() 会把它们算成帧。
+int32_t CountFrameChildren(wz::Node* node) {
+  if (node == nullptr) {
+    return 0;
+  }
+  int32_t count = 0;
+  for (auto&& [name, nodes] : node->children) {
+    (void)nodes;
+    if (!name.empty() && name[0] >= u'0' && name[0] <= u'9') {
+      ++count;
+    }
+  }
+  return count;
+}
+
+int32_t LoadFrameDelay(wz::Node* frame) {
+  if (frame == nullptr) {
+    return 100;
+  }
+  auto* delay_node = frame->get_child(u"delay");
+  if (delay_node == nullptr || delay_node->type != wz::Type::Int) {
+    return 100;
+  }
+  return static_cast<wz::Property<int32_t>*>(delay_node)->get();
+}
+
+// mob skill id -> 对应的 disease 类型（与服务端 RunSkillHit 的映射一致）。
+// 095 的 affected 图层挂在状态上：状态结束才移除，动画循环播放。
+std::optional<GameDebuff::DebuffType> MobSkillDebuffType(uint32_t id) {
+  switch (id) {
+    case 120:
+      return GameDebuff::DebuffType::kSeal;
+    case 121:
+      return GameDebuff::DebuffType::kDarkness;
+    case 122:
+      return GameDebuff::DebuffType::kWeaken;
+    case 123:
+      return GameDebuff::DebuffType::kDizz;
+    case 124:
+      return GameDebuff::DebuffType::kCurse;
+    case 125:
+      return GameDebuff::DebuffType::kPoison;
+    case 126:
+      return GameDebuff::DebuffType::kSlow;
+    default:
+      return std::nullopt;
+  }
+}
+
+}  // namespace
+
+bool EffectLogicSystem::RunMobSkillAffected(GameEffect& g_effect) {
+  // 怪物技能给玩家挂 debuff 时受害者头顶的 affected 动画：
+  // Skill.wz/MobSkill/<id>.img/level/<lv>/affected/<0..N>
+  uint32_t skill_id = 0;
+  for (char16_t c : g_effect.id) {
+    if (c < u'0' || c > u'9') {
+      return true;
+    }
+    skill_id = skill_id * 10 + static_cast<uint32_t>(c - u'0');
+  }
+  auto* level = SkillGameInstance::LoadMobSkillLevelNode(skill_id, g_effect.lv);
+  if (level == nullptr) {
+    return true;
+  }
+  // 095 CUser::ShowAffectedSkillAni：affected 图层用 Animate(GA_REPEAT)
+  // 循环播放，生命期跟着状态走（状态被清掉/到期才移除图层）。
+  auto debuff_type = MobSkillDebuffType(skill_id);
+  auto* character_pp = std::any_cast<GameCharacter*>(&g_effect.data);
+  auto* character = character_pp == nullptr ? nullptr : *character_pp;
+  if (!debuff_type.has_value() || character == nullptr ||
+      !character->debuffs.contains(*debuff_type)) {
+    return true;
+  }
+  auto* affected = level->get_child(u"affected");
+  if (affected == nullptr) {
+    return true;
+  }
+  const int32_t count = CountFrameChildren(affected);
+  if (count <= 0) {
+    return true;
+  }
+  auto* frame = affected->get_child(std::to_string(g_effect.index));
+  if (frame == nullptr) {
+    return true;
+  }
+  g_effect.time += Window::delta_time_;
+  const uint32_t delay =
+      static_cast<uint32_t>(std::max<int32_t>(1, LoadFrameDelay(frame)));
+  if (g_effect.time >= delay) {
+    g_effect.time = 0;
+    // 循环播放（095 GA_REPEAT），不是播完就删。
+    g_effect.index = (g_effect.index + 1) % static_cast<uint32_t>(count);
+  }
+  return false;
+}
 
 bool EffectLogicSystem::RunDamage(GameEffect& g_effect) {
   bool r = false;
@@ -245,6 +346,10 @@ void EffectLogicSystem::RunAnimate(std::vector<GameEffect>& v) {
       }
       case GameEffect::EffectType::kSkillAffected: {
         remove = RunSkillAffected(g_effect);
+        break;
+      }
+      case GameEffect::EffectType::kMobSkillAffected: {
+        remove = RunMobSkillAffected(g_effect);
         break;
       }
       case GameEffect::EffectType::kSkillHit: {

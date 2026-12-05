@@ -94,7 +94,6 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
     kShopNotice,
     // 仓库：数字输入（提示文本放 notice_text_，默认值放 number_value_）。
     kStorageCount,
-  kBuddyAdd,   // 添加好友：输入名字
   };
 
   static inline NoticeEnum type_;

@@ -324,8 +324,14 @@ SDL_Texture* WzResource::LoadTexture(wz::Node* node) {
 
 
 SDL_FPoint WzResource::LoadFpoint(wz::Node* node) {
+  if (node == nullptr) {
+    return SDL_FPoint{0.0f, 0.0f};
+  }
   if (node->type == wz::Type::UOL) {
     node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
+  }
+  if (node == nullptr || node->type != wz::Type::Vector2D) {
+    return SDL_FPoint{0.0f, 0.0f};
   }
 
   auto v = static_cast<wz::Property<wz::WzVec2D>*>(node)->get();

@@ -516,7 +516,10 @@ void StatusbarUiSystem::RenderBackChat() {
   auto back = ChatGameInstance::chats_.back();
   Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
-  auto str = back.owner + u":" + back.text;
+  // 系统提示（095 CHATLOG_ADD type 7）没有发送者，不带“名字:”前缀。
+  auto str = back.type == GameChatEnum::kSystem
+                 ? back.text
+                 : back.owner + u":" + back.text;
   auto screen_w = CameraGameInstance::camera_.w;
   auto screen_h = CameraGameInstance::camera_.h;
   auto base_x = (screen_w - 808) / 2;
@@ -638,6 +641,11 @@ std::u16string StatusbarUiSystem::LoadChatType() {
     }
     case GameChatEnum::kGuild: {
       return u"Guild";
+      break;
+    }
+    case GameChatEnum::kSystem: {
+      // 系统提示并进 All 频道，聊天目标选择里不会单独出现。
+      return u"All";
       break;
     }
   }

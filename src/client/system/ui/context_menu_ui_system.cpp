@@ -87,10 +87,9 @@ void ContextMenuUiSystem::RenderBackgrnd() {
 
 
 UIComponents& ContextMenuUiSystem::GetComponent() {
-  const static std::array<Button::Callback, 8> kCallbacks = {
-      EventButtonInfo,     EventButtonSave,   EventButtonWhisper,
-      EventButtonParty,     EventButtonTrade,  EventButtonFriend,
-      EventButtonMapleChat, EventButtonChat,
+  const static std::array<Button::Callback, 5> kCallbacks = {
+      EventButtonInfo,  EventButtonSave,  EventButtonWhisper,
+      EventButtonParty, EventButtonTrade,
   };
 
   components_.clear();
@@ -100,7 +99,6 @@ UIComponents& ContextMenuUiSystem::GetComponent() {
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtWhisper"),
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtParty"),
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtTrade"),
-      WzResource::ui_->find(u"ContextMenu.img/ContextMenu/BtFriend"),
   };
   std::array buttons_rect = {
       SDL_FRect{pos_.x + 9, pos_.y + 6, 85, 14},
@@ -108,10 +106,9 @@ UIComponents& ContextMenuUiSystem::GetComponent() {
       SDL_FRect{pos_.x + 9, pos_.y + 38, 85, 14},
       SDL_FRect{pos_.x + 9, pos_.y + 54, 85, 14},
       SDL_FRect{pos_.x + 9, pos_.y + 70, 85, 14},
-      SDL_FRect{pos_.x + 9, pos_.y + 86, 85, 14},
   };
   std::vector<bool> disable = {
-      false, false, false, false, false, false,
+      false, false, false, false, false,
   };
   ContextMenuUiSystem::row_count_ = static_cast<int>(buttons_nodes.size());
   for (size_t i = 0; i < buttons_nodes.size(); ++i) {
@@ -189,68 +186,6 @@ void ContextMenuUiSystem::EventButtonTrade() {
   // Open() 会复位状态，所以等待标记必须在 Open() 之后再设。
   // 发起方无限等待：只有自己关掉交易栏或对方接受才结束。
   TradeUiSystem::waiting_ = true;
-}
-
-void ContextMenuUiSystem::EventButtonFriend() {
-  // 好友标识使用人物唯一 id（高32位创建时间戳 + 低32位随机数）。
-  uint64_t target_id = 0;
-  std::u16string target_name;
-  if (client_id_ == ServerMain::local_addr_) {
-    target_id = CharacterGameInstance::self_.id;
-    target_name = CharacterGameInstance::self_.name;
-  } else if (CharacterGameInstance::others_.contains(client_id_)) {
-    const auto& g = CharacterGameInstance::others_[client_id_].g_character;
-    target_id = g.id;
-    target_name = g.name;
-  }
-  std::fprintf(stderr,
-               "[friend] enter target=%llu self=%llu others=%zu client_id_=%llu\n",
-               (unsigned long long)target_id,
-               (unsigned long long)CharacterGameInstance::self_.id,
-               CharacterGameInstance::others_.size(),
-               (unsigned long long)client_id_);
-  if (target_id == 0 || target_id == CharacterGameInstance::self_.id) {
-    return;
-  }
-  // 加好友需要 FadeYesNo 确认后再真正添加
-  std::fprintf(stderr, "[friend] ctx add click target=%llu\n",
-               (unsigned long long)target_id);
-  // client_id_ 存的是角色唯一 id（GameCharacter::id），others_ 的 key 是
-  // 网络 client_id，需要按 g_character.id 反查一遍。
-  // client_id_ / g_character.id 目前可能都是 0（角色唯一 id 还没下发），
-  // 用一个稳妥的兜底：优先按 id 匹配，匹配不到就取当前地图唯一的其它玩家。
-  const CharacterOtherData* picked = nullptr;
-  for (const auto& [cid, other] : CharacterGameInstance::others_) {
-    if (client_id_ != 0 && other.g_character.id == client_id_) {
-      picked = &other;
-      break;
-    }
-  }
-  if (picked == nullptr && CharacterGameInstance::others_.size() == 1) {
-    picked = &CharacterGameInstance::others_.begin()->second;
-  }
-  // 发起方不再本地弹确认框：直接发请求，由对方弹 FadeYesNo 决定同意/拒绝
-  if (picked != nullptr && picked->player_t.client_id != 0) {
-    fbs::ClientFriendT cf;
-    cf.step = 0;
-    cf.to_id = picked->player_t.client_id;
-    ClientRequest::SendToHost(cf);
-    AudioGameInstance::PlayNow(u"UI.img/ScrollUp");
-  }
-}
-
-void ContextMenuUiSystem::EventButtonMapleChat() {
-  // 095：右键玩家 MapleChat = 邀请进入自己的聊天室（TryNew(0)+SendInviteMsg）。
-  if (client_id_ == ServerMain::local_addr_ || client_id_ == 0) {
-    return;
-  }
-  MapleChatUiSystem::InviteClient(client_id_);
-}
-
-void ContextMenuUiSystem::EventButtonChat() {
-  // 摆摊入口（095：摆摊是 MiniRoom 的一种）：
-  // 对自己 = 打开摆摊设置窗；对别人 = 请求进店浏览。
-  PlayerShopUiSystem::OpenBrowse(client_id_);
 }
 
 bool ContextMenuUiSystem::EventUI(SDL_Event* event) {

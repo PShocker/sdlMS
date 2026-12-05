@@ -126,12 +126,6 @@ table ClientCharacterFc {
     payload:Face;
 }
 
-// 好友请求：0=请求加好友 1=同意 2=拒绝
-table ClientFriend {
-  step:uint8;
-  to_id:uint64;
-}
-
 table ClientCharacterParty {
     step:uint8;   // 0=邀请入队 1=接受邀请 2=拒绝邀请 3=退队
                   // 4=踢人（队长） 5=转让队长（队长）

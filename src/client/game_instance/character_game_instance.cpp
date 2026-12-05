@@ -171,6 +171,49 @@ void CharacterGameInstance::InitDefaultClothes() {
   return;
 }
 
+// 当前动作帧的脸部锚点（相对人物原点 pos 的偏移）。
+// v95 CAvatar::m_pFaceOrigin 每帧 RelMove(ptBrow)，所以 GetFaceOrigin 给的是
+// 眉骨(brow)点；怪物技能 affected 的 pos=1 就挂在这里。
+std::optional<SDL_FPoint> CharacterGameInstance::LoadFaceOrigin(
+    const GameCharacter& g) {
+  // 动作/帧：与渲染保持一致，先解析 extern action（例如 ladder/rope 引用）。
+  std::u16string action = g.action;
+  uint32_t index = g.action_index;
+  if (extern_action_.contains(action)) {
+    if (index >= extern_action_.at(action).size()) {
+      return std::nullopt;
+    }
+    action = extern_action_.at(action)[index].action;
+    index = static_cast<uint32_t>(extern_action_.at(g.action)[index].frame);
+  }
+  // 优先用骨骼表里的 brow 点（= GetFaceOrigin）。
+  auto bit = bone_data_.find(action);
+  if (bit != bone_data_.end() && index < bit->second.size()) {
+    const auto& bone_pos = bit->second[index].bone_pos;
+    if (auto brow = bone_pos.find(u"brow"); brow != bone_pos.end()) {
+      return brow->second;
+    }
+  }
+  // 兜底：用脸部画布的绘制偏移（brow 缺失时）。
+  auto fit = face_data_.find(g.face.id);
+  if (fit == face_data_.end()) {
+    return std::nullopt;
+  }
+  auto eit = fit->second.data.find(g.face.action);
+  if (eit == fit->second.data.end()) {
+    return std::nullopt;
+  }
+  auto ait = eit->second.data.find(action);
+  if (ait == eit->second.data.end() || index >= ait->second.size()) {
+    return std::nullopt;
+  }
+  const auto& parts = ait->second[index];
+  if (g.face.index >= parts.size()) {
+    return std::nullopt;
+  }
+  return SDL_FPoint{parts[g.face.index].pos.x, parts[g.face.index].pos.y};
+}
+
 void CharacterGameInstance::LoadSelfCharacter() {
   // 角色唯一 id 正常应从人物存档读取；存档里没有时先随机一个，
   // 保证好友/组队等按 id 定位的功能可用。

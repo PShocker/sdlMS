@@ -43,72 +43,68 @@ enum NetPayload : uint8_t {
   NetPayload_ClientCharacterInfo = 17,
   NetPayload_ClientCharacterTrade = 18,
   NetPayload_ClientCharacterParty = 19,
-  NetPayload_ClientFriend = 20,
-  NetPayload_ClientReactor = 21,
-  NetPayload_ClientCharacterLvUp = 22,
-  NetPayload_ClientCreateMob = 23,
-  NetPayload_ClientTrapAttack = 24,
-  NetPayload_ClientDropFade = 25,
-  NetPayload_ClientRSkill = 26,
-  NetPayload_ClientCreateDrop = 27,
-  NetPayload_ClientMobDebuff = 28,
-  NetPayload_ServerHeartbeat = 29,
-  NetPayload_ServerScene = 30,
-  NetPayload_ServerCharacterIn = 31,
-  NetPayload_ServerCharacterOut = 32,
-  NetPayload_ServerCharacterMv = 33,
-  NetPayload_ServerCharacterFlip = 34,
-  NetPayload_ServerCharacterAction = 35,
-  NetPayload_ServerCharacterDie = 36,
-  NetPayload_ServerCharacterFc = 37,
-  NetPayload_ServerCharacterAttack = 38,
-  NetPayload_ServerCharacterSkill = 39,
-  NetPayload_ServerCharacterBall = 40,
-  NetPayload_ServerCharacterChat = 41,
-  NetPayload_ServerCharacterDrop = 42,
-  NetPayload_ServerCharacter = 43,
-  NetPayload_ServerMobMv = 44,
-  NetPayload_ServerMobFlip = 45,
-  NetPayload_ServerMobAction = 46,
-  NetPayload_ServerMobState = 47,
-  NetPayload_ServerMobEvent = 48,
-  NetPayload_ServerMobAttack = 49,
-  NetPayload_ServerCharacterPick = 50,
-  NetPayload_ServerCharacterInfo = 51,
-  NetPayload_ServerCharacterTrade = 52,
-  NetPayload_ServerCharacterParty = 53,
-  NetPayload_ServerCharacterState = 54,
-  NetPayload_ServerDropFade = 55,
-  NetPayload_ServerReactor = 56,
-  NetPayload_ServerReactorDrop = 57,
-  NetPayload_ServerCharacterLvUp = 58,
-  NetPayload_ServerCreateMob = 59,
-  NetPayload_ServerTrapAttack = 60,
-  NetPayload_ServerRSkill = 61,
-  NetPayload_ServerCreateDrop = 62,
-  NetPayload_ServerMobDebuff = 63,
-  NetPayload_ClientCharacterPet = 64,
-  NetPayload_ServerCharacterPet = 65,
-  NetPayload_ClientCharacterPetAction = 66,
-  NetPayload_ServerCharacterPetAction = 67,
-  NetPayload_ClientCharacterPetMove = 68,
-  NetPayload_ServerCharacterPetMove = 69,
-  NetPayload_ClientCharacterMinigame = 70,
-  NetPayload_ServerCharacterMinigame = 71,
-  NetPayload_ClientCharacterShop = 72,
-  NetPayload_ServerCharacterShop = 73,
-  NetPayload_ClientCharacterMessenger = 74,
-  NetPayload_ServerCharacterMessenger = 75,
-  NetPayload_ClientCharacterWeather = 76,
-  NetPayload_ServerCharacterWeather = 77,
-  NetPayload_ServerFriendRequest = 78,
-  NetPayload_ServerFriendResult = 79,
-  NetPayload_ServerFriendOnline = 80,
+  NetPayload_ClientReactor = 20,
+  NetPayload_ClientCharacterLvUp = 21,
+  NetPayload_ClientCreateMob = 22,
+  NetPayload_ClientTrapAttack = 23,
+  NetPayload_ClientDropFade = 24,
+  NetPayload_ClientRSkill = 25,
+  NetPayload_ClientCreateDrop = 26,
+  NetPayload_ClientMobDebuff = 27,
+  NetPayload_ServerHeartbeat = 28,
+  NetPayload_ServerScene = 29,
+  NetPayload_ServerCharacterIn = 30,
+  NetPayload_ServerCharacterOut = 31,
+  NetPayload_ServerCharacterMv = 32,
+  NetPayload_ServerCharacterFlip = 33,
+  NetPayload_ServerCharacterAction = 34,
+  NetPayload_ServerCharacterDie = 35,
+  NetPayload_ServerCharacterFc = 36,
+  NetPayload_ServerCharacterAttack = 37,
+  NetPayload_ServerCharacterSkill = 38,
+  NetPayload_ServerCharacterBall = 39,
+  NetPayload_ServerCharacterChat = 40,
+  NetPayload_ServerCharacterDrop = 41,
+  NetPayload_ServerCharacter = 42,
+  NetPayload_ServerMobMv = 43,
+  NetPayload_ServerMobFlip = 44,
+  NetPayload_ServerMobAction = 45,
+  NetPayload_ServerMobState = 46,
+  NetPayload_ServerMobEvent = 47,
+  NetPayload_ServerMobAttack = 48,
+  NetPayload_ServerCharacterPick = 49,
+  NetPayload_ServerCharacterInfo = 50,
+  NetPayload_ServerCharacterTrade = 51,
+  NetPayload_ServerCharacterParty = 52,
+  NetPayload_ServerCharacterState = 53,
+  NetPayload_ServerDropFade = 54,
+  NetPayload_ServerReactor = 55,
+  NetPayload_ServerReactorDrop = 56,
+  NetPayload_ServerCharacterLvUp = 57,
+  NetPayload_ServerCreateMob = 58,
+  NetPayload_ServerTrapAttack = 59,
+  NetPayload_ServerRSkill = 60,
+  NetPayload_ServerCreateDrop = 61,
+  NetPayload_ServerMobDebuff = 62,
+  NetPayload_ClientCharacterPet = 63,
+  NetPayload_ServerCharacterPet = 64,
+  NetPayload_ClientCharacterPetAction = 65,
+  NetPayload_ServerCharacterPetAction = 66,
+  NetPayload_ClientCharacterPetMove = 67,
+  NetPayload_ServerCharacterPetMove = 68,
+  NetPayload_ClientCharacterMinigame = 69,
+  NetPayload_ServerCharacterMinigame = 70,
+  NetPayload_ClientCharacterShop = 71,
+  NetPayload_ServerCharacterShop = 72,
+  NetPayload_ClientCharacterMessenger = 73,
+  NetPayload_ServerCharacterMessenger = 74,
+  NetPayload_ClientCharacterWeather = 75,
+  NetPayload_ServerCharacterWeather = 76,
   NetPayload_MIN = NetPayload_NONE,
-  NetPayload_MAX = NetPayload_ServerFriendOnline
+  NetPayload_MAX = NetPayload_ServerCharacterWeather
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[81] {
+inline const NetPayload (&EnumValuesNetPayload())[77] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
@@ -130,7 +126,6 @@ inline const NetPayload (&EnumValuesNetPayload())[81] {
     NetPayload_ClientCharacterInfo,
     NetPayload_ClientCharacterTrade,
     NetPayload_ClientCharacterParty,
-    NetPayload_ClientFriend,
     NetPayload_ClientReactor,
     NetPayload_ClientCharacterLvUp,
     NetPayload_ClientCreateMob,
@@ -187,16 +182,13 @@ inline const NetPayload (&EnumValuesNetPayload())[81] {
     NetPayload_ClientCharacterMessenger,
     NetPayload_ServerCharacterMessenger,
     NetPayload_ClientCharacterWeather,
-    NetPayload_ServerCharacterWeather,
-    NetPayload_ServerFriendRequest,
-    NetPayload_ServerFriendResult,
-    NetPayload_ServerFriendOnline
+    NetPayload_ServerCharacterWeather
   };
   return values;
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[82] = {
+  static const char * const names[78] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
@@ -217,7 +209,6 @@ inline const char * const *EnumNamesNetPayload() {
     "ClientCharacterInfo",
     "ClientCharacterTrade",
     "ClientCharacterParty",
-    "ClientFriend",
     "ClientReactor",
     "ClientCharacterLvUp",
     "ClientCreateMob",
@@ -275,16 +266,13 @@ inline const char * const *EnumNamesNetPayload() {
     "ServerCharacterMessenger",
     "ClientCharacterWeather",
     "ServerCharacterWeather",
-    "ServerFriendRequest",
-    "ServerFriendResult",
-    "ServerFriendOnline",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameNetPayload(NetPayload e) {
-  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerFriendOnline)) return "";
+  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerCharacterWeather)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesNetPayload()[index];
 }
@@ -367,10 +355,6 @@ template<> struct NetPayloadTraits<fbs::ClientCharacterTrade> {
 
 template<> struct NetPayloadTraits<fbs::ClientCharacterParty> {
   static const NetPayload enum_value = NetPayload_ClientCharacterParty;
-};
-
-template<> struct NetPayloadTraits<fbs::ClientFriend> {
-  static const NetPayload enum_value = NetPayload_ClientFriend;
 };
 
 template<> struct NetPayloadTraits<fbs::ClientReactor> {
@@ -601,18 +585,6 @@ template<> struct NetPayloadTraits<fbs::ServerCharacterWeather> {
   static const NetPayload enum_value = NetPayload_ServerCharacterWeather;
 };
 
-template<> struct NetPayloadTraits<fbs::ServerFriendRequest> {
-  static const NetPayload enum_value = NetPayload_ServerFriendRequest;
-};
-
-template<> struct NetPayloadTraits<fbs::ServerFriendResult> {
-  static const NetPayload enum_value = NetPayload_ServerFriendResult;
-};
-
-template<> struct NetPayloadTraits<fbs::ServerFriendOnline> {
-  static const NetPayload enum_value = NetPayload_ServerFriendOnline;
-};
-
 template<typename T> struct NetPayloadUnionTraits {
   static const NetPayload enum_value = NetPayload_NONE;
 };
@@ -691,10 +663,6 @@ template<> struct NetPayloadUnionTraits<fbs::ClientCharacterTradeT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ClientCharacterPartyT> {
   static const NetPayload enum_value = NetPayload_ClientCharacterParty;
-};
-
-template<> struct NetPayloadUnionTraits<fbs::ClientFriendT> {
-  static const NetPayload enum_value = NetPayload_ClientFriend;
 };
 
 template<> struct NetPayloadUnionTraits<fbs::ClientReactorT> {
@@ -925,18 +893,6 @@ template<> struct NetPayloadUnionTraits<fbs::ServerCharacterWeatherT> {
   static const NetPayload enum_value = NetPayload_ServerCharacterWeather;
 };
 
-template<> struct NetPayloadUnionTraits<fbs::ServerFriendRequestT> {
-  static const NetPayload enum_value = NetPayload_ServerFriendRequest;
-};
-
-template<> struct NetPayloadUnionTraits<fbs::ServerFriendResultT> {
-  static const NetPayload enum_value = NetPayload_ServerFriendResult;
-};
-
-template<> struct NetPayloadUnionTraits<fbs::ServerFriendOnlineT> {
-  static const NetPayload enum_value = NetPayload_ServerFriendOnline;
-};
-
 struct NetPayloadUnion {
   NetPayload type;
   void *value;
@@ -1118,14 +1074,6 @@ struct NetPayloadUnion {
   const fbs::ClientCharacterPartyT *AsClientCharacterParty() const {
     return type == NetPayload_ClientCharacterParty ?
       reinterpret_cast<const fbs::ClientCharacterPartyT *>(value) : nullptr;
-  }
-  fbs::ClientFriendT *AsClientFriend() {
-    return type == NetPayload_ClientFriend ?
-      reinterpret_cast<fbs::ClientFriendT *>(value) : nullptr;
-  }
-  const fbs::ClientFriendT *AsClientFriend() const {
-    return type == NetPayload_ClientFriend ?
-      reinterpret_cast<const fbs::ClientFriendT *>(value) : nullptr;
   }
   fbs::ClientReactorT *AsClientReactor() {
     return type == NetPayload_ClientReactor ?
@@ -1583,30 +1531,6 @@ struct NetPayloadUnion {
     return type == NetPayload_ServerCharacterWeather ?
       reinterpret_cast<const fbs::ServerCharacterWeatherT *>(value) : nullptr;
   }
-  fbs::ServerFriendRequestT *AsServerFriendRequest() {
-    return type == NetPayload_ServerFriendRequest ?
-      reinterpret_cast<fbs::ServerFriendRequestT *>(value) : nullptr;
-  }
-  const fbs::ServerFriendRequestT *AsServerFriendRequest() const {
-    return type == NetPayload_ServerFriendRequest ?
-      reinterpret_cast<const fbs::ServerFriendRequestT *>(value) : nullptr;
-  }
-  fbs::ServerFriendResultT *AsServerFriendResult() {
-    return type == NetPayload_ServerFriendResult ?
-      reinterpret_cast<fbs::ServerFriendResultT *>(value) : nullptr;
-  }
-  const fbs::ServerFriendResultT *AsServerFriendResult() const {
-    return type == NetPayload_ServerFriendResult ?
-      reinterpret_cast<const fbs::ServerFriendResultT *>(value) : nullptr;
-  }
-  fbs::ServerFriendOnlineT *AsServerFriendOnline() {
-    return type == NetPayload_ServerFriendOnline ?
-      reinterpret_cast<fbs::ServerFriendOnlineT *>(value) : nullptr;
-  }
-  const fbs::ServerFriendOnlineT *AsServerFriendOnline() const {
-    return type == NetPayload_ServerFriendOnline ?
-      reinterpret_cast<const fbs::ServerFriendOnlineT *>(value) : nullptr;
-  }
 };
 
 template <bool B = false>
@@ -1689,9 +1613,6 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const fbs::ClientCharacterParty *payload_as_ClientCharacterParty() const {
     return payload_type() == fbs::NetPayload_ClientCharacterParty ? static_cast<const fbs::ClientCharacterParty *>(payload()) : nullptr;
-  }
-  const fbs::ClientFriend *payload_as_ClientFriend() const {
-    return payload_type() == fbs::NetPayload_ClientFriend ? static_cast<const fbs::ClientFriend *>(payload()) : nullptr;
   }
   const fbs::ClientReactor *payload_as_ClientReactor() const {
     return payload_type() == fbs::NetPayload_ClientReactor ? static_cast<const fbs::ClientReactor *>(payload()) : nullptr;
@@ -1864,14 +1785,237 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ServerCharacterWeather *payload_as_ServerCharacterWeather() const {
     return payload_type() == fbs::NetPayload_ServerCharacterWeather ? static_cast<const fbs::ServerCharacterWeather *>(payload()) : nullptr;
   }
-  const fbs::ServerFriendRequest *payload_as_ServerFriendRequest() const {
-    return payload_type() == fbs::NetPayload_ServerFriendRequest ? static_cast<const fbs::ServerFriendRequest *>(payload()) : nullptr;
+  template<typename T> T *mutable_payload_as();
+  fbs::ClientHeartbeat *mutable_payload_as_ClientHeartbeat() {
+    return payload_type() == fbs::NetPayload_ClientHeartbeat ? static_cast<fbs::ClientHeartbeat *>(mutable_payload()) : nullptr;
   }
-  const fbs::ServerFriendResult *payload_as_ServerFriendResult() const {
-    return payload_type() == fbs::NetPayload_ServerFriendResult ? static_cast<const fbs::ServerFriendResult *>(payload()) : nullptr;
+  fbs::ClientScene *mutable_payload_as_ClientScene() {
+    return payload_type() == fbs::NetPayload_ClientScene ? static_cast<fbs::ClientScene *>(mutable_payload()) : nullptr;
   }
-  const fbs::ServerFriendOnline *payload_as_ServerFriendOnline() const {
-    return payload_type() == fbs::NetPayload_ServerFriendOnline ? static_cast<const fbs::ServerFriendOnline *>(payload()) : nullptr;
+  fbs::ClientCharacterMv *mutable_payload_as_ClientCharacterMv() {
+    return payload_type() == fbs::NetPayload_ClientCharacterMv ? static_cast<fbs::ClientCharacterMv *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterFlip *mutable_payload_as_ClientCharacterFlip() {
+    return payload_type() == fbs::NetPayload_ClientCharacterFlip ? static_cast<fbs::ClientCharacterFlip *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterAction *mutable_payload_as_ClientCharacterAction() {
+    return payload_type() == fbs::NetPayload_ClientCharacterAction ? static_cast<fbs::ClientCharacterAction *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterDie *mutable_payload_as_ClientCharacterDie() {
+    return payload_type() == fbs::NetPayload_ClientCharacterDie ? static_cast<fbs::ClientCharacterDie *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterFc *mutable_payload_as_ClientCharacterFc() {
+    return payload_type() == fbs::NetPayload_ClientCharacterFc ? static_cast<fbs::ClientCharacterFc *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterAttack *mutable_payload_as_ClientCharacterAttack() {
+    return payload_type() == fbs::NetPayload_ClientCharacterAttack ? static_cast<fbs::ClientCharacterAttack *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterSkill *mutable_payload_as_ClientCharacterSkill() {
+    return payload_type() == fbs::NetPayload_ClientCharacterSkill ? static_cast<fbs::ClientCharacterSkill *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterBall *mutable_payload_as_ClientCharacterBall() {
+    return payload_type() == fbs::NetPayload_ClientCharacterBall ? static_cast<fbs::ClientCharacterBall *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterState *mutable_payload_as_ClientCharacterState() {
+    return payload_type() == fbs::NetPayload_ClientCharacterState ? static_cast<fbs::ClientCharacterState *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientMobAttack *mutable_payload_as_ClientMobAttack() {
+    return payload_type() == fbs::NetPayload_ClientMobAttack ? static_cast<fbs::ClientMobAttack *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterChat *mutable_payload_as_ClientCharacterChat() {
+    return payload_type() == fbs::NetPayload_ClientCharacterChat ? static_cast<fbs::ClientCharacterChat *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterDrop *mutable_payload_as_ClientCharacterDrop() {
+    return payload_type() == fbs::NetPayload_ClientCharacterDrop ? static_cast<fbs::ClientCharacterDrop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacter *mutable_payload_as_ClientCharacter() {
+    return payload_type() == fbs::NetPayload_ClientCharacter ? static_cast<fbs::ClientCharacter *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterPick *mutable_payload_as_ClientCharacterPick() {
+    return payload_type() == fbs::NetPayload_ClientCharacterPick ? static_cast<fbs::ClientCharacterPick *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterInfo *mutable_payload_as_ClientCharacterInfo() {
+    return payload_type() == fbs::NetPayload_ClientCharacterInfo ? static_cast<fbs::ClientCharacterInfo *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterTrade *mutable_payload_as_ClientCharacterTrade() {
+    return payload_type() == fbs::NetPayload_ClientCharacterTrade ? static_cast<fbs::ClientCharacterTrade *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterParty *mutable_payload_as_ClientCharacterParty() {
+    return payload_type() == fbs::NetPayload_ClientCharacterParty ? static_cast<fbs::ClientCharacterParty *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientReactor *mutable_payload_as_ClientReactor() {
+    return payload_type() == fbs::NetPayload_ClientReactor ? static_cast<fbs::ClientReactor *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterLvUp *mutable_payload_as_ClientCharacterLvUp() {
+    return payload_type() == fbs::NetPayload_ClientCharacterLvUp ? static_cast<fbs::ClientCharacterLvUp *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCreateMob *mutable_payload_as_ClientCreateMob() {
+    return payload_type() == fbs::NetPayload_ClientCreateMob ? static_cast<fbs::ClientCreateMob *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientTrapAttack *mutable_payload_as_ClientTrapAttack() {
+    return payload_type() == fbs::NetPayload_ClientTrapAttack ? static_cast<fbs::ClientTrapAttack *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientDropFade *mutable_payload_as_ClientDropFade() {
+    return payload_type() == fbs::NetPayload_ClientDropFade ? static_cast<fbs::ClientDropFade *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientRSkill *mutable_payload_as_ClientRSkill() {
+    return payload_type() == fbs::NetPayload_ClientRSkill ? static_cast<fbs::ClientRSkill *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCreateDrop *mutable_payload_as_ClientCreateDrop() {
+    return payload_type() == fbs::NetPayload_ClientCreateDrop ? static_cast<fbs::ClientCreateDrop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientMobDebuff *mutable_payload_as_ClientMobDebuff() {
+    return payload_type() == fbs::NetPayload_ClientMobDebuff ? static_cast<fbs::ClientMobDebuff *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerHeartbeat *mutable_payload_as_ServerHeartbeat() {
+    return payload_type() == fbs::NetPayload_ServerHeartbeat ? static_cast<fbs::ServerHeartbeat *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerScene *mutable_payload_as_ServerScene() {
+    return payload_type() == fbs::NetPayload_ServerScene ? static_cast<fbs::ServerScene *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterIn *mutable_payload_as_ServerCharacterIn() {
+    return payload_type() == fbs::NetPayload_ServerCharacterIn ? static_cast<fbs::ServerCharacterIn *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterOut *mutable_payload_as_ServerCharacterOut() {
+    return payload_type() == fbs::NetPayload_ServerCharacterOut ? static_cast<fbs::ServerCharacterOut *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterMv *mutable_payload_as_ServerCharacterMv() {
+    return payload_type() == fbs::NetPayload_ServerCharacterMv ? static_cast<fbs::ServerCharacterMv *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterFlip *mutable_payload_as_ServerCharacterFlip() {
+    return payload_type() == fbs::NetPayload_ServerCharacterFlip ? static_cast<fbs::ServerCharacterFlip *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterAction *mutable_payload_as_ServerCharacterAction() {
+    return payload_type() == fbs::NetPayload_ServerCharacterAction ? static_cast<fbs::ServerCharacterAction *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterDie *mutable_payload_as_ServerCharacterDie() {
+    return payload_type() == fbs::NetPayload_ServerCharacterDie ? static_cast<fbs::ServerCharacterDie *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterFc *mutable_payload_as_ServerCharacterFc() {
+    return payload_type() == fbs::NetPayload_ServerCharacterFc ? static_cast<fbs::ServerCharacterFc *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterAttack *mutable_payload_as_ServerCharacterAttack() {
+    return payload_type() == fbs::NetPayload_ServerCharacterAttack ? static_cast<fbs::ServerCharacterAttack *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterSkill *mutable_payload_as_ServerCharacterSkill() {
+    return payload_type() == fbs::NetPayload_ServerCharacterSkill ? static_cast<fbs::ServerCharacterSkill *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterBall *mutable_payload_as_ServerCharacterBall() {
+    return payload_type() == fbs::NetPayload_ServerCharacterBall ? static_cast<fbs::ServerCharacterBall *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterChat *mutable_payload_as_ServerCharacterChat() {
+    return payload_type() == fbs::NetPayload_ServerCharacterChat ? static_cast<fbs::ServerCharacterChat *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterDrop *mutable_payload_as_ServerCharacterDrop() {
+    return payload_type() == fbs::NetPayload_ServerCharacterDrop ? static_cast<fbs::ServerCharacterDrop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacter *mutable_payload_as_ServerCharacter() {
+    return payload_type() == fbs::NetPayload_ServerCharacter ? static_cast<fbs::ServerCharacter *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobMv *mutable_payload_as_ServerMobMv() {
+    return payload_type() == fbs::NetPayload_ServerMobMv ? static_cast<fbs::ServerMobMv *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobFlip *mutable_payload_as_ServerMobFlip() {
+    return payload_type() == fbs::NetPayload_ServerMobFlip ? static_cast<fbs::ServerMobFlip *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobAction *mutable_payload_as_ServerMobAction() {
+    return payload_type() == fbs::NetPayload_ServerMobAction ? static_cast<fbs::ServerMobAction *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobState *mutable_payload_as_ServerMobState() {
+    return payload_type() == fbs::NetPayload_ServerMobState ? static_cast<fbs::ServerMobState *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobEvent *mutable_payload_as_ServerMobEvent() {
+    return payload_type() == fbs::NetPayload_ServerMobEvent ? static_cast<fbs::ServerMobEvent *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobAttack *mutable_payload_as_ServerMobAttack() {
+    return payload_type() == fbs::NetPayload_ServerMobAttack ? static_cast<fbs::ServerMobAttack *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterPick *mutable_payload_as_ServerCharacterPick() {
+    return payload_type() == fbs::NetPayload_ServerCharacterPick ? static_cast<fbs::ServerCharacterPick *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterInfo *mutable_payload_as_ServerCharacterInfo() {
+    return payload_type() == fbs::NetPayload_ServerCharacterInfo ? static_cast<fbs::ServerCharacterInfo *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterTrade *mutable_payload_as_ServerCharacterTrade() {
+    return payload_type() == fbs::NetPayload_ServerCharacterTrade ? static_cast<fbs::ServerCharacterTrade *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterParty *mutable_payload_as_ServerCharacterParty() {
+    return payload_type() == fbs::NetPayload_ServerCharacterParty ? static_cast<fbs::ServerCharacterParty *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterState *mutable_payload_as_ServerCharacterState() {
+    return payload_type() == fbs::NetPayload_ServerCharacterState ? static_cast<fbs::ServerCharacterState *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerDropFade *mutable_payload_as_ServerDropFade() {
+    return payload_type() == fbs::NetPayload_ServerDropFade ? static_cast<fbs::ServerDropFade *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerReactor *mutable_payload_as_ServerReactor() {
+    return payload_type() == fbs::NetPayload_ServerReactor ? static_cast<fbs::ServerReactor *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerReactorDrop *mutable_payload_as_ServerReactorDrop() {
+    return payload_type() == fbs::NetPayload_ServerReactorDrop ? static_cast<fbs::ServerReactorDrop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterLvUp *mutable_payload_as_ServerCharacterLvUp() {
+    return payload_type() == fbs::NetPayload_ServerCharacterLvUp ? static_cast<fbs::ServerCharacterLvUp *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCreateMob *mutable_payload_as_ServerCreateMob() {
+    return payload_type() == fbs::NetPayload_ServerCreateMob ? static_cast<fbs::ServerCreateMob *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerTrapAttack *mutable_payload_as_ServerTrapAttack() {
+    return payload_type() == fbs::NetPayload_ServerTrapAttack ? static_cast<fbs::ServerTrapAttack *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerRSkill *mutable_payload_as_ServerRSkill() {
+    return payload_type() == fbs::NetPayload_ServerRSkill ? static_cast<fbs::ServerRSkill *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCreateDrop *mutable_payload_as_ServerCreateDrop() {
+    return payload_type() == fbs::NetPayload_ServerCreateDrop ? static_cast<fbs::ServerCreateDrop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobDebuff *mutable_payload_as_ServerMobDebuff() {
+    return payload_type() == fbs::NetPayload_ServerMobDebuff ? static_cast<fbs::ServerMobDebuff *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterPet *mutable_payload_as_ClientCharacterPet() {
+    return payload_type() == fbs::NetPayload_ClientCharacterPet ? static_cast<fbs::ClientCharacterPet *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterPet *mutable_payload_as_ServerCharacterPet() {
+    return payload_type() == fbs::NetPayload_ServerCharacterPet ? static_cast<fbs::ServerCharacterPet *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterPetAction *mutable_payload_as_ClientCharacterPetAction() {
+    return payload_type() == fbs::NetPayload_ClientCharacterPetAction ? static_cast<fbs::ClientCharacterPetAction *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterPetAction *mutable_payload_as_ServerCharacterPetAction() {
+    return payload_type() == fbs::NetPayload_ServerCharacterPetAction ? static_cast<fbs::ServerCharacterPetAction *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterPetMove *mutable_payload_as_ClientCharacterPetMove() {
+    return payload_type() == fbs::NetPayload_ClientCharacterPetMove ? static_cast<fbs::ClientCharacterPetMove *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterPetMove *mutable_payload_as_ServerCharacterPetMove() {
+    return payload_type() == fbs::NetPayload_ServerCharacterPetMove ? static_cast<fbs::ServerCharacterPetMove *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterMinigame *mutable_payload_as_ClientCharacterMinigame() {
+    return payload_type() == fbs::NetPayload_ClientCharacterMinigame ? static_cast<fbs::ClientCharacterMinigame *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterMinigame *mutable_payload_as_ServerCharacterMinigame() {
+    return payload_type() == fbs::NetPayload_ServerCharacterMinigame ? static_cast<fbs::ServerCharacterMinigame *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterShop *mutable_payload_as_ClientCharacterShop() {
+    return payload_type() == fbs::NetPayload_ClientCharacterShop ? static_cast<fbs::ClientCharacterShop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterShop *mutable_payload_as_ServerCharacterShop() {
+    return payload_type() == fbs::NetPayload_ServerCharacterShop ? static_cast<fbs::ServerCharacterShop *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterMessenger *mutable_payload_as_ClientCharacterMessenger() {
+    return payload_type() == fbs::NetPayload_ClientCharacterMessenger ? static_cast<fbs::ClientCharacterMessenger *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterMessenger *mutable_payload_as_ServerCharacterMessenger() {
+    return payload_type() == fbs::NetPayload_ServerCharacterMessenger ? static_cast<fbs::ServerCharacterMessenger *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterWeather *mutable_payload_as_ClientCharacterWeather() {
+    return payload_type() == fbs::NetPayload_ClientCharacterWeather ? static_cast<fbs::ClientCharacterWeather *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterWeather *mutable_payload_as_ServerCharacterWeather() {
+    return payload_type() == fbs::NetPayload_ServerCharacterWeather ? static_cast<fbs::ServerCharacterWeather *>(mutable_payload()) : nullptr;
+  }
+  void *mutable_payload() {
+    return GetPointer<void *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1890,320 +2034,608 @@ template<> inline const fbs::ClientHeartbeat *NetPacket::payload_as<fbs::ClientH
   return payload_as_ClientHeartbeat();
 }
 
+template<> inline fbs::ClientHeartbeat *NetPacket::mutable_payload_as<fbs::ClientHeartbeat>() {
+  return mutable_payload_as_ClientHeartbeat();
+}
+
 template<> inline const fbs::ClientScene *NetPacket::payload_as<fbs::ClientScene>() const {
   return payload_as_ClientScene();
+}
+
+template<> inline fbs::ClientScene *NetPacket::mutable_payload_as<fbs::ClientScene>() {
+  return mutable_payload_as_ClientScene();
 }
 
 template<> inline const fbs::ClientCharacterMv *NetPacket::payload_as<fbs::ClientCharacterMv>() const {
   return payload_as_ClientCharacterMv();
 }
 
+template<> inline fbs::ClientCharacterMv *NetPacket::mutable_payload_as<fbs::ClientCharacterMv>() {
+  return mutable_payload_as_ClientCharacterMv();
+}
+
 template<> inline const fbs::ClientCharacterFlip *NetPacket::payload_as<fbs::ClientCharacterFlip>() const {
   return payload_as_ClientCharacterFlip();
+}
+
+template<> inline fbs::ClientCharacterFlip *NetPacket::mutable_payload_as<fbs::ClientCharacterFlip>() {
+  return mutable_payload_as_ClientCharacterFlip();
 }
 
 template<> inline const fbs::ClientCharacterAction *NetPacket::payload_as<fbs::ClientCharacterAction>() const {
   return payload_as_ClientCharacterAction();
 }
 
+template<> inline fbs::ClientCharacterAction *NetPacket::mutable_payload_as<fbs::ClientCharacterAction>() {
+  return mutable_payload_as_ClientCharacterAction();
+}
+
 template<> inline const fbs::ClientCharacterDie *NetPacket::payload_as<fbs::ClientCharacterDie>() const {
   return payload_as_ClientCharacterDie();
+}
+
+template<> inline fbs::ClientCharacterDie *NetPacket::mutable_payload_as<fbs::ClientCharacterDie>() {
+  return mutable_payload_as_ClientCharacterDie();
 }
 
 template<> inline const fbs::ClientCharacterFc *NetPacket::payload_as<fbs::ClientCharacterFc>() const {
   return payload_as_ClientCharacterFc();
 }
 
+template<> inline fbs::ClientCharacterFc *NetPacket::mutable_payload_as<fbs::ClientCharacterFc>() {
+  return mutable_payload_as_ClientCharacterFc();
+}
+
 template<> inline const fbs::ClientCharacterAttack *NetPacket::payload_as<fbs::ClientCharacterAttack>() const {
   return payload_as_ClientCharacterAttack();
+}
+
+template<> inline fbs::ClientCharacterAttack *NetPacket::mutable_payload_as<fbs::ClientCharacterAttack>() {
+  return mutable_payload_as_ClientCharacterAttack();
 }
 
 template<> inline const fbs::ClientCharacterSkill *NetPacket::payload_as<fbs::ClientCharacterSkill>() const {
   return payload_as_ClientCharacterSkill();
 }
 
+template<> inline fbs::ClientCharacterSkill *NetPacket::mutable_payload_as<fbs::ClientCharacterSkill>() {
+  return mutable_payload_as_ClientCharacterSkill();
+}
+
 template<> inline const fbs::ClientCharacterBall *NetPacket::payload_as<fbs::ClientCharacterBall>() const {
   return payload_as_ClientCharacterBall();
+}
+
+template<> inline fbs::ClientCharacterBall *NetPacket::mutable_payload_as<fbs::ClientCharacterBall>() {
+  return mutable_payload_as_ClientCharacterBall();
 }
 
 template<> inline const fbs::ClientCharacterState *NetPacket::payload_as<fbs::ClientCharacterState>() const {
   return payload_as_ClientCharacterState();
 }
 
+template<> inline fbs::ClientCharacterState *NetPacket::mutable_payload_as<fbs::ClientCharacterState>() {
+  return mutable_payload_as_ClientCharacterState();
+}
+
 template<> inline const fbs::ClientMobAttack *NetPacket::payload_as<fbs::ClientMobAttack>() const {
   return payload_as_ClientMobAttack();
+}
+
+template<> inline fbs::ClientMobAttack *NetPacket::mutable_payload_as<fbs::ClientMobAttack>() {
+  return mutable_payload_as_ClientMobAttack();
 }
 
 template<> inline const fbs::ClientCharacterChat *NetPacket::payload_as<fbs::ClientCharacterChat>() const {
   return payload_as_ClientCharacterChat();
 }
 
+template<> inline fbs::ClientCharacterChat *NetPacket::mutable_payload_as<fbs::ClientCharacterChat>() {
+  return mutable_payload_as_ClientCharacterChat();
+}
+
 template<> inline const fbs::ClientCharacterDrop *NetPacket::payload_as<fbs::ClientCharacterDrop>() const {
   return payload_as_ClientCharacterDrop();
+}
+
+template<> inline fbs::ClientCharacterDrop *NetPacket::mutable_payload_as<fbs::ClientCharacterDrop>() {
+  return mutable_payload_as_ClientCharacterDrop();
 }
 
 template<> inline const fbs::ClientCharacter *NetPacket::payload_as<fbs::ClientCharacter>() const {
   return payload_as_ClientCharacter();
 }
 
+template<> inline fbs::ClientCharacter *NetPacket::mutable_payload_as<fbs::ClientCharacter>() {
+  return mutable_payload_as_ClientCharacter();
+}
+
 template<> inline const fbs::ClientCharacterPick *NetPacket::payload_as<fbs::ClientCharacterPick>() const {
   return payload_as_ClientCharacterPick();
+}
+
+template<> inline fbs::ClientCharacterPick *NetPacket::mutable_payload_as<fbs::ClientCharacterPick>() {
+  return mutable_payload_as_ClientCharacterPick();
 }
 
 template<> inline const fbs::ClientCharacterInfo *NetPacket::payload_as<fbs::ClientCharacterInfo>() const {
   return payload_as_ClientCharacterInfo();
 }
 
+template<> inline fbs::ClientCharacterInfo *NetPacket::mutable_payload_as<fbs::ClientCharacterInfo>() {
+  return mutable_payload_as_ClientCharacterInfo();
+}
+
 template<> inline const fbs::ClientCharacterTrade *NetPacket::payload_as<fbs::ClientCharacterTrade>() const {
   return payload_as_ClientCharacterTrade();
+}
+
+template<> inline fbs::ClientCharacterTrade *NetPacket::mutable_payload_as<fbs::ClientCharacterTrade>() {
+  return mutable_payload_as_ClientCharacterTrade();
 }
 
 template<> inline const fbs::ClientCharacterParty *NetPacket::payload_as<fbs::ClientCharacterParty>() const {
   return payload_as_ClientCharacterParty();
 }
 
-template<> inline const fbs::ClientFriend *NetPacket::payload_as<fbs::ClientFriend>() const {
-  return payload_as_ClientFriend();
+template<> inline fbs::ClientCharacterParty *NetPacket::mutable_payload_as<fbs::ClientCharacterParty>() {
+  return mutable_payload_as_ClientCharacterParty();
 }
 
 template<> inline const fbs::ClientReactor *NetPacket::payload_as<fbs::ClientReactor>() const {
   return payload_as_ClientReactor();
 }
 
+template<> inline fbs::ClientReactor *NetPacket::mutable_payload_as<fbs::ClientReactor>() {
+  return mutable_payload_as_ClientReactor();
+}
+
 template<> inline const fbs::ClientCharacterLvUp *NetPacket::payload_as<fbs::ClientCharacterLvUp>() const {
   return payload_as_ClientCharacterLvUp();
+}
+
+template<> inline fbs::ClientCharacterLvUp *NetPacket::mutable_payload_as<fbs::ClientCharacterLvUp>() {
+  return mutable_payload_as_ClientCharacterLvUp();
 }
 
 template<> inline const fbs::ClientCreateMob *NetPacket::payload_as<fbs::ClientCreateMob>() const {
   return payload_as_ClientCreateMob();
 }
 
+template<> inline fbs::ClientCreateMob *NetPacket::mutable_payload_as<fbs::ClientCreateMob>() {
+  return mutable_payload_as_ClientCreateMob();
+}
+
 template<> inline const fbs::ClientTrapAttack *NetPacket::payload_as<fbs::ClientTrapAttack>() const {
   return payload_as_ClientTrapAttack();
+}
+
+template<> inline fbs::ClientTrapAttack *NetPacket::mutable_payload_as<fbs::ClientTrapAttack>() {
+  return mutable_payload_as_ClientTrapAttack();
 }
 
 template<> inline const fbs::ClientDropFade *NetPacket::payload_as<fbs::ClientDropFade>() const {
   return payload_as_ClientDropFade();
 }
 
+template<> inline fbs::ClientDropFade *NetPacket::mutable_payload_as<fbs::ClientDropFade>() {
+  return mutable_payload_as_ClientDropFade();
+}
+
 template<> inline const fbs::ClientRSkill *NetPacket::payload_as<fbs::ClientRSkill>() const {
   return payload_as_ClientRSkill();
+}
+
+template<> inline fbs::ClientRSkill *NetPacket::mutable_payload_as<fbs::ClientRSkill>() {
+  return mutable_payload_as_ClientRSkill();
 }
 
 template<> inline const fbs::ClientCreateDrop *NetPacket::payload_as<fbs::ClientCreateDrop>() const {
   return payload_as_ClientCreateDrop();
 }
 
+template<> inline fbs::ClientCreateDrop *NetPacket::mutable_payload_as<fbs::ClientCreateDrop>() {
+  return mutable_payload_as_ClientCreateDrop();
+}
+
 template<> inline const fbs::ClientMobDebuff *NetPacket::payload_as<fbs::ClientMobDebuff>() const {
   return payload_as_ClientMobDebuff();
+}
+
+template<> inline fbs::ClientMobDebuff *NetPacket::mutable_payload_as<fbs::ClientMobDebuff>() {
+  return mutable_payload_as_ClientMobDebuff();
 }
 
 template<> inline const fbs::ServerHeartbeat *NetPacket::payload_as<fbs::ServerHeartbeat>() const {
   return payload_as_ServerHeartbeat();
 }
 
+template<> inline fbs::ServerHeartbeat *NetPacket::mutable_payload_as<fbs::ServerHeartbeat>() {
+  return mutable_payload_as_ServerHeartbeat();
+}
+
 template<> inline const fbs::ServerScene *NetPacket::payload_as<fbs::ServerScene>() const {
   return payload_as_ServerScene();
+}
+
+template<> inline fbs::ServerScene *NetPacket::mutable_payload_as<fbs::ServerScene>() {
+  return mutable_payload_as_ServerScene();
 }
 
 template<> inline const fbs::ServerCharacterIn *NetPacket::payload_as<fbs::ServerCharacterIn>() const {
   return payload_as_ServerCharacterIn();
 }
 
+template<> inline fbs::ServerCharacterIn *NetPacket::mutable_payload_as<fbs::ServerCharacterIn>() {
+  return mutable_payload_as_ServerCharacterIn();
+}
+
 template<> inline const fbs::ServerCharacterOut *NetPacket::payload_as<fbs::ServerCharacterOut>() const {
   return payload_as_ServerCharacterOut();
+}
+
+template<> inline fbs::ServerCharacterOut *NetPacket::mutable_payload_as<fbs::ServerCharacterOut>() {
+  return mutable_payload_as_ServerCharacterOut();
 }
 
 template<> inline const fbs::ServerCharacterMv *NetPacket::payload_as<fbs::ServerCharacterMv>() const {
   return payload_as_ServerCharacterMv();
 }
 
+template<> inline fbs::ServerCharacterMv *NetPacket::mutable_payload_as<fbs::ServerCharacterMv>() {
+  return mutable_payload_as_ServerCharacterMv();
+}
+
 template<> inline const fbs::ServerCharacterFlip *NetPacket::payload_as<fbs::ServerCharacterFlip>() const {
   return payload_as_ServerCharacterFlip();
+}
+
+template<> inline fbs::ServerCharacterFlip *NetPacket::mutable_payload_as<fbs::ServerCharacterFlip>() {
+  return mutable_payload_as_ServerCharacterFlip();
 }
 
 template<> inline const fbs::ServerCharacterAction *NetPacket::payload_as<fbs::ServerCharacterAction>() const {
   return payload_as_ServerCharacterAction();
 }
 
+template<> inline fbs::ServerCharacterAction *NetPacket::mutable_payload_as<fbs::ServerCharacterAction>() {
+  return mutable_payload_as_ServerCharacterAction();
+}
+
 template<> inline const fbs::ServerCharacterDie *NetPacket::payload_as<fbs::ServerCharacterDie>() const {
   return payload_as_ServerCharacterDie();
+}
+
+template<> inline fbs::ServerCharacterDie *NetPacket::mutable_payload_as<fbs::ServerCharacterDie>() {
+  return mutable_payload_as_ServerCharacterDie();
 }
 
 template<> inline const fbs::ServerCharacterFc *NetPacket::payload_as<fbs::ServerCharacterFc>() const {
   return payload_as_ServerCharacterFc();
 }
 
+template<> inline fbs::ServerCharacterFc *NetPacket::mutable_payload_as<fbs::ServerCharacterFc>() {
+  return mutable_payload_as_ServerCharacterFc();
+}
+
 template<> inline const fbs::ServerCharacterAttack *NetPacket::payload_as<fbs::ServerCharacterAttack>() const {
   return payload_as_ServerCharacterAttack();
+}
+
+template<> inline fbs::ServerCharacterAttack *NetPacket::mutable_payload_as<fbs::ServerCharacterAttack>() {
+  return mutable_payload_as_ServerCharacterAttack();
 }
 
 template<> inline const fbs::ServerCharacterSkill *NetPacket::payload_as<fbs::ServerCharacterSkill>() const {
   return payload_as_ServerCharacterSkill();
 }
 
+template<> inline fbs::ServerCharacterSkill *NetPacket::mutable_payload_as<fbs::ServerCharacterSkill>() {
+  return mutable_payload_as_ServerCharacterSkill();
+}
+
 template<> inline const fbs::ServerCharacterBall *NetPacket::payload_as<fbs::ServerCharacterBall>() const {
   return payload_as_ServerCharacterBall();
+}
+
+template<> inline fbs::ServerCharacterBall *NetPacket::mutable_payload_as<fbs::ServerCharacterBall>() {
+  return mutable_payload_as_ServerCharacterBall();
 }
 
 template<> inline const fbs::ServerCharacterChat *NetPacket::payload_as<fbs::ServerCharacterChat>() const {
   return payload_as_ServerCharacterChat();
 }
 
+template<> inline fbs::ServerCharacterChat *NetPacket::mutable_payload_as<fbs::ServerCharacterChat>() {
+  return mutable_payload_as_ServerCharacterChat();
+}
+
 template<> inline const fbs::ServerCharacterDrop *NetPacket::payload_as<fbs::ServerCharacterDrop>() const {
   return payload_as_ServerCharacterDrop();
+}
+
+template<> inline fbs::ServerCharacterDrop *NetPacket::mutable_payload_as<fbs::ServerCharacterDrop>() {
+  return mutable_payload_as_ServerCharacterDrop();
 }
 
 template<> inline const fbs::ServerCharacter *NetPacket::payload_as<fbs::ServerCharacter>() const {
   return payload_as_ServerCharacter();
 }
 
+template<> inline fbs::ServerCharacter *NetPacket::mutable_payload_as<fbs::ServerCharacter>() {
+  return mutable_payload_as_ServerCharacter();
+}
+
 template<> inline const fbs::ServerMobMv *NetPacket::payload_as<fbs::ServerMobMv>() const {
   return payload_as_ServerMobMv();
+}
+
+template<> inline fbs::ServerMobMv *NetPacket::mutable_payload_as<fbs::ServerMobMv>() {
+  return mutable_payload_as_ServerMobMv();
 }
 
 template<> inline const fbs::ServerMobFlip *NetPacket::payload_as<fbs::ServerMobFlip>() const {
   return payload_as_ServerMobFlip();
 }
 
+template<> inline fbs::ServerMobFlip *NetPacket::mutable_payload_as<fbs::ServerMobFlip>() {
+  return mutable_payload_as_ServerMobFlip();
+}
+
 template<> inline const fbs::ServerMobAction *NetPacket::payload_as<fbs::ServerMobAction>() const {
   return payload_as_ServerMobAction();
+}
+
+template<> inline fbs::ServerMobAction *NetPacket::mutable_payload_as<fbs::ServerMobAction>() {
+  return mutable_payload_as_ServerMobAction();
 }
 
 template<> inline const fbs::ServerMobState *NetPacket::payload_as<fbs::ServerMobState>() const {
   return payload_as_ServerMobState();
 }
 
+template<> inline fbs::ServerMobState *NetPacket::mutable_payload_as<fbs::ServerMobState>() {
+  return mutable_payload_as_ServerMobState();
+}
+
 template<> inline const fbs::ServerMobEvent *NetPacket::payload_as<fbs::ServerMobEvent>() const {
   return payload_as_ServerMobEvent();
+}
+
+template<> inline fbs::ServerMobEvent *NetPacket::mutable_payload_as<fbs::ServerMobEvent>() {
+  return mutable_payload_as_ServerMobEvent();
 }
 
 template<> inline const fbs::ServerMobAttack *NetPacket::payload_as<fbs::ServerMobAttack>() const {
   return payload_as_ServerMobAttack();
 }
 
+template<> inline fbs::ServerMobAttack *NetPacket::mutable_payload_as<fbs::ServerMobAttack>() {
+  return mutable_payload_as_ServerMobAttack();
+}
+
 template<> inline const fbs::ServerCharacterPick *NetPacket::payload_as<fbs::ServerCharacterPick>() const {
   return payload_as_ServerCharacterPick();
+}
+
+template<> inline fbs::ServerCharacterPick *NetPacket::mutable_payload_as<fbs::ServerCharacterPick>() {
+  return mutable_payload_as_ServerCharacterPick();
 }
 
 template<> inline const fbs::ServerCharacterInfo *NetPacket::payload_as<fbs::ServerCharacterInfo>() const {
   return payload_as_ServerCharacterInfo();
 }
 
+template<> inline fbs::ServerCharacterInfo *NetPacket::mutable_payload_as<fbs::ServerCharacterInfo>() {
+  return mutable_payload_as_ServerCharacterInfo();
+}
+
 template<> inline const fbs::ServerCharacterTrade *NetPacket::payload_as<fbs::ServerCharacterTrade>() const {
   return payload_as_ServerCharacterTrade();
+}
+
+template<> inline fbs::ServerCharacterTrade *NetPacket::mutable_payload_as<fbs::ServerCharacterTrade>() {
+  return mutable_payload_as_ServerCharacterTrade();
 }
 
 template<> inline const fbs::ServerCharacterParty *NetPacket::payload_as<fbs::ServerCharacterParty>() const {
   return payload_as_ServerCharacterParty();
 }
 
+template<> inline fbs::ServerCharacterParty *NetPacket::mutable_payload_as<fbs::ServerCharacterParty>() {
+  return mutable_payload_as_ServerCharacterParty();
+}
+
 template<> inline const fbs::ServerCharacterState *NetPacket::payload_as<fbs::ServerCharacterState>() const {
   return payload_as_ServerCharacterState();
+}
+
+template<> inline fbs::ServerCharacterState *NetPacket::mutable_payload_as<fbs::ServerCharacterState>() {
+  return mutable_payload_as_ServerCharacterState();
 }
 
 template<> inline const fbs::ServerDropFade *NetPacket::payload_as<fbs::ServerDropFade>() const {
   return payload_as_ServerDropFade();
 }
 
+template<> inline fbs::ServerDropFade *NetPacket::mutable_payload_as<fbs::ServerDropFade>() {
+  return mutable_payload_as_ServerDropFade();
+}
+
 template<> inline const fbs::ServerReactor *NetPacket::payload_as<fbs::ServerReactor>() const {
   return payload_as_ServerReactor();
+}
+
+template<> inline fbs::ServerReactor *NetPacket::mutable_payload_as<fbs::ServerReactor>() {
+  return mutable_payload_as_ServerReactor();
 }
 
 template<> inline const fbs::ServerReactorDrop *NetPacket::payload_as<fbs::ServerReactorDrop>() const {
   return payload_as_ServerReactorDrop();
 }
 
+template<> inline fbs::ServerReactorDrop *NetPacket::mutable_payload_as<fbs::ServerReactorDrop>() {
+  return mutable_payload_as_ServerReactorDrop();
+}
+
 template<> inline const fbs::ServerCharacterLvUp *NetPacket::payload_as<fbs::ServerCharacterLvUp>() const {
   return payload_as_ServerCharacterLvUp();
+}
+
+template<> inline fbs::ServerCharacterLvUp *NetPacket::mutable_payload_as<fbs::ServerCharacterLvUp>() {
+  return mutable_payload_as_ServerCharacterLvUp();
 }
 
 template<> inline const fbs::ServerCreateMob *NetPacket::payload_as<fbs::ServerCreateMob>() const {
   return payload_as_ServerCreateMob();
 }
 
+template<> inline fbs::ServerCreateMob *NetPacket::mutable_payload_as<fbs::ServerCreateMob>() {
+  return mutable_payload_as_ServerCreateMob();
+}
+
 template<> inline const fbs::ServerTrapAttack *NetPacket::payload_as<fbs::ServerTrapAttack>() const {
   return payload_as_ServerTrapAttack();
+}
+
+template<> inline fbs::ServerTrapAttack *NetPacket::mutable_payload_as<fbs::ServerTrapAttack>() {
+  return mutable_payload_as_ServerTrapAttack();
 }
 
 template<> inline const fbs::ServerRSkill *NetPacket::payload_as<fbs::ServerRSkill>() const {
   return payload_as_ServerRSkill();
 }
 
+template<> inline fbs::ServerRSkill *NetPacket::mutable_payload_as<fbs::ServerRSkill>() {
+  return mutable_payload_as_ServerRSkill();
+}
+
 template<> inline const fbs::ServerCreateDrop *NetPacket::payload_as<fbs::ServerCreateDrop>() const {
   return payload_as_ServerCreateDrop();
+}
+
+template<> inline fbs::ServerCreateDrop *NetPacket::mutable_payload_as<fbs::ServerCreateDrop>() {
+  return mutable_payload_as_ServerCreateDrop();
 }
 
 template<> inline const fbs::ServerMobDebuff *NetPacket::payload_as<fbs::ServerMobDebuff>() const {
   return payload_as_ServerMobDebuff();
 }
 
+template<> inline fbs::ServerMobDebuff *NetPacket::mutable_payload_as<fbs::ServerMobDebuff>() {
+  return mutable_payload_as_ServerMobDebuff();
+}
+
 template<> inline const fbs::ClientCharacterPet *NetPacket::payload_as<fbs::ClientCharacterPet>() const {
   return payload_as_ClientCharacterPet();
+}
+
+template<> inline fbs::ClientCharacterPet *NetPacket::mutable_payload_as<fbs::ClientCharacterPet>() {
+  return mutable_payload_as_ClientCharacterPet();
 }
 
 template<> inline const fbs::ServerCharacterPet *NetPacket::payload_as<fbs::ServerCharacterPet>() const {
   return payload_as_ServerCharacterPet();
 }
 
+template<> inline fbs::ServerCharacterPet *NetPacket::mutable_payload_as<fbs::ServerCharacterPet>() {
+  return mutable_payload_as_ServerCharacterPet();
+}
+
 template<> inline const fbs::ClientCharacterPetAction *NetPacket::payload_as<fbs::ClientCharacterPetAction>() const {
   return payload_as_ClientCharacterPetAction();
+}
+
+template<> inline fbs::ClientCharacterPetAction *NetPacket::mutable_payload_as<fbs::ClientCharacterPetAction>() {
+  return mutable_payload_as_ClientCharacterPetAction();
 }
 
 template<> inline const fbs::ServerCharacterPetAction *NetPacket::payload_as<fbs::ServerCharacterPetAction>() const {
   return payload_as_ServerCharacterPetAction();
 }
 
+template<> inline fbs::ServerCharacterPetAction *NetPacket::mutable_payload_as<fbs::ServerCharacterPetAction>() {
+  return mutable_payload_as_ServerCharacterPetAction();
+}
+
 template<> inline const fbs::ClientCharacterPetMove *NetPacket::payload_as<fbs::ClientCharacterPetMove>() const {
   return payload_as_ClientCharacterPetMove();
+}
+
+template<> inline fbs::ClientCharacterPetMove *NetPacket::mutable_payload_as<fbs::ClientCharacterPetMove>() {
+  return mutable_payload_as_ClientCharacterPetMove();
 }
 
 template<> inline const fbs::ServerCharacterPetMove *NetPacket::payload_as<fbs::ServerCharacterPetMove>() const {
   return payload_as_ServerCharacterPetMove();
 }
 
+template<> inline fbs::ServerCharacterPetMove *NetPacket::mutable_payload_as<fbs::ServerCharacterPetMove>() {
+  return mutable_payload_as_ServerCharacterPetMove();
+}
+
 template<> inline const fbs::ClientCharacterMinigame *NetPacket::payload_as<fbs::ClientCharacterMinigame>() const {
   return payload_as_ClientCharacterMinigame();
+}
+
+template<> inline fbs::ClientCharacterMinigame *NetPacket::mutable_payload_as<fbs::ClientCharacterMinigame>() {
+  return mutable_payload_as_ClientCharacterMinigame();
 }
 
 template<> inline const fbs::ServerCharacterMinigame *NetPacket::payload_as<fbs::ServerCharacterMinigame>() const {
   return payload_as_ServerCharacterMinigame();
 }
 
+template<> inline fbs::ServerCharacterMinigame *NetPacket::mutable_payload_as<fbs::ServerCharacterMinigame>() {
+  return mutable_payload_as_ServerCharacterMinigame();
+}
+
 template<> inline const fbs::ClientCharacterShop *NetPacket::payload_as<fbs::ClientCharacterShop>() const {
   return payload_as_ClientCharacterShop();
+}
+
+template<> inline fbs::ClientCharacterShop *NetPacket::mutable_payload_as<fbs::ClientCharacterShop>() {
+  return mutable_payload_as_ClientCharacterShop();
 }
 
 template<> inline const fbs::ServerCharacterShop *NetPacket::payload_as<fbs::ServerCharacterShop>() const {
   return payload_as_ServerCharacterShop();
 }
 
+template<> inline fbs::ServerCharacterShop *NetPacket::mutable_payload_as<fbs::ServerCharacterShop>() {
+  return mutable_payload_as_ServerCharacterShop();
+}
+
 template<> inline const fbs::ClientCharacterMessenger *NetPacket::payload_as<fbs::ClientCharacterMessenger>() const {
   return payload_as_ClientCharacterMessenger();
+}
+
+template<> inline fbs::ClientCharacterMessenger *NetPacket::mutable_payload_as<fbs::ClientCharacterMessenger>() {
+  return mutable_payload_as_ClientCharacterMessenger();
 }
 
 template<> inline const fbs::ServerCharacterMessenger *NetPacket::payload_as<fbs::ServerCharacterMessenger>() const {
   return payload_as_ServerCharacterMessenger();
 }
 
+template<> inline fbs::ServerCharacterMessenger *NetPacket::mutable_payload_as<fbs::ServerCharacterMessenger>() {
+  return mutable_payload_as_ServerCharacterMessenger();
+}
+
 template<> inline const fbs::ClientCharacterWeather *NetPacket::payload_as<fbs::ClientCharacterWeather>() const {
   return payload_as_ClientCharacterWeather();
+}
+
+template<> inline fbs::ClientCharacterWeather *NetPacket::mutable_payload_as<fbs::ClientCharacterWeather>() {
+  return mutable_payload_as_ClientCharacterWeather();
 }
 
 template<> inline const fbs::ServerCharacterWeather *NetPacket::payload_as<fbs::ServerCharacterWeather>() const {
   return payload_as_ServerCharacterWeather();
 }
 
-template<> inline const fbs::ServerFriendRequest *NetPacket::payload_as<fbs::ServerFriendRequest>() const {
-  return payload_as_ServerFriendRequest();
-}
-
-template<> inline const fbs::ServerFriendResult *NetPacket::payload_as<fbs::ServerFriendResult>() const {
-  return payload_as_ServerFriendResult();
-}
-
-template<> inline const fbs::ServerFriendOnline *NetPacket::payload_as<fbs::ServerFriendOnline>() const {
-  return payload_as_ServerFriendOnline();
+template<> inline fbs::ServerCharacterWeather *NetPacket::mutable_payload_as<fbs::ServerCharacterWeather>() {
+  return mutable_payload_as_ServerCharacterWeather();
 }
 
 struct NetPacketBuilder {
@@ -2350,10 +2782,6 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ClientCharacterParty *>(obj);
       return verifier.VerifyTable(ptr);
     }
-    case NetPayload_ClientFriend: {
-      auto ptr = reinterpret_cast<const fbs::ClientFriend *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
     case NetPayload_ClientReactor: {
       auto ptr = reinterpret_cast<const fbs::ClientReactor *>(obj);
       return verifier.VerifyTable(ptr);
@@ -2580,18 +3008,6 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
     }
     case NetPayload_ServerCharacterWeather: {
       auto ptr = reinterpret_cast<const fbs::ServerCharacterWeather *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case NetPayload_ServerFriendRequest: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendRequest *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case NetPayload_ServerFriendResult: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendResult *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case NetPayload_ServerFriendOnline: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendOnline *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;
@@ -2690,10 +3106,6 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ClientCharacterParty *>(obj);
       return ptr->UnPack(resolver);
     }
-    case NetPayload_ClientFriend: {
-      auto ptr = reinterpret_cast<const fbs::ClientFriend *>(obj);
-      return ptr->UnPack(resolver);
-    }
     case NetPayload_ClientReactor: {
       auto ptr = reinterpret_cast<const fbs::ClientReactor *>(obj);
       return ptr->UnPack(resolver);
@@ -2922,18 +3334,6 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ServerCharacterWeather *>(obj);
       return ptr->UnPack(resolver);
     }
-    case NetPayload_ServerFriendRequest: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendRequest *>(obj);
-      return ptr->UnPack(resolver);
-    }
-    case NetPayload_ServerFriendResult: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendResult *>(obj);
-      return ptr->UnPack(resolver);
-    }
-    case NetPayload_ServerFriendOnline: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendOnline *>(obj);
-      return ptr->UnPack(resolver);
-    }
     default: return nullptr;
   }
 }
@@ -3016,10 +3416,6 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
     case NetPayload_ClientCharacterParty: {
       auto ptr = reinterpret_cast<const fbs::ClientCharacterPartyT *>(value);
       return CreateClientCharacterParty(_fbb, ptr, _rehasher).Union();
-    }
-    case NetPayload_ClientFriend: {
-      auto ptr = reinterpret_cast<const fbs::ClientFriendT *>(value);
-      return CreateClientFriend(_fbb, ptr, _rehasher).Union();
     }
     case NetPayload_ClientReactor: {
       auto ptr = reinterpret_cast<const fbs::ClientReactorT *>(value);
@@ -3249,18 +3645,6 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ServerCharacterWeatherT *>(value);
       return CreateServerCharacterWeather(_fbb, ptr, _rehasher).Union();
     }
-    case NetPayload_ServerFriendRequest: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendRequestT *>(value);
-      return CreateServerFriendRequest(_fbb, ptr, _rehasher).Union();
-    }
-    case NetPayload_ServerFriendResult: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendResultT *>(value);
-      return CreateServerFriendResult(_fbb, ptr, _rehasher).Union();
-    }
-    case NetPayload_ServerFriendOnline: {
-      auto ptr = reinterpret_cast<const fbs::ServerFriendOnlineT *>(value);
-      return CreateServerFriendOnline(_fbb, ptr, _rehasher).Union();
-    }
     default: return 0;
   }
 }
@@ -3341,10 +3725,6 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ClientCharacterParty: {
       value = new fbs::ClientCharacterPartyT(*reinterpret_cast<fbs::ClientCharacterPartyT *>(u.value));
-      break;
-    }
-    case NetPayload_ClientFriend: {
-      value = new fbs::ClientFriendT(*reinterpret_cast<fbs::ClientFriendT *>(u.value));
       break;
     }
     case NetPayload_ClientReactor: {
@@ -3575,18 +3955,6 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
       value = new fbs::ServerCharacterWeatherT(*reinterpret_cast<fbs::ServerCharacterWeatherT *>(u.value));
       break;
     }
-    case NetPayload_ServerFriendRequest: {
-      value = new fbs::ServerFriendRequestT(*reinterpret_cast<fbs::ServerFriendRequestT *>(u.value));
-      break;
-    }
-    case NetPayload_ServerFriendResult: {
-      value = new fbs::ServerFriendResultT(*reinterpret_cast<fbs::ServerFriendResultT *>(u.value));
-      break;
-    }
-    case NetPayload_ServerFriendOnline: {
-      value = new fbs::ServerFriendOnlineT(*reinterpret_cast<fbs::ServerFriendOnlineT *>(u.value));
-      break;
-    }
     default:
       break;
   }
@@ -3686,11 +4054,6 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ClientCharacterParty: {
       auto ptr = reinterpret_cast<fbs::ClientCharacterPartyT *>(value);
-      delete ptr;
-      break;
-    }
-    case NetPayload_ClientFriend: {
-      auto ptr = reinterpret_cast<fbs::ClientFriendT *>(value);
       delete ptr;
       break;
     }
@@ -3979,21 +4342,6 @@ inline void NetPayloadUnion::Reset() {
       delete ptr;
       break;
     }
-    case NetPayload_ServerFriendRequest: {
-      auto ptr = reinterpret_cast<fbs::ServerFriendRequestT *>(value);
-      delete ptr;
-      break;
-    }
-    case NetPayload_ServerFriendResult: {
-      auto ptr = reinterpret_cast<fbs::ServerFriendResultT *>(value);
-      delete ptr;
-      break;
-    }
-    case NetPayload_ServerFriendOnline: {
-      auto ptr = reinterpret_cast<fbs::ServerFriendOnlineT *>(value);
-      delete ptr;
-      break;
-    }
     default: break;
   }
   value = nullptr;
@@ -4006,6 +4354,14 @@ inline const fbs::NetPacket *GetNetPacket(const void *buf) {
 
 inline const fbs::NetPacket *GetSizePrefixedNetPacket(const void *buf) {
   return ::flatbuffers::GetSizePrefixedRoot<fbs::NetPacket>(buf);
+}
+
+inline NetPacket *GetMutableNetPacket(void *buf) {
+  return ::flatbuffers::GetMutableRoot<NetPacket>(buf);
+}
+
+inline fbs::NetPacket *GetMutableSizePrefixedNetPacket(void *buf) {
+  return ::flatbuffers::GetMutableSizePrefixedRoot<fbs::NetPacket>(buf);
 }
 
 template <bool B = false>

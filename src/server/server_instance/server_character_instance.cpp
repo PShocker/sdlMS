@@ -1268,7 +1268,68 @@ void ServerCharacterInstance::HandleSState(
         db.val = st->sub_val;
         db.delay = st->delay;
         db.destroy = st->time;
+        // 之前已经中过同一种状态：重复命中不重复刷系统提示。
+        const bool is_new = !g_character.debuffs.contains(db.type);
         g_character.debuffs[db.type] = db;
+        // v95 CUser::ShowAffectedSkillAni：本地玩家被怪物技能（120~126）挂上
+        // debuff 时，往状态栏聊天记录插一条系统提示（CHATLOG_ADD(sText, 7)）。
+        // 只对本地玩家、且是新挂上的状态提示；重复命中/进图恢复都不刷屏。
+        if (is_new && st->src_skill >= 120 && st->src_skill <= 126 &&
+            &g_character == &CharacterGameInstance::self_) {
+          static constexpr std::u16string_view kMobSkillMsg[] = {
+              u"你被封印了，无法使用技能。",    // 120 封印
+              u"你被黑暗笼罩了，命中率下降。",  // 121 黑暗
+              u"你被虚弱了，无法跳跃。",        // 122 虚弱
+              u"你被击晕了，无法行动。",        // 123 眩晕
+              u"你被诅咒了。",                  // 124 诅咒
+              u"你中毒了，会持续损失 HP。",      // 125 中毒
+              u"你被减速了。",                  // 126 减速
+          };
+          GameChat chat{};
+          chat.type = GameChatEnum::kSystem;
+          chat.text =
+              std::u16string(kMobSkillMsg[st->src_skill - 120]);
+          chat.time = Window::dt_time_;
+          ChatGameInstance::chats_.push_back(std::move(chat));
+        }
+        // 怪物技能（120~126）挂状态时，受害者身上要播
+        // MobSkill/<id>.img/level/<lv>/affected；src_skill 由服务端随状态下发。
+        if (st->src_skill != 0) {
+          std::u16string id;
+          for (char c : std::to_string(st->src_skill)) {
+            id.push_back(static_cast<char16_t>(c));
+          }
+          // affected 的挂点（v95 CUser::LoadLayer 的 pos）：
+          //   1 = 脸部/头顶锚点，0(缺省)/3 = 人物原点，2 = 身体中心。
+          uint8_t affected_pos = 0;
+          if (auto* level = SkillGameInstance::LoadMobSkillLevelNode(
+                  st->src_skill, static_cast<uint8_t>(st->src_lv))) {
+            if (auto* affected = level->get_child(u"affected")) {
+              if (auto* pos_node = affected->get_child(u"pos");
+                  pos_node != nullptr && pos_node->type == wz::Type::Int) {
+                affected_pos = static_cast<uint8_t>(
+                    static_cast<wz::Property<int32_t>*>(pos_node)->get());
+              }
+            }
+          }
+          // 同一种 debuff 重复命中：先清掉旧的再重播，避免叠多层。
+          std::erase_if(g_character.effect, [](const GameEffect& ef) {
+            return ef.type == GameEffect::EffectType::kMobSkillAffected;
+          });
+          g_character.effect.push_back(GameEffect{
+              .id = id,
+              .index = 0,
+              .time = 0,
+              .delay = 0,
+              .lv = static_cast<uint8_t>(st->src_lv),
+              .type = GameEffect::EffectType::kMobSkillAffected,
+              .pos = std::nullopt,
+              .z = false,
+              .flip = false,
+              .order = affected_pos,
+              .data = &g_character,
+          });
+        }
         break;
       }
       default: {

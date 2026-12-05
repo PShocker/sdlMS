@@ -14,6 +14,8 @@ class EffectRenderSystem {
   static bool RenderCustom(SDL_FPoint pos, GameEffect& g_effect, bool flip);
   static void RenderSkiAffected(SDL_FPoint pos, GameEffect& g_effect,
                                 bool flip);
+  static void RenderMobSkillAffected(SDL_FPoint pos, GameEffect& g_effect,
+                                     bool flip);
   static void RenderSkiHit(SDL_FPoint pos, GameEffect& g_effect, bool flip);
   static void RenderSkiRegion(GameEffect& g_effect);
 
