@@ -2015,9 +2015,13 @@ void ServerMobSystem::RunTryJump(ServerMob& mob) {
 
 void ServerMobSystem::RunWalk(ServerMob& mob) {
   SDL_FRect border;
-  // rx0/rx1 是地图 life 里给的巡游范围，取绝对值防止 wz 里写反
-  border.x = static_cast<float>(std::min(mob.rx0, mob.rx1));
-  border.w = static_cast<float>(std::max(mob.rx0, mob.rx1));
+  // rx0/rx1 是地图 life 里给的巡游范围，取绝对值防止 wz 里写反；
+  // 同时夹进地图 border，避免巡游范围本身越界。
+  const auto map_border = MapInfoGameInstance::LoadMrBorder(map_id_);
+  border.x = std::clamp(static_cast<float>(std::min(mob.rx0, mob.rx1)),
+                        map_border.x, map_border.w);
+  border.w = std::clamp(static_cast<float>(std::max(mob.rx0, mob.rx1)),
+                        map_border.x, map_border.w);
 
   float before_x = mob.pos.x;
   Physic::Walk(mob.pos, static_cast<float>(delta_time_) / 1000.0f, mob.hspeed,
@@ -2053,11 +2057,14 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
   // 跳跃/被击退时允许越过巡逻范围：跳跃的落点可以是相邻平台的 foothold。
   // 走路仍然受 rx0/rx1 限制（见 RunWalk），只有空中这段放宽一点。
   constexpr float kJumpMargin = 140.0f;
+  const float map_x = border.x;
+  const float map_w = border.w;
   const int32_t rx_lo = std::min(mob.rx0, mob.rx1);
   const int32_t rx_hi = std::max(mob.rx0, mob.rx1);
   if (rx_hi > rx_lo) {
-    border.x = static_cast<float>(rx_lo) - kJumpMargin;
-    border.w = static_cast<float>(rx_hi) + kJumpMargin;
+    // 放宽后的范围仍然要夹在地图 border 内，怪物不能跳出地图。
+    border.x = std::clamp(static_cast<float>(rx_lo) - kJumpMargin, map_x, map_w);
+    border.w = std::clamp(static_cast<float>(rx_hi) + kJumpMargin, map_x, map_w);
   }
 
   // 重力：与人物一致的 2000 px/s^2
@@ -2146,7 +2153,22 @@ void ServerMobSystem::RunFly(ServerMob& mob) {
     mob.pos.y = std::clamp(mob.pos.y, border.y + 10.0f, border.h - 10.0f);
   }
 }
+// 把怪物位置夹进地图 border：走路/跳跃/击退/飞行都不允许离开地图。
+void ServerMobSystem::ClampMobToMapBorder(ServerMob& mob) {
+  const auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
+  if (border.w <= border.x || border.h <= border.y) {
+    return;
+  }
+  mob.pos.x = std::clamp(mob.pos.x, border.x, border.w);
+  mob.pos.y = std::clamp(mob.pos.y, border.y, border.h);
+}
+
 void ServerMobSystem::RunPhysics(ServerMob& mob) {
+  RunPhysicsInternal(mob);
+  ClampMobToMapBorder(mob);
+}
+
+void ServerMobSystem::RunPhysicsInternal(ServerMob& mob) {
   // 死亡动画期间停止物理：只播放 die1，不再让尸体下落。
   // 注意这只排除 dead；HP<=0 但攻击 delay 未到时仍按空中 fall 处理。
   if (mob.dead) {

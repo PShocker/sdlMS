@@ -120,6 +120,9 @@ class ServerMobSystem {
   static void RunFly(ServerMob& mob);
   static void RunTryJump(ServerMob& mob);
   static void RunPhysics(ServerMob& mob);
+  // 物理更新本体；RunPhysics 在它之后统一把位置夹进地图 border。
+  static void RunPhysicsInternal(ServerMob& mob);
+  static void ClampMobToMapBorder(ServerMob& mob);
 
   // ---- 被打断位移：v95 CVecCtrlMob::UpdateActiveInterrupted ----
   static void RunInterruptStart(ServerMob& mob, int32_t type, float end_x,
