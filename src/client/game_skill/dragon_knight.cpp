@@ -100,20 +100,22 @@ void PartialResistance() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1311000 枪连击（Spear Crusher）。
+// 1311000 枪连击（Spear Crusher）：WZ 每级 action=burster1/burster2，
+// attackCount 2..3，按技能动作播放而不是普通挥砍。
 void SpearCrusher() {
   GameSkill g_skill;
   g_skill.id = u"1311000";
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
-    CharacterLogicSystem::RunAttackAction(sf, false);
     const auto id = u"1311000";
+    CharacterLogicSystem::RunSkillAction(sf, id, ski_lv, false);
     const int mob_count =
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 170));
-    const int hits = std::max(1, SkillValue(id, ski_lv, u"attackCount", 2));
+    const int hits =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(id, ski_lv));
     for (auto& mob : cm.data) {
       mob.hits.assign(hits, damage);
     }
@@ -184,7 +186,10 @@ void DragonRoar() {
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 120));
-    const int hits = std::max(1, SkillValue(id, ski_lv, u"x", 4));
+    // 1311002 Dragon Roar：单段范围伤害；x(4..2) 是自身眩晕秒数，
+    // 不是伤害段数。这里只保留单段，自身眩晕属于表现层。
+    const int hits =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(id, ski_lv));
     for (auto& mob : cm.data) {
       mob.hits.assign(hits, damage);
     }
@@ -227,7 +232,8 @@ void PowerCrash() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1311004 Dragon Blood：按 indiePad 提升物攻（WZ 无 time，按 30 秒）。
+// 1311004 Dragon Blood：开关型 buff。开启后每 y 秒扣 x 点 HP，HP 不足时
+// 自动结束（WZ: x=HP/次, y=间隔秒, indiePad=物攻加成）。再次使用关闭。
 void DragonBlood() {
   GameSkill g_skill;
   g_skill.id = u"1311004";
@@ -235,20 +241,62 @@ void DragonBlood() {
     stat.pad += std::max(0, SkillValue(u"1311004", lv, u"indiePad", 0));
   };
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
-    StartBuff(g_skill, ski_lv, 30, 1311004, u"1311004");
+    auto& ski = SkillGameInstance::ski_;
+    const bool active = std::ranges::any_of(
+        ski, [](const GameSkill& s) { return s.id == u"1311004"; });
+    if (active) {
+      std::erase_if(ski, [](const GameSkill& s) {
+        return s.id == u"1311004";
+      });
+      PushBuffState(1311004, 0);
+      CharacterStatGameInstance::Update();
+      return;
+    }
+    g_skill.lv = static_cast<uint8_t>(ski_lv);
+    // 开关技能：不设 destroy，靠再次施放/HP 不足结束。
+    g_skill.duration = 0;
+    g_skill.destroy = 0;
+    const int hp_cost = std::max(1, SkillValue(u"1311004", ski_lv, u"x", 40));
+    const int interval_s = std::max(1, SkillValue(u"1311004", ski_lv, u"y", 3));
+    auto next_tick = std::make_shared<uint64_t>(
+        Window::dt_now_ + static_cast<uint64_t>(interval_s) * 1000);
+    g_skill.frame = [hp_cost, interval_s, next_tick]() {
+      if (Window::dt_now_ < *next_tick) {
+        return;
+      }
+      *next_tick = Window::dt_now_ +
+                   static_cast<uint64_t>(interval_s) * 1000;
+      const int hp = CharacterStatGameInstance::GetHp();
+      if (hp <= hp_cost) {
+        std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+          return s.id == u"1311004";
+        });
+        PushBuffState(1311004, 0);
+        CharacterStatGameInstance::Update();
+        return;
+      }
+      CharacterStatGameInstance::SetHp(hp - hp_cost);
+    };
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"1311004"; });
+      PushBuffState(1311004, 0);
+      CharacterStatGameInstance::Update();
+    };
+    ski.push_back(g_skill);
+    PushBuffState(1311004, 1);
+    CharacterStatGameInstance::Update();
     CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1311005 Hyper Body：组队最大 HP/MP 提升（indieMhpR%）。
+// 1311005 Hyper Body：组队最大 HP% 提升（WZ 只有 indieMhpR，没有 MP）。
 void HyperBody() {
   GameSkill g_skill;
   g_skill.id = u"1311005";
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    const int rate = std::max(0, SkillValue(u"1311005", lv, u"indieMhpR", 0));
-    stat.hp_rate += rate;
-    stat.mp_rate += rate;
+    stat.hp_rate += std::max(0, SkillValue(u"1311005", lv, u"indieMhpR", 0));
   };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     StartBuff(g_skill, ski_lv, SkillValue(u"1311005", ski_lv, u"time", 100),

@@ -24,6 +24,10 @@ struct GameDebuff {
     kWeaken,    // 122 虚弱：禁跳（095 nWeaken，HeavenMS WEAKEN）
     kCurse,     // 124 诅咒：状态承载（095 nCurse，数值效果参考缺失）
     kWeb,       // 蛛网：阻止怪物攻击（095 nWeb_）
+    // ---- 三转技能对怪物施加的减益（客户端判定用）----
+    kAvoidDown,    // 1111003 呼喊：降低怪物回避
+    kArmorCrash,   // 1111004 破甲：怪物物理防御视为 0
+    kElementCrash  // 1211004 元素崩溃：火/冰/雷抗性视为中性
   };
   DebuffType type;
   int64_t val;

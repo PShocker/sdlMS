@@ -301,17 +301,22 @@ static void Shout() {
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 30));
-      // WZ x=2：两段伤害。
+      // 1111003 Shout：单段伤害；x 是回避降低值（不是段数），
+      // prop/time 是触发概率与持续秒数（见 h1 "回避率-2，持续5秒"）。
+      const int attack_count =
+          std::max(1, SkillGameInstance::LoadSkiAtkCount(id, ski_lv));
+      const int x = std::max(0, SkillValue(id, ski_lv, u"x", 2));
       for (auto& data : cm.data) {
-        data.hits = {damage, damage};
+        data.hits.assign(attack_count, damage);
       }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
       if (RollPercent(SkillValue(id, ski_lv, u"prop", 0))) {
-        ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
+        ApplyMobDebuff(GameDebuff::DebuffType::kAvoidDown, cm, delay,
                        static_cast<uint64_t>(
                            std::max(1, SkillValue(id, ski_lv, u"time", 5))) *
-                           1000);
+                           1000,
+                       x);
       }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111003, ski_lv);
@@ -366,7 +371,57 @@ bool RollPercent(int percent) {
 
 int SkillValue(const char16_t* id, int lv, const char16_t* key, int def) {
   return static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
-      id, static_cast<uint8_t>(lv), key, def));
+      id, static_cast<uint8_t>(std::max(1, lv)), key, def));
+}
+
+// 本次攻击包对某只怪物造成的总伤害（用于"按伤害百分比"的流血/点燃 DoT）。
+int64_t PayloadDamageForMob(const fbs::ClientCharacterAttackT& cat,
+                            uint32_t mob_index) {
+  int64_t total = 0;
+  for (const auto& attack : cat.payload) {
+    if (attack != nullptr && attack->attack != nullptr &&
+        attack->mob_index == mob_index) {
+      total += static_cast<int64_t>(attack->attack->num);
+    }
+  }
+  return total;
+}
+
+// 施加"累计造成 dot% 攻击伤害、持续 duration 秒"的流血/中毒。
+// 服务端 RunDot 读 db.val=每跳伤害、db.val2=间隔（毫秒），
+// 因此 sub_val 打包成 (damage & 0xFFFF) | (interval << 16)。
+void ApplyBleedDot(CheckMobs& cm, const fbs::ClientCharacterAttackT& cat,
+                   uint64_t delay, int dot_percent, int duration_ms,
+                   int interval_ms) {
+  if (dot_percent <= 0 || duration_ms <= 0 || interval_ms <= 0) {
+    return;
+  }
+  const int ticks = std::max(1, duration_ms / interval_ms);
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (auto& mob : cm.data) {
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end() ||
+        it->second.mob.debuffs.contains(GameDebuff::DebuffType::kPoison)) {
+      continue;
+    }
+    const int64_t total = PayloadDamageForMob(cat, mob.mob.index);
+    const int64_t per_tick = std::clamp<int64_t>(
+        total * dot_percent / 100 / ticks, 1, 0xFFFF);
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(GameDebuff::DebuffType::kPoison);
+    md->payload->sub_val =
+        (per_tick & 0xFFFF) | ((static_cast<int64_t>(interval_ms) & 0xFFFF)
+                               << 16);
+    md->payload->delay = delay;
+    md->payload->time = delay + duration_ms;
+    cmb.payload.push_back(std::move(md));
+  }
+  if (!cmb.payload.empty()) {
+    ServerMobInstance::HandleDebuff(0, cmb);
+  }
 }
 
 // 1110000 强化 MP 恢复：被动提升 MP 恢复率。
@@ -441,8 +496,15 @@ void Coma() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+      // 1111002 Coma：prop% 概率造成流血（dot% 总伤害，持续 dotTime 秒），
+      // 不再是固定 4 秒眩晕；dotInterval 的单位是秒。
       if (RollPercent(SkillValue(id, ski_lv, u"prop", 0))) {
-        ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay, 4000);
+        const int dot_percent = std::max(0, SkillValue(id, ski_lv, u"dot", 0));
+        const int dot_time = std::max(1, SkillValue(id, ski_lv, u"dotTime", 3));
+        const int dot_interval =
+            std::max(1, SkillValue(id, ski_lv, u"dotInterval", 1));
+        ApplyBleedDot(cm, cat, delay, dot_percent, dot_time * 1000,
+                      dot_interval * 1000);
       }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111002, ski_lv);
@@ -452,8 +514,8 @@ void Coma() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1111004 Armor Crash：无伤害，按 WZ time 秒降低目标防御/攻击。
-// 本地怪物减益里没有"破防"类型，用 kThreaten 表示，服务器端暂按显示处理。
+// 1111004 Armor Crash：把最多 mobCount 只怪物的物理防御降到 0（WZ 无 x，
+// time 为持续秒数）。伤害计算侧 ApplyMobModifiers 会把 PDD 视为 0。
 void ArmorCrash() {
   GameSkill g_skill;
   g_skill.id = u"1111004";
@@ -468,7 +530,7 @@ void ArmorCrash() {
     if (!cm.data.empty()) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int time_s = std::max(1, SkillValue(id, ski_lv, u"time", 8));
-      ApplyMobDebuff(GameDebuff::DebuffType::kThreaten, cm, delay,
+      ApplyMobDebuff(GameDebuff::DebuffType::kArmorCrash, cm, delay,
                      static_cast<uint64_t>(time_s) * 1000);
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(1111004, ski_lv);

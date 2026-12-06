@@ -36,6 +36,11 @@ struct SkillBuffStat {
   // 095 nInvincible：直接按百分比削减最终物理伤害（Invincible），
   // 与防御值换算无关（MeowDB Incoming hits 之外的独立减伤层）。
   int32_t damage_reduce = 0;
+  // 伤害百分比（蓄力/元素增幅等）：与道具的 damage% 同一层，
+  // 在防御/等级差之后、暴击之前乘算（对齐 maplegd 的 damage 临时属性）。
+  int32_t damage_rate = 0;
+  // MP 消耗百分比（元素增幅）：正数表示额外消耗，例如 20 = 消耗增至 120%。
+  int32_t mp_cost_rate = 0;
 };
 
 struct GameSkill {

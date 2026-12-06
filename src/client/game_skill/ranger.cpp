@@ -2,6 +2,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_skill/puppet.h"
 #include "src/client/game_skill/summon_attack.h"
@@ -13,7 +14,10 @@
 
 #include <SDL3/SDL_rect.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <random>
+#include <string>
 #include <vector>
 
 namespace sdlms {
@@ -30,7 +34,22 @@ int SkillValue(const char16_t* id, int lv, const char16_t* key, int def) {
       id, static_cast<uint8_t>(std::max(1, lv)), key, def));
 }
 
-// 3111001 Inferno：单目标火焰箭。
+int SkillValue(const std::u16string& id, int lv, const char16_t* key,
+               int def) {
+  return static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+      id, static_cast<uint8_t>(std::max(1, lv)), key, def));
+}
+
+bool RollPercent(int percent) {
+  if (percent <= 0) {
+    return false;
+  }
+  std::uniform_int_distribution<int> roll(0, 99);
+  return roll(RandomGameInstance::gen_) < percent;
+}
+
+// 3111001 Inferno：主技能 + 隐藏子技能 3111006（extraSkillInfo）共同描述。
+// 伤害/目标数/点燃数据都在子技能里（maplegd 的 get_sub_skill 同源）。
 void Inferno() {
   GameSkill g_skill;
   g_skill.id = u"3111001";
@@ -42,18 +61,30 @@ void Inferno() {
     }
     CharacterLogicSystem::RunAttackAction(sf, true);
     auto const id = u"3111001";
+    auto const sub = SkillGameInstance::LoadSubSkillId(id);
+    const std::u16string data = sub.empty() ? id : sub;
     auto g_r = SkillGameInstance::LoadSkiR(id);
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
-    cm.element = u'F';  // Inferno：火焰箭
-    const int damage = std::max(100, SkillValue(id, ski_lv, u"damage", 100));
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(data, ski_lv));
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    const int damage = std::max(0, SkillValue(data, ski_lv, u"damage", 100));
+    const int attack_count =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(data, ski_lv));
     for (auto& mob : cm.data) {
-      mob.hits = {damage};
+      mob.hits.assign(attack_count, damage);
     }
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+      // 45%..75% 概率点燃：累计 dot% 伤害，持续 dotTime 秒。
+      if (RollPercent(SkillValue(data, ski_lv, u"prop", 0))) {
+        SkillGameInstance::ApplyDotFromPayload(
+            cm, cat, delay, SkillValue(data, ski_lv, u"dot", 25),
+            std::max(1, SkillValue(data, ski_lv, u"dotTime", 3)) * 1000,
+            std::max(1, SkillValue(data, ski_lv, u"dotInterval", 1)) * 1000);
+      }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3111001, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -72,20 +103,20 @@ void ArrowRain() {
     if (!IsBow(sf)) {
       return;
     }
-    CharacterLogicSystem::RunAttackAction(sf, true);
+    CharacterLogicSystem::RunSkillAction(sf, u"3111002", ski_lv, true);
     auto const id = u"3111002";
     const int mob_count =
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 60));
-    const int hits = std::max(1, SkillValue(id, ski_lv, u"attackCount", 2));
+    const int hits =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(id, ski_lv));
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
-      for (size_t i = 0; i < cm.data.size(); ++i) {
-        cm.data[i].hits.assign(hits, damage);
-        cm.data[i].delay += 120 * static_cast<uint64_t>(i);
+      for (auto& mob : cm.data) {
+        mob.hits.assign(hits, damage);
       }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);

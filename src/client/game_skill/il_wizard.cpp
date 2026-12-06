@@ -390,23 +390,32 @@ void IlElementalResistance() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
+// 元素增幅（2211000）：开关型；MP 消耗 +x%，魔法伤害 +y%。
 void IlElementAmplification() {
   GameSkill g_skill;
   g_skill.id = u"2211000";
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    stat.mad += std::max(0, SkillInt(u"2211000", lv, u"x", 0));
+    stat.damage_rate += std::max(0, SkillInt(u"2211000", lv, u"y", 5));
+    stat.mp_cost_rate += std::max(0, SkillInt(u"2211000", lv, u"x", 20));
   };
   g_skill.use = [g_skill](uint64_t, int lv) mutable {
-    std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
-      return s.id == u"2211000";
-    });
-    g_skill.lv = static_cast<uint8_t>(lv);
-    g_skill.duration = 180000;
-    g_skill.destroy = Window::dt_now_ + g_skill.duration;
-    g_skill.end = [] {
-      std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+    auto& ski = SkillGameInstance::ski_;
+    const bool active = std::ranges::any_of(
+        ski, [](const GameSkill& s) { return s.id == u"2211000"; });
+    if (active) {
+      std::erase_if(ski, [](const GameSkill& s) {
         return s.id == u"2211000";
       });
+      SendBuffState(2211000, 0);
+      CharacterStatGameInstance::Update();
+      return;
+    }
+    g_skill.lv = static_cast<uint8_t>(lv);
+    g_skill.duration = 0;
+    g_skill.destroy = 0;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"2211000"; });
       SendBuffState(2211000, 0);
       CharacterStatGameInstance::Update();
     };
@@ -515,7 +524,7 @@ void IlElementComposition() {
     CharacterLogicSystem::RunAction(sf, u"alert2");
     auto g_r = SkillGameInstance::LoadSkiR(u"2211003");
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
-    cm.element = u'I';
+    // 2211003 elemAttr=il：冰+雷双属性，交给 CreateAttackPayload 自动读取。
     const int mad = std::max(0, SkillInt(u"2211003", lv, u"mad", 160));
     const int mastery =
         std::clamp(SkillInt(u"2211003", lv, u"mastery", 1), 1, 10);
@@ -568,24 +577,29 @@ int il_booster_base_speed = -1;
 void IlSpellBooster() {
   GameSkill g_skill;
   g_skill.id = u"2211005";
-  g_skill.can_use = [](int) {
-    return PackageGameInstance::LoadItemNum(u"04006000") > 0;
+  g_skill.can_use = [](int lv) {
+    return PackageGameInstance::LoadItemNum(u"04006000") >=
+           std::max(1, SkillInt(u"2211005", lv, u"itemConNo", 1));
   };
   g_skill.use = [](uint64_t, int lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (PackageGameInstance::LoadItemNum(u"04006000") == 0) {
+    const int item_count =
+        std::max(1, SkillInt(u"2211005", lv, u"itemConNo", 1));
+    if (PackageGameInstance::LoadItemNum(u"04006000") < item_count) {
       return;
     }
     if (auto* item = PackageGameInstance::LoadItem(u"04006000");
         item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, 1);
+      ItemGameInstance::DecItemNum(*item, item_count);
     }
     std::erase_if(SkillGameInstance::ski_,
                   [](const GameSkill& s) { return s.id == u"2211005"; });
     if (il_booster_base_speed < 0) {
       il_booster_base_speed = sf.attack_speed;
     }
-    sf.attack_speed = il_booster_base_speed + 2;
+    const int speed_up =
+        std::clamp(std::abs(SkillInt(u"2211005", lv, u"x", 1)), 1, 2);
+    sf.attack_speed = il_booster_base_speed + speed_up;
     GameSkill buff;
     buff.id = u"2211005";
     buff.lv = static_cast<uint8_t>(lv);

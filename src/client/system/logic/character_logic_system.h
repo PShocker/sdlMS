@@ -36,8 +36,10 @@ struct CheckMobs {
   std::vector<Mobs> data;
   std::vector<Mobs> miss;
   // 本次攻击的元素：u'F' 火 / u'I' 冰 / u'L' 雷 / u'S' 毒 / u'P' 圣；
-  // 0 表示无属性（由蓄力增益或具体技能设置）。
+  // 0 表示无属性（由蓄力增益或具体技能设置）。element2 用于双属性技能
+  //（2111003 火+毒、2211003 冰+雷），两者取平均倍率（maplegd 双元素规则）。
   char16_t element = 0;
+  char16_t element2 = 0;
 };
 
 struct CheckReactors {
@@ -155,6 +157,10 @@ class CharacterLogicSystem {
   static void RunWalkAction(GameCharacter& g_character);
   static bool RunAttackAction(GameCharacter& g_character, bool shoot,
                               bool force_stand = false);
+  // 按 Skill.wz level/<lv>/action 播放技能动作（burster1/shoot1/...）；
+  // 没有 action 字段时退回普通攻击动作。对齐 maplegd 的 skill.action。
+  static bool RunSkillAction(GameCharacter& g_character,
+                             const std::u16string& id, int lv, bool shoot);
 
   static void LoadSfx(GameCharacter& g_character);
   static float LoadAttackSpeed(GameCharacter& g_character);

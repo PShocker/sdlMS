@@ -20,6 +20,7 @@
 
 #include <SDL3/SDL_rect.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -199,11 +200,20 @@ void MesoGuard() {
   };
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
-    std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4211000"; });
+    // WZ processtype=113 + 描述"使用时开启，再次使用关闭"：开关型。
+    const bool active = std::ranges::any_of(
+        ski, [](const GameSkill& s) { return s.id == u"4211000"; });
+    if (active) {
+      std::erase_if(ski, [](const GameSkill& s) {
+        return s.id == u"4211000";
+      });
+      PushBuffState(4211000, 0);
+      CharacterStatGameInstance::Update();
+      return;
+    }
     g_skill.lv = static_cast<uint8_t>(ski_lv);
-    // WZ 没有 time：按 180 秒的增益处理，可再次施放刷新。
-    g_skill.duration = 180000;
-    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.duration = 0;
+    g_skill.destroy = 0;
     g_skill.end = [] {
       std::erase_if(SkillGameInstance::ski_,
                     [](const GameSkill& s) { return s.id == u"4211000"; });
@@ -254,11 +264,19 @@ void Pickpocket() {
   g_skill.id = u"4211003";
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
-    std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4211003"; });
+    // WZ processtype=113：开关型（描述"使用时开启，再次使用关闭"）。
+    const bool active = std::ranges::any_of(
+        ski, [](const GameSkill& s) { return s.id == u"4211003"; });
+    if (active) {
+      std::erase_if(ski, [](const GameSkill& s) {
+        return s.id == u"4211003";
+      });
+      PushBuffState(4211003, 0);
+      return;
+    }
     g_skill.lv = static_cast<uint8_t>(ski_lv);
-    // WZ 没有 time：按 180 秒增益处理，可再次施放刷新。
-    g_skill.duration = 180000;
-    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.duration = 0;
+    g_skill.destroy = 0;
     g_skill.end = [] {
       std::erase_if(SkillGameInstance::ski_,
                     [](const GameSkill& s) { return s.id == u"4211003"; });
@@ -284,11 +302,20 @@ void ChiefFlashJump() {
     if (action_type != CharacterLogicSystem::ActionEnum::kJump) {
       return;
     }
-    CharacterLogicSystem::self_vspeed_ -= 420;
+    // WZ 4211005：x=304..410，y=300（三转二段跳与隐士同机制）。
+    const int x = std::max(
+        1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+               u"4211005", static_cast<uint8_t>(std::max(1, ski_lv)), u"x",
+               304)));
+    const int y = std::max(
+        1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+               u"4211005", static_cast<uint8_t>(std::max(1, ski_lv)), u"y",
+               300)));
+    CharacterLogicSystem::self_vspeed_ -= static_cast<float>(y) * 1.4f;
     if (sf.flip == 1) {
-      CharacterLogicSystem::self_hspeed_ += 480;
+      CharacterLogicSystem::self_hspeed_ += static_cast<float>(x);
     } else {
-      CharacterLogicSystem::self_hspeed_ -= 480;
+      CharacterLogicSystem::self_hspeed_ -= static_cast<float>(x);
     }
     CharacterLogicSystem::self_two_jump_cooldown_ = UINT64_MAX;
     auto ckt = SkillGameInstance::CreateSkillPayload(4211005, ski_lv);

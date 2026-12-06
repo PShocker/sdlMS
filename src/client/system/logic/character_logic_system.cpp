@@ -246,8 +246,15 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
       continue;
     }
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
+    // 1111003 呼喊：回避率下降（客户端命中判定读取，减到 0 为止）。
+    int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
+    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
+        it != mob.debuffs.end()) {
+      mob_eva =
+          std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
+    }
     auto chance = CharacterStatGameInstance::CalcHitChance(
-        static_cast<uint32_t>(LoadMobInfoInt(info, u"eva", 0)),
+        static_cast<uint32_t>(mob_eva),
         static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
     // 095 PDamage：黑暗（nDarkness）下每次攻击 20% 概率放行（独立 roll），
     // 叠加在命中率上即 chance×0.2；MDamage 无此判定，魔法侧未区分。
@@ -325,8 +332,15 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
       continue;
     }
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
+    // 1111003 呼喊：回避率下降（客户端命中判定读取，减到 0 为止）。
+    int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
+    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
+        it != mob.debuffs.end()) {
+      mob_eva =
+          std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
+    }
     auto chance = CharacterStatGameInstance::CalcHitChance(
-        static_cast<uint32_t>(LoadMobInfoInt(info, u"eva", 0)),
+        static_cast<uint32_t>(mob_eva),
         static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
     // 095 PDamage：黑暗（nDarkness）下每次攻击 20% 概率放行（独立 roll）。
     if (CharacterGameInstance::self_.debuffs.contains(
@@ -1015,6 +1029,14 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       if (mp_cost > 0 && SkillGameInstance::IsInfinityActive()) {
         mp_cost = 0;
       }
+      // 元素增幅（2111000/2211000）：MP 消耗增加 x%（buff 层提供）。
+      if (mp_cost > 0) {
+        const int mp_rate = CharacterStatGameInstance::GetBuffMpCostRate();
+        if (mp_rate != 0) {
+          mp_cost =
+              std::max(1, mp_cost * (100 + mp_rate) / 100);
+        }
+      }
       if (mp_cost > 0 && CharacterStatGameInstance::GetMp() < mp_cost) {
         return false;
       }
@@ -1023,17 +1045,22 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
           buff.action(&buff, id);
         }
       }
+      // 记录本次技能 id：CreateAttackPayload 据此自动读取 Skill.wz 的
+      // elemAttr/elemAttr2（与 maplegd 从技能数据取元素一致）。
+      SkillGameInstance::current_skill_id_ = id;
       ski.use(0, ski_lv);
+      SkillGameInstance::current_skill_id_.clear();
       if (mp_cost > 0) {
         CharacterStatGameInstance::SetMp(CharacterStatGameInstance::GetMp() -
                                          mp_cost);
       }
       // 095 以 Skill.wz 的 cooltime 为准；技能自身设置的动画冷却不能更短。
+      // LoadSkiCooldown 返回毫秒（cooltimeMS，缺省 1000×cooltime）。
       const int cooldown = SkillGameInstance::LoadSkiCooldown(id, ski_lv);
       if (cooldown > 0) {
         auto& used_skill = SkillGameInstance::Skis()[id];
         const uint64_t until =
-            Window::dt_now_ + static_cast<uint64_t>(cooldown) * 1000;
+            Window::dt_now_ + static_cast<uint64_t>(cooldown);
         used_skill.cd = std::max(used_skill.cd, until);
       }
       CharacterLogicSystem::LoadSfx(g_character);
@@ -1089,6 +1116,27 @@ bool CharacterLogicSystem::RunAttackAction(GameCharacter& g_character,
     }
   }
   return true;
+}
+
+bool CharacterLogicSystem::RunSkillAction(GameCharacter& g_character,
+                                           const std::u16string& id, int lv,
+                                           bool shoot) {
+  // maplegd SkillData：技能动作优先取 level 的 "action"（如 1311000 的
+  // burster1/burster2、3111002 的 shoot1），没有才用武器动作。
+  auto* node = SkillGameInstance::LoadSkiLevelNode(
+      id, static_cast<uint8_t>(std::max(1, lv)));
+  if (node != nullptr) {
+    auto* action = node->get_child(u"action");
+    if (action != nullptr && action->type == wz::Type::String) {
+      auto name = static_cast<wz::Property<std::u16string>*>(action)->get();
+      if (!name.empty() &&
+          CharacterGameInstance::extern_action_.contains(name)) {
+        RunAction(g_character, name);
+        return true;
+      }
+    }
+  }
+  return RunAttackAction(g_character, shoot);
 }
 
 bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {

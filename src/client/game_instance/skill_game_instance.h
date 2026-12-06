@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <flat_map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sdlms {
@@ -18,6 +19,10 @@ namespace sdlms {
 class SkillGameInstance {
  public:
   static inline std::vector<GameSkill> ski_;  // buff
+  // 正在释放的技能 id：RunSkill 在调用 use 前后设置/清空。
+  // CreateAttackPayload 用它把 Skill.wz 的 elemAttr/elemAttr2 自动套到命中上，
+  // 避免每个技能各写一遍元素（与 maplegd 的 skill elemAttr 读取一致）。
+  static inline std::u16string current_skill_id_;
   static auto& Skis() {
     static std::flat_map<std::u16string, GameSkill> instance;
     return instance;
@@ -35,6 +40,18 @@ class SkillGameInstance {
   // 读 level 节点里的 int 字段 (字符串数字也解析), 取不到返回 def
   static int32_t LoadSkiLevelInt(const std::u16string& id, uint8_t lv,
                                  const char16_t* key, int32_t def);
+  // 读取 top-level common 节点里的 int 字段（maplegd SkillData.common）。
+  static int32_t LoadSkiCommonInt(const std::u16string& id,
+                                  const char16_t* key, int32_t def);
+  // Skill.wz 的 elemAttr / elemAttr2（小写字母），转成游戏内大写元素码。
+  // 返回 {element, element2}；没有元素时对应项为 0。
+  static std::pair<char16_t, char16_t> LoadSkiElements(
+      const std::u16string& id);
+  // 把技能自身的元素写到命中数据上（仅当尚未指定时）。
+  static void ApplySkillElement(const std::u16string& id, CheckMobs& cm);
+  // extraSkillInfo/0/skill：两段式技能的隐藏子技能 id（没有返回空串）。
+  // 对齐 maplegd SkillData.get_sub_skill()。
+  static std::u16string LoadSubSkillId(const std::u16string& id);
 
   static uint64_t LoadSkiTime(GameCharacter& g_character);
   static SDL_FRect LoadR(SDL_FPoint lt, SDL_FPoint rb, SDL_FPoint pos,
@@ -57,7 +74,7 @@ class SkillGameInstance {
   static int LoadSkiAtkCount(const std::u16string& id, uint8_t lv);
   // 主动技能 MP 消耗（Skill.wz level/<lv>/mpCon）。
   static int LoadSkiMpCost(const std::u16string& id, uint8_t lv);
-  // 主动技能冷却（秒，Skill.wz level/<lv>/cooltime）。
+  // 主动技能冷却（毫秒；Skill.wz level/<lv>/cooltimeMS，缺省 1000×cooltime）。
   static int LoadSkiCooldown(const std::u16string& id, uint8_t lv);
   // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 免费。
   static bool IsKeydownSkill(const std::u16string& id, uint8_t lv);
@@ -65,6 +82,23 @@ class SkillGameInstance {
   static bool IsInfinityActive();
 
   static void AddMissEffect(const CheckMobs::Mobs& mob, uint64_t delay);
+  // 按本次攻击包的实际伤害，给命中怪物挂"累计 dot% 伤害"的持续伤害。
+  // 服务端 RunDot 读 db.val=每跳伤害、db.val2=间隔毫秒，因此打包到 sub_val。
+  static void ApplyDotFromPayload(CheckMobs& cm,
+                                  const fbs::ClientCharacterAttackT& cat,
+                                  uint64_t delay, int dot_percent,
+                                  int duration_ms, int interval_ms,
+                                  GameDebuff::DebuffType type =
+                                      GameDebuff::DebuffType::kPoison);
+  // 固定每跳伤害的 DoT（毒雾等 WZ dot 直接是伤害值而非百分比）。
+  static void ApplyFlatDot(CheckMobs& cm, uint64_t delay, int64_t per_tick,
+                           int duration_ms, int interval_ms,
+                           GameDebuff::DebuffType type =
+                               GameDebuff::DebuffType::kPoison);
+  // 给命中的怪物施加减益（多次实现合并到一处）。
+  static void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
+                             uint64_t delay, uint64_t duration,
+                             int64_t sub_val = 0);
   static fbs::ClientCharacterAttackT CreateAttackPayload(CheckMobs& cm,
                                                          SDL_FPoint pos,
                                                          uint64_t delay);

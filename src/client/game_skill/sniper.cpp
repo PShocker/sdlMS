@@ -2,6 +2,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_skill/puppet.h"
 #include "src/client/game_skill/summon_attack.h"
@@ -13,7 +14,10 @@
 
 #include <SDL3/SDL_rect.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <random>
+#include <string>
 #include <vector>
 
 namespace sdlms {
@@ -30,7 +34,22 @@ int SkillValue(const char16_t* id, int lv, const char16_t* key, int def) {
       id, static_cast<uint8_t>(std::max(1, lv)), key, def));
 }
 
-// 3211001 Blizzard：单体冰箭。
+int SkillValue(const std::u16string& id, int lv, const char16_t* key,
+               int def) {
+  return static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+      id, static_cast<uint8_t>(std::max(1, lv)), key, def));
+}
+
+bool RollPercent(int percent) {
+  if (percent <= 0) {
+    return false;
+  }
+  std::uniform_int_distribution<int> roll(0, 99);
+  return roll(RandomGameInstance::gen_) < percent;
+}
+
+// 3211001 Blizzard：主技能 + 隐藏子技能 3211006（extraSkillInfo）。
+// 伤害/减速数据在子技能里（130..190、45%..75%、2 秒）。
 void Blizzard() {
   GameSkill g_skill;
   g_skill.id = u"3211001";
@@ -44,18 +63,32 @@ void Blizzard() {
     }
     CharacterLogicSystem::RunAttackAction(sf, true);
     auto const id = u"3211001";
+    auto const sub = SkillGameInstance::LoadSubSkillId(id);
+    const std::u16string data = sub.empty() ? id : sub;
     auto g_r = SkillGameInstance::LoadSkiR(id);
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
-    cm.element = u'I';  // Blizzard：冰箭
-    const int damage = std::max(100, SkillValue(id, ski_lv, u"damage", 100));
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(data, ski_lv));
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    const int damage = std::max(0, SkillValue(data, ski_lv, u"damage", 100));
+    const int attack_count =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(data, ski_lv));
     for (auto& mob : cm.data) {
-      mob.hits = {damage};
+      mob.hits.assign(attack_count, damage);
     }
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+      // 45%..75% 概率减速 time 秒（3211006 speed=50）。
+      if (RollPercent(SkillValue(data, ski_lv, u"prop", 0))) {
+        SkillGameInstance::ApplyMobDebuff(
+            GameDebuff::DebuffType::kSlow, cm, delay,
+            static_cast<uint64_t>(
+                std::max(1, SkillValue(data, ski_lv, u"time", 2))) *
+                1000,
+            SkillValue(data, ski_lv, u"speed", 50));
+      }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3211001, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -76,7 +109,7 @@ void ArrowEruption() {
     if (!IsCrossbow(sf)) {
       return;
     }
-    CharacterLogicSystem::RunAttackAction(sf, true);
+    CharacterLogicSystem::RunSkillAction(sf, u"3211002", ski_lv, true);
     auto const id = u"3211002";
     const int mob_count =
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));

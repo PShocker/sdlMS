@@ -10,6 +10,7 @@
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -23,8 +24,10 @@
 
 #include <SDL3/SDL_rect.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <vector>
 
 #include <wz/Property.h>
@@ -46,12 +49,21 @@ static void FlashJump() {
     if (action_type != CharacterLogicSystem::ActionEnum::kJump) {
       return;
     }
-    CharacterLogicSystem::self_vspeed_ -= 420;
+    // WZ 4111005：x=水平速度 304..410，y=垂直速度 300（与风之步同单位）。
+    const int x = std::max(
+        1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+               u"4111005", static_cast<uint8_t>(std::max(1, ski_lv)), u"x",
+               304)));
+    const int y = std::max(
+        1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+               u"4111005", static_cast<uint8_t>(std::max(1, ski_lv)), u"y",
+               300)));
+    CharacterLogicSystem::self_vspeed_ -= static_cast<float>(y) * 1.4f;
     if (sf.flip == 1) {
       // 朝右
-      CharacterLogicSystem::self_hspeed_ += 480;
+      CharacterLogicSystem::self_hspeed_ += static_cast<float>(x);
     } else {
-      CharacterLogicSystem::self_hspeed_ -= 480;
+      CharacterLogicSystem::self_hspeed_ -= static_cast<float>(x);
     }
     CharacterLogicSystem::self_two_jump_cooldown_ = UINT64_MAX;
     auto ckt = SkillGameInstance::CreateSkillPayload(4111005, ski_lv);
@@ -305,7 +317,8 @@ void ShadowWeb() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 4111003 Shadow Meso：消耗金币的远程攻击；伤害按 moneyCon×x/10 近似。
+// 4111003 Shadow Meso：消耗楓币的固定伤害攻击（WZ moneyCon 200..500，
+// x=8 表示每枚楓币 8 倍伤害；h1 "投掷200楓币造成8倍伤害"）。
 void ShadowMeso() {
   GameSkill g_skill;
   g_skill.id = u"4111003";
@@ -313,8 +326,14 @@ void ShadowMeso() {
     auto& sf = CharacterGameInstance::self_;
     const auto id = u"4111003";
     const int base_cost = std::max(1, SkillValue(id, ski_lv, u"moneyCon", 200));
-    const int cost =
-        std::max(1, base_cost * (100 - meso_saver_percent) / 100);
+    int cost = std::max(1, base_cost * (100 - meso_saver_percent) / 100);
+    // 按敏捷有 y% 概率把消耗减半。
+    std::uniform_int_distribution<int> roll(0, 99);
+    const int half_chance =
+        std::clamp(SkillValue(id, ski_lv, u"y", 50), 0, 100);
+    if (roll(RandomGameInstance::gen_) < half_chance) {
+      cost = std::max(1, cost / 2);
+    }
     if (PackageGameInstance::meso_ < static_cast<uint64_t>(cost)) {
       return;
     }
@@ -323,9 +342,11 @@ void ShadowMeso() {
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
     const int x = std::max(1, SkillValue(id, ski_lv, u"x", 8));
-    const int damage = std::max(1, cost * x / 10);
+    // 固定伤害 = 投出的楓币 × x，不再吃武器攻击/熟练度。
+    const int damage = std::max(1, cost * x);
     for (auto& mob : cm.data) {
       mob.hits = {damage};
+      mob.raw_damage = true;
     }
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {

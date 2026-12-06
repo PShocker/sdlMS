@@ -19,6 +19,7 @@
 #include "src/common/request/client_request.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
+#include "src/server/server_main.h"
 
 #include <SDL3/SDL_rect.h>
 
@@ -117,17 +118,45 @@ void ElementalResistance() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 2311000 净化（Dispel）：先清掉自身全部减益（怪物 buff 的清除需要服务端
-// 支持，暂未接入）。
+// 2311000 净化（Dispel）：按 prop% 治愈队伍成员（含自己）的中毒/黑暗/
+// 虚弱/诅咒。WZ 的 processtype=17 是组队技能，作用对象不是全地图。
 void Dispel() {
   GameSkill g_skill;
   g_skill.id = u"2311000";
   g_skill.use = [](uint64_t, int lv) {
     auto& sf = CharacterGameInstance::self_;
-    sf.debuffs.clear();
+    const int prop = std::clamp(SkillInt(u"2311000", lv, u"prop", 40), 0, 100);
+    std::uniform_int_distribution<int> roll(0, 99);
+    const auto g_r = SkillGameInstance::LoadSkiR(u"2311000");
+    auto players = CharacterLogicSystem::RunBuffCheck(sf, g_r);
+    const uint64_t self_id = ServerMain::local_addr_;
+    const GameDebuff::DebuffType curable[] = {
+        GameDebuff::DebuffType::kPoison,
+        GameDebuff::DebuffType::kDarkness,
+        GameDebuff::DebuffType::kWeaken,
+        GameDebuff::DebuffType::kCurse,
+    };
+    for (auto id : players) {
+      GameCharacter* target = nullptr;
+      if (id == self_id) {
+        target = &sf;
+      } else if (CharacterGameInstance::others_.contains(id)) {
+        target = &CharacterGameInstance::others_.at(id).g_character;
+      }
+      if (target == nullptr) {
+        continue;
+      }
+      for (auto type : curable) {
+        if (roll(RandomGameInstance::gen_) < prop) {
+          target->debuffs.erase(type);
+        }
+      }
+    }
     CharacterStatGameInstance::Update();
     CharacterLogicSystem::RunAction(sf, u"alert2");
-    SendSkill(2311000, lv, fbs::ClientCharacterAttackT{});
+    auto ckt = SkillGameInstance::CreateSkillPayload(players, 2311000, lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -173,7 +202,8 @@ void ShiningRay() {
     auto cm = CharacterLogicSystem::RunAttackCheck(
         sf, g_r,
         std::max(1, SkillGameInstance::LoadSkiMobCount(u"2311003", lv)));
-    cm.element = u'P';
+    // 2311003 elemAttr=h（圣）；由 CreateAttackPayload 自动读取，
+    // 不再手写 u'P'（旧写法与 095 的 H 元素码不匹配，等于无属性）。
     const int mad = std::max(0, SkillInt(u"2311003", lv, u"mad", 70));
     const int mastery =
         std::clamp(SkillInt(u"2311003", lv, u"mastery", 1), 1, 10);
@@ -197,27 +227,34 @@ void ShiningRay() {
 void MysticDoor() {
   GameSkill g_skill;
   g_skill.id = u"2311001";
-  g_skill.can_use = [](int) {
-    return PackageGameInstance::LoadItemNum(u"04006000") >= 2;
+  g_skill.can_use = [](int lv) {
+    return PackageGameInstance::LoadItemNum(u"04006000") >=
+           std::max(1, SkillInt(u"2311001", lv, u"itemConNo", 2));
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     const auto map_id = SceneSystemInstance::map_id_;
+    const int item_count =
+        std::max(1, SkillInt(u"2311001", ski_lv, u"itemConNo", 2));
     if (MapInfoGameInstance::LoadIsTown(map_id)) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
       NoticeUiSystem::notice_text_ = u"这里已经是城镇了，不需要开传送门。";
       NoticeUiSystem::Open();
       return;
     }
-    if (PackageGameInstance::LoadItemNum(u"04006000") < 2) {
+    if (PackageGameInstance::LoadItemNum(u"04006000") < item_count) {
+      const auto count_text = std::to_string(item_count);
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"需要 2 颗魔法石才能打开传送门。";
+      NoticeUiSystem::notice_text_ =
+          u"需要 " +
+          std::u16string(count_text.begin(), count_text.end()) +
+          u" 颗魔法石才能打开传送门。";
       NoticeUiSystem::Open();
       return;
     }
     if (auto* item = PackageGameInstance::LoadItem(u"04006000");
         item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, 2);
+      ItemGameInstance::DecItemNum(*item, item_count);
     }
     CharacterLogicSystem::RunAction(sf, u"alert2");
     SceneSystemInstance::EnterPrepare(10001000, u"sp", 0);

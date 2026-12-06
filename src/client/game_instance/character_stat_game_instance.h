@@ -143,6 +143,10 @@ class CharacterStatGameInstance {
   static inline int32_t buff_jump_ = 0;   // 跳跃
   // 095 nInvincible：百分比直接削减最终物理伤害（Invincible）
   static inline int32_t buff_damage_reduce_ = 0;
+  // 技能给的伤害百分比（蓄力 / 元素增幅），与 item_damage_ 同层乘算。
+  static inline int32_t buff_damage_rate_ = 0;
+  // 技能给的 MP 消耗百分比（元素增幅），正数 = 额外消耗。
+  static inline int32_t buff_mp_cost_rate_ = 0;
   static inline int32_t item_speed_ = 0;   // 道具(药水等)给的移速
   static inline int32_t item_jump_ = 0;    // 道具(药水等)给的跳跃
   static inline int32_t item_damage_ = 0;  // 道具给的伤害百分比
@@ -171,6 +175,10 @@ class CharacterStatGameInstance {
   // ============================================================
   // 受伤侧读取（Invincible 减伤层）。095：物理伤害百分比直接削减。
   static int32_t GetBuffDamageReduce() { return buff_damage_reduce_; }
+  // 攻击侧读取（蓄力 / 元素增幅的伤害百分比）。
+  static int32_t GetBuffDamageRate() { return buff_damage_rate_; }
+  // 释放技能时读取（元素增幅的 MP 额外消耗百分比）。
+  static int32_t GetBuffMpCostRate() { return buff_mp_cost_rate_; }
   static void AddExp(uint32_t num);
   // 095 loseExp：死亡扣经验（下穿到 0 为止，不触发升级判断）。
   static void LoseExp(uint32_t num);

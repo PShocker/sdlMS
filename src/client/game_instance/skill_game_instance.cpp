@@ -16,8 +16,10 @@
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_skill/mp_eater.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
+#include "src/server/server_instance/server_mob_instance.h"
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Node.h>
@@ -65,33 +67,194 @@ wz::Node* SkillGameInstance::LoadSkiLevelNode(const std::u16string& id,
   return level->get_child(l2);
 }
 
-int32_t SkillGameInstance::LoadSkiLevelInt(const std::u16string& id, uint8_t lv,
-                                           const char16_t* key, int32_t def) {
-  auto node = LoadSkiLevelNode(id, lv); 
+namespace {
+
+// 读节点里的整数（int/long/数字字符串）。返回是否读到。
+bool ReadInt(wz::Node* node, const char16_t* key, int32_t* out) {
   if (node == nullptr) {
-    return def;
+    return false;
   }
   auto* child = node->get_child(key);
   if (child == nullptr) {
-    return def;
+    return false;
   }
   if (child->type == wz::Type::Int) {
-    return static_cast<wz::Property<int32_t>*>(child)->get();
+    *out = static_cast<wz::Property<int32_t>*>(child)->get();
+    return true;
   }
   if (child->type == wz::Type::Long) {
-    return static_cast<int32_t>(std::clamp<int64_t>(
+    *out = static_cast<int32_t>(std::clamp<int64_t>(
         static_cast<wz::Property<int64_t>*>(child)->get(), INT32_MIN,
         INT32_MAX));
+    return true;
   }
   if (child->type == wz::Type::String) {
     auto text = static_cast<wz::Property<std::u16string>*>(child)->get();
     try {
-      return std::stoi(std::string{text.begin(), text.end()});
+      *out = std::stoi(std::string{text.begin(), text.end()});
+      return true;
     } catch (...) {
+      return false;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+int32_t SkillGameInstance::LoadSkiLevelInt(const std::u16string& id,
+                                           uint8_t lv,
+                                           const char16_t* key, int32_t def) {
+  auto* node = LoadSkiLevelNode(id, lv);
+  if (node == nullptr) {
+    // maplegd SkillData.get_value：等级越界按 1 级读，避免三转技能在
+    // 未加点/等级数据缺失时整条公式落到默认值。
+    if (lv != 1) {
+      node = LoadSkiLevelNode(id, 1);
+    }
+    if (node == nullptr) {
       return def;
     }
   }
+  int32_t value = 0;
+  const bool present = ReadInt(node, key, &value);
+  // maplegd SkillData.get_value：level 值为 0（或缺失）时用 top-level
+  // "common"。本地三转有不少技能把 attackCount/mobCount/bulletCount 放在
+  // common 里（如 2111002/2111003/2211003/4111003/4111004）。
+  if ((!present || value == 0) && LoadSkiNode(id) != nullptr) {
+    int32_t common_value = 0;
+    if (ReadInt(LoadSkiNode(id)->get_child(u"common"), key, &common_value)) {
+      value = common_value;
+      return value;
+    }
+  }
+  return present ? value : def;
+}
+
+int32_t SkillGameInstance::LoadSkiCommonInt(const std::u16string& id,
+                                            const char16_t* key,
+                                            int32_t def) {
+  auto* node = LoadSkiNode(id);
+  int32_t value = 0;
+  if (node != nullptr && ReadInt(node->get_child(u"common"), key, &value)) {
+    return value;
+  }
   return def;
+}
+
+std::pair<char16_t, char16_t> SkillGameInstance::LoadSkiElements(
+    const std::u16string& id) {
+  auto* node = LoadSkiNode(id);
+  auto read = [node](const char16_t* key) -> char16_t {
+    if (node == nullptr) {
+      return 0;
+    }
+    auto* child = node->get_child(key);
+    if (child == nullptr || child->type != wz::Type::String) {
+      return 0;
+    }
+    auto text = static_cast<wz::Property<std::u16string>*>(child)->get();
+    if (text.empty()) {
+      return 0;
+    }
+    // WZ 里是小写字母；怪物 elemAttr 与旧代码统一用大写。
+    char16_t c = text[0];
+    if (c >= u'a' && c <= u'z') {
+      c = static_cast<char16_t>(c - u'a' + u'A');
+    }
+    return c;
+  };
+  return {read(u"elemAttr"), read(u"elemAttr2")};
+}
+
+void SkillGameInstance::ApplySkillElement(const std::u16string& id,
+                                          CheckMobs& cm) {
+  const auto [element, element2] = LoadSkiElements(id);
+  if (cm.element == 0) {
+    cm.element = element;
+  }
+  if (cm.element2 == 0) {
+    cm.element2 = element2;
+  }
+}
+
+std::u16string SkillGameInstance::LoadSubSkillId(const std::u16string& id) {
+  auto* node = LoadSkiNode(id);
+  if (node == nullptr) {
+    return u"";
+  }
+  auto* extra = node->get_child(u"extraSkillInfo");
+  if (extra == nullptr) {
+    return u"";
+  }
+  auto* first = extra->get_child(u"0");
+  if (first == nullptr) {
+    return u"";
+  }
+  auto* skill = first->get_child(u"skill");
+  if (skill == nullptr) {
+    return u"";
+  }
+  if (skill->type == wz::Type::Int) {
+    const auto value = static_cast<wz::Property<int32_t>*>(skill)->get();
+    const auto text = std::to_string(value);
+    return std::u16string(text.begin(), text.end());
+  }
+  if (skill->type == wz::Type::String) {
+    return static_cast<wz::Property<std::u16string>*>(skill)->get();
+  }
+  return u"";
+}
+
+namespace {
+
+int64_t PayloadDamageForMob(const fbs::ClientCharacterAttackT& cat,
+                            uint32_t mob_index) {
+  int64_t total = 0;
+  for (const auto& attack : cat.payload) {
+    if (attack != nullptr && attack->attack != nullptr &&
+        attack->mob_index == mob_index) {
+      total += static_cast<int64_t>(attack->attack->num);
+    }
+  }
+  return total;
+}
+
+}  // namespace
+
+void SkillGameInstance::ApplyDotFromPayload(
+    CheckMobs& cm, const fbs::ClientCharacterAttackT& cat, uint64_t delay,
+    int dot_percent, int duration_ms, int interval_ms,
+    GameDebuff::DebuffType type) {
+  if (dot_percent <= 0 || duration_ms <= 0 || interval_ms <= 0) {
+    return;
+  }
+  const int ticks = std::max(1, duration_ms / interval_ms);
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (auto& mob : cm.data) {
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end() ||
+        it->second.mob.debuffs.contains(type)) {
+      continue;
+    }
+    const int64_t total = PayloadDamageForMob(cat, mob.mob.index);
+    const int64_t per_tick =
+        std::clamp<int64_t>(total * dot_percent / 100 / ticks, 1, 0xFFFF);
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(type);
+    md->payload->sub_val =
+        (per_tick & 0xFFFF) |
+        ((static_cast<int64_t>(interval_ms) & 0xFFFF) << 16);
+    md->payload->delay = delay;
+    md->payload->time = delay + duration_ms;
+    cmb.payload.push_back(std::move(md));
+  }
+  if (!cmb.payload.empty()) {
+    ServerMobInstance::HandleDebuff(0, cmb);
+  }
 }
 
 SkillBuffStat SkillGameInstance::LoadSkiBuffStat(const std::u16string& id,
@@ -359,11 +522,13 @@ int SkillGameInstance::LoadSkiBallNum(const std::u16string& id, uint8_t lv) {
 }
 
 int SkillGameInstance::LoadSkiMobCount(const std::u16string& id, uint8_t lv) {
-  return LoadSkiLevelInt(id, lv, u"mobCount", 1);
+  // maplegd SkillData.get_mob_count：1..15。
+  return std::clamp(LoadSkiLevelInt(id, lv, u"mobCount", 1), 1, 15);
 }
 
 int SkillGameInstance::LoadSkiAtkCount(const std::u16string& id, uint8_t lv) {
-  return LoadSkiLevelInt(id, lv, u"attackCount", 1);
+  // maplegd SkillData.get_attack_count：至少 1。
+  return std::max(1, LoadSkiLevelInt(id, lv, u"attackCount", 1));
 }
 
 int SkillGameInstance::LoadSkiMpCost(const std::u16string& id, uint8_t lv) {
@@ -401,26 +566,14 @@ int SkillGameInstance::LoadSkiCooldown(const std::u16string& id,
   if (lv == 0) {
     return 0;
   }
-  auto ski_node = LoadSkiLevelNode(id, lv);
-  if (ski_node == nullptr) {
-    return 0;
+  // maplegd SkillData.get_value：cooltimeMS，缺省为 1000 × cooltime。
+  // 返回毫秒；RunSkill 直接加到 Window::dt_now_。
+  const int ms = LoadSkiLevelInt(id, lv, u"cooltimeMS", 0);
+  if (ms > 0) {
+    return ms;
   }
-  auto* node = ski_node->get_child(u"cooltime");
-  if (node == nullptr) {
-    return 0;
-  }
-  if (node->type == wz::Type::Int) {
-    return std::max(0, static_cast<wz::Property<int>*>(node)->get());
-  }
-  if (node->type == wz::Type::String) {
-    auto text = static_cast<wz::Property<std::u16string>*>(node)->get();
-    try {
-      return std::max(0, std::stoi(std::string(text.begin(), text.end())));
-    } catch (...) {
-      return 0;
-    }
-  }
-  return 0;
+  const int seconds = LoadSkiLevelInt(id, lv, u"cooltime", 0);
+  return std::max(0, seconds) * 1000;
 }
 
 bool SkillGameInstance::IsKeydownSkill(const std::u16string& id, uint8_t lv) {
@@ -554,13 +707,15 @@ char16_t ChargeElement() {
 }
 
 // 按怪物 elemAttr 缩放伤害百分比（弱点 1.5 / 抗性 0.5 / 免疫 0）。
+// 双属性技能（2111003/2211003）取两个元素倍率的平均（maplegd 规则）。
 void ApplyElementToHits(CheckMobs& cm) {
   const char16_t element = cm.element != 0 ? cm.element : ChargeElement();
-  if (element == 0) {
+  const char16_t element2 = cm.element2;
+  if (element == 0 && element2 == 0) {
     return;
   }
   for (auto& mob : cm.data) {
-    const double mult = ElementMultiplier(mob.mob, element);
+    const double mult = ElementMultiplier(mob.mob, element, element2);
     if (mult == 1.0) {
       continue;
     }
@@ -571,10 +726,70 @@ void ApplyElementToHits(CheckMobs& cm) {
   }
 }
 
+void SkillGameInstance::ApplyFlatDot(CheckMobs& cm, uint64_t delay,
+                                     int64_t per_tick, int duration_ms,
+                                     int interval_ms,
+                                     GameDebuff::DebuffType type) {
+  if (per_tick <= 0 || duration_ms <= 0 || interval_ms <= 0) {
+    return;
+  }
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (auto& mob : cm.data) {
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end() ||
+        it->second.mob.debuffs.contains(type)) {
+      continue;
+    }
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(type);
+    md->payload->sub_val =
+        (std::clamp<int64_t>(per_tick, 1, 0xFFFF) & 0xFFFF) |
+        ((static_cast<int64_t>(interval_ms) & 0xFFFF) << 16);
+    md->payload->delay = delay;
+    md->payload->time = delay + duration_ms;
+    cmb.payload.push_back(std::move(md));
+  }
+  if (!cmb.payload.empty()) {
+    ServerMobInstance::HandleDebuff(0, cmb);
+  }
+}
+
+void SkillGameInstance::ApplyMobDebuff(GameDebuff::DebuffType type,
+                                       CheckMobs& cm, uint64_t delay,
+                                       uint64_t duration, int64_t sub_val) {
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (auto& mob : cm.data) {
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end() ||
+        it->second.mob.debuffs.contains(type)) {
+      continue;
+    }
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(type);
+    md->payload->sub_val = sub_val;
+    md->payload->delay = delay;
+    md->payload->time = delay + duration;
+    cmb.payload.push_back(std::move(md));
+  }
+  if (!cmb.payload.empty()) {
+    ServerMobInstance::HandleDebuff(0, cmb);
+  }
+}
+
 fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     CheckMobs& cm, SDL_FPoint pos, uint64_t delay, uint32_t interval,
     std::string effect, std::string sound, float knockback) {
   fbs::ClientCharacterAttackT attack_payload;
+  // 技能自身的 elemAttr/elemAttr2：只补未指定项，蓄力等显式元素优先。
+  if (!current_skill_id_.empty()) {
+    ApplySkillElement(current_skill_id_, cm);
+  }
   // 魔法攻击命中时统一触发 MP Eater（普通攻击的 hits 为空，不触发）。
   if (JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
                                           u"210") ||

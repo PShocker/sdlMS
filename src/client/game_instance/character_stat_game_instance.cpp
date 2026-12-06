@@ -288,6 +288,8 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
   buff_speed_ = 0;
   buff_jump_ = 0;
   buff_damage_reduce_ = 0;
+  buff_damage_rate_ = 0;
+  buff_mp_cost_rate_ = 0;
   std::flat_set<std::u16string> applied;  // 同一技能只算一次
   for (auto& buff : SkillGameInstance::ski_) {
     if (!applied.insert(buff.id).second) {
@@ -312,6 +314,8 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
     buff_speed_ += stat.speed;
     buff_jump_ += stat.jump;
     buff_damage_reduce_ += stat.damage_reduce;
+    buff_damage_rate_ += stat.damage_rate;
+    buff_mp_cost_rate_ += stat.mp_cost_rate;
   }
 }
 
@@ -898,8 +902,13 @@ double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
   }
   // 1) 防御：Raw × 100 / (EffectiveDEF + 100)。
   //    095 怪物防御只有基值（info/PDDamage、MDDamage），无 flat/% 附加。
+  //    三转破甲（1111004）把怪物物理防御视为 0；元素崩溃只动元素抗性。
+  const bool armor_crash =
+      mob.debuffs.contains(GameDebuff::DebuffType::kArmorCrash);
   const int32_t def =
-      std::max(0, ReadMobInfoInt(info, magic ? u"MDDamage" : u"PDDamage", 0));
+      armor_crash ? 0
+                  : std::max(0, ReadMobInfoInt(
+                                    info, magic ? u"MDDamage" : u"PDDamage", 0));
   damage = damage * 100.0 / (static_cast<double>(def) + 100.0);
 
   // 2) 等级差：Gap = MobLevel - PlayerLevel（DoT 共用同一规则，
@@ -968,8 +977,10 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
 
   // 技能百分比 S/100 与 095 伤害百分比道具（spec/damage）。
   damage *= static_cast<double>(skill_percent) / 100.0;
-  if (item_damage_ != 0) {
-    damage *= (100.0 + static_cast<double>(item_damage_)) / 100.0;
+  // 技能 buff 的伤害百分比（蓄力 / 元素增幅）与道具 damage% 同层相加。
+  const int32_t damage_rate = item_damage_ + buff_damage_rate_;
+  if (damage_rate != 0) {
+    damage *= (100.0 + static_cast<double>(damage_rate)) / 100.0;
   }
 
   // 暴击（在防御/等级差之后）+ 最终下限 1（不设上限）。

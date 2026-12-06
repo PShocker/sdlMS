@@ -467,24 +467,33 @@ void FpElementalResistance() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 魔力激化：本地没有"伤害 %"增益，用 x 点魔法攻击近似；持续 180 秒。
+// 元素增幅（2111000）：开关型。MP 消耗增加 x%，魔法伤害增加 y%
+// （h1：MP 消耗 120%，魔法伤害 105%）。不是 +x 点魔法攻击。
 void FpElementAmplification() {
   GameSkill g_skill;
   g_skill.id = u"2111000";
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    stat.mad += std::max(0, SkillInt(u"2111000", lv, u"x", 0));
+    stat.damage_rate += std::max(0, SkillInt(u"2111000", lv, u"y", 5));
+    stat.mp_cost_rate += std::max(0, SkillInt(u"2111000", lv, u"x", 20));
   };
   g_skill.use = [g_skill](uint64_t, int lv) mutable {
-    std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
-      return s.id == u"2111000";
-    });
-    g_skill.lv = static_cast<uint8_t>(lv);
-    g_skill.duration = 180000;
-    g_skill.destroy = Window::dt_now_ + g_skill.duration;
-    g_skill.end = [] {
-      std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+    auto& ski = SkillGameInstance::ski_;
+    const bool active = std::ranges::any_of(
+        ski, [](const GameSkill& s) { return s.id == u"2111000"; });
+    if (active) {
+      std::erase_if(ski, [](const GameSkill& s) {
         return s.id == u"2111000";
       });
+      SendBuffState(2111000, 0);
+      CharacterStatGameInstance::Update();
+      return;
+    }
+    g_skill.lv = static_cast<uint8_t>(lv);
+    g_skill.duration = 0;
+    g_skill.destroy = 0;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"2111000"; });
       SendBuffState(2111000, 0);
       CharacterStatGameInstance::Update();
     };
@@ -530,7 +539,10 @@ void Explosion() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 毒雾：范围中毒（WZ 没有 dot 数据，按魔法总攻的 40% 每跳近似）。
+// 毒雾（2111002）：主技能负责范围/冷却，隐藏子技能 2111006 提供
+// 中毒数据（dot=110..170 固定每跳伤害、dotTime=5s、prop=70..100）。
+// 子技能效果节点直接 outlink 到 2111002 的 effect，与 maplegd 的
+// extraSkillInfo 子技能是同一套两段式设计。
 void PoisonMist() {
   GameSkill g_skill;
   g_skill.id = u"2111002";
@@ -542,15 +554,22 @@ void PoisonMist() {
     if (!IsMagicWeapon(sf)) {
       return;
     }
-    CharacterLogicSystem::RunAction(sf, u"alert2");
+    CharacterLogicSystem::RunAction(sf, u"alert3");
     auto g_r = SkillGameInstance::LoadSkiR(u"2111002");
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 6);
     if (!cm.data.empty()) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
-      const int dot = std::max(
-          1, static_cast<int>(CharacterStatGameInstance::GetMagicTotal() * 0.4));
-      ApplyMobDebuff(GameDebuff::DebuffType::kPoison, cm, delay, 8000, 0, dot,
-                     1000);
+      const std::u16string dot_id = u"2111006";
+      const int prop = std::clamp(SkillInt(dot_id, lv, u"prop", 70), 0, 100);
+      std::uniform_int_distribution<int> roll(0, 99);
+      if (roll(RandomGameInstance::gen_) < prop) {
+        const int per_tick =
+            std::max(1, SkillInt(dot_id, lv, u"dot", 110));
+        SkillGameInstance::ApplyFlatDot(
+            cm, delay, per_tick,
+            std::max(1, SkillInt(dot_id, lv, u"dotTime", 5)) * 1000,
+            std::max(1, SkillInt(dot_id, lv, u"dotInterval", 1)) * 1000);
+      }
     }
     SendSkill(2111002, lv, fbs::ClientCharacterAttackT{});
   };
@@ -572,7 +591,8 @@ void ElementComposition() {
     CharacterLogicSystem::RunAction(sf, u"alert2");
     auto g_r = SkillGameInstance::LoadSkiR(u"2111003");
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
-    cm.element = u'F';
+    // 2111003 elemAttr=fs：火+毒双属性，交给 CreateAttackPayload 自动读取，
+    // 双元素倍率取平均（maplegd 双元素规则）。
     const int mad = std::max(0, SkillInt(u"2111003", lv, u"mad", 160));
     const int mastery =
         std::clamp(SkillInt(u"2111003", lv, u"mastery", 1), 1, 10);
@@ -626,24 +646,30 @@ int mage_booster_base_speed = -1;
 void SpellBooster() {
   GameSkill g_skill;
   g_skill.id = u"2111005";
-  g_skill.can_use = [](int) {
-    return PackageGameInstance::LoadItemNum(u"04006000") > 0;
+  g_skill.can_use = [](int lv) {
+    return PackageGameInstance::LoadItemNum(u"04006000") >=
+           std::max(1, SkillInt(u"2111005", lv, u"itemConNo", 1));
   };
   g_skill.use = [](uint64_t, int lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (PackageGameInstance::LoadItemNum(u"04006000") == 0) {
+    const int item_count =
+        std::max(1, SkillInt(u"2111005", lv, u"itemConNo", 1));
+    if (PackageGameInstance::LoadItemNum(u"04006000") < item_count) {
       return;
     }
     if (auto* item = PackageGameInstance::LoadItem(u"04006000");
         item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, 1);
+      ItemGameInstance::DecItemNum(*item, item_count);
     }
     std::erase_if(SkillGameInstance::ski_,
                   [](const GameSkill& s) { return s.id == u"2111005"; });
     if (mage_booster_base_speed < 0) {
       mage_booster_base_speed = sf.attack_speed;
     }
-    sf.attack_speed = mage_booster_base_speed + 2;
+    // WZ x=-1/-2：施放速度提升 1~2 阶段（magic booster）。
+    const int speed_up =
+        std::clamp(std::abs(SkillInt(u"2111005", lv, u"x", 1)), 1, 2);
+    sf.attack_speed = mage_booster_base_speed + speed_up;
     GameSkill buff;
     buff.id = u"2111005";
     buff.lv = static_cast<uint8_t>(lv);

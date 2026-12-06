@@ -3,6 +3,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -44,6 +45,25 @@ void PushBuffState(int id, int sub) {
 void EraseBuff(const std::u16string& id) {
   std::erase_if(SkillGameInstance::ski_,
                 [&id](const GameSkill& s) { return s.id == id; });
+}
+
+// 蓄力打击有 prop% 概率保持蓄力；失败时解除当前蓄力。
+void ConsumeChargeOnChargedBlow(int keep_percent) {
+  std::uniform_int_distribution<int> roll(0, 99);
+  const bool keep = roll(RandomGameInstance::gen_) < keep_percent;
+  if (keep) {
+    return;
+  }
+  const std::pair<const char16_t*, int> charges[] = {
+      {u"1211001", 1211001},
+      {u"1211002", 1211002},
+      {u"1211003", 1211003},
+  };
+  for (const auto& [charge_id, charge_num] : charges) {
+    EraseBuff(charge_id);
+    PushBuffState(charge_num, 0);
+  }
+  CharacterStatGameInstance::Update();
 }
 
 // 通用自增益：压入 ski_、同步 buff 状态、重算属性。
@@ -132,26 +152,47 @@ void ChargedBlow() {
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1211000, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
+    // 1211000：prop% 概率保持蓄力，否则解除（WZ prop 40..100）。
+    ConsumeChargeOnChargedBlow(std::max(
+        0, SkillValue(id, ski_lv, u"prop", 40)));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1211001-1211003 火/冰/雷属性攻击：本地没有元素伤害模型，先按 x 点
-// 攻击力加成 + 持续 time 秒的增益实现。
+// 1211001-1211003 火/冰/雷蓄力：附加对应元素、伤害 +x%（不是 +x 点物攻），
+// 持续 time 秒。元素由 ChargeElement()/ApplyElementToHits 读取；同一时间
+// 只允许一个蓄力（切换蓄力会解除旧的）。
 void ChargeSkill(const char16_t* id, int numeric_id) {
   GameSkill g_skill;
   g_skill.id = id;
   g_skill.buff_stat = [id](int lv, SkillBuffStat& stat) {
-    stat.pad += std::max(0, SkillValue(id, lv, u"x", 0));
+    // WZ x=2..20 是"伤害+2%..20%"（h1 明确写"伤害+2%"）。
+    stat.damage_rate += std::max(0, SkillValue(id, lv, u"x", 0));
   };
   g_skill.use = [g_skill, id, numeric_id](uint64_t, int ski_lv) mutable {
+    // 切到另一个蓄力：先结束其它蓄力 buff（含图标状态）。
+    const std::pair<const char16_t*, int> others[] = {
+        {u"1211001", 1211001},
+        {u"1211002", 1211002},
+        {u"1211003", 1211003},
+    };
+    for (const auto& [other_id, other_num] : others) {
+      if (std::u16string(other_id) == std::u16string(id)) {
+        continue;
+      }
+      std::erase_if(SkillGameInstance::ski_, [other_id](const GameSkill& s) {
+        return s.id == other_id;
+      });
+      PushBuffState(other_num, 0);
+    }
     StartBuff(g_skill, ski_lv, SkillValue(id, ski_lv, u"time", 90),
               numeric_id, std::u16string(id));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1211004 Elemental Crash：无伤害破防（同十字军 Armor Crash）。
+// 1211004 Elemental Crash：移除火/冰/雷抗性（不再降物防）。
+// 伤害/元素计算侧 ElementMultiplier 会把 F/I/L 视为中性。
 void ElementalCrash() {
   GameSkill g_skill;
   g_skill.id = u"1211004";
@@ -166,7 +207,7 @@ void ElementalCrash() {
     if (!cm.data.empty()) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int time_s = std::max(1, SkillValue(id, ski_lv, u"time", 8));
-      ApplyMobDebuff(GameDebuff::DebuffType::kThreaten, cm, delay,
+      ApplyMobDebuff(GameDebuff::DebuffType::kElementCrash, cm, delay,
                      static_cast<uint64_t>(time_s) * 1000);
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(1211004, ski_lv);
