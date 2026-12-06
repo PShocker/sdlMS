@@ -540,12 +540,41 @@ void ArmorCrash() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1111005 Power Guard：持续时间内按 x% 减伤（反伤暂未接入怪物伤害通道）。
+// 1111005 Power Guard：反弹受到的物理伤害的 x%（单次不超过怪物最大 HP 的
+// 10%），本身不减免伤害。反弹包按普通攻击发回服务端结算。
+void SendReflectDamage(GameMob* mob, uint64_t damage) {
+  if (mob == nullptr || damage == 0) {
+    return;
+  }
+  fbs::ClientCharacterAttackT cat;
+  fbs::CharacterAttackT ct;
+  ct.mob_index = mob->index;
+  ct.attack = std::make_unique<fbs::AttackT>();
+  ct.attack->num = std::max<uint64_t>(1, damage);
+  ct.attack->delay = 0;
+  ct.left = CharacterGameInstance::self_.pos.x < mob->pos.x;
+  cat.payload.push_back(
+      std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+  ClientRequest::SendToHost(cat);
+}
+
 void PowerGuard() {
   GameSkill g_skill;
   g_skill.id = u"1111005";
-  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    stat.damage_reduce += std::max(0, SkillValue(u"1111005", lv, u"x", 0));
+  g_skill.hit = [](GameMob* mob, uint64_t damage) -> uint64_t {
+    const int lv = JobSkillGameInstance::LoadSkiLevel(u"1111005");
+    if (lv <= 0 || damage == 0 || mob == nullptr) {
+      return damage;
+    }
+    const int x =
+        std::clamp(SkillValue(u"1111005", lv, u"x", 20), 0, 100);
+    uint64_t reflect = damage * static_cast<uint64_t>(x) / 100;
+    if (mob->max_hp > 0) {
+      reflect = std::min<uint64_t>(
+          reflect, std::max<uint64_t>(1, mob->max_hp / 10));
+    }
+    SendReflectDamage(mob, reflect);
+    return damage;
   };
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
