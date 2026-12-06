@@ -400,7 +400,7 @@ bool WeatherGameInstance::Render() {
         static_cast<float>(texture->h) * p.scale,
     };
     SDL_FPoint center{dst.w / 2, dst.h / 2};
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &dst, p.angle,
+    Window::RenderRotated(texture, nullptr, &dst, p.angle,
                              &center, SDL_FLIP_NONE);
   }
   for (const auto& b : bursts_) {
@@ -426,7 +426,7 @@ bool WeatherGameInstance::Render() {
         static_cast<float>(texture->w),
         static_cast<float>(texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+    Window::Render(texture, nullptr, &dst);
   }
   return true;
 }

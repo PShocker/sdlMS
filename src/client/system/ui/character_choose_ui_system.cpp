@@ -111,7 +111,7 @@ void CharacterChooseUiSystem::RenderBanner() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void CharacterChooseUiSystem::RenderBackgrnd() {
@@ -124,7 +124,7 @@ void CharacterChooseUiSystem::RenderBackgrnd() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void CharacterChooseUiSystem::RenderCharacter() {
@@ -172,7 +172,7 @@ void CharacterChooseUiSystem::RenderCharacterBoard(uint8_t i) {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
   if (ani.ani_index == ani.ani_delay.size() - 1) {
     // render stat
     static SDL_Texture* char_info =
@@ -182,14 +182,13 @@ void CharacterChooseUiSystem::RenderCharacterBoard(uint8_t i) {
     pos_rect.y += 35;
     pos_rect.w = char_info->w;
     pos_rect.h = char_info->h;
-    SDL_RenderTexture(Window::renderer_, char_info, nullptr, &pos_rect);
+    Window::Render(char_info, nullptr, &pos_rect);
 
     const auto& cs = GameSaveSystemInstance::save_.characters[i];
     const float info_x = pos_rect.x;
     const float info_y = pos_rect.y;
 
     Freetype::LoadSize(13);
-    Freetype::LoadAligned(true);
     Freetype::LoadColor(0, 0, 0, 255);
 
     // charInfo 自带 JOB/LV./STR/DEX/INT/LUK 标签，这里只填右侧数值。
@@ -234,7 +233,7 @@ void CharacterChooseUiSystem::RenderCharacterEffect(uint8_t i) {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 bool CharacterChooseUiSystem::Render() {

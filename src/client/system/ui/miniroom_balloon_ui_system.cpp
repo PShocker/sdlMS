@@ -134,7 +134,6 @@ bool MiniRoomBalloonUiSystem::Render() {
 
   const auto& camera = CameraGameInstance::camera_;
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
 
   for (const auto& [client_id, info] : balloons_) {
     const GameCharacter* g = nullptr;
@@ -154,7 +153,7 @@ bool MiniRoomBalloonUiSystem::Render() {
     SDL_FRect bg{std::floor(ax - backgrnd->w / 2.0f),
                  std::floor(ay - backgrnd->h), static_cast<float>(backgrnd->w),
                  static_cast<float>(backgrnd->h)};
-    SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &bg);
+    Window::Render(backgrnd, nullptr, &bg);
 
     // 房间名（095 气泡顶部就是建房时输入的房间名），字号 12。
     if (!info.title.empty()) {
@@ -163,7 +162,6 @@ bool MiniRoomBalloonUiSystem::Render() {
       Freetype::DrawLine(info.title, std::floor(bg.x + 6.0f),
                          std::floor(bg.y + 3.0f));
       Freetype::LoadSize(12);
-      Freetype::LoadAligned(true);
     }
 
     // 095 气泡 112x63：状态牌占左上，锁/类型图标/人数三者排在右下方那一格。
@@ -175,38 +173,37 @@ bool MiniRoomBalloonUiSystem::Render() {
     if (icon != nullptr) {
       SDL_FRect r{std::floor(bg.x + 6.0f), std::floor(row_y),
                   static_cast<float>(icon->w), static_cast<float>(icon->h)};
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &r);
+      Window::Render(icon, nullptr, &r);
     }
     // 私人房 / 公开房
     auto* lock = info.priv ? icon_private : icon_public;
     if (lock != nullptr) {
       SDL_FRect r{std::floor(bg.x + 26.0f), std::floor(row_y),
                   static_cast<float>(lock->w), static_cast<float>(lock->h)};
-      SDL_RenderTexture(Window::renderer_, lock, nullptr, &r);
+      Window::Render(lock, nullptr, &r);
     }
     // 人数框（白底 + 中间蓝色分隔线），左格当前人数、右格上限
     if (status1 != nullptr) {
       SDL_FRect r{std::floor(bg.x + 60.0f), std::floor(row_y),
                   static_cast<float>(status1->w),
                   static_cast<float>(status1->h)};
-      SDL_RenderTexture(Window::renderer_, status1, nullptr, &r);
+      Window::Render(status1, nullptr, &r);
     }
     auto* cur_tex = info.cur == 2 ? num_cur2 : num_cur;
     if (cur_tex != nullptr) {
       SDL_FRect r{std::floor(bg.x + 65.0f), std::floor(row_y + 2.0f),
                   static_cast<float>(cur_tex->w),
                   static_cast<float>(cur_tex->h)};
-      SDL_RenderTexture(Window::renderer_, cur_tex, nullptr, &r);
+      Window::Render(cur_tex, nullptr, &r);
     }
     auto* max_tex = info.max == 1 ? num_max1 : num_max;
     if (max_tex != nullptr) {
       SDL_FRect r{std::floor(bg.x + 90.0f), std::floor(row_y + 2.0f),
                   static_cast<float>(max_tex->w),
                   static_cast<float>(max_tex->h)};
-      SDL_RenderTexture(Window::renderer_, max_tex, nullptr, &r);
+      Window::Render(max_tex, nullptr, &r);
     }
   }
-  Freetype::LoadAligned(false);
   return true;
 }
 

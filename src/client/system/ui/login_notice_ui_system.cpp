@@ -94,14 +94,14 @@ void LoginNoticeUiSystem::RenderBackgrnd() {
       static_cast<float>(backgrnd->w),
       static_cast<float>(backgrnd->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 
   if (text != nullptr) {
     pos_rect.x += text_pos.x;
     pos_rect.y += text_pos.y;
     pos_rect.w = text->w;
     pos_rect.h = text->h;
-    SDL_RenderTexture(Window::renderer_, text, nullptr, &pos_rect);
+    Window::Render(text, nullptr, &pos_rect);
   }
   switch (type_) {
     case LoginNoticeSystemInstance::NoticeType::kLogining: {
@@ -116,7 +116,7 @@ void LoginNoticeUiSystem::RenderBackgrnd() {
       pos_rect.y += 40;
       pos_rect.w = circle->w;
       pos_rect.h = circle->h;
-      SDL_RenderTexture(Window::renderer_, circle, nullptr, &pos_rect);
+      Window::Render(circle, nullptr, &pos_rect);
       break;
     }
     default: {

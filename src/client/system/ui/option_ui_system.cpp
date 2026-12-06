@@ -51,6 +51,21 @@ constexpr float kComboListBottomPad = 4.0f;
 // 滑块的取值范�?
 constexpr int32_t kSliderMax = 100;
 
+// Options.img 里的 combo:resolution 没有 contents（真实客户端把分辨率列表放在代码里），
+// 这里补上本客户端支持的分辨率；第一项 1366x768 是默认值。切换时窗口和画面
+// 分辨率一起改（Window::SetResolution），窗口按屏幕大小夹紧。
+struct ResolutionOption {
+  const char16_t* label;
+  int32_t w;
+  int32_t h;
+};
+constexpr std::array<ResolutionOption, 2> kResolutionOptions = {{
+    {u"1366 x 768", 1366, 768},
+    {u"1920 x 1080", 1920, 1080},
+}};
+// 分辨率下拉框的默认选中项：1366x768
+constexpr int32_t kDefaultResolution = 0;
+
 // 元素的矩形：多数�?lt/rb，部分说明文字用 pos/width/height
 SDL_FRect LoadRect(wz::Node* node) {
   if (node->get_child(u"lt") != nullptr) {
@@ -361,6 +376,12 @@ if (element.name == u"inarow") {
           }
         }
       }
+      // 分辨率没有 contents：换成代码里的分辨率表（第一项 1366x768）
+      if (element.selects.empty() && element.name == u"resolution") {
+        for (const auto& option : kResolutionOptions) {
+          element.selects.emplace_back(option.label);
+        }
+      }
     } else if (element.kind == u"button") {
       // Game tab �?Burst / Memory 加减按钮：按钮位置由 normal/0 �?origin 给出
       auto* normal = element.node->get_child(u"normal");
@@ -420,6 +441,10 @@ int32_t OptionUiSystem::DefaultValue(const Element& element) {
     // Show Name and HP 默认 No Labels（第 0 项）
     if (element.name == u"monster") {
       return 0;
+    }
+    // 分辨率默认 1366x768（列表第一项）
+    if (element.name == u"resolution") {
+      return kDefaultResolution;
     }
   }
   if (element.kind == u"check") {
@@ -513,6 +538,21 @@ uint8_t OptionUiSystem::ChatFontSize() {
 
 // 把已经确认的选项推给真正使用它们的系�?
 void OptionUiSystem::Apply() {
+  // 分辨率：下拉下标换成像素尺寸，窗口和画面分辨率一起切换（没变时 SetResolution 直接返回）
+  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
+  const auto resolution_index =
+      std::clamp(AppliedValue(graphic, u"resolution"), 0,
+                 static_cast<int32_t>(kResolutionOptions.size()) - 1);
+  const auto& resolution =
+      kResolutionOptions[static_cast<size_t>(resolution_index)];
+  if (Window::logic_w_ != resolution.w || Window::logic_h_ != resolution.h) {
+    Window::SetResolution(resolution.w, resolution.h);
+    auto& camera = CameraGameInstance::camera_;
+    CameraGameInstance::Load(camera.x, camera.y,
+                             static_cast<float>(resolution.w),
+                             static_cast<float>(resolution.h));
+  }
+
   const auto sound = static_cast<uint8_t>(TabEnum::kSound);
 
   auto master = AppliedValue(sound, u"volMV");
@@ -541,7 +581,7 @@ void OptionUiSystem::RenderBackgrnd() {
   if (backgrnd != nullptr) {
     pos_rect.w = static_cast<float>(backgrnd->w);
     pos_rect.h = static_cast<float>(backgrnd->h);
-    SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+    Window::Render(backgrnd, nullptr, &pos_rect);
   }
 
   // 当前 tab 的内容区背景（layer:backgrnd�?
@@ -561,7 +601,7 @@ auto* node = LoadTabNode(active_tab_);
       texture,
       SDL_FPoint{static_cast<float>(origin.x), static_cast<float>(origin.y)},
       SDL_FPoint{pos_rect.x, pos_rect.y});
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+  Window::Render(texture, nullptr, &rect);
 }
 
 // 静态文字：标签/说明�?SID 取文案，数值由元素名推出来�?// 左侧标签栏是粉色底（白字），右侧是米色底（深色字）�?

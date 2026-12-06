@@ -577,21 +577,9 @@ int il_booster_base_speed = -1;
 void IlSpellBooster() {
   GameSkill g_skill;
   g_skill.id = u"2211005";
-  g_skill.can_use = [](int lv) {
-    return PackageGameInstance::LoadItemNum(u"04006000") >=
-           std::max(1, SkillInt(u"2211005", lv, u"itemConNo", 1));
-  };
+  // 三转技能不再消耗魔法石。
   g_skill.use = [](uint64_t, int lv) {
     auto& sf = CharacterGameInstance::self_;
-    const int item_count =
-        std::max(1, SkillInt(u"2211005", lv, u"itemConNo", 1));
-    if (PackageGameInstance::LoadItemNum(u"04006000") < item_count) {
-      return;
-    }
-    if (auto* item = PackageGameInstance::LoadItem(u"04006000");
-        item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, item_count);
-    }
     std::erase_if(SkillGameInstance::ski_,
                   [](const GameSkill& s) { return s.id == u"2211005"; });
     if (il_booster_base_speed < 0) {

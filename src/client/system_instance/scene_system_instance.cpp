@@ -151,18 +151,16 @@ bool SceneSystemInstance::RenderGame() {
     // 地面跟随的宠物画在角色之前（在主人身后）；挂背上的宠物画在角色之后。
     PetRenderSystem::Render(static_cast<uint8_t>(i), false);
     for (auto& character : character_array[i]) {
-      CharacterRenderSystem::Render(*character);
-      // 影分身（4111001）：本地玩家身后再画一个半透明分身。
+      // 影分身（4111001）：使用 Skill/411.img/skill/4111001/special 里的
+      // 分身素材，按角色当前动作/帧同步绘制，画在角色本体之前。
       if (character == &CharacterGameInstance::self_ &&
           std::ranges::any_of(SkillGameInstance::ski_,
                               [](const GameSkill& s) {
                                 return s.id == u"4111001";
                               })) {
-        GameCharacter clone = *character;
-        clone.pos.x += clone.flip == 1 ? 22.0f : -22.0f;
-        clone.color = SDL_Color{90, 80, 150, 170};
-        CharacterRenderSystem::Render(clone);
+        CharacterRenderSystem::RenderShadowPartner(*character);
       }
+      CharacterRenderSystem::Render(*character);
       // 召唤物实体：傀儡/银鹰/金鹰/神龙，用玩家外观 + 兵种颜色显示。
       if (character == &CharacterGameInstance::self_) {
         for (const auto& summon : SummonEntityGameInstance::summons_) {

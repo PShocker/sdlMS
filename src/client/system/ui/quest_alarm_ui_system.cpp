@@ -54,14 +54,14 @@ void QuestAlarmUiSystem::RenderBackgrnd() {
         static_cast<float>(backgrndmax->w),
         static_cast<float>(backgrndmax->h),
     };
-    SDL_RenderTexture(Window::renderer_, backgrndmax, nullptr, &pos_rect);
+    Window::Render(backgrndmax, nullptr, &pos_rect);
     pos_rect.y += backgrndmax->h;
     pos_rect.h = h;
-    SDL_RenderTextureTiled(Window::renderer_, backgrndcenter, nullptr, 1,
+    Window::RenderTiled(backgrndcenter, nullptr, 1,
                            &pos_rect);
     pos_rect.y += h;
     pos_rect.h = backgrndbottom->h;
-    SDL_RenderTexture(Window::renderer_, backgrndbottom, nullptr, &pos_rect);
+    Window::Render(backgrndbottom, nullptr, &pos_rect);
   } else {
     static auto backgrndmin = WzResource::LoadTexture(
         WzResource::ui_->find(u"Quest.img/QuestAlarm/backgrndmin"));
@@ -71,7 +71,7 @@ void QuestAlarmUiSystem::RenderBackgrnd() {
         static_cast<float>(backgrndmin->w),
         static_cast<float>(backgrndmin->h),
     };
-    SDL_RenderTexture(Window::renderer_, backgrndmin, nullptr, &pos_rect);
+    Window::Render(backgrndmin, nullptr, &pos_rect);
   }
 }
 
@@ -131,7 +131,6 @@ void QuestAlarmUiSystem::RenderQuests() {
     Freetype::LoadSize(12);
     Freetype::LoadBold(true);
     Freetype::LoadColor(0, 0, 0, 255);
-    Freetype::LoadAligned(true);
     Freetype::DrawLine(name, pos_.x + 5, pos_.y + y);
     Freetype::LoadBold(false);
     static auto close_t = WzResource::LoadTexture(
@@ -142,7 +141,7 @@ void QuestAlarmUiSystem::RenderQuests() {
         static_cast<float>(close_t->w),
         static_cast<float>(close_t->h),
     };
-    SDL_RenderTexture(Window::renderer_, close_t, nullptr, &pos_rect);
+    Window::Render(close_t, nullptr, &pos_rect);
     auto mouse_pos = Window::mouse_pos_;
     if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
       close_quest = id;
@@ -186,7 +185,6 @@ void QuestAlarmUiSystem::RenderTitle() {
   auto str = static_cast<wz::Property<std::u16string>*>(n)->get();
   Freetype::LoadSize(12);
   Freetype::LoadColor(0, 0, 0, 255);
-  Freetype::LoadAligned(true);
   auto max_num = 5;
   auto quest_num = quests_.size();
   std::string str2 = std::format("({}/{})", quest_num, max_num);

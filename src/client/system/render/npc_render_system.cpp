@@ -18,7 +18,6 @@ namespace sdlms {
 
 void NpcRenderSystem::RenderNametag(const std::u16string& text, SDL_FPoint p) {
   const auto& camera = CameraGameInstance::camera_;
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(text);
   auto h = Freetype::LoadLh();
@@ -35,7 +34,7 @@ void NpcRenderSystem::RenderNametag(const std::u16string& text, SDL_FPoint p) {
     rect.y -= camera.y;
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-    SDL_RenderFillRect(Window::renderer_, &rect);
+    Window::FillRect(&rect);
     Freetype::LoadColor(255, 205, 0, 255);
     Freetype::DrawLine(text, x - camera.x - w / 2, y - camera.y);
   }
@@ -123,7 +122,7 @@ bool RenderMapleTV(GameNpc& g_npc) {
     }
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_npc.flip);
   };
 
@@ -211,7 +210,7 @@ bool NpcRenderSystem::RenderNpc(GameNpc& g_npc) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
     SDL_SetTextureAlphaMod(texture, g_npc.alpha);
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_npc.flip);
   }
 
@@ -229,7 +228,7 @@ void NpcRenderSystem::RenderQuest(GameNpc& g_npc) {
     pos_rect.y -= camera.y;
     pos_rect.x = (int)pos_rect.x;
     pos_rect.y = (int)pos_rect.y;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
 }
 

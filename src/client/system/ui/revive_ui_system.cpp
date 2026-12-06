@@ -27,7 +27,7 @@ void ReviveUiSystem::RenderBackgrnd() {
       WzResource::LoadTexture(WzResource::ui_->find(u"Revive.img/backgrnd"));
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(texture->w),
                      static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 
@@ -51,9 +51,7 @@ void ReviveUiSystem::RenderText() {
 
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::LoadAligned(true);
   Freetype::DrawStr(str, text_x, pos_.y + 25, 262, 1.3);
-  Freetype::LoadAligned(false);
 }
 
 

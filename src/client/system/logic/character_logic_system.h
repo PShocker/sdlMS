@@ -211,6 +211,8 @@ class CharacterLogicSystem {
   static inline uint64_t self_mp_recovery_time_;
   static inline uint64_t self_invincible_cooldown_;
   static inline uint64_t self_two_jump_cooldown_;
+  // 跳跃键上一帧是否按住：二段跳必须"重新按一次"（095 的按键边沿语义）。
+  static inline bool self_jump_input_down_ = false;
 
   static inline uint64_t self_climb_animate_cooldown_;  // 绳子放技能,动作时间
 

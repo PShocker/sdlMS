@@ -69,7 +69,7 @@ void Draw(SDL_Texture* texture, float x, float y) {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
 }
 
 }  // namespace
@@ -145,7 +145,7 @@ bool MapClockGameInstance::RenderTimer() {
   auto y = 30.0f;
   if (back != nullptr) {
     SDL_FRect r{x, y, bw, bh};
-    SDL_RenderTexture(Window::renderer_, back, nullptr, &r);
+    Window::Render(back, nullptr, &r);
   }
 
   auto digit_w = static_cast<float>(fonts.digits[0]->w);
@@ -166,7 +166,7 @@ bool MapClockGameInstance::RenderTimer() {
         static_cast<float>(texture->w),
         static_cast<float>(texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &r);
+    Window::Render(texture, nullptr, &r);
     cx += static_cast<float>(texture->w) + 2;
   };
 

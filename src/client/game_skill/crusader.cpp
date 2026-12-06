@@ -218,7 +218,7 @@ static void ComboAttack() {
       pos_rect.x = x;
       pos_rect.x = (pos_rect.x - (t->w - origin.x));
     }
-    SDL_RenderTextureRotated(Window::renderer_, t, nullptr, &pos_rect,
+    Window::RenderRotated(t, nullptr, &pos_rect,
                              Window::dt_now_ / 10, nullptr, (SDL_FlipMode)0);
     if (dp) {
       static auto node =
@@ -252,7 +252,7 @@ static void ComboAttack() {
             static_cast<float>(t->h * scale),
         };
 
-        SDL_RenderTextureRotated(Window::renderer_, t, nullptr, &pos_rect,
+        Window::RenderRotated(t, nullptr, &pos_rect,
                                  angle, nullptr, (SDL_FlipMode)0);
         scale -= 0.08;
         scale = std::max(scale, 1.0f);

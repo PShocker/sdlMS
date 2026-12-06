@@ -22,6 +22,7 @@
 #include <wz/Property.h>
 #include <wz/Wz.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <flat_map>
 #include <flat_set>
@@ -254,7 +255,7 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
           SDL_SetTextureColorMod(texture, g_character.color.r,
                                  g_character.color.g, g_character.color.b);
           SDL_SetTextureAlphaMod(texture, g_character.color.a);
-          SDL_RenderTextureRotated(Window::renderer_, texture, nullptr,
+          Window::RenderRotated(texture, nullptr,
                                    &pos_rect, 0, nullptr,
                                    (SDL_FlipMode)g_character.flip);
         }
@@ -318,7 +319,7 @@ void CharacterRenderSystem::RenderPartyHpBar(GameCharacter& g_character,
   if (!SDL_HasRectIntersectionFloat(&screen, &view)) {
     return;
   }
-  SDL_RenderTexture(Window::renderer_, grad, nullptr, &frame);
+  Window::Render(grad, nullptr, &frame);
   if (gauge != nullptr && member.max_hp > 0) {
     const float ratio =
         std::clamp(static_cast<float>(member.hp) /
@@ -328,7 +329,7 @@ void CharacterRenderSystem::RenderPartyHpBar(GameCharacter& g_character,
     SDL_FRect fill{x + 2.0f, y + 3.0f, inner_w * ratio,
                    static_cast<float>(gauge->h)};
     if (fill.w > 0.0f) {
-      SDL_RenderTexture(Window::renderer_, gauge, nullptr, &fill);
+      Window::Render(gauge, nullptr, &fill);
     }
   }
 }
@@ -361,7 +362,7 @@ bool CharacterRenderSystem::RenderAfterimage(GameCharacter& g_character) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
       SDL_SetTextureAlphaMod(texture, alpha);
-      SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect,
+      Window::RenderRotated(texture, nullptr, &pos_rect,
                                0, nullptr, (SDL_FlipMode)g_character.flip);
     }
   }
@@ -370,7 +371,6 @@ bool CharacterRenderSystem::RenderAfterimage(GameCharacter& g_character) {
 
 void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
   const auto& camera = CameraGameInstance::camera_;
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(g_character.name);
   auto h = Freetype::LoadLh();
@@ -396,7 +396,7 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
       rect.y -= camera.y;
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
       SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-      SDL_RenderFillRect(Window::renderer_, &rect);
+      Window::FillRect(&rect);
       Freetype::LoadColor(255, 255, 255, 255);
       Freetype::DrawLine(g_character.name, x - camera.x - w / 2, y - camera.y);
     }
@@ -426,15 +426,15 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
       rect.y = (int)(rect.y - (ow.y - oc.y));
       rect.w = texture_w->w;
       rect.h = texture_w->h;
-      SDL_RenderTexture(Window::renderer_, texture_w, nullptr, &rect);
+      Window::Render(texture_w, nullptr, &rect);
       rect.x += (int)texture_w->w;
       rect.y = (int)(y - camera.y);
       rect.w = result;
       rect.h = texture_c->h;
-      SDL_RenderTextureTiled(Window::renderer_, texture_c, nullptr, 1, &rect);
+      Window::RenderTiled(texture_c, nullptr, 1, &rect);
       rect.x += result;
       rect.w = texture_e->w;
-      SDL_RenderTexture(Window::renderer_, texture_e, nullptr, &rect);
+      Window::Render(texture_e, nullptr, &rect);
       auto clr =
           static_cast<wz::Property<int32_t>*>(texture_node->get_child(u"clr"))
               ->get();
@@ -476,7 +476,7 @@ void CharacterRenderSystem::RenderTomb(GameCharacter& g_character) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
 }
 
@@ -525,7 +525,7 @@ void CharacterRenderSystem::RenderChair(GameCharacter& g_character) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, t, nullptr, &pos_rect, 0,
+    Window::RenderRotated(t, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_character.flip);
   }
 }
@@ -570,7 +570,7 @@ void CharacterRenderSystem::RenderMorph(GameCharacter& g_character) {
     SDL_SetTextureColorMod(t, g_character.color.r, g_character.color.g,
                            g_character.color.b);
     SDL_SetTextureAlphaMod(t, g_character.color.a);
-    SDL_RenderTextureRotated(Window::renderer_, t, nullptr, &pos_rect, 0,
+    Window::RenderRotated(t, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_character.flip);
   }
 }
@@ -615,11 +615,11 @@ void RenderCraftGauge(GameCharacter& g_character) {
     }
   }
   SDL_FRect bg{x, y, static_cast<float>(gr->w), static_cast<float>(gr->h)};
-  SDL_RenderTexture(Window::renderer_, gr, nullptr, &bg);
+  Window::Render(gr, nullptr, &bg);
   if (fill_w <= 0) {
     return;
   }
-  SDL_RenderTexture(Window::renderer_, gauge, nullptr, &fill);
+  Window::Render(gauge, nullptr, &fill);
 }
 }  // namespace
 bool CharacterRenderSystem::Render(GameCharacter& g_character) {
@@ -660,6 +660,97 @@ bool CharacterRenderSystem::Render(GameCharacter& g_character) {
   // SDL_RenderLine(window::renderer, p1.x, p1.y, pos.x, pos.y);
   // SDL_RenderLine(window::renderer, p2.x, p2.y, pos.x, pos.y);
   return true;
+}
+
+// 影分身（4111001）：素材在 Skill/411.img/skill/4111001/special 下，
+// 是一套独立的角色动作帧（stand1/walk1/jump/alert/...，每帧带 origin）。
+// 按角色当前动作和帧号同步绘制，画在角色本体之前（本体在上层）。
+void CharacterRenderSystem::RenderShadowPartner(
+    const GameCharacter& g_character) {
+  if (WzResource::skill_ == nullptr) {
+    return;
+  }
+  auto* special = WzResource::skill_->find(u"411.img/skill/4111001/special");
+  if (special == nullptr) {
+    return;
+  }
+  // 动作同步：优先用角色当前动作，素材缺这个动作时退回 stand1。
+  wz::Node* action = special->get_child(g_character.action);
+  if (action == nullptr || action->get_children() == nullptr) {
+    action = special->get_child(u"stand1");
+  }
+  if (action == nullptr || action->get_children() == nullptr) {
+    return;
+  }
+  // 只把数字子节点当帧。
+  std::vector<std::u16string> frames;
+  for (const auto& [key, value] : *action->get_children()) {
+    (void)value;
+    if (key.empty()) {
+      continue;
+    }
+    bool digits = true;
+    for (char16_t c : key) {
+      if (c < u'0' || c > u'9') {
+        digits = false;
+        break;
+      }
+    }
+    if (digits) {
+      frames.push_back(key);
+    }
+  }
+  if (frames.empty()) {
+    return;
+  }
+  auto* frame =
+      action->get_child(frames[g_character.action_index % frames.size()]);
+  if (frame == nullptr) {
+    return;
+  }
+  if (frame->type == wz::Type::UOL) {
+    frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
+  }
+  if (frame == nullptr) {
+    return;
+  }
+  auto texture = WzResource::LoadTexture(frame);
+  if (texture == nullptr) {
+    return;
+  }
+  auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
+  // 影分身站在人物身后（与 095 一致）：朝右时画在左边，朝左时画在右边。
+  // 人物转身时影分身平滑滑到另一侧，形成 095 的转身过渡，而不是瞬移。
+  static float shadow_offset = 0.0f;
+  static bool shadow_offset_ready = false;
+  const float target_offset = g_character.flip == 1 ? -26.0f : 26.0f;
+  if (!shadow_offset_ready) {
+    shadow_offset = target_offset;
+    shadow_offset_ready = true;
+  }
+  // 约 150ms 完成一次换边（两侧各 26px，共 52px）。
+  const float max_step = 52.0f * (Window::delta_time_ / 150.0f);
+  shadow_offset +=
+      std::clamp(target_offset - shadow_offset, -max_step, max_step);
+  const float base_x = g_character.pos.x + shadow_offset;
+  SDL_FRect pos_rect{
+      .x = base_x - origin.x,
+      .y = g_character.pos.y - origin.y,
+      .w = static_cast<float>(texture->w),
+      .h = static_cast<float>(texture->h),
+  };
+  if (g_character.flip == 1) {
+    pos_rect.x = base_x - (texture->w - origin.x);
+  }
+  auto& camera = CameraGameInstance::camera_;
+  if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
+    pos_rect.x -= camera.x;
+    pos_rect.y -= camera.y;
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
+                             nullptr,
+                             g_character.flip == 1 ? SDL_FLIP_HORIZONTAL
+                                                   : SDL_FLIP_NONE);
+  }
 }
 
 }  // namespace sdlms

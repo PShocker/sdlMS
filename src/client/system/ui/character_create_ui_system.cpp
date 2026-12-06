@@ -181,7 +181,7 @@ void CharacterCreateUiSystem::RenderBackgrnd() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void CharacterCreateUiSystem::RenderStat() {
@@ -194,7 +194,7 @@ void CharacterCreateUiSystem::RenderStat() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
   // 属性数字锚定在属性按钮组件上（与 GetComponent 共用同一份布局）
   auto& components = GetComponent();
@@ -204,7 +204,6 @@ void CharacterCreateUiSystem::RenderStat() {
   const SDL_FRect luk_rect = std::get<Button>(components[6]).rect;
 
   Freetype::LoadSize(13);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   auto str1 = std::to_string(str_point_);
   auto str2 = std::u16string{str1.begin(), str1.end()};
@@ -232,7 +231,6 @@ void CharacterCreateUiSystem::RenderStat() {
   Freetype::DrawLine(r2, luk_rect.x + 98, luk_rect.y - 28);
   Freetype::LoadBold(false);
 
-  Freetype::LoadAligned(false);
 }
 
 void CharacterCreateUiSystem::RenderCharacter() {
@@ -252,7 +250,7 @@ void CharacterCreateUiSystem::RenderBanner() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void CharacterCreateUiSystem::RenderCustomItem(float cx, float cy,
@@ -395,14 +393,12 @@ void CharacterCreateUiSystem::RenderCustomItem(float cx, float cy,
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
   Freetype::LoadSize(13);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   auto dx = Freetype::LoadW(item_name);
   Freetype::DrawLine(item_name, pos_rect.x + 175 - dx / 2, pos_rect.y);
-  Freetype::LoadAligned(false);
 }
 
 void CharacterCreateUiSystem::RenderCustom() {
@@ -418,7 +414,7 @@ void CharacterCreateUiSystem::RenderCustom() {
       static_cast<float>(backgrnd->w),
       static_cast<float>(backgrnd->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 
   RenderCustomItem(cx, cy, ChooseType::kGender);
   RenderCustomItem(cx, cy, ChooseType::kFace);

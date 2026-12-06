@@ -57,7 +57,7 @@ bool BallRenderSystem::Render(GameBall& g_ball) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
     auto flip = g_ball.flip;
-    SDL_RenderTextureRotated(Window::renderer_, t, nullptr, &pos_rect,
+    Window::RenderRotated(t, nullptr, &pos_rect,
                              g_ball.rotate, nullptr, (SDL_FlipMode)flip);
   }
   return true;

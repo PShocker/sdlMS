@@ -126,7 +126,7 @@ void NoticeUiSystem::RenderBackgrnd() {
 
   };
 
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
   auto c = WzResource::LoadTexture(node->get_child(u"c"));
 
@@ -144,7 +144,7 @@ void NoticeUiSystem::RenderBackgrnd() {
 
   };
 
-  SDL_RenderTextureTiled(Window::renderer_, c, nullptr, 1, &pos_rect);
+  Window::RenderTiled(c, nullptr, 1, &pos_rect);
 
 
   pos_rect = {
@@ -159,7 +159,7 @@ void NoticeUiSystem::RenderBackgrnd() {
 
   };
 
-  SDL_RenderTexture(Window::renderer_, s, nullptr, &pos_rect);
+  Window::Render(s, nullptr, &pos_rect);
 }
 
 
@@ -683,7 +683,6 @@ void NoticeUiSystem::RenderText() {
   }
 
   if (!text.empty()) {
-    Freetype::LoadAligned(true);
 
     Freetype::LoadSize(12);
 

@@ -21,7 +21,7 @@ void BeautyUiSystem::RenderBackgrnd() {
       static_cast<float>(backgrnd->w),
       static_cast<float>(backgrnd->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 }
 
 SDL_FPoint BeautyUiSystem::LoadWh() {

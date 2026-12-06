@@ -239,39 +239,19 @@ void ShiningRay() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 2311001 神圣之门：本地没有可交互的传送门实体，简化成"消耗 2 颗魔法石，
-// 打开回城之门把自己送回射手村"（相当于一次有代价的组队回城）。
+// 2311001 神圣之门：本地没有可交互的传送门实体，简化成"打开回城之门
+// 把自己送回射手村"（相当于一次组队回城；三转技能不再消耗魔法石）。
 void MysticDoor() {
   GameSkill g_skill;
   g_skill.id = u"2311001";
-  g_skill.can_use = [](int lv) {
-    return PackageGameInstance::LoadItemNum(u"04006000") >=
-           std::max(1, SkillInt(u"2311001", lv, u"itemConNo", 2));
-  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     const auto map_id = SceneSystemInstance::map_id_;
-    const int item_count =
-        std::max(1, SkillInt(u"2311001", ski_lv, u"itemConNo", 2));
     if (MapInfoGameInstance::LoadIsTown(map_id)) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
       NoticeUiSystem::notice_text_ = u"这里已经是城镇了，不需要开传送门。";
       NoticeUiSystem::Open();
       return;
-    }
-    if (PackageGameInstance::LoadItemNum(u"04006000") < item_count) {
-      const auto count_text = std::to_string(item_count);
-      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ =
-          u"需要 " +
-          std::u16string(count_text.begin(), count_text.end()) +
-          u" 颗魔法石才能打开传送门。";
-      NoticeUiSystem::Open();
-      return;
-    }
-    if (auto* item = PackageGameInstance::LoadItem(u"04006000");
-        item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, item_count);
     }
     CharacterLogicSystem::RunAction(sf, u"alert2");
     // 用 RSkill 协议生成一个真正的场上传送门实体：持续 time 秒，

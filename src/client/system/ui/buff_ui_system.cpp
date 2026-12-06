@@ -48,7 +48,7 @@ void BuffUiSystem::RenderUi(GameSkill& sk, float x, float y) {
       static_cast<float>(icon->w),
       static_cast<float>(icon->h),
   };
-  SDL_RenderTexture(Window::renderer_, icon, NULL, &pos_rect);
+  Window::Render(icon, NULL, &pos_rect);
   auto& mouse_pos = Window::mouse_pos_;
   if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
     mouse_ski = sk;
@@ -61,7 +61,7 @@ void BuffUiSystem::RenderUi(GameSkill& sk, float x, float y) {
     pos_rect.h = 32 * (1 - (d / (float)sk.duration));
     pos_rect.y = y + 32 - pos_rect.h;
     pos_rect.w = 32;
-    SDL_RenderFillRect(Window::renderer_, &pos_rect);
+    Window::FillRect(&pos_rect);
     // 渲染冷却时间
     auto num = d / 1000;
     PackageUiSystem::RenderNumber(num, x, y + 21);
@@ -78,7 +78,7 @@ void BuffUiSystem::RenderUi(GameItemBuff& gb, float x, float y) {
       static_cast<float>(icon->w),
       static_cast<float>(icon->h),
   };
-  SDL_RenderTexture(Window::renderer_, icon, NULL, &pos_rect);
+  Window::Render(icon, NULL, &pos_rect);
   auto& mouse_pos = Window::mouse_pos_;
   if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
     mouse_item = gb;
@@ -91,7 +91,7 @@ void BuffUiSystem::RenderUi(GameItemBuff& gb, float x, float y) {
     pos_rect.h = 32 * (1 - (d / (float)gb.duration));
     pos_rect.y = y + 32 - pos_rect.h;
     pos_rect.w = 32;
-    SDL_RenderFillRect(Window::renderer_, &pos_rect);
+    Window::FillRect(&pos_rect);
     // 渲染冷却时间
     auto num = d / 1000;
     PackageUiSystem::RenderNumber(num, x, y + 21);

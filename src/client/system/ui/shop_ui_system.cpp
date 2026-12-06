@@ -61,7 +61,7 @@ void ShopUiSystem::RenderBackgrnd() {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 
   static auto meso_box = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIShop.img/Shop/mesoBox"));
@@ -71,7 +71,7 @@ void ShopUiSystem::RenderBackgrnd() {
       static_cast<float>(meso_box->w),
       static_cast<float>(meso_box->h),
   };
-  SDL_RenderTexture(Window::renderer_, meso_box, nullptr, &pos_rect);
+  Window::Render(meso_box, nullptr, &pos_rect);
 }
 
 void ShopUiSystem::RenderItem(std::vector<GameShopItem>& items, int page,
@@ -105,7 +105,7 @@ void ShopUiSystem::RenderItem(std::vector<GameShopItem>& items, int page,
     pos_rect.y = y + (36 - texture->h) / 2;
     pos_rect.w = texture->w;
     pos_rect.h = texture->h;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
 
     // render item info
     pos_rect.x = x;
@@ -125,7 +125,6 @@ void ShopUiSystem::RenderItem(std::vector<GameShopItem>& items, int page,
       hovered_shop_item_ = item;
     }
     // render name
-    Freetype::LoadAligned(true);
     Freetype::LoadSize(12);
     Freetype::LoadBold(false);
     Freetype::LoadColor(0, 0, 0, 255);
@@ -149,7 +148,7 @@ void ShopUiSystem::RenderItem(std::vector<GameShopItem>& items, int page,
     pos_rect.y = y + 23;
     pos_rect.w = meso->w;
     pos_rect.h = meso->h;
-    SDL_RenderTexture(Window::renderer_, meso, nullptr, &pos_rect);
+    Window::Render(meso, nullptr, &pos_rect);
     auto tmp = std::to_string(item.price);
     std::u16string tmp2{tmp.begin(), tmp.end()};
     auto n = WzResource::LoadMSNode(u"mesos");
@@ -289,7 +288,7 @@ void ShopUiSystem::RenderActiveItem() {
       pos_rect.y = y;
       pos_rect.w = texture->w;
       pos_rect.h = texture->h;
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
     }
   }
   if (active_item_[1].has_value()) {
@@ -302,7 +301,7 @@ void ShopUiSystem::RenderActiveItem() {
       pos_rect.y = y;
       pos_rect.w = texture->w;
       pos_rect.h = texture->h;
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
     }
   }
 }
@@ -357,7 +356,6 @@ void ShopUiSystem::RenderItemInfo(std::polymorphic<GameItem>& item) {
 
 void ShopUiSystem::RenderMeso() {
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   auto meso = TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
   std::u16string meso2 = {meso.begin(), meso.end()};

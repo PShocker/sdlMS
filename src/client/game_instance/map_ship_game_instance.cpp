@@ -173,7 +173,7 @@ bool MapShipGameInstance::Render() {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
   return true;
 }
 

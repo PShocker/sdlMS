@@ -129,7 +129,7 @@ bool MobRenderSystem::RenderMob(GameMob& g_mob) {
     } else {
       SDL_SetTextureColorMod(texture, 255, 255, 255);
     }
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_mob.flip);
   }
 
@@ -245,7 +245,7 @@ void MobRenderSystem::RenderMobEffect(GameMob& g_mob) {
     if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
-      SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+      Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                                nullptr,
                                effect.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     }
@@ -273,7 +273,6 @@ bool MobRenderSystem::Render(GameMob& g_mob) {
 
 void MobRenderSystem::RenderNametag(const std::u16string& text, SDL_FPoint p) {
   const auto& camera = CameraGameInstance::camera_;
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(text);
   auto h = Freetype::LoadLh();
@@ -290,7 +289,7 @@ void MobRenderSystem::RenderNametag(const std::u16string& text, SDL_FPoint p) {
     rect.y -= camera.y;
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-    SDL_RenderFillRect(Window::renderer_, &rect);
+    Window::FillRect(&rect);
     Freetype::LoadColor(255, 255, 255, 255);
     Freetype::DrawLine(text, x - camera.x - w / 2, y - camera.y);
   }

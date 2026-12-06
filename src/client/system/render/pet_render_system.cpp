@@ -83,7 +83,7 @@ void DrawPetEquip(const GamePet& pet, const GameCharacter& owner) {
   }
   pos_rect.x -= camera.x;
   pos_rect.y -= camera.y;
-  SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+  Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                            nullptr,
                            pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 }
@@ -123,7 +123,7 @@ bool RenderPet(GamePet& pet, const GameCharacter& owner, bool hanging) {
   }
   pos_rect.x -= camera.x;
   pos_rect.y -= camera.y;
-  SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+  Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                             nullptr,
                             pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   DrawPetEquip(pet, owner);
@@ -175,7 +175,6 @@ void PetRenderSystem::RenderNametag(const GamePet& pet) {
     return;
   }
   const auto& camera = CameraGameInstance::camera_;
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(pet.name);
   auto h = Freetype::LoadLh();
@@ -196,7 +195,7 @@ void PetRenderSystem::RenderNametag(const GamePet& pet) {
     rect.y -= camera.y;
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-    SDL_RenderFillRect(Window::renderer_, &rect);
+    Window::FillRect(&rect);
     Freetype::LoadColor(255, 255, 255, 255);
     Freetype::DrawLine(pet.name, x - camera.x - w / 2, y - camera.y);
   }

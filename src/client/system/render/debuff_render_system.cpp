@@ -47,7 +47,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
         rect.x -= camera.x;
         rect.y -= camera.y;
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+        Window::Render(texture, nullptr, &rect);
       }
       return;
     }
@@ -77,7 +77,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
         rect.x -= camera.x;
         rect.y -= camera.y;
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+        Window::Render(texture, nullptr, &rect);
       }
       return;
     }
@@ -106,7 +106,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
         rect.x -= camera.x;
         rect.y -= camera.y;
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+        Window::Render(texture, nullptr, &rect);
       }
       return;
     }
@@ -135,7 +135,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
         rect.x -= camera.x;
         rect.y -= camera.y;
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+        Window::Render(texture, nullptr, &rect);
       }
       return;
     }
@@ -164,7 +164,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
         rect.x -= camera.x;
         rect.y -= camera.y;
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+        Window::Render(texture, nullptr, &rect);
       }
       return;
     }
@@ -191,7 +191,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
   }
 }
 

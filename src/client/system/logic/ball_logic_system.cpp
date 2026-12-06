@@ -57,14 +57,27 @@ void BallLogicSystem::RunAnimate(GameBall& b) {
       delay = static_cast<wz::Property<int>*>(d)->get();
     }
   }
+  // WZ 的 rotatePeriod：该弹道需要绕自身旋转（如 4111004 复仇者的飞镖）。
+  // 单位按"毫秒转一圈"处理，与 v95 的 rotatePeriod 语义一致。
+  int rotate_period = 0;
+  if (auto* rp = n->get_child(u"rotatePeriod");
+      rp != nullptr && rp->type == wz::Type::Int) {
+    rotate_period = static_cast<wz::Property<int>*>(rp)->get();
+  }
   b.ani_time += Window::delta_time_;
   if (b.ani_time >= delay) {
     b.ani_time = 0;
     b.ani_index += 1;
-    if (auto* rp = n->get_child(u"rotatePeriod")) {
-      b.rotate += static_cast<wz::Property<int>*>(rp)->get();
-    }
     b.ani_index = b.ani_index % frames.size();
+  }
+  // 需要自旋的弹道：按 发射后经过的时间 计算当前角度；否则按飞行方向朝向。
+  if (rotate_period > 0) {
+    const uint64_t start = b.move_start != 0 ? b.move_start : Window::dt_time_;
+    const double elapsed = static_cast<double>(Window::dt_time_ - start);
+    const double spin = std::fmod(
+        elapsed * 360.0 / static_cast<double>(rotate_period), 360.0);
+    b.rotate = static_cast<int32_t>(b.flip ? -spin : spin);
+    return;
   }
   // 095 的子弹 origin 挂在目标 Vector2D 上，但发射时的始/终点偏移固定。
   // 因此这里用固定的相对弹道，不能在每帧朝怪物当前位置重新瞄准。

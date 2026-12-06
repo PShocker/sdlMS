@@ -9,6 +9,7 @@
 #include <SDL3/SDL_render.h>
 #include <ft2build.h>
 
+#include <cmath>
 #include <cstdint>
 #include <flat_map>
 #include <string>
@@ -66,10 +67,6 @@ float Freetype::LoadLh() {
 
 float Freetype::LoadCh(const std::u16string& str, float w, float h) {
   return DrawCstr(str, 0, 0, w, h, true).height;
-}
-
-void Freetype::LoadAligned(bool r) {
-  aligned_ = r;
 }
 
 void Freetype::LoadBold(bool r) {
@@ -137,13 +134,12 @@ float Freetype::DrawChar(float x, float y, char16_t c) {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  if (aligned_) {
-    pos_rect.x = int(pos_rect.x);
-    pos_rect.y = int(pos_rect.y);
-  }
+  // 所有文字都按整数像素对齐，避免亚像素位置让字发虚。
+  pos_rect.x = std::floor(pos_rect.x);
+  pos_rect.y = std::floor(pos_rect.y);
   SDL_SetTextureColorMod(texture, color_.r, color_.g, color_.b);
   SDL_SetTextureAlphaMod(texture, color_.a);
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
   return advance;
 }
 
@@ -200,7 +196,7 @@ void Freetype::DrawDashLine(float x1, float y1, float x2, float y2,
     float ey = sy + uy * current_dash;
 
     // 绘制这一小段
-    SDL_RenderLine(Window::renderer_, sx, sy, ex, ey);
+    Window::DrawLine(sx, sy, ex, ey);
 
     progress += step;
   }
@@ -429,7 +425,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
               static_cast<float>(icon->h),
           };
           if (should_show() && !dry_run) {
-            SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos);
+            Window::Render(icon, nullptr, &pos);
           }
 
           l += static_cast<float>(icon->w);
@@ -547,7 +543,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
         static_cast<float>(tex->w),
         static_cast<float>(tex->h),
     };
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &pos);
+    Window::Render(tex, nullptr, &pos);
   }
 
   // === 下划线 ===
@@ -563,7 +559,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     if (dashed) {
       DrawDashLine(r.x, y1, r.x + r.w, y1, kDashOn, kDashOff);
     } else {
-      SDL_RenderLine(Window::renderer_, r.x, y1, r.x + r.w, y1);
+      Window::DrawLine(r.x, y1, r.x + r.w, y1);
     }
   };
 

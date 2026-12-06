@@ -168,7 +168,7 @@ void TextInput::Render() const {
           SDL_SetRenderDrawColor(Window::renderer_, cur_color.r,
                                  cur_color.g, cur_color.b,
                                  cur_color.a);
-          SDL_RenderFillRect(Window::renderer_, &cursor_rect);
+          Window::FillRect(&cursor_rect);
         }
       }
       // 可选：当光标在显示区域外时，在边缘显示指示符
@@ -178,7 +178,7 @@ void TextInput::Render() const {
         SDL_SetRenderDrawColor(Window::renderer_, cur_color.r,
                                cur_color.g, cur_color.b,
                                cur_color.a);
-        SDL_RenderFillRect(Window::renderer_, &cursor_rect);
+        Window::FillRect(&cursor_rect);
       } else if (cursor_display_pos > static_cast<int>(display_text.length())) {
         // 光标在右侧被裁剪，在右边缘显示小标记
         SDL_FRect cursor_rect = {rect_x + max_width - 2.0f, caret_y, 2.0f,
@@ -186,7 +186,7 @@ void TextInput::Render() const {
         SDL_SetRenderDrawColor(Window::renderer_, cur_color.r,
                                cur_color.g, cur_color.b,
                                cur_color.a);
-        SDL_RenderFillRect(Window::renderer_, &cursor_rect);
+        Window::FillRect(&cursor_rect);
       }
     }
   }
@@ -194,7 +194,6 @@ void TextInput::Render() const {
   // ============================================================
   // 6. 文本渲染配置
   // ============================================================
-  Freetype::LoadAligned(true);
   Freetype::LoadBold(false);
   Freetype::LoadColor(font_color.r, font_color.g,
                       font_color.b, font_color.a);
@@ -222,7 +221,7 @@ void TextInput::Render() const {
       SDL_FRect sel_rect = {rect_x + sel_x, caret_y, sel_width, caret_h};
 
       SDL_SetRenderDrawColor(Window::renderer_, 50, 102, 208, 255);
-      SDL_RenderFillRect(Window::renderer_, &sel_rect);
+      Window::FillRect(&sel_rect);
     }
   }
 
@@ -272,7 +271,6 @@ void TextInput::Render() const {
   // ============================================================
   // 9. 恢复设置
   // ============================================================
-  Freetype::LoadAligned(false);
   Freetype::LoadBold(false);
 }
 

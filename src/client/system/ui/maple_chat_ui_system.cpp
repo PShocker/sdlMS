@@ -451,7 +451,7 @@ void MapleChatUiSystem::RenderBackgrnd() {
   auto* tex = state_ == 0 ? tex_max : (state_ == 2 ? tex_min : tex_norm);
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(tex->w),
                      static_cast<float>(tex->h)};
-  SDL_RenderTexture(Window::renderer_, tex, nullptr, &pos_rect);
+  Window::Render(tex, nullptr, &pos_rect);
 }
 
 void MapleChatUiSystem::RenderUsers() {
@@ -485,10 +485,9 @@ void MapleChatUiSystem::RenderUsers() {
 
     SDL_FRect r{pos_.x + kUserX + i * kUserStep, pos_.y + kUserY, 89, 19};
     auto* tex = present ? name_tag(slot) : tag_empty;
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
 
     Freetype::LoadSize(12);
-    Freetype::LoadAligned(true);
     Freetype::LoadColor(255, 255, 255, 255);
     if (!present) {
       continue;
@@ -523,11 +522,10 @@ void MapleChatUiSystem::RenderUsers() {
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 235);
     SDL_FRect box{pos_.x + 24, pos_.y + 50, 272, 16};
-    SDL_RenderFillRect(Window::renderer_, &box);
+    Window::FillRect(&box);
     SDL_SetRenderDrawColor(Window::renderer_, 110, 110, 110, 255);
-    SDL_RenderRect(Window::renderer_, &box);
+    Window::DrawRect(&box);
     Freetype::LoadSize(12);
-    Freetype::LoadAligned(true);
     Freetype::LoadColor(70, 70, 70, 255);
     Freetype::DrawLine(u"邀请:", pos_.x + 28, pos_.y + 52);
     invite_input_.Render();
@@ -550,7 +548,6 @@ void MapleChatUiSystem::RenderChatLog() {
   const int first = max_page - static_cast<int>(page_);
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   for (int i = 0; i < visible; ++i) {
     const int idx = first + i;
     if (idx < 0 || idx >= total) {
@@ -581,11 +578,10 @@ void MapleChatUiSystem::RenderInput() {
       WzResource::ui_->find(u"MapleChat.img/MapleChat/layer:textbox"));
   SDL_FRect r{pos_.x + kTextbox.x, pos_.y + kTextbox.y + dy,
               static_cast<float>(textbox->w), static_cast<float>(textbox->h)};
-  SDL_RenderTexture(Window::renderer_, textbox, nullptr, &r);
+  Window::Render(textbox, nullptr, &r);
 
   if (!chat_input_.active && chat_input_.text.empty()) {
     Freetype::LoadSize(12);
-    Freetype::LoadAligned(true);
     Freetype::LoadColor(150, 150, 150, 255);
     Freetype::DrawLine(u"按 ENTER 发言", pos_.x + 12, pos_.y + 271 + dy);
   }
@@ -604,7 +600,7 @@ void MapleChatUiSystem::RenderBlink() {
   }
   SDL_FRect r{pos_.x + kNewchat.x, pos_.y + kNewchat.y,
               static_cast<float>(tex_off->w), static_cast<float>(tex_off->h)};
-  SDL_RenderTexture(Window::renderer_, on ? tex_on : tex_off, nullptr, &r);
+  Window::Render(on ? tex_on : tex_off, nullptr, &r);
 }
 
 UIComponents& MapleChatUiSystem::GetComponent() {

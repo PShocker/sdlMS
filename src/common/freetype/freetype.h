@@ -36,7 +36,6 @@ class Freetype {
   static inline SDL_Color color_;
   static inline std::flat_map<FreetypeCacheKey, FreetypeCacheValue> cache_;
 
-  static inline bool aligned_;
   static inline bool bold_;
 
   static float LoadCharW(const char16_t c);
@@ -53,7 +52,6 @@ class Freetype {
   static float LoadW(const std::u16string& str);
   static float LoadLh();
 
-  static void LoadAligned(bool r);
   static void LoadBold(bool r);
 
   static float LoadCh(const std::u16string& str, float w, float h);

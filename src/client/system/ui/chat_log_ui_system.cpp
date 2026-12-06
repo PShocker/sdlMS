@@ -81,7 +81,6 @@ void ChatLogUiSystem::RenderChats() {
 
   const int end = total - page_;
   const int start = std::max(0, end - kVisibleLines);
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(chat_font_size_);
   Freetype::LoadColor(255, 255, 255, 255);
   constexpr float kRowHeight = 15.0f;
@@ -96,7 +95,7 @@ void ChatLogUiSystem::RenderChats() {
           550.0f,
           kRowHeight,
       };
-      SDL_RenderFillRect(Window::renderer_, &select_rect);
+      Window::FillRect(&select_rect);
     }
     Freetype::DrawStr(lines[i], base_x + 8, y, 550, 1.1);
   }
@@ -115,7 +114,7 @@ void ChatLogUiSystem::RenderBackgrnd() {
   pos_rect.w = chatbackgrnd1->w;
   pos_rect.h = 80;
 
-  SDL_RenderTexture(Window::renderer_, chatbackgrnd1, nullptr, &pos_rect);
+  Window::Render(chatbackgrnd1, nullptr, &pos_rect);
 }
 
 bool ChatLogUiSystem::Render() {

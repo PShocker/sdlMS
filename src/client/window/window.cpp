@@ -4,11 +4,26 @@
 
 #include <SDL3/SDL_render.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 namespace sdlms {
+
+namespace {
+
+// 绘制位置取整到像素：亚像素位置会让 NEAREST 采样下的像素图忽宽忽窄、文字发虚。
+SDL_FRect SnapPos(const SDL_FRect& rect) {
+  SDL_FRect out = rect;
+  out.x = std::floor(out.x);
+  out.y = std::floor(out.y);
+  return out;
+}
+
+}  // namespace
 
 void Window::Create(const char* title, uint32_t logic_w, uint32_t logic_h,
                     uint32_t window_w, uint32_t window_h) {
@@ -30,6 +45,123 @@ void Window::Create(const char* title, uint32_t logic_w, uint32_t logic_h,
   // 设置缩放,实际分辨率最好是窗口分辨率的整数倍
   auto logical_mode = SDL_LOGICAL_PRESENTATION_STRETCH;
   SDL_SetRenderLogicalPresentation(renderer_, logic_w, logic_h, logical_mode);
+  logic_w_ = static_cast<int32_t>(logic_w);
+  logic_h_ = static_cast<int32_t>(logic_h);
+}
+
+// 切换画面分辨率：窗口客户区就是 w x h（画面 1:1，不缩放）。窗口（含边框）
+// 放得下就居中，放不下就把客户区贴到屏幕左上角（标题栏落到屏幕外），
+// 1920x1080 在 1920x1080 屏上因此正好铺满整屏。
+// SDL 的窗口坐标指客户区，这里的位置就是客户区左上角。
+void Window::SetResolution(int32_t w, int32_t h) {
+  if (win_ == nullptr || renderer_ == nullptr || w <= 0 || h <= 0) {
+    return;
+  }
+  if (w == logic_w_ && h == logic_h_) {
+    return;
+  }
+  logic_w_ = w;
+  logic_h_ = h;
+
+  SDL_SetWindowSize(win_, w, h);
+
+  const auto display = SDL_GetDisplayForWindow(win_);
+  SDL_Rect bounds{0, 0, w, h};
+  if (display == 0 || !SDL_GetDisplayBounds(display, &bounds)) {
+    bounds = {0, 0, w, h};
+  }
+  int top = 0;
+  int left = 0;
+  int bottom = 0;
+  int right = 0;
+  SDL_GetWindowBordersSize(win_, &top, &left, &bottom, &right);
+  const int outer_w = w + left + right;
+  const int outer_h = h + top + bottom;
+  const int pos_x = outer_w <= bounds.w
+                        ? bounds.x + (bounds.w - outer_w) / 2 + left
+                        : bounds.x;
+  const int pos_y = outer_h <= bounds.h
+                        ? bounds.y + (bounds.h - outer_h) / 2 + top
+                        : bounds.y;
+  SDL_SetWindowPosition(win_, pos_x, pos_y);
+
+  SDL_SetRenderLogicalPresentation(renderer_, w, h,
+                                   SDL_LOGICAL_PRESENTATION_STRETCH);
+}
+
+void Window::Render(SDL_Texture* texture, const SDL_FRect* src,
+                    const SDL_FRect* dst) {
+  if (texture == nullptr) {
+    return;
+  }
+  if (dst == nullptr) {
+    SDL_RenderTexture(renderer_, texture, src, nullptr);
+    return;
+  }
+  const SDL_FRect snapped = SnapPos(*dst);
+  SDL_RenderTexture(renderer_, texture, src, &snapped);
+}
+
+void Window::RenderTiled(SDL_Texture* texture, const SDL_FRect* src,
+                         float scale, const SDL_FRect* dst) {
+  if (texture == nullptr) {
+    return;
+  }
+  if (dst == nullptr) {
+    SDL_RenderTextureTiled(renderer_, texture, src, scale, nullptr);
+    return;
+  }
+  const SDL_FRect snapped = SnapPos(*dst);
+  SDL_RenderTextureTiled(renderer_, texture, src, scale, &snapped);
+}
+
+void Window::RenderRotated(SDL_Texture* texture, const SDL_FRect* src,
+                           const SDL_FRect* dst, double angle,
+                           const SDL_FPoint* center, SDL_FlipMode flip) {
+  if (texture == nullptr) {
+    return;
+  }
+  if (dst == nullptr) {
+    SDL_RenderTextureRotated(renderer_, texture, src, nullptr, angle, center,
+                             flip);
+    return;
+  }
+  const SDL_FRect snapped = SnapPos(*dst);
+  SDL_RenderTextureRotated(renderer_, texture, src, &snapped, angle, center,
+                           flip);
+}
+
+void Window::FillRect(const SDL_FRect* rect) {
+  if (rect == nullptr) {
+    return;
+  }
+  const SDL_FRect snapped = SnapPos(*rect);
+  SDL_RenderFillRect(renderer_, &snapped);
+}
+
+void Window::FillRects(const SDL_FRect* rects, int count) {
+  if (rects == nullptr || count <= 0) {
+    return;
+  }
+  std::vector<SDL_FRect> snapped;
+  snapped.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    snapped.push_back(SnapPos(rects[i]));
+  }
+  SDL_RenderFillRects(renderer_, snapped.data(), count);
+}
+
+void Window::DrawRect(const SDL_FRect* rect) {
+  if (rect == nullptr) {
+    return;
+  }
+  const SDL_FRect snapped = SnapPos(*rect);
+  SDL_RenderRect(renderer_, &snapped);
+}
+
+void Window::DrawLine(float x1, float y1, float x2, float y2) {
+  SDL_RenderLine(renderer_, std::floor(x1), std::floor(y1), std::floor(x2),
+                 std::floor(y2));
 }
 
 void Window::Tick() {
@@ -54,7 +186,14 @@ void Window::Clear() {
 
 void Window::Update() {
   pre_mouse_state_ = mouse_state_;
-  mouse_state_ = SDL_GetMouseState(&mouse_pos_.x, &mouse_pos_.y);
+  float mouse_x = 0.0f;
+  float mouse_y = 0.0f;
+  mouse_state_ = SDL_GetMouseState(&mouse_x, &mouse_y);
+  // 窗口大小和画面分辨率不同时，光标也要换算到画面坐标，UI 命中测试才对得上。
+  if (!SDL_RenderCoordinatesFromWindow(renderer_, mouse_x, mouse_y,
+                                       &mouse_pos_.x, &mouse_pos_.y)) {
+    mouse_pos_ = {mouse_x, mouse_y};
+  }
   SDL_RenderPresent(renderer_);
 }
 

@@ -33,7 +33,7 @@ void ClockUiSystem::RenderBackgrnd() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void ClockUiSystem::RenderNumber(uint32_t num, float x, float y) {
@@ -74,7 +74,7 @@ void ClockUiSystem::RenderNumber(uint32_t num, float x, float y) {
         (float)t->w,
         (float)t->h,
     };
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
     w += t->w;
   }
 }

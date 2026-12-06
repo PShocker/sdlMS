@@ -51,7 +51,7 @@ void Button::Render() {
   }
   SDL_SetTextureAlphaMod(texture, alpha);
   SDL_FRect dst = rect;
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
   SDL_SetTextureColorMod(texture, 255, 255, 255);
   SDL_SetTextureAlphaMod(texture, 255);}
 

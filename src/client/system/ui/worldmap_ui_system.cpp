@@ -45,30 +45,30 @@ void WorldmapUiSystem::RenderBackgrnd() {
       WzResource::LoadTexture(WzResource::ui_->find(u"WorldMap.img/title"));
 
   SDL_FRect pos_rect = {pos_.x, pos_.y, (float)lt->w, (float)lt->h};
-  SDL_RenderTexture(Window::renderer_, lt, nullptr, &pos_rect);
+  Window::Render(lt, nullptr, &pos_rect);
   pos_rect = {pos_.x + 7, pos_.y, static_cast<float>(w - 14), (float)t->h};
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
   pos_rect = {pos_.x + w - 7, pos_.y, static_cast<float>(rt->w), (float)t->h};
-  SDL_RenderTexture(Window::renderer_, rt, nullptr, &pos_rect);
+  Window::Render(rt, nullptr, &pos_rect);
   pos_rect = {pos_.x, pos_.y + 32, static_cast<float>(lm->w),
               (float)h - b->h - 32};
-  SDL_RenderTexture(Window::renderer_, lm, nullptr, &pos_rect);
+  Window::Render(lm, nullptr, &pos_rect);
   pos_rect = {pos_.x + w - 7, pos_.y + 32, static_cast<float>(rm->w),
               (float)h - b->h - 32};
-  SDL_RenderTexture(Window::renderer_, rm, nullptr, &pos_rect);
+  Window::Render(rm, nullptr, &pos_rect);
   pos_rect = {pos_.x, pos_.y + h - b->h, static_cast<float>(lb->w),
               (float)lb->h};
-  SDL_RenderTexture(Window::renderer_, lb, nullptr, &pos_rect);
+  Window::Render(lb, nullptr, &pos_rect);
   pos_rect = {pos_.x + 7, pos_.y + h - b->h, static_cast<float>(w - 14),
               (float)b->h};
-  SDL_RenderTexture(Window::renderer_, b, nullptr, &pos_rect);
+  Window::Render(b, nullptr, &pos_rect);
   pos_rect = {pos_.x + w - 7, pos_.y + h - b->h, static_cast<float>(rb->w),
               (float)rb->h};
-  SDL_RenderTexture(Window::renderer_, rb, nullptr, &pos_rect);
+  Window::Render(rb, nullptr, &pos_rect);
   pos_rect = {static_cast<float>((int32_t)pos_.x + 10),
               static_cast<float>((int32_t)pos_.y + 10),
               static_cast<float>(title->w), (float)title->h};
-  SDL_RenderTexture(Window::renderer_, title, nullptr, &pos_rect);
+  Window::Render(title, nullptr, &pos_rect);
 }
 
 namespace {
@@ -198,7 +198,7 @@ void WorldmapUiSystem::RenderSpot() {
         static_cast<float>(int(pos_.y + map_oy + spot.pos.y + map_offset.y -
                                (float)texture->h / 2)),
         static_cast<float>(texture->w), (float)texture->h};
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
     pos_rect.x -= 5;
     pos_rect.y -= 5;
     pos_rect.w += 5;
@@ -230,7 +230,7 @@ void WorldmapUiSystem::RenderMap() {
   }
   SDL_FRect pos_rect = {pos_.x + map_offset.x, pos_.y + map_offset.y,
                         static_cast<float>(texture->w), (float)texture->h};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 void WorldmapUiSystem::RenderCurPos(SDL_FPoint point) {
@@ -259,7 +259,7 @@ void WorldmapUiSystem::RenderCurPos(SDL_FPoint point) {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 bool WorldmapUiSystem::RenderSpotInfo() {
   if (CursorGameInstance::modal_overlay_ == nullptr &&

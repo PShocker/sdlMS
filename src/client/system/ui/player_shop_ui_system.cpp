@@ -248,12 +248,11 @@ void PlayerShopUiSystem::RenderBackgrnd() {
       WzResource::ui_->find(u"PlayerShop.img/Store/backgrnd"));
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(texture->w),
                      static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 void PlayerShopUiSystem::RenderTitle() {
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadBold(false);
   Freetype::LoadColor(255, 255, 255, 255);
   std::u16string title;
@@ -280,9 +279,8 @@ void PlayerShopUiSystem::RenderOwner() {
   SDL_FRect r{pos_.x + kOwnerTagX, pos_.y + 134,
               static_cast<float>(name_tag->w),
               static_cast<float>(name_tag->h)};
-  SDL_RenderTexture(Window::renderer_, name_tag, nullptr, &r);
+  Window::Render(name_tag, nullptr, &r);
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(name, r.x + 6, r.y + 3);
 
@@ -300,7 +298,6 @@ void PlayerShopUiSystem::RenderOwner() {
 
   // 金币（mesoText：显示自己余额，与商店一致）。
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   auto meso =
       TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
@@ -318,9 +315,8 @@ void PlayerShopUiSystem::RenderVisitor() {
   SDL_FRect r{pos_.x + kGuestTagX, pos_.y + 134,
               static_cast<float>(name_tag->w),
               static_cast<float>(name_tag->h)};
-  SDL_RenderTexture(Window::renderer_, name_tag, nullptr, &r);
+  Window::Render(name_tag, nullptr, &r);
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(CharacterGameInstance::self_.name, r.x + 6, r.y + 3);
   // 顾客朝左面向摊主。
@@ -338,7 +334,6 @@ void PlayerShopUiSystem::RenderGoodsList() {
   const auto& list = (mode_ == Mode::kSelling) ? my_goods_ : goods_;
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadBold(false);
 
   for (int i = 0; i < kRowsPerPage; ++i) {
@@ -352,13 +347,13 @@ void PlayerShopUiSystem::RenderGoodsList() {
     if (active_goods_ == index) {
       SDL_FRect r{pos_.x + 4, y, static_cast<float>(selected->w),
                   static_cast<float>(selected->h)};
-      SDL_RenderTexture(Window::renderer_, selected, nullptr, &r);
+      Window::Render(selected, nullptr, &r);
     }
     // 售罄盖图（ItemEntry/soldout 199x35）。
     if (g.num == 0) {
       SDL_FRect r{pos_.x + 4, y, static_cast<float>(soldout->w),
                   static_cast<float>(soldout->h)};
-      SDL_RenderTexture(Window::renderer_, soldout, nullptr, &r);
+      Window::Render(soldout, nullptr, &r);
     }
     // 图标。
     auto info = ItemGameInstance::LoadItemInfo(g.item_id, 0);
@@ -369,7 +364,7 @@ void PlayerShopUiSystem::RenderGoodsList() {
                     y + (kRowH - texture->h) / 2,
                     static_cast<float>(texture->w),
                     static_cast<float>(texture->h)};
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &r);
+        Window::Render(texture, nullptr, &r);
       }
     }
     // 名字（ItemEntry posItemName）。
@@ -382,7 +377,7 @@ void PlayerShopUiSystem::RenderGoodsList() {
     // 价格 x 数量（ItemEntry posPrice）。
     SDL_FRect mr{pos_.x + 48, y + 21, static_cast<float>(meso_icon->w),
                  static_cast<float>(meso_icon->h)};
-    SDL_RenderTexture(Window::renderer_, meso_icon, nullptr, &mr);
+    Window::Render(meso_icon, nullptr, &mr);
     Freetype::DrawLine(U16FromNum(g.price) + u" x" + U16FromNum(g.num),
                        mr.x + 14, mr.y - 3);
   }
@@ -390,7 +385,6 @@ void PlayerShopUiSystem::RenderGoodsList() {
 
 void PlayerShopUiSystem::RenderChatPane() {
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadBold(false);
 
   if (mode_ == Mode::kSetup) {
@@ -408,7 +402,7 @@ void PlayerShopUiSystem::RenderChatPane() {
       if (active_pkg_ == index) {
         SDL_SetRenderDrawColor(Window::renderer_, 255, 240, 180, 90);
         SDL_FRect hl{pos_.x + kChatX, y - 2, kChatW, kRowH};
-        SDL_RenderFillRect(Window::renderer_, &hl);
+        Window::FillRect(&hl);
       }
       auto info = ItemGameInstance::LoadItemInfo(id, 0);
       if (info != nullptr) {
@@ -418,7 +412,7 @@ void PlayerShopUiSystem::RenderChatPane() {
                       y + (kRowH - texture->h) / 2,
                       static_cast<float>(texture->w),
                       static_cast<float>(texture->h)};
-          SDL_RenderTexture(Window::renderer_, texture, nullptr, &r);
+          Window::Render(texture, nullptr, &r);
         }
       }
       Freetype::LoadColor(0, 0, 0, 255);
@@ -435,7 +429,7 @@ void PlayerShopUiSystem::RenderChatPane() {
           SDL_FRect mr{pos_.x + kChatX + 110, y + 21,
                        static_cast<float>(meso_icon->w),
                        static_cast<float>(meso_icon->h)};
-          SDL_RenderTexture(Window::renderer_, meso_icon, nullptr, &mr);
+          Window::Render(meso_icon, nullptr, &mr);
           Freetype::DrawLine(U16FromNum(g.price), mr.x + 14, mr.y - 3);
           break;
         }
@@ -457,7 +451,6 @@ void PlayerShopUiSystem::RenderChatPane() {
 void PlayerShopUiSystem::RenderFeeText() {
   // feeText 区（095：手续费说明位）：摊主显示收入，顾客显示提示。
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   if (mode_ == Mode::kSelling) {
     auto income = TextGameInstance::FormatWithCommas(income_);
@@ -483,10 +476,9 @@ void PlayerShopUiSystem::RenderSellEdit() {
   float x = pos_.x + (kWinW - kSellW) / 2;
   float y = pos_.y + (kWinH - kSellH) / 2;
   SDL_FRect r{x, y, kSellW, kSellH};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &r);
+  Window::Render(backgrnd, nullptr, &r);
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   // 物品图标与名字。
   auto info = ItemGameInstance::LoadItemInfo(sell_item_id_, 0);
@@ -495,7 +487,7 @@ void PlayerShopUiSystem::RenderSellEdit() {
     if (texture != nullptr) {
       SDL_FRect ir{x + 18, y + 12, static_cast<float>(texture->w),
                    static_cast<float>(texture->h)};
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &ir);
+      Window::Render(texture, nullptr, &ir);
     }
   }
   std::u16string name = ItemGameInstance::LoadItemText(sell_item_id_, u"name");
@@ -509,9 +501,9 @@ void PlayerShopUiSystem::RenderSellEdit() {
   // 输入框。
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
   SDL_FRect nr{x + kSellNumX, y + kSellNumY, kSellEditW, kSellEditH};
-  SDL_RenderFillRect(Window::renderer_, &nr);
+  Window::FillRect(&nr);
   SDL_FRect pr{x + kSellNumX, y + kSellPriceY, kSellEditW, kSellEditH};
-  SDL_RenderFillRect(Window::renderer_, &pr);
+  Window::FillRect(&pr);
   sell_num_input_.Render();
   sell_price_input_.Render();
 }
@@ -527,10 +519,9 @@ void PlayerShopUiSystem::RenderSoldList() {
   float x = pos_.x + (kWinW - kSoldW) / 2;
   float y = pos_.y + (kWinH - kSoldH) / 2;
   SDL_FRect r{x, y, kSoldW, kSoldH};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &r);
+  Window::Render(backgrnd, nullptr, &r);
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   Freetype::DrawLine(u"已售列表", x + kSoldLogX + 8, y + 8);
   // 记录行（entity：icon / line0 名 / line1 价格 / line2 买家）。
@@ -548,7 +539,7 @@ void PlayerShopUiSystem::RenderSoldList() {
       if (texture != nullptr) {
         SDL_FRect ir{x + 20, ry + 4, static_cast<float>(texture->w),
                      static_cast<float>(texture->h)};
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &ir);
+        Window::Render(texture, nullptr, &ir);
       }
     }
     std::u16string name = ItemGameInstance::LoadItemText(s.item_id, u"name");
@@ -558,7 +549,7 @@ void PlayerShopUiSystem::RenderSoldList() {
     Freetype::DrawLine(name, x + 44, ry);
     SDL_FRect mr{x + 44, ry + 17, static_cast<float>(meso_icon->w),
                  static_cast<float>(meso_icon->h)};
-    SDL_RenderTexture(Window::renderer_, meso_icon, nullptr, &mr);
+    Window::Render(meso_icon, nullptr, &mr);
     Freetype::DrawLine(U16FromNum(s.price) + u" x" + U16FromNum(s.num),
                        mr.x + 14, mr.y - 3);
     Freetype::LoadColor(90, 90, 90, 255);
@@ -596,7 +587,6 @@ bool PlayerShopUiSystem::RenderStalls() {
       WzResource::ui_->find(u"Minigame.img/Popup/icon_public"));
   const auto& camera = CameraGameInstance::camera_;
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   for (const auto& [client_id, title] : stalls_) {
     // 095 HiredShop：雇佣商店用 HiredShop.img/<执照id>/employee 雇员物件。
@@ -623,7 +613,7 @@ bool PlayerShopUiSystem::RenderStalls() {
               static_cast<float>(tex->w),
               static_cast<float>(tex->h),
           };
-          SDL_RenderTexture(Window::renderer_, tex, nullptr, &hr);
+          Window::Render(tex, nullptr, &hr);
           auto w = Freetype::LoadW(title);
           Freetype::DrawLine(title, sx - w / 2, sy - 150);
         }
@@ -642,7 +632,7 @@ bool PlayerShopUiSystem::RenderStalls() {
     SDL_FRect r{g->pos.x - camera.x - sign->w / 2,
                 g->pos.y - camera.y - sign->h - 26,
                 static_cast<float>(sign->w), static_cast<float>(sign->h)};
-    SDL_RenderTexture(Window::renderer_, sign, nullptr, &r);
+    Window::Render(sign, nullptr, &r);
     auto w = Freetype::LoadW(title);
     Freetype::DrawLine(title, r.x + r.w / 2 - w / 2, r.y - 3);
   }

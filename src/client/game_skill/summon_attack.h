@@ -42,28 +42,19 @@ inline void PushSummonBuffState(int id, int sub_val) {
       std::make_unique<fbs::StateT>(st));
 }
 
-// id：技能 id；item_id：召唤消耗道具（召唤石）；damage_key：WZ 里伤害字段
-// （"damage" 或 "mad"）；magic：是否按魔法伤害结算；interval_ms：攻击间隔。
+// id：技能 id；item_id：历史参数（召唤石，现已不再消耗）；damage_key：WZ 里
+// 伤害字段（"damage" 或 "mad"）；magic：是否按魔法伤害结算；interval_ms：攻击间隔。
 inline void RegisterSummonAttack(const char16_t* id, const char16_t* item_id,
                                  const char16_t* damage_key, bool magic,
                                  uint64_t interval_ms) {
   const std::u16string skill_id(id);
-  const std::u16string summon_item(item_id);
   const std::u16string dmg_key(damage_key);
+  // 三转召唤技能不再要求/消耗召唤石。
+  (void)item_id;
   GameSkill g_skill;
   g_skill.id = skill_id;
-  g_skill.can_use = [summon_item](int) {
-    return PackageGameInstance::LoadItemNum(summon_item) > 0;
-  };
-  g_skill.use = [g_skill, skill_id, summon_item, dmg_key, magic,
+  g_skill.use = [g_skill, skill_id, dmg_key, magic,
                  interval_ms](uint64_t, int ski_lv) mutable {
-    if (PackageGameInstance::LoadItemNum(summon_item) == 0) {
-      return;
-    }
-    if (auto* item = PackageGameInstance::LoadItem(summon_item);
-        item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, 1);
-    }
     std::erase_if(SkillGameInstance::ski_,
                   [&skill_id](const GameSkill& s) { return s.id == skill_id; });
     auto buff = g_skill;

@@ -83,9 +83,8 @@ void TooltipUiSystem::RenderEquipBottomInc(std::u16string label,
       static_cast<float>(dot1->w),
       static_cast<float>(dot1->h),
   };
-  SDL_RenderTexture(Window::renderer_, dot1, nullptr, &pos_rect);
+  Window::Render(dot1, nullptr, &pos_rect);
   // static auto
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(240, 224, 104, 255);
   label += u":";
   Freetype::DrawLine(label, x, y);
@@ -368,7 +367,7 @@ void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 
   auto req_str = std::to_string(req);
   uint32_t w = 0;
@@ -382,7 +381,7 @@ void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
         static_cast<float>(num_texture->w),
         static_cast<float>(num_texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, num_texture, nullptr, &r);
+    Window::Render(num_texture, nullptr, &r);
     w += num_texture->w + 1 - num_origin.x;
   }
 }
@@ -413,7 +412,7 @@ void TooltipUiSystem::RenderEquipJob(const std::u16string& id, float x,
     pos_rect.y = y - origin.y;
     pos_rect.w = texture->w;
     pos_rect.h = texture->h;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
 }
 
@@ -428,7 +427,6 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
 
   //   render
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::LoadAligned(true);
 
   static auto dot0 = WzResource::LoadTexture(
       WzResource::ui_->find(u"Tooltip.img/Equip/Dot/0"));
@@ -439,7 +437,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
       static_cast<float>(dot0->w),
       static_cast<float>(dot0->h),
   };
-  SDL_RenderTexture(Window::renderer_, dot0, nullptr, &pos_rect);
+  Window::Render(dot0, nullptr, &pos_rect);
 
   auto equip_name = EquipGameInstance::LoadEquipName(deco.id);
   Freetype::LoadBold(true);
@@ -452,7 +450,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   SDL_FPoint base{10, 35};
   pos_rect = {x + base.x, y + base.y, static_cast<float>(item_base->w),
               static_cast<float>(item_base->h)};
-  SDL_RenderTexture(Window::renderer_, item_base, nullptr, &pos_rect);
+  Window::Render(item_base, nullptr, &pos_rect);
 
   static auto item_cover = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/cover"));
@@ -462,7 +460,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
       static_cast<float>(item_cover->w),
       static_cast<float>(item_cover->h),
   };
-  SDL_RenderTexture(Window::renderer_, item_cover, nullptr, &pos_rect);
+  Window::Render(item_cover, nullptr, &pos_rect);
 
   auto equip_info = EquipGameInstance::LoadEquipInfo(deco.id);
   auto eqp_texture = WzResource::LoadTexture(equip_info->get_child(u"icon"));
@@ -472,7 +470,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   auto dy = 74 - pos_rect.h;
   pos_rect.x += dx / 2;
   pos_rect.y += dy / 2;
-  SDL_RenderTexture(Window::renderer_, eqp_texture, nullptr, &pos_rect);
+  Window::Render(eqp_texture, nullptr, &pos_rect);
 
   auto cash_icon = WzResource::LoadTexture(
       WzResource::ms_->get_root()->find(u"UI.img/CashItem"));
@@ -482,7 +480,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
       static_cast<float>(cash_icon->w) * 2,
       static_cast<float>(cash_icon->h) * 2,
   };
-  SDL_RenderTexture(Window::renderer_, cash_icon, nullptr, &pos_rect);
+  Window::Render(cash_icon, nullptr, &pos_rect);
 
   auto req = LoadEquipReqInt(equip_info, u"reqLevel");
   auto val = CharacterGameInstance::self_.level;
@@ -512,9 +510,8 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
 
   auto line_y = y + base.y + 112;
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
-  SDL_RenderLine(Window::renderer_, x + 5, line_y, x + w - 8, line_y);
+  Window::DrawLine(x + 5, line_y, x + w - 8, line_y);
 
-  Freetype::LoadAligned(false);
 
   RenderDecoBottom(deco, x + 22, line_y + 5);
 }
@@ -537,26 +534,25 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
       static_cast<float>(top->w),
       static_cast<float>(top->h),
   };
-  SDL_RenderTexture(Window::renderer_, top, nullptr, &pos_rect);
+  Window::Render(top, nullptr, &pos_rect);
 
   pos_rect.y = y + h - bottom->h;
   pos_rect.h = bottom->h;
-  SDL_RenderTexture(Window::renderer_, bottom, nullptr, &pos_rect);
+  Window::Render(bottom, nullptr, &pos_rect);
 
   pos_rect.y = y + top->h;
   pos_rect.h = h - top->h - bottom->h;
-  SDL_RenderTexture(Window::renderer_, line, nullptr, &pos_rect);
+  Window::Render(line, nullptr, &pos_rect);
 
   //   render
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::LoadAligned(true);
 
   static auto dot0 = WzResource::LoadTexture(
       WzResource::ui_->find(u"Tooltip.img/Equip/Dot/0"));
 
   pos_rect = {x + 10, y + 20, static_cast<float>(dot0->w),
               static_cast<float>(dot0->h)};
-  SDL_RenderTexture(Window::renderer_, dot0, nullptr, &pos_rect);
+  Window::Render(dot0, nullptr, &pos_rect);
 
   auto equip_name = EquipGameInstance::LoadEquipName(equip.id);
   int scroll_num = 0;
@@ -596,13 +592,13 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
   SDL_FPoint base{10, 35};
   pos_rect = {x + base.x, y + base.y, static_cast<float>(item_base->w),
               static_cast<float>(item_base->h)};
-  SDL_RenderTexture(Window::renderer_, item_base, nullptr, &pos_rect);
+  Window::Render(item_base, nullptr, &pos_rect);
 
   static auto item_cover = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/cover"));
   pos_rect = {x + base.x + 4, y + base.y + 4, static_cast<float>(item_cover->w),
               static_cast<float>(item_cover->h)};
-  SDL_RenderTexture(Window::renderer_, item_cover, nullptr, &pos_rect);
+  Window::Render(item_cover, nullptr, &pos_rect);
 
   auto equip_info = EquipGameInstance::LoadEquipInfo(equip.id);
   auto eqp_texture = WzResource::LoadTexture(equip_info->get_child(u"icon"));
@@ -613,7 +609,7 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
   pos_rect.x += dx / 2;
   pos_rect.y += dy / 2;
 
-  SDL_RenderTexture(Window::renderer_, eqp_texture, nullptr, &pos_rect);
+  Window::Render(eqp_texture, nullptr, &pos_rect);
 
   auto req = LoadEquipReqInt(equip_info, u"reqLevel");
   auto val = CharacterGameInstance::self_.level;
@@ -643,9 +639,8 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
 
   auto line_y = y + base.y + 112;
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
-  SDL_RenderLine(Window::renderer_, x + 5, line_y, x + 230, line_y);
+  Window::DrawLine(x + 5, line_y, x + 230, line_y);
 
-  Freetype::LoadAligned(false);
 
   RenderEquipBottom(equip, x + 22, line_y + 5);
 }
@@ -687,7 +682,7 @@ void TooltipUiSystem::RenderBackgrnd(float x, float y, float w, float h) {
   rect.y = (p_nw.y);
   rect.w = texture_nw->w;
   rect.h = texture_nw->h;
-  SDL_RenderTexture(Window::renderer_, texture_nw, nullptr, &rect);
+  Window::Render(texture_nw, nullptr, &rect);
 
   // 左下
   SDL_FPoint p_sw{
@@ -698,7 +693,7 @@ void TooltipUiSystem::RenderBackgrnd(float x, float y, float w, float h) {
   rect.y = (p_sw.y);
   rect.w = texture_sw->w;
   rect.h = texture_sw->h;
-  SDL_RenderTexture(Window::renderer_, texture_sw, nullptr, &rect);
+  Window::Render(texture_sw, nullptr, &rect);
 
   // 右上
   SDL_FPoint p_ne{
@@ -709,7 +704,7 @@ void TooltipUiSystem::RenderBackgrnd(float x, float y, float w, float h) {
   rect.y = (p_ne.y);
   rect.w = texture_ne->w;
   rect.h = texture_ne->h;
-  SDL_RenderTexture(Window::renderer_, texture_ne, nullptr, &rect);
+  Window::Render(texture_ne, nullptr, &rect);
 
   // 右下
   SDL_FPoint p_se{
@@ -720,39 +715,39 @@ void TooltipUiSystem::RenderBackgrnd(float x, float y, float w, float h) {
   rect.y = (p_se.y);
   rect.w = texture_se->w;
   rect.h = texture_se->h;
-  SDL_RenderTexture(Window::renderer_, texture_se, nullptr, &rect);
+  Window::Render(texture_se, nullptr, &rect);
 
   rect.x = (x + texture_nw->w);
   rect.y = (y + texture_nw->h);
   rect.w = p_ne.x - (p_nw.x + texture_nw->w);
   rect.h = p_sw.y - (p_nw.y + texture_nw->h);
-  SDL_RenderTextureTiled(Window::renderer_, texture_c, nullptr, 1, &rect);
+  Window::RenderTiled(texture_c, nullptr, 1, &rect);
 
   // 竖着的两边
   rect.x = (p_nw.x);
   rect.y = (p_nw.y + texture_nw->h);
   rect.w = texture_w->w;
   rect.h = p_sw.y - (p_nw.y + texture_nw->h);
-  SDL_RenderTextureTiled(Window::renderer_, texture_w, nullptr, 1, &rect);
+  Window::RenderTiled(texture_w, nullptr, 1, &rect);
 
   rect.x = (p_se.x);
   rect.y = (p_ne.y + texture_ne->h);
   rect.w = texture_e->w;
   rect.h = p_se.y - (p_ne.y + texture_ne->h);
-  SDL_RenderTextureTiled(Window::renderer_, texture_e, nullptr, 1, &rect);
+  Window::RenderTiled(texture_e, nullptr, 1, &rect);
 
   // 横着的两边
   rect.x = (p_nw.x + texture_nw->w);
   rect.y = (p_ne.y);
   rect.w = p_ne.x - (p_nw.x + texture_nw->w);
   rect.h = texture_n->h;
-  SDL_RenderTextureTiled(Window::renderer_, texture_n, nullptr, 1, &rect);
+  Window::RenderTiled(texture_n, nullptr, 1, &rect);
 
   rect.x = (p_nw.x + texture_nw->w);
   rect.y = (p_sw.y);
   rect.w = p_ne.x - (p_nw.x + texture_nw->w);
   rect.h = texture_s->h;
-  SDL_RenderTextureTiled(Window::renderer_, texture_s, nullptr, 1, &rect);
+  Window::RenderTiled(texture_s, nullptr, 1, &rect);
 }
 
 float TooltipUiSystem::LoadSkillBottomH(const std::u16string& id,
@@ -863,17 +858,16 @@ void TooltipUiSystem::RenderSkill(const std::u16string& id, uint8_t level,
 
   SDL_FRect pos_rect = {x + 10, y + 20, static_cast<float>(dot0->w),
                         static_cast<float>(dot0->h)};
-  SDL_RenderTexture(Window::renderer_, dot0, nullptr, &pos_rect);
+  Window::Render(dot0, nullptr, &pos_rect);
 
   static auto item_base = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/base"));
   SDL_FPoint base{10, 35};
   pos_rect = {x + base.x, y + base.y, static_cast<float>(item_base->w),
               static_cast<float>(item_base->h)};
-  SDL_RenderTexture(Window::renderer_, item_base, nullptr, &pos_rect);
+  Window::Render(item_base, nullptr, &pos_rect);
 
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::LoadAligned(true);
   Freetype::LoadBold(true);
   Freetype::LoadSize(15);
   Freetype::DrawLine(ski_name.name, x + 20, y + 10);
@@ -888,7 +882,7 @@ void TooltipUiSystem::RenderSkill(const std::u16string& id, uint8_t level,
   pos_rect.x += 4 + dx / 2;
   pos_rect.y += 4 + dy / 2;
 
-  SDL_RenderTexture(Window::renderer_, ski_texture, nullptr, &pos_rect);
+  Window::Render(ski_texture, nullptr, &pos_rect);
 
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
@@ -900,7 +894,7 @@ void TooltipUiSystem::RenderSkill(const std::u16string& id, uint8_t level,
 
   auto line_y = std::max(sy + rstr_h + 10, y + base.y + 90);
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
-  SDL_RenderLine(Window::renderer_, x + 5, line_y, x + w - 5, line_y);
+  Window::DrawLine(x + 5, line_y, x + w - 5, line_y);
 
   RenderSkillBottom(id, level, x + 14, line_y + 5);
 }
@@ -916,27 +910,26 @@ void TooltipUiSystem::RenderItem(GameItem& item, float x, float y) {
   Freetype::LoadBold(true);
   Freetype::LoadSize(15);
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::LoadAligned(true);
   Freetype::DrawLine(item_name, x + 20, y + 10);
   static auto dot0 = WzResource::LoadTexture(
       WzResource::ui_->find(u"Tooltip.img/Equip/Dot/0"));
 
   SDL_FRect pos_rect = {x + 10, y + 20, static_cast<float>(dot0->w),
                         static_cast<float>(dot0->h)};
-  SDL_RenderTexture(Window::renderer_, dot0, nullptr, &pos_rect);
+  Window::Render(dot0, nullptr, &pos_rect);
 
   static auto item_base = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/base"));
   SDL_FPoint base{10, 35};
   pos_rect = {x + base.x, y + base.y, static_cast<float>(item_base->w),
               static_cast<float>(item_base->h)};
-  SDL_RenderTexture(Window::renderer_, item_base, nullptr, &pos_rect);
+  Window::Render(item_base, nullptr, &pos_rect);
 
   static auto item_cover = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/cover"));
   pos_rect = {x + base.x + 4, y + base.y + 4, static_cast<float>(item_cover->w),
               static_cast<float>(item_cover->h)};
-  SDL_RenderTexture(Window::renderer_, item_cover, nullptr, &pos_rect);
+  Window::Render(item_cover, nullptr, &pos_rect);
 
   auto item_info = ItemGameInstance::LoadItemInfo(item.id, 0);
   auto item_texture = WzResource::LoadTexture(item_info->get_child(u"icon"));
@@ -947,7 +940,7 @@ void TooltipUiSystem::RenderItem(GameItem& item, float x, float y) {
   pos_rect.x += dx / 2;
   pos_rect.y += dy / 2;
 
-  SDL_RenderTexture(Window::renderer_, item_texture, nullptr, &pos_rect);
+  Window::Render(item_texture, nullptr, &pos_rect);
   Freetype::LoadBold(false);
 
   auto item_desc = ItemGameInstance::LoadItemText(item.id, u"desc");
@@ -972,7 +965,6 @@ void TooltipUiSystem::RenderWorldMapInfo(uint32_t id, float x, float y) {
   y = p.y;
   RenderBackgrnd(x, y, w, box_h);
   Freetype::LoadColor(240, 224, 104, 255);
-  Freetype::LoadAligned(true);
   auto s1 = street_name;
   auto sw = Freetype::LoadW(s1);
   Freetype::DrawLine(s1, x + (w - sw) / 2, y + 8);
@@ -986,7 +978,7 @@ void TooltipUiSystem::RenderWorldMapInfo(uint32_t id, float x, float y) {
   if (map_desc != u"") {
     SDL_SetRenderDrawColor(Window::renderer_, 240, 224, 104, 255);
     sh += 25;
-    SDL_RenderLine(Window::renderer_, x, sh, x + w, sh);
+    Window::DrawLine(x, sh, x + w, sh);
     // 画完立刻把绘制色恢复成黑色：SDL 的绘制色是全局状态，不恢复的话
     // 同一帧后面那些没设颜色的绘制（例如左下角那块矩形）会继承成黄色。
     SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 255);
@@ -1002,7 +994,6 @@ void TooltipUiSystem::RenderStr(const std::u16string& str, float x, float y) {
   x = p.x;
   y = p.y;
   RenderBackgrnd(x, y, w, h);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(str, x + 5, y + 5);
 }

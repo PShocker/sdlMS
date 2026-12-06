@@ -49,7 +49,7 @@ void EquipUiSystem::RenderBackgrnd() {
 
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(backgrnd->w),
                      static_cast<float>(backgrnd->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 }
 
 void EquipUiSystem::RenderEquipTexture(std::optional<GameEquipItem>& equip,
@@ -77,7 +77,7 @@ void EquipUiSystem::RenderEquipTexture(std::optional<GameEquipItem>& equip,
       static_cast<float>(icon->w),
       static_cast<float>(icon->h),
   };
-  SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+  Window::Render(icon, nullptr, &pos_rect);
 }
 
 void EquipUiSystem::RenderEquip() {
@@ -107,7 +107,7 @@ void EquipUiSystem::RenderDisableTexture(SDL_FPoint slot) {
       static_cast<float>(icon->w),
       static_cast<float>(icon->h),
   };
-  SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+  Window::Render(icon, nullptr, &pos_rect);
 }
 
 void EquipUiSystem::RenderDecoTexture(std::optional<GameDecoItem>& deco,
@@ -135,14 +135,14 @@ void EquipUiSystem::RenderDecoTexture(std::optional<GameDecoItem>& deco,
       static_cast<float>(icon->w),
       static_cast<float>(icon->h),
   };
-  SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+  Window::Render(icon, nullptr, &pos_rect);
   icon = WzResource::LoadTexture(
       WzResource::ms_->get_root()->find(u"UI.img/CashItem"));
   pos_rect.x = (int)pos_.x + slot.x + lt.x + 19;
   pos_rect.y = (int)pos_.y + slot.y + lt.y + 19;
   pos_rect.w = icon->w;
   pos_rect.h = icon->h;
-  SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+  Window::Render(icon, nullptr, &pos_rect);
 }
 
 void EquipUiSystem::RenderDeco() {
@@ -209,7 +209,7 @@ void EquipUiSystem::RenderBackgrnd2() {
         static_cast<float>(texture->w),
         static_cast<float>(texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   } else {
     static auto texture = WzResource::LoadTexture(
         WzResource::ui_->find(u"Equipment.img/cash/backgrnd"));
@@ -219,7 +219,7 @@ void EquipUiSystem::RenderBackgrnd2() {
         static_cast<float>(texture->w),
         static_cast<float>(texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
 }
 

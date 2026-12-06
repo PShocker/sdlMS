@@ -82,7 +82,7 @@ void EffectRenderSystem::RenderMobSkillAffected(SDL_FPoint pos,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr,
                              flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
@@ -161,7 +161,7 @@ void EffectRenderSystem::RenderEffect(SDL_FPoint pos, GameEffect& g_effect) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
 }
@@ -233,7 +233,7 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
       SDL_SetTextureAlphaMod(texture, g_effect.alpha);
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
     }
     return;
   }
@@ -286,7 +286,7 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
       SDL_SetTextureAlphaMod(texture, g_effect.alpha);
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
     }
     w += texture->w - 3;
   }
@@ -326,7 +326,7 @@ void EffectRenderSystem::RenderSkiUse(SDL_FPoint pos, GameEffect& g_effect,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)flip);
   }
 }
@@ -356,7 +356,7 @@ void EffectRenderSystem::RenderSkiAffected(SDL_FPoint pos, GameEffect& g_effect,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)flip);
   }
 }
@@ -405,7 +405,7 @@ void EffectRenderSystem::RenderSkiHit(SDL_FPoint pos, GameEffect& g_effect,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)flip);
   }
 }

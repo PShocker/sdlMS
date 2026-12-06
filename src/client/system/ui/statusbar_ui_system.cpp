@@ -88,7 +88,7 @@ void StatusbarUiSystem::RenderHmAlert() {
         static_cast<float>(icon->w),
         static_cast<float>(icon->h),
     };
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+    Window::Render(icon, nullptr, &pos_rect);
   }
 
   auto mp = CharacterStatGameInstance::GetMp();
@@ -114,7 +114,7 @@ void StatusbarUiSystem::RenderHmAlert() {
         static_cast<float>(icon->w),
         static_cast<float>(icon->h),
     };
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+    Window::Render(icon, nullptr, &pos_rect);
   }
 }
 
@@ -127,18 +127,18 @@ void StatusbarUiSystem::RenderBackgrnd() {
   auto base_y = (screen_h - backgrnd->h);
   SDL_FRect pos_rect = {base_x, base_y, static_cast<float>(backgrnd->w),
                         static_cast<float>(backgrnd->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 
   static auto backgrnd2 = WzResource::LoadTexture(
       WzResource::ui_->find(u"StatusBar.img/canvas:backgrnd1"));
   pos_rect = {base_x + 7, base_y + 9, static_cast<float>(backgrnd2->w),
               static_cast<float>(backgrnd2->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd2, nullptr, &pos_rect);
+  Window::Render(backgrnd2, nullptr, &pos_rect);
   static auto gauge_label = WzResource::LoadTexture(
       WzResource::ui_->find(u"StatusBar.img/canvas:gaugeLabel"));
   pos_rect = {base_x + 223, base_y + 40, static_cast<float>(gauge_label->w),
               static_cast<float>(gauge_label->h)};
-  SDL_RenderTexture(Window::renderer_, gauge_label, nullptr, &pos_rect);
+  Window::Render(gauge_label, nullptr, &pos_rect);
 }
 
 void StatusbarUiSystem::RenderGaugeText() {
@@ -169,7 +169,7 @@ void StatusbarUiSystem::RenderGaugeText() {
     pos_rect = {base_x + a3[i].x, base_y + a3[i].y,
                 static_cast<float>(l_bracket->w),
                 static_cast<float>(l_bracket->h)};
-    SDL_RenderTexture(Window::renderer_, l_bracket, nullptr, &pos_rect);
+    Window::Render(l_bracket, nullptr, &pos_rect);
     int32_t w = 6;
     a[i] = std::max(a[i], 0);
     auto num = std::to_string(a[i]);
@@ -179,14 +179,14 @@ void StatusbarUiSystem::RenderGaugeText() {
           WzResource::LoadTexture(num_node->get_child(std::string{c}));
       pos_rect.w = texture->w;
       pos_rect.h = texture->h;
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
       w += 6;
     }
     auto texture = WzResource::LoadTexture(num_node->get_child(u"slash"));
     pos_rect.x = base_x + w + a3[i].x;
     pos_rect.w = texture->w;
     pos_rect.h = texture->h;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
     w += 6;
 
     num = std::to_string(a2[i]);
@@ -196,14 +196,14 @@ void StatusbarUiSystem::RenderGaugeText() {
           WzResource::LoadTexture(num_node->get_child(std::string{c}));
       pos_rect.w = texture->w;
       pos_rect.h = texture->h;
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
       w += 6;
     }
 
     pos_rect.x = base_x + w + a3[i].x;
     pos_rect.w = r_bracket->w;
     pos_rect.h = r_bracket->h;
-    SDL_RenderTexture(Window::renderer_, r_bracket, nullptr, &pos_rect);
+    Window::Render(r_bracket, nullptr, &pos_rect);
   }
   SDL_FPoint a4{473, 42};
   auto self_exp = CharacterStatGameInstance::GetExp();
@@ -216,14 +216,14 @@ void StatusbarUiSystem::RenderGaugeText() {
     auto texture = WzResource::LoadTexture(num_node->get_child(std::string{c}));
     pos_rect.w = texture->w;
     pos_rect.h = texture->h;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
     w += 6;
   }
   auto l_bracket = WzResource::LoadTexture(num_node->get_child(u"["));
   auto r_bracket = WzResource::LoadTexture(num_node->get_child(u"]"));
 
   pos_rect.x += 8;
-  SDL_RenderTexture(Window::renderer_, l_bracket, nullptr, &pos_rect);
+  Window::Render(l_bracket, nullptr, &pos_rect);
 
   auto exp_percent_num = std::format("{:.2f}", self_exp_percent * 100);
   for (auto c : exp_percent_num) {
@@ -231,18 +231,18 @@ void StatusbarUiSystem::RenderGaugeText() {
     pos_rect.x += 6;
     pos_rect.w = texture->w;
     pos_rect.h = texture->h;
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
   auto percent_texture = WzResource::LoadTexture(num_node->get_child(u"%"));
   pos_rect.x += 6;
   pos_rect.w = percent_texture->w;
   pos_rect.h = percent_texture->h;
-  SDL_RenderTexture(Window::renderer_, percent_texture, nullptr, &pos_rect);
+  Window::Render(percent_texture, nullptr, &pos_rect);
 
   pos_rect.x += 8;
   pos_rect.w = r_bracket->w;
   pos_rect.h = r_bracket->h;
-  SDL_RenderTexture(Window::renderer_, r_bracket, nullptr, &pos_rect);
+  Window::Render(r_bracket, nullptr, &pos_rect);
 }
 
 void StatusbarUiSystem::RenderCharacterStat() {
@@ -271,7 +271,7 @@ void StatusbarUiSystem::RenderCharacterStat() {
       static_cast<float>(gauge_hp->w),
       static_cast<float>(gray->h),
   };
-  SDL_RenderTexture(Window::renderer_, gray, nullptr, &pos_rect);
+  Window::Render(gray, nullptr, &pos_rect);
 
   hp_percent = std::lerp(hp_percent, hp_percent_now, 0.05);
   SDL_FRect src_rect{
@@ -286,7 +286,7 @@ void StatusbarUiSystem::RenderCharacterStat() {
       static_cast<float>(src_rect.w),
       static_cast<float>(gauge_hp->h),
   };
-  SDL_RenderTexture(Window::renderer_, gauge_hp, &src_rect, &pos_rect);
+  Window::Render(gauge_hp, &src_rect, &pos_rect);
 
   auto mp = CharacterStatGameInstance::GetMp();
   auto max_mp = CharacterStatGameInstance::GetMpMax();
@@ -300,7 +300,7 @@ void StatusbarUiSystem::RenderCharacterStat() {
       static_cast<float>(gauge_mp->w),
       static_cast<float>(gray->h),
   };
-  SDL_RenderTexture(Window::renderer_, gray, nullptr, &pos_rect);
+  Window::Render(gray, nullptr, &pos_rect);
 
   mp_percent = std::lerp(mp_percent, mp_percent_now, 0.05f);
   if (std::abs(mp_percent - mp_percent_now) < std::pow(10, -4)) {
@@ -316,7 +316,7 @@ void StatusbarUiSystem::RenderCharacterStat() {
 
   pos_rect = {base_x + 332, base_y + 56, static_cast<float>(src_rect.w),
               static_cast<float>(gauge_mp->h)};
-  SDL_RenderTexture(Window::renderer_, gauge_mp, &src_rect, &pos_rect);
+  Window::Render(gauge_mp, &src_rect, &pos_rect);
 
   static auto gauge_exp = WzResource::LoadTexture(
       WzResource::ui_->find(u"StatusBar.img/gauge/layer:gaugeExp"));
@@ -330,7 +330,7 @@ void StatusbarUiSystem::RenderCharacterStat() {
       static_cast<float>(gauge_exp->w),
       static_cast<float>(gray->h),
   };
-  SDL_RenderTexture(Window::renderer_, gray, nullptr, &pos_rect);
+  Window::Render(gray, nullptr, &pos_rect);
 
   exp_percent = std::lerp(exp_percent, exp_percent_now, 0.05f);
   if (std::abs(exp_percent - exp_percent_now) < std::pow(10, -4)) {
@@ -347,20 +347,19 @@ void StatusbarUiSystem::RenderCharacterStat() {
 
   pos_rect = {base_x + 445, base_y + 56, static_cast<float>(src_rect.w),
               static_cast<float>(gauge_exp->h)};
-  SDL_RenderTexture(Window::renderer_, gauge_exp, nullptr, &pos_rect);
+  Window::Render(gauge_exp, nullptr, &pos_rect);
 
   static auto gauge_cover = WzResource::LoadTexture(
       WzResource::ui_->find(u"StatusBar.img/layer:gaugeCover"));
   pos_rect = {base_x + 223, base_y + 55, static_cast<float>(gauge_cover->w),
               static_cast<float>(gauge_cover->h)};
-  SDL_RenderTexture(Window::renderer_, gauge_cover, nullptr, &pos_rect);
+  Window::Render(gauge_cover, nullptr, &pos_rect);
 
   // job
   auto job_name =
       JobSkillGameInstance::LoadJobName(CharacterGameInstance::self_.job);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::LoadAligned(true);
   Freetype::DrawLine(job_name, base_x + 88, base_y + 36);
   // name
   const auto& self = CharacterGameInstance::self_;
@@ -368,7 +367,6 @@ void StatusbarUiSystem::RenderCharacterStat() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(self_name, base_x + 88, base_y + 52);
-  Freetype::LoadAligned(false);
 
   // level
   static auto lv_number = WzResource::ui_->find(u"StatusBar.img/lvNumber");
@@ -384,7 +382,7 @@ void StatusbarUiSystem::RenderCharacterStat() {
     pos_rect.x += w;
     pos_rect.w = t->w;
     pos_rect.h = t->h;
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
     w = 12;
   }
 
@@ -482,12 +480,10 @@ void StatusbarUiSystem::RenderChat() {
                       !CursorGameInstance::modal_overlay_}
         .Render();
     Freetype::LoadSize(12);
-    Freetype::LoadAligned(true);
     Freetype::LoadColor(255, 255, 255, 255);
     auto s = LoadChatType();
     auto w = Freetype::LoadW(s);
     Freetype::DrawLine(s, pos_rect.x + 40 - w / 2, pos_rect.y);
-    Freetype::LoadAligned(false);
 
     chat_.Render();
   } else {
@@ -499,7 +495,7 @@ void StatusbarUiSystem::RenderChat() {
         static_cast<float>(chat_background->w),
         static_cast<float>(chat_background->h),
     };
-    SDL_RenderTexture(Window::renderer_, chat_background, nullptr, &pos_rect);
+    Window::Render(chat_background, nullptr, &pos_rect);
   }
 }
 
@@ -513,7 +509,6 @@ void StatusbarUiSystem::RenderBackChat() {
     return;
   }
   auto back = ChatGameInstance::chats_.back();
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   // 系统提示（095 CHATLOG_ADD type 7）没有发送者，不带“名字:”前缀。
   auto str = back.type == GameChatEnum::kSystem
@@ -535,7 +530,6 @@ void StatusbarUiSystem::RenderBackChat() {
     str = str + u"...";
   }
   Freetype::DrawLine(str, base_x + 18, base_y + 10);
-  Freetype::LoadAligned(false);
 }
 
 bool StatusbarUiSystem::Render() {

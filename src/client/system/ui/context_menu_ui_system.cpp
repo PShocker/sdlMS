@@ -63,7 +63,7 @@ void ContextMenuUiSystem::RenderBackgrnd() {
       static_cast<float>(t2->w),
       static_cast<float>(t2->h),
   };
-  SDL_RenderTexture(Window::renderer_, t2, nullptr, &pos_rect);
+  Window::Render(t2, nullptr, &pos_rect);
   static auto c = WzResource::LoadTexture(
       WzResource::ui_->find(u"ContextMenu.img/ContextMenu/c"));
   static auto s = WzResource::LoadTexture(
@@ -74,7 +74,7 @@ void ContextMenuUiSystem::RenderBackgrnd() {
       static_cast<float>(c->w),
       static_cast<float>(h - t2->h - s->h),
   };
-  SDL_RenderTextureTiled(Window::renderer_, c, nullptr, 1, &pos_rect);
+  Window::RenderTiled(c, nullptr, 1, &pos_rect);
 
   pos_rect = {
       pos_.x + 3,
@@ -82,7 +82,7 @@ void ContextMenuUiSystem::RenderBackgrnd() {
       static_cast<float>(s->w),
       static_cast<float>(s->h),
   };
-  SDL_RenderTexture(Window::renderer_, s, nullptr, &pos_rect);
+  Window::Render(s, nullptr, &pos_rect);
 }
 
 

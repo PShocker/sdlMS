@@ -518,10 +518,10 @@ static bool GetTextureForFrame(AVFrame* frame, SDL_Texture** texture) {
 
 static void DisplayVideoTexture() {
   if (vertical) {
-    SDL_RenderTextureRotated(Window::renderer_, video_texture, NULL, &dst, 0.0,
+    Window::RenderRotated(video_texture, NULL, &dst, 0.0,
                              NULL, SDL_FLIP_VERTICAL);
   } else {
-    SDL_RenderTexture(Window::renderer_, video_texture, NULL, &dst);
+    Window::Render(video_texture, NULL, &dst);
   }
 }
 

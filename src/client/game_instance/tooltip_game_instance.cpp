@@ -84,7 +84,6 @@ bool TooltipGameInstance::Render() {
 
     Freetype::LoadSize(12);
     Freetype::LoadBold(false);
-    Freetype::LoadAligned(true);
     auto w = Freetype::LoadW(tip.path);
     auto lh = static_cast<float>(Freetype::LoadLh());
 
@@ -95,9 +94,9 @@ bool TooltipGameInstance::Render() {
         lh + 8,
     };
     SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 190);
-    SDL_RenderFillRect(Window::renderer_, &box);
+    Window::FillRect(&box);
     SDL_SetRenderDrawColor(Window::renderer_, 220, 220, 220, 255);
-    SDL_RenderRect(Window::renderer_, &box);
+    Window::DrawRect(&box);
     Freetype::LoadColor(255, 255, 255, 255);
     Freetype::DrawLine(tip.path, box.x + 5, box.y + 2);
     break;

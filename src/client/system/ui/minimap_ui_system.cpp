@@ -46,7 +46,6 @@ void MinimapUiSystem::RenderMini() {
   auto s2 = MapName.map_name;
   auto s = s1 + u":" + s2;
   Freetype::LoadSize(14);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   auto l = LoadWh().x;
   SDL_FRect pos_rect{
@@ -56,18 +55,18 @@ void MinimapUiSystem::RenderMini() {
       static_cast<float>(w->h),
   };
   SDL_SetTextureAlphaMod(w, 162);
-  SDL_RenderTexture(Window::renderer_, w, nullptr, &pos_rect);
+  Window::Render(w, nullptr, &pos_rect);
 
   pos_rect.x += w->w;
   pos_rect.w = l - w->w - e->w;
   SDL_SetTextureAlphaMod(c, 162);
-  SDL_RenderTexture(Window::renderer_, c, nullptr, &pos_rect);
+  Window::Render(c, nullptr, &pos_rect);
   Freetype::DrawLine(s, pos_rect.x, pos_rect.y);
 
   pos_rect.x = pos_.x + l - e->w;
   pos_rect.w = e->w;
   SDL_SetTextureAlphaMod(e, 162);
-  SDL_RenderTexture(Window::renderer_, e, nullptr, &pos_rect);
+  Window::Render(e, nullptr, &pos_rect);
 }
 
 static SDL_FPoint backgrnd_min_wh;
@@ -99,37 +98,37 @@ void MinimapUiSystem::RenderMinBackgrnd() {
   SDL_FRect pos_rect;
   // 左上
   pos_rect = {pos_.x, pos_.y, (float)nw->w, (float)nw->h};
-  SDL_RenderTexture(Window::renderer_, nw, nullptr, &pos_rect);
+  Window::Render(nw, nullptr, &pos_rect);
   // 左下
   pos_rect = {pos_.x, pos_.y + (float)backgrnd_max_wh.y - sw->h, (float)sw->w,
               (float)sw->h};
-  SDL_RenderTexture(Window::renderer_, sw, nullptr, &pos_rect);
+  Window::Render(sw, nullptr, &pos_rect);
   // 右上
   pos_rect = {pos_.x + (float)backgrnd_max_wh.x - ne->w, pos_.y, (float)ne->w,
               (float)ne->h};
-  SDL_RenderTexture(Window::renderer_, ne, nullptr, &pos_rect);
+  Window::Render(ne, nullptr, &pos_rect);
   // 右下
   pos_rect = {pos_.x + (float)backgrnd_max_wh.x - se->w,
               pos_.y + (float)backgrnd_max_wh.y - se->h, (float)se->w,
               (float)se->h};
-  SDL_RenderTexture(Window::renderer_, se, nullptr, &pos_rect);
+  Window::Render(se, nullptr, &pos_rect);
 
   // 竖着的两边
   pos_rect = {pos_.x, pos_.y + nw->h, (float)w->w,
               (float)backgrnd_max_wh.y - nw->h - se->h};
-  SDL_RenderTexture(Window::renderer_, w, nullptr, &pos_rect);
+  Window::Render(w, nullptr, &pos_rect);
   pos_rect = {pos_.x + (float)backgrnd_max_wh.x - e->w, pos_.y + nw->h,
               (float)e->w, (float)backgrnd_max_wh.y - nw->h - se->h};
-  SDL_RenderTexture(Window::renderer_, e, nullptr, &pos_rect);
+  Window::Render(e, nullptr, &pos_rect);
 
   // 横着的两边
   pos_rect = {pos_.x + nw->w, pos_.y, (float)backgrnd_max_wh.x - nw->w * 2,
               (float)n->h};
-  SDL_RenderTexture(Window::renderer_, n, nullptr, &pos_rect);
+  Window::Render(n, nullptr, &pos_rect);
 
   pos_rect = {pos_.x + sw->w, pos_.y + (float)backgrnd_max_wh.y - s->h,
               (float)backgrnd_max_wh.x - sw->w * 2, (float)s->h};
-  SDL_RenderTexture(Window::renderer_, s, nullptr, &pos_rect);
+  Window::Render(s, nullptr, &pos_rect);
 
   //
   pos_rect = {pos_.x + nw->w, pos_.y + nw->h,
@@ -137,13 +136,13 @@ void MinimapUiSystem::RenderMinBackgrnd() {
               (float)backgrnd_max_wh.y - nw->h - se->h};
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 100);
   SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-  SDL_RenderFillRect(Window::renderer_, &pos_rect);
+  Window::FillRect(&pos_rect);
 
   // 标题
   static auto title =
       WzResource::LoadTexture(WzResource::ui_->find(u"MiniMap.img/title"));
   pos_rect = {pos_.x + 6, pos_.y + 10, (float)title->w, (float)title->h};
-  SDL_RenderTexture(Window::renderer_, title, nullptr, &pos_rect);
+  Window::Render(title, nullptr, &pos_rect);
 }
 
 void MinimapUiSystem::RenderMaxBackgrnd() {
@@ -160,37 +159,37 @@ void MinimapUiSystem::RenderMaxBackgrnd() {
   SDL_FRect pos_rect;
   // 左上
   pos_rect = {pos_.x, pos_.y, (float)nw->w, (float)nw->h};
-  SDL_RenderTexture(Window::renderer_, nw, nullptr, &pos_rect);
+  Window::Render(nw, nullptr, &pos_rect);
   // 左下
   pos_rect = {pos_.x, pos_.y + (float)backgrnd_max_wh.y - sw->h, (float)sw->w,
               (float)sw->h};
-  SDL_RenderTexture(Window::renderer_, sw, nullptr, &pos_rect);
+  Window::Render(sw, nullptr, &pos_rect);
   // 右上
   pos_rect = {pos_.x + (float)backgrnd_max_wh.x - ne->w, pos_.y, (float)ne->w,
               (float)ne->h};
-  SDL_RenderTexture(Window::renderer_, ne, nullptr, &pos_rect);
+  Window::Render(ne, nullptr, &pos_rect);
   // 右下
   pos_rect = {pos_.x + (float)backgrnd_max_wh.x - se->w,
               pos_.y + (float)backgrnd_max_wh.y - se->h, (float)se->w,
               (float)se->h};
-  SDL_RenderTexture(Window::renderer_, se, nullptr, &pos_rect);
+  Window::Render(se, nullptr, &pos_rect);
 
   // 竖着的两边
   pos_rect = {pos_.x, pos_.y + nw->h, (float)w->w,
               (float)backgrnd_max_wh.y - nw->h - se->h};
-  SDL_RenderTexture(Window::renderer_, w, nullptr, &pos_rect);
+  Window::Render(w, nullptr, &pos_rect);
   pos_rect = {pos_.x + (float)backgrnd_max_wh.x - e->w, pos_.y + nw->h,
               (float)e->w, (float)backgrnd_max_wh.y - nw->h - se->h};
-  SDL_RenderTexture(Window::renderer_, e, nullptr, &pos_rect);
+  Window::Render(e, nullptr, &pos_rect);
 
   // 横着的两边
   pos_rect = {pos_.x + nw->w, pos_.y, (float)backgrnd_max_wh.x - nw->w * 2,
               (float)n->h};
-  SDL_RenderTexture(Window::renderer_, n, nullptr, &pos_rect);
+  Window::Render(n, nullptr, &pos_rect);
 
   pos_rect = {pos_.x + sw->w, pos_.y + (float)backgrnd_max_wh.y - s->h,
               (float)backgrnd_max_wh.x - sw->w * 2, (float)s->h};
-  SDL_RenderTexture(Window::renderer_, s, nullptr, &pos_rect);
+  Window::Render(s, nullptr, &pos_rect);
 
   //
   pos_rect = {pos_.x + nw->w, pos_.y + nw->h,
@@ -198,13 +197,13 @@ void MinimapUiSystem::RenderMaxBackgrnd() {
               (float)backgrnd_max_wh.y - nw->h - se->h};
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 100);
   SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-  SDL_RenderFillRect(Window::renderer_, &pos_rect);
+  Window::FillRect(&pos_rect);
 
   // 标题
   static auto title =
       WzResource::LoadTexture(WzResource::ui_->find(u"MiniMap.img/title"));
   pos_rect = {pos_.x + 6, pos_.y + 10, (float)title->w, (float)title->h};
-  SDL_RenderTexture(Window::renderer_, title, nullptr, &pos_rect);
+  Window::Render(title, nullptr, &pos_rect);
 }
 
 UIComponents& MinimapUiSystem::GetComponent() {
@@ -429,7 +428,7 @@ void MinimapUiSystem::RenderCanvasLife() {
           (float)texture->w,
           (float)texture->h,
       };
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+      Window::Render(texture, nullptr, &pos_rect);
     }
   }
   // render portal
@@ -447,7 +446,7 @@ void MinimapUiSystem::RenderCanvasLife() {
         pos_.x + portal_pos.x + canvas_o.x - (float)por_texture->w,
         pos_.y + portal_pos.y + canvas_o.y - (float)por_texture->h,
         (float)por_texture->w, (float)por_texture->h};
-    SDL_RenderTexture(Window::renderer_, por_texture, nullptr, &pos_rect);
+    Window::Render(por_texture, nullptr, &pos_rect);
   }
   // // render others
   for (auto& other : CharacterGameInstance::others_ | std::views::values) {
@@ -464,7 +463,7 @@ void MinimapUiSystem::RenderCanvasLife() {
         (float)other_texture->w,
         (float)other_texture->h,
     };
-    SDL_RenderTexture(Window::renderer_, other_texture, nullptr, &pos_rect);
+    Window::Render(other_texture, nullptr, &pos_rect);
   }
   // // render self
   auto& self = CharacterGameInstance::self_;
@@ -477,7 +476,7 @@ void MinimapUiSystem::RenderCanvasLife() {
       (float)user_texture->w,
       (float)user_texture->h,
   };
-  SDL_RenderTexture(Window::renderer_, user_texture, nullptr, &pos_rect);
+  Window::Render(user_texture, nullptr, &pos_rect);
 
   SDL_SetRenderClipRect(Window::renderer_, NULL);
 }
@@ -493,7 +492,7 @@ void MinimapUiSystem::RenderMark() {
   SDL_FRect pos_rect{pos_.x + 6, pos_.y + 24,
                      static_cast<float>(mark_texture->w),
                      static_cast<float>(mark_texture->h)};
-  SDL_RenderTexture(Window::renderer_, mark_texture, nullptr, &pos_rect);
+  Window::Render(mark_texture, nullptr, &pos_rect);
 }
 
 MinimapUiSystem::MapName MinimapUiSystem::LoadMapName(uint32_t map_id) {
@@ -523,7 +522,6 @@ MinimapUiSystem::MapName MinimapUiSystem::LoadMapName(uint32_t map_id) {
 void MinimapUiSystem::RenderName() {
   auto map_id = SceneSystemInstance::map_id_;
   auto map_d = LoadMapName(map_id);
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(14);
   auto w = Freetype::LoadW(map_d.street_name);
   auto h = Freetype::LoadLh();
@@ -545,7 +543,6 @@ void MinimapUiSystem::RenderName() {
   y -= 1;
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(map_d.map_name, x, y);
-  Freetype::LoadAligned(false);
 }
 
 void MinimapUiSystem::RenderCanvas() {
@@ -566,7 +563,7 @@ void MinimapUiSystem::RenderCanvas() {
       static_cast<float>(canvas_viewport.h),
   };
 
-  SDL_RenderTexture(Window::renderer_, canvas_texture, &src_rect, &pos_rect);
+  Window::Render(canvas_texture, &src_rect, &pos_rect);
 }
 
 bool MinimapUiSystem::Render() {

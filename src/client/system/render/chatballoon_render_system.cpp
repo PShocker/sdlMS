@@ -68,7 +68,7 @@ void DrawPiece(SDL_Texture* texture, const SDL_FRect& dst) {
   if (texture == nullptr || dst.w <= 0.0f || dst.h <= 0.0f) {
     return;
   }
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
 }
 
 // 平铺一块素材填满 dst
@@ -76,7 +76,7 @@ void DrawTiled(SDL_Texture* texture, const SDL_FRect& dst) {
   if (texture == nullptr || dst.w <= 0.0f || dst.h <= 0.0f) {
     return;
   }
-  SDL_RenderTextureTiled(Window::renderer_, texture, nullptr, 1.0f, &dst);
+  Window::RenderTiled(texture, nullptr, 1.0f, &dst);
 }
 
 }  // namespace
@@ -310,7 +310,6 @@ bool ChatballoonRenderSystem::Render(GameChatballoon& g_chatballoon,
   }
   Freetype::LoadBold(false);
   Freetype::LoadColor(r, g, b, a);
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(g_chatballoon.size);
   Freetype::DrawCstr(g_chatballoon.text, bacgrnd_pad->text.x,
                      bacgrnd_pad->text.y, bacgrnd_pad->text.w, kLineSpacing);

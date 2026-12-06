@@ -183,7 +183,7 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
   const float bg_y = std::floor(pos_.y);
 
   if (!pet_) {
-    SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+    Window::Render(backgrnd, nullptr, &pos_rect);
   } else {
     // 宠物页窗口加高：标题栏(0..49) + 中间拉伸的白色内容区 + 底栏(155..183)。
     // 内容区在竖直方向是纯色，用 50..150 这段平铺即可无缝。
@@ -192,17 +192,17 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
     const float wh = PetPageHeight();
     SDL_FRect src_head{0, 0, static_cast<float>(backgrnd->w), kHeadH};
     SDL_FRect dst_head{bg_x, bg_y, static_cast<float>(backgrnd->w), kHeadH};
-    SDL_RenderTexture(Window::renderer_, backgrnd, &src_head, &dst_head);
+    Window::Render(backgrnd, &src_head, &dst_head);
 
     SDL_FRect src_body{0, 50, static_cast<float>(backgrnd->w), 100};
     SDL_FRect dst_body{bg_x, bg_y + kHeadH, static_cast<float>(backgrnd->w),
                        wh - kHeadH - kFootH};
-    SDL_RenderTextureTiled(Window::renderer_, backgrnd, &src_body, 1, &dst_body);
+    Window::RenderTiled(backgrnd, &src_body, 1, &dst_body);
 
     SDL_FRect src_foot{0, 155, static_cast<float>(backgrnd->w), kFootH};
     SDL_FRect dst_foot{bg_x, bg_y + wh - kFootH,
                        static_cast<float>(backgrnd->w), kFootH};
-    SDL_RenderTexture(Window::renderer_, backgrnd, &src_foot, &dst_foot);
+    Window::Render(backgrnd, &src_foot, &dst_foot);
   }
 
   static auto backgrnd_detail = WzResource::LoadTexture(
@@ -221,7 +221,7 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
 
   };
 
-  SDL_RenderTexture(Window::renderer_, backgrnd_detail, nullptr, &pos_rect);
+  Window::Render(backgrnd_detail, nullptr, &pos_rect);
 
 
 
@@ -243,7 +243,7 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
 
     };
 
-    SDL_RenderTexture(Window::renderer_, backgrnd_item, nullptr, &pos_rect);
+    Window::Render(backgrnd_item, nullptr, &pos_rect);
 
   }
 
@@ -451,7 +451,6 @@ void CharacterInfoUiSystem::RenderCharacter() {
 
 void CharacterInfoUiSystem::RenderText() {
 
-  Freetype::LoadAligned(true);
 
   Freetype::LoadSize(12);
 
@@ -603,7 +602,7 @@ void CharacterInfoUiSystem::RenderItems() {
 
     };
 
-    SDL_RenderTexture(Window::renderer_, entry_back, nullptr, &pos_rect);
+    Window::Render(entry_back, nullptr, &pos_rect);
 
 
 
@@ -627,7 +626,7 @@ void CharacterInfoUiSystem::RenderItems() {
 
     };
 
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
 
 
 
@@ -651,7 +650,7 @@ void CharacterInfoUiSystem::RenderItems() {
 
       };
 
-      SDL_RenderTexture(Window::renderer_, cash_icon, nullptr, &rect);
+      Window::Render(cash_icon, nullptr, &rect);
 
     }
 
@@ -669,7 +668,6 @@ void CharacterInfoUiSystem::RenderItems() {
 
     }
 
-    Freetype::LoadAligned(true);
 
     Freetype::LoadSize(12);
 
@@ -825,7 +823,7 @@ void CharacterInfoUiSystem::RenderPetInfo() {
       static_cast<float>(panel->w),
       static_cast<float>(panel->h),
   };
-  SDL_RenderTexture(Window::renderer_, panel, nullptr, &pos_rect);
+  Window::Render(panel, nullptr, &pos_rect);
 
   GamePet pet;
   if (!LoadViewedPet(pet)) {
@@ -849,7 +847,7 @@ void CharacterInfoUiSystem::RenderPetInfo() {
           static_cast<float>(texture->w),
           static_cast<float>(texture->h),
       };
-      SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pet_rect,
+      Window::RenderRotated(texture, nullptr, &pet_rect,
                                0, nullptr,
                                pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     }
@@ -868,11 +866,10 @@ void CharacterInfoUiSystem::RenderPetInfo() {
           static_cast<float>(icon->w),
           static_cast<float>(icon->h),
       };
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &icon_rect);
+      Window::Render(icon, nullptr, &icon_rect);
     }
   }
 
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
 
   auto to_u16 = [](uint32_t v) {

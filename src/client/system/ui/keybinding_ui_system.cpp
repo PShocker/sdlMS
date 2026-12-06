@@ -238,7 +238,7 @@ void KeybindingUiSystem::RenderBackgrndKey() {
     // pos_rect.w = 32;
     // pos_rect.h = 32;
     // SDL_RenderFillRect(window::renderer, &pos_rect);
-    SDL_RenderTexture(Window::renderer_, v, nullptr, &pos_rect);
+    Window::Render(v, nullptr, &pos_rect);
   }
 }
 
@@ -247,7 +247,7 @@ void KeybindingUiSystem::RenderBackgrnd() {
       WzResource::ui_->find(u"KeyBindings.img/backgrnd"));
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(backgrnd->w),
                      static_cast<float>(backgrnd->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
   return;
 }
 
@@ -261,7 +261,7 @@ void KeybindingUiSystem::RenderBackgrnd2() {
       static_cast<float>(backgrnd2->w),
       static_cast<float>(backgrnd2->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd2, nullptr, &pos_rect);
+  Window::Render(backgrnd2, nullptr, &pos_rect);
   return;
 }
 

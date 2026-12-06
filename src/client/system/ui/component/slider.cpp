@@ -75,7 +75,7 @@ void Slider::Render() const {
       }
     }
   }
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &thumb_rect);
+  Window::Render(t, nullptr, &thumb_rect);
 }
 
 std::optional<int> Slider::Click(SDL_FPoint mouse) const {

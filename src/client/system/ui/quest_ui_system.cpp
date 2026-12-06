@@ -156,7 +156,7 @@ void QuestUiSystem::RenderBackgrnd() {
       static_cast<float>(backgrnd->w),
       static_cast<float>(backgrnd->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 
   if (detail_) {
     const SDL_FPoint detail_lt{245, 0};
@@ -166,7 +166,7 @@ void QuestUiSystem::RenderBackgrnd() {
         static_cast<float>(backgrnd2->w),
         static_cast<float>(backgrnd2->h),
     };
-    SDL_RenderTexture(Window::renderer_, backgrnd2, nullptr, &pos_rect);
+    Window::Render(backgrnd2, nullptr, &pos_rect);
   }
 }
 
@@ -273,7 +273,7 @@ void QuestUiSystem::RenderAreaName(int i, int y, int count) {
       static_cast<float>(19),
   };
   SDL_SetRenderDrawColor(Window::renderer_, 154, 176, 203, 255);
-  SDL_RenderFillRect(Window::renderer_, &pos_rect);
+  Window::FillRect(&pos_rect);
 
   std::u16string state = u"normal";
 
@@ -306,7 +306,7 @@ void QuestUiSystem::RenderAreaName(int i, int y, int count) {
     node = WzResource::ui_->find(u"Basic.img/BtMax");
   }
   auto texture = WzResource::LoadTexture(node->find((state + u"/0")));
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
   if (mouse_in) {
     fold = i;
   }
@@ -341,7 +341,7 @@ void QuestUiSystem::RenderQuest(GameQuest& q, int y) {
           static_cast<float>(t->w),
           static_cast<float>(t->h),
       };
-      SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+      Window::Render(t, nullptr, &pos_rect);
       break;
     }
     case 1: {
@@ -365,7 +365,7 @@ void QuestUiSystem::RenderQuest(GameQuest& q, int y) {
       SDL_FRect icon_rect{check.rect.x + check.rect.w, check.rect.y,
                           static_cast<float>(icon->w),
                           static_cast<float>(icon->h)};
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &icon_rect);
+      Window::Render(icon, nullptr, &icon_rect);
       break;
     }
     case 2: {
@@ -386,7 +386,7 @@ void QuestUiSystem::RenderQuest(GameQuest& q, int y) {
           static_cast<float>(icon->w),
           static_cast<float>(icon->h),
       };
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+      Window::Render(icon, nullptr, &pos_rect);
       break;
     }
   }
@@ -406,7 +406,7 @@ void QuestUiSystem::RenderQuest(GameQuest& q, int y) {
   }
   if (detail_quest_ == q.quest_id) {
     SDL_SetRenderDrawColor(Window::renderer_, 51, 100, 148, 255);
-    SDL_RenderFillRect(Window::renderer_, &pos_rect);
+    Window::FillRect(&pos_rect);
     Freetype::LoadColor(255, 255, 255, 255);
   } else if (IsWorthlessQuest(q)) {
     // 无价值任务(等级超出太多)灰显
@@ -418,7 +418,6 @@ void QuestUiSystem::RenderQuest(GameQuest& q, int y) {
     name = name.substr(0, str_len) + u"...";
   }
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::DrawLine(name, px + str_left, py - 3);
 
   pos_rect = {
@@ -483,7 +482,7 @@ void QuestUiSystem::RenderQuests() {
         static_cast<float>(texture->w),
         static_cast<float>(texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
     return;
   }
 
@@ -610,13 +609,13 @@ void QuestUiSystem::RenderDetailSummaryBackgrnd() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
   pos_rect.y += t->h;
   pos_rect.h = h;
-  SDL_RenderTextureTiled(Window::renderer_, c, nullptr, 1.0, &pos_rect);
+  Window::RenderTiled(c, nullptr, 1.0, &pos_rect);
   pos_rect.y += pos_rect.h;
   pos_rect.h = b->h;
-  SDL_RenderTexture(Window::renderer_, b, nullptr, &pos_rect);
+  Window::Render(b, nullptr, &pos_rect);
 }
 
 void QuestUiSystem::RenderDetailSummary() {
@@ -638,7 +637,7 @@ void QuestUiSystem::RenderDetailSummary() {
       static_cast<float>(t2->w),
       static_cast<float>(t2->h),
   };
-  SDL_RenderTexture(Window::renderer_, t2, nullptr, &pos_rect);
+  Window::Render(t2, nullptr, &pos_rect);
   auto q = QuestGameInstance::progress_quests_.at(detail_quest_);
   top = pos_rect.y + pos_rect.h + 5;
   for (auto [k, v] : q.check_mob) {
@@ -672,7 +671,7 @@ void QuestUiSystem::RenderDetailSummary() {
         static_cast<float>(t->w),
         static_cast<float>(t->h),
     };
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
     Freetype::LoadSize(12);
     Freetype::LoadColor(0, 0, 0, 255);
     int num = q.item.contains(k) ? q.item.at(k).count : 0;

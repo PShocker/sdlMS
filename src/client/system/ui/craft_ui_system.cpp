@@ -80,7 +80,7 @@ SDL_Texture* GrayIcon(SDL_Texture* source) {
   SDL_SetRenderTarget(Window::renderer_, target);
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 0);
   SDL_RenderClear(Window::renderer_);
-  SDL_RenderTexture(Window::renderer_, source, nullptr, nullptr);
+  Window::Render(source, nullptr, nullptr);
   SDL_Surface* raw = SDL_RenderReadPixels(Window::renderer_, nullptr);
   SDL_SetRenderTarget(Window::renderer_, nullptr);
   SDL_DestroyTexture(target);
@@ -140,7 +140,6 @@ SDL_Texture* ItemIcon(uint32_t id, std::u16string& name, uint32_t& have) {
 
 void Text(const std::u16string& s, float x, float y, int size = 12,
           uint8_t r = 0, uint8_t g = 0, uint8_t b = 0, bool bold = false) {
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(size);
   Freetype::LoadBold(bold);
   Freetype::LoadColor(r, g, b, 255);
@@ -190,7 +189,7 @@ void CraftUiSystem::RenderBackgrnd() {
       WzResource::LoadTexture(WzResource::ui_->find(u"Crafting.img/backgrnd"));
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(texture->w),
                      static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 std::vector<CraftGameInstance::CraftRecipe> CraftUiSystem::LoadRecipes() {
@@ -247,7 +246,7 @@ void CraftUiSystem::RenderLevel() {
       SDL_FRect dst{static_cast<float>(gx), static_cast<float>(gy),
                     static_cast<float>(draw_left),
                     static_cast<float>(gauge0->h)};
-      SDL_RenderTexture(Window::renderer_, gauge0, &src, &dst);
+      Window::Render(gauge0, &src, &dst);
     }
 
     if (fill_w > left_w) {
@@ -258,7 +257,7 @@ void CraftUiSystem::RenderLevel() {
                          static_cast<float>(gy),
                          static_cast<float>(middle_w),
                          static_cast<float>(gauge1->h)};
-        SDL_RenderTextureTiled(Window::renderer_, gauge1, nullptr, 1,
+        Window::RenderTiled(gauge1, nullptr, 1,
                                &middle);
       }
       if (right_x >= left_w) {
@@ -266,7 +265,7 @@ void CraftUiSystem::RenderLevel() {
                       static_cast<float>(gy),
                       static_cast<float>(right_w),
                       static_cast<float>(gauge2->h)};
-        SDL_RenderTexture(Window::renderer_, gauge2, nullptr, &dst);
+        Window::Render(gauge2, nullptr, &dst);
       }
     }
   }
@@ -298,7 +297,7 @@ void CraftUiSystem::RenderCategory() {
   if (texture != nullptr) {
     SDL_FRect rect{pos_.x + 19, pos_.y + 57, static_cast<float>(texture->w),
                    static_cast<float>(texture->h)};
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+    Window::Render(texture, nullptr, &rect);
   }
   Text(CraftHint(selected_tab_), pos_.x + 15, pos_.y + 88, 12, 64, 64, 64);
 }
@@ -334,7 +333,7 @@ void CraftUiSystem::RenderRecipes() {
     if (bg != nullptr) {
       SDL_FRect r{static_cast<float>(x), static_cast<float>(y), (float)bg->w,
                   (float)bg->h};
-      SDL_RenderTexture(Window::renderer_, bg, nullptr, &r);
+      Window::Render(bg, nullptr, &r);
     }
     std::u16string name;
     uint32_t have = 0;
@@ -349,14 +348,14 @@ void CraftUiSystem::RenderRecipes() {
                         static_cast<float>(icon_w), static_cast<float>(icon_h)};
     if (icon != nullptr) {
       SDL_Texture* draw_icon = locked ? GrayIcon(icon) : icon;
-      SDL_RenderTexture(Window::renderer_, draw_icon, nullptr, &list_icon);
+      Window::Render(draw_icon, nullptr, &list_icon);
     }
     if (locked && unlock != nullptr) {
       // 锁以配方格子左上角为基准。
       SDL_FRect lr{static_cast<float>(x), static_cast<float>(y),
                    static_cast<float>(unlock->w),
                    static_cast<float>(unlock->h)};
-      SDL_RenderTexture(Window::renderer_, unlock, nullptr, &lr);
+      Window::Render(unlock, nullptr, &lr);
     }
     if (name.size() > 18) {
       name = name.substr(0, 17) + u"...";
@@ -400,7 +399,7 @@ void CraftUiSystem::RenderDetail() {
     SDL_FRect r{static_cast<float>(icon_x), static_cast<float>(icon_y),
                 static_cast<float>(result_icon->w),
                 static_cast<float>(result_icon->h)};
-    SDL_RenderTexture(Window::renderer_, result_icon, nullptr, &r);
+    Window::Render(result_icon, nullptr, &r);
     PackageUiSystem::RenderNumber(recipe.result.count,
                                   static_cast<int>(pos_.x) + 218,
                                   static_cast<int>(pos_.y) + 156);
@@ -429,7 +428,7 @@ void CraftUiSystem::RenderDetail() {
       SDL_FRect dst{static_cast<float>(x), static_cast<float>(y),
                     static_cast<float>(texture->w),
                     static_cast<float>(texture->h)};
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+      Window::Render(texture, nullptr, &dst);
     }
   }
   int slot = 0;
@@ -468,11 +467,11 @@ void CraftUiSystem::RenderDetail() {
                            static_cast<float>(shadow_y),
                            static_cast<float>(shadow_texture->w),
                            static_cast<float>(shadow_texture->h)};
-          SDL_RenderTexture(Window::renderer_, shadow_texture, nullptr,
+          Window::Render(shadow_texture, nullptr,
                             &shadow);
         }
       }
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &ir);
+      Window::Render(icon, nullptr, &ir);
     }
     const bool enough = own >= need;
     Text(label.empty() ? name : label,
@@ -505,7 +504,7 @@ void CraftUiSystem::RenderDetail() {
     SDL_FRect dst{pos_.x + 371, pos_.y + 197,
                   static_cast<float>(additive_empty->w),
                   static_cast<float>(additive_empty->h)};
-    SDL_RenderTexture(Window::renderer_, additive_empty, nullptr, &dst);
+    Window::Render(additive_empty, nullptr, &dst);
   }
 }
 void CraftUiSystem::RenderBottom() {
@@ -521,7 +520,7 @@ void CraftUiSystem::RenderBottom() {
     SDL_FRect check{pos_.x + 368, pos_.y + 178,
                     static_cast<float>(check_texture->w),
                     static_cast<float>(check_texture->h)};
-    SDL_RenderTexture(Window::renderer_, check_texture, nullptr, &check);
+    Window::Render(check_texture, nullptr, &check);
   }
 }
 void CraftUiSystem::RenderTooltip() {

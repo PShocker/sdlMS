@@ -66,7 +66,6 @@ void ScreenNoticeUiSystem::RenderNotice(const Notice& notice) {
 
   Freetype::LoadSize(12);
   Freetype::LoadBold(false);
-  Freetype::LoadAligned(true);
   auto text_w = Freetype::LoadW(notice.text);
 
   // 095：nPlateNo = ceil(nTextWidth / nPlateWidth)，总宽 = 左端 + 中段*片数 + 右端。
@@ -91,7 +90,7 @@ void ScreenNoticeUiSystem::RenderNotice(const Notice& notice) {
       static_cast<float>(left->w),
       static_cast<float>(left->h),
   };
-  SDL_RenderTexture(Window::renderer_, left, nullptr, &rect);
+  Window::Render(left, nullptr, &rect);
 
   rect = {
       x + left->w,
@@ -99,7 +98,7 @@ void ScreenNoticeUiSystem::RenderNotice(const Notice& notice) {
       plate_total,
       static_cast<float>(middle->h),
   };
-  SDL_RenderTextureTiled(Window::renderer_, middle, nullptr, 1, &rect);
+  Window::RenderTiled(middle, nullptr, 1, &rect);
 
   rect = {
       x + left->w + plate_total,
@@ -107,7 +106,7 @@ void ScreenNoticeUiSystem::RenderNotice(const Notice& notice) {
       static_cast<float>(right->w),
       static_cast<float>(right->h),
   };
-  SDL_RenderTexture(Window::renderer_, right, nullptr, &rect);
+  Window::Render(right, nullptr, &rect);
 
   SDL_SetTextureAlphaMod(left, 255);
   SDL_SetTextureAlphaMod(middle, 255);

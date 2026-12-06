@@ -180,7 +180,7 @@ void SkillUiSystem::RenderBackgrnd() {
       (float)back_texture->w,
       (float)back_texture->h,
   };
-  SDL_RenderTexture(Window::renderer_, back_texture, nullptr, &pos_rect);
+  Window::Render(back_texture, nullptr, &pos_rect);
 }
 
 static std::u16string mouse_skill_id;
@@ -248,7 +248,7 @@ void SkillUiSystem::RenderSkillEntry() {
         static_cast<float>(entry_texture->w),
         static_cast<float>(entry_texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, entry_texture, nullptr, &pos_rect);
+    Window::Render(entry_texture, nullptr, &pos_rect);
 
     pos_rect = {
         pos_.x + lt.x + 2,
@@ -256,12 +256,11 @@ void SkillUiSystem::RenderSkillEntry() {
         static_cast<float>(ski_texture->w),
         static_cast<float>(ski_texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, ski_texture, nullptr, &pos_rect);
+    Window::Render(ski_texture, nullptr, &pos_rect);
     // render ski_name
     auto ski_name = SkillGameInstance::LoadSkiName(k);
     Freetype::LoadColor(disabled ? 128 : 0, disabled ? 128 : 0,
                         disabled ? 128 : 0, 255);
-    Freetype::LoadAligned(true);
     Freetype::LoadSize(12);
     Freetype::DrawLine(TruncateText(ski_name.name, 100),
                        pos_.x + lt.x + 40, pos_rect.y - 3);
@@ -269,7 +268,6 @@ void SkillUiSystem::RenderSkillEntry() {
     auto ski_level3 = std::u16string{ski_level2.begin(), ski_level2.end()};
     Freetype::DrawLine(ski_level3, pos_.x + lt.x + 40, pos_rect.y + 15);
 
-    Freetype::LoadAligned(false);
     i++;
   }
 }
@@ -382,12 +380,11 @@ void SkillUiSystem::RenderBook() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
   auto book_node =
       WzResource::LoadStringNode(u"Skill.img/" + job_str + u"/bookName");
   auto book_name = static_cast<wz::Property<std::u16string>*>(book_node)->get();
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(TruncateText(book_name, 120), pos_rect.x + 35,
@@ -399,7 +396,6 @@ void SkillUiSystem::RenderPoint() {
   if (JobSkillGameInstance::remain_point_.size() > active_tab_) {
     point = JobSkillGameInstance::remain_point_[active_tab_];
   }
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   Freetype::LoadColor(0, 0, 0, 255);
   auto str = std::to_string(point);

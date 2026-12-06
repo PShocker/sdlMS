@@ -1,4 +1,5 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
+
 #include "src/client/game/game_mob.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
@@ -9,9 +10,6 @@
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
-#include "src/common/wz/wz_resource.h"
-
-#include <wz/Property.h>
 #include "src/common/flatbuffers/client.h"
 #include "src/common/request/client_request.h"
 #include "src/common/wz/wz_resource.h"
@@ -27,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+
 
 namespace sdlms {
 
@@ -45,7 +44,7 @@ void CharacterStatGameInstance::Load(const CharacterSaveData& cs) {
   remain_ap_ = cs.remain_ap;
 
 
-  JobSkillGameInstance::remain_point_ = {100, 100, 100};
+  JobSkillGameInstance::remain_point_ = {100, 100, 100, 100};
 
   Update();
   // MeowDB：总 AP = 25 + 5 × (level - 1)。
@@ -399,10 +398,10 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
 
   // 遍历所有已穿戴装备：本体 inc + 每个成功卷轴的 inc
   // （含宠物装备：095 里宠物装备的能力位同样计入角色面板）
-  for (const auto& opt : {sf.weapon,   sf.cap,      sf.cape,      sf.coat,
-                          sf.glove,    sf.longcoat, sf.pant,      sf.shoes,
-                          sf.shield,   sf.ring0,    sf.ring1,     sf.ring2,
-                          sf.ring3,    sf.accessory, sf.pet_equip}) {
+  for (const auto& opt :
+       {sf.weapon, sf.cap, sf.cape, sf.coat, sf.glove, sf.longcoat, sf.pant,
+        sf.shoes, sf.shield, sf.ring0, sf.ring1, sf.ring2, sf.ring3,
+        sf.accessory, sf.pet_equip}) {
     if (!opt.has_value()) {
       continue;
     }
@@ -432,30 +431,18 @@ void CharacterStatGameInstance::Update() {
   luk_point_ = luk_ap_ + equip_luk_ + item_luk_ + ski_luk_;
 
   // ---- HP / MP 上限 ----
-  const int32_t old_hp_max = hp_point_max_;
   const int64_t base_hp = GetBaseHpMax();
   const int64_t hp_with_rate =
-      base_hp *
-      (100 + std::max<int64_t>(0, ski_hp_rate_ + buff_hp_rate_)) / 100;
+      base_hp * (100 + std::max<int64_t>(0, ski_hp_rate_ + buff_hp_rate_)) /
+      100;
   hp_point_max_ = static_cast<int32_t>(std::clamp<int64_t>(
       hp_with_rate + equip_hp_ + item_hp_ + ski_hp_ + buff_hp_, 1, INT32_MAX));
-  // Max HP Increase 加点后当前 HP 同步增加差额。
-  if (old_hp_max > 0 && old_hp_max != INT32_MAX && hp_point_max_ > old_hp_max &&
-      hp_point_ > 0) {
-    hp_point_ += hp_point_max_ - old_hp_max;
-  }
-  const int32_t old_mp_max = mp_point_max_;
   const int64_t base_mp = GetBaseMpMax();
   const int64_t mp_with_rate =
-      base_mp *
-      (100 + std::max<int64_t>(0, ski_mp_rate_ + buff_mp_rate_)) / 100;
+      base_mp * (100 + std::max<int64_t>(0, ski_mp_rate_ + buff_mp_rate_)) /
+      100;
   mp_point_max_ = static_cast<int32_t>(std::clamp<int64_t>(
       mp_with_rate + equip_mp_ + item_mp_ + ski_mp_ + buff_mp_, 1, INT32_MAX));
-  // Max MP Increase 加点后当前 MP 同步增加差额。
-  if (old_mp_max > 0 && old_mp_max != INT32_MAX && mp_point_max_ > old_mp_max &&
-      mp_point_ > 0) {
-    mp_point_ += mp_point_max_ - old_mp_max;
-  }
   hp_point_ = std::min<int32_t>(hp_point_, hp_point_max_);
   mp_point_ = std::min<int32_t>(mp_point_, mp_point_max_);
 
@@ -561,8 +548,8 @@ void CharacterStatGameInstance::Update() {
     const double common = 1.2 * dex_d + 2.0 * level_d + 0.6 * luk_d;
     uint32_t base_acc = 0;
     if (is_magician) {
-      base_acc = static_cast<uint32_t>(std::floor(
-          (1.2 * int_d + 2.0 * level_d + 0.6 * luk_d) / 5.1 + 20.0));
+      base_acc = static_cast<uint32_t>(
+          std::floor((1.2 * int_d + 2.0 * level_d + 0.6 * luk_d) / 5.1 + 20.0));
     } else if (jobs.size() >= 2 && jobs[1] == JobType::kWarrior) {
       base_acc = static_cast<uint32_t>(std::floor(common / 2.5 + 10.0));
     } else if (jobs.size() >= 2 && jobs[1] == JobType::kBowman) {
@@ -572,16 +559,16 @@ void CharacterStatGameInstance::Update() {
     } else {
       base_acc = static_cast<uint32_t>(std::floor(common / 2.5 + 5.0));
     }
-    accuracy_ = base_acc + ski_accuracy_ + equip_accuracy_ + item_accuracy_ +
-                buff_acc_;
-    avoid_ = luk_point_ / 3 + dex_point_ / 6 + 5 + ski_avoid_ +
-             equip_avoid_ + item_avoid_ + buff_avd_;
+    accuracy_ =
+        base_acc + ski_accuracy_ + equip_accuracy_ + item_accuracy_ + buff_acc_;
+    avoid_ = luk_point_ / 3 + dex_point_ / 6 + 5 + ski_avoid_ + equip_avoid_ +
+             item_avoid_ + buff_avd_;
   }
 
   // ---- 防御（MeowDB Derived combat stats / EffectiveDEF）----
   // Derived WDEF = floor(STR/4)、MDEF = floor(INT/4)；
-  // EffectiveDEF = max(0, FlatBonus + trunc((1 + PercentBonus/100) × BaseDEF))，
-  // BaseDEF 取属性衍生部分，FlatBonus 为装备/技能/道具/Buff 加算。
+  // EffectiveDEF = max(0, FlatBonus + trunc((1 + PercentBonus/100) ×
+  // BaseDEF))， BaseDEF 取属性衍生部分，FlatBonus 为装备/技能/道具/Buff 加算。
   {
     const int32_t base_pdd = static_cast<int32_t>(str_point_ / 4);
     const int32_t flat_pdd =
@@ -612,8 +599,8 @@ void CharacterStatGameInstance::UpdateMoveLimits() {
   // 移速 = 装备(鞋/宠装 incSpeed) + 技能 buff(轻功/极速等) + 道具(药水等)
   auto speed = static_cast<float>(equip_speed_ + GetBuffSpeed() +
                                   std::max(GetItemSpeed(), 0) + ski_speed_);
-  auto jump =
-      static_cast<float>(equip_jump_ + GetBuffJump() + std::max(GetItemJump(), 0));
+  auto jump = static_cast<float>(equip_jump_ + GetBuffJump() +
+                                 std::max(GetItemJump(), 0));
   // 骑宠（095 TamingMob info）：speed=200 表示 200% 移动速度，
   // 即 +100 速度点；jump=120 表示 120% 跳跃力，即 +20 跳跃点。
   const auto& mount = CharacterGameInstance::self_.mount;
@@ -683,8 +670,8 @@ void CharacterStatGameInstance::AddExp(uint32_t num) {
   // 技能经验加成（Holy Symbol 的 buff + 被动 exp）。
   const int64_t exp_rate = std::max<int64_t>(0, ski_exp_ + buff_exp_rate_);
   if (exp_rate > 0) {
-    num = static_cast<uint32_t>(
-        static_cast<int64_t>(num) * (100 + exp_rate) / 100);
+    num = static_cast<uint32_t>(static_cast<int64_t>(num) * (100 + exp_rate) /
+                                100);
   }
   exp_point_ += num;
   Upgrade();
@@ -906,9 +893,10 @@ double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
   const bool armor_crash =
       mob.debuffs.contains(GameDebuff::DebuffType::kArmorCrash);
   const int32_t def =
-      armor_crash ? 0
-                  : std::max(0, ReadMobInfoInt(
-                                    info, magic ? u"MDDamage" : u"PDDamage", 0));
+      armor_crash
+          ? 0
+          : std::max(
+                0, ReadMobInfoInt(info, magic ? u"MDDamage" : u"PDDamage", 0));
   damage = damage * 100.0 / (static_cast<double>(def) + 100.0);
 
   // 2) 等级差：Gap = MobLevel - PlayerLevel（DoT 共用同一规则，
@@ -934,8 +922,7 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   if (total_watk <= 0.0) {
     return 1;
   }
-  const double attack_power =
-      static_cast<double>(item_attack_ + buff_pad_);
+  const double attack_power = static_cast<double>(item_attack_ + buff_pad_);
   const double primary = static_cast<double>(LoadPrimaryStat());
   const double secondary = static_cast<double>(LoadSecondaryStat());
 
@@ -966,11 +953,10 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   // 分布集中在中间而不是在面板 MIN..MAX 上均匀取样。
   std::uniform_real_distribution<double> b_dist(0.8, 1.0);
   std::uniform_real_distribution<double> q_dist(primary * m, primary);
-  double damage = total_watk * (b_dist(RandomGameInstance::gen_) +
-                                (q_dist(RandomGameInstance::gen_) * w +
-                                 secondary) /
-                                    100.0 +
-                                attack_power / 50.0);
+  double damage =
+      total_watk * (b_dist(RandomGameInstance::gen_) +
+                    (q_dist(RandomGameInstance::gen_) * w + secondary) / 100.0 +
+                    attack_power / 50.0);
 
   // 防御 / 等级差（乘性因子与技能百分比可交换，先应用目标修正）。
   damage = ApplyMobModifiers(damage, mob, false);
@@ -987,7 +973,8 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   std::uniform_int_distribution<uint32_t> crit_roll(0, 99);
   const bool is_critical = crit_roll(RandomGameInstance::gen_) < crit_rate_;
   if (is_critical) {
-    damage *= static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
+    damage *=
+        static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
   }
   if (critical != nullptr) {
     *critical = is_critical;
@@ -1013,9 +1000,8 @@ uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
   const double m = (static_cast<double>(mastery_lv) / 10.0 + 0.1) * 0.7;
   const double magic_max = static_cast<double>(magic_total) *
                            (1.0 + static_cast<double>(int_point_) / 125.0);
-  const double magic_min =
-      static_cast<double>(magic_total) *
-      (1.0 + static_cast<double>(int_point_) * m / 125.0);
+  const double magic_min = static_cast<double>(magic_total) *
+                           (1.0 + static_cast<double>(int_point_) * m / 125.0);
 
   // MeowDB Magic：普通魔法在 MIN..MAX 之间一次均匀 roll。
   std::uniform_real_distribution<double> dist(magic_min, magic_max);
@@ -1034,7 +1020,8 @@ uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
   std::uniform_int_distribution<uint32_t> crit_roll(0, 99);
   const bool is_critical = crit_roll(RandomGameInstance::gen_) < crit_rate_;
   if (is_critical) {
-    damage *= static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
+    damage *=
+        static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
   }
   if (critical != nullptr) {
     *critical = is_critical;
@@ -1226,7 +1213,8 @@ void CharacterStatGameInstance::SetSkiDef(int32_t n) {
 }
 void CharacterStatGameInstance::SetSkiMdef(int32_t n) {
   ski_magic_def_ = n;
-  // 与 SetSkiDef 一致：被动技能在 Update() 内部调用本函数，不能再递归 Update()。
+  // 与 SetSkiDef 一致：被动技能在 Update() 内部调用本函数，不能再递归
+  // Update()。
 }
 void CharacterStatGameInstance::SetSkiExp(uint32_t n) {
   ski_exp_ = n;

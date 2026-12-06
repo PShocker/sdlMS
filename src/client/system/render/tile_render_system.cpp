@@ -26,7 +26,7 @@ bool TileRenderSystem::Render(GameTile& g_tile) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
     SDL_SetTextureAlphaMod(texture, g_tile.alpha);
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
   return true;
 }

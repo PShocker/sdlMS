@@ -27,10 +27,10 @@ bool FadeSystemInstance::Render() {
   if (!fade_in_) {
     alpha = 255 - alpha;
   } else {
-    SDL_RenderTexture(Window::renderer_, backgrnd_, nullptr, &pos_rect);
+    Window::Render(backgrnd_, nullptr, &pos_rect);
   }
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, alpha);
-  SDL_RenderFillRect(Window::renderer_, &pos_rect);
+  Window::FillRect(&pos_rect);
   return true;
 }
 

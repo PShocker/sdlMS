@@ -21,6 +21,7 @@
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/request/client_request.h"
+#include "src/client/game_skill/shadow_partner_ball.h"
 #include "src/server/server_instance/server_ball_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
@@ -382,8 +383,9 @@ static void LuckySeven() {
     for (auto& mob : cm.data) {
       mob.hits.assign(static_cast<size_t>(hit_count), damage);
       // MeowDB：Lucky Seven 强制 WeaponMult = 3.0、mastery M = 0.5。
+      // 熟练度不再写死 0.5：改用角色的武器精通（爪精通），
+      // 否则二转精通技能对 Lucky Seven 的最小伤害完全不生效。
       mob.weapon_mult = 3.0f;
-      mob.mastery_override = 0.5f;
     }
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);
@@ -395,6 +397,37 @@ static void LuckySeven() {
     auto cct = BallGameInstance::CreateBallPayload(cm, pos, goal, delay,
                                                    sf.page, 700, path);
 
+    // 095：第二颗飞镖的打击点也要下移 10px。CreateAttackPayload 里同一条
+    // mob 的所有伤害线共用 x/y，所以把每颗飞镖拆成独立的 mob 条目，
+    // 让第 2 颗起的条目单独带下移和 120ms 延迟。
+    if (bullet_count > 1 && !cm.data.empty()) {
+      decltype(cm.data) split;
+      for (const auto& mob : cm.data) {
+        for (int b = 0; b < bullet_count; ++b) {
+          auto copy = mob;
+          std::vector<int64_t> hits;
+          for (int k = 0; k < attack_count; ++k) {
+            const size_t idx = static_cast<size_t>(b) * attack_count + k;
+            if (idx < mob.hits.size()) {
+              hits.push_back(mob.hits[idx]);
+            }
+          }
+          if (hits.empty()) {
+            continue;
+          }
+          copy.hits = std::move(hits);
+          copy.delay += static_cast<uint64_t>(b) * 120;
+          if (b > 0) {
+            copy.y += 10.0f;  // 打击点下移 10px
+          }
+          split.push_back(std::move(copy));
+        }
+      }
+      if (!split.empty()) {
+        cm.data = std::move(split);
+      }
+    }
+
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto d = BallGameInstance::LoadBallTime(cct);
@@ -403,11 +436,15 @@ static void LuckySeven() {
     }
 
     // 095：每颗飞镖从同一个出手点发射，第二颗延后 BulletDelay(120ms)。
+    // 095：Lucky Seven 的第二颗飞镖比第一颗往下偏移 10px（整条弹道平行下移）。
+    const float ball_goal_y = cct.payload->ball->y2;
     for (int i = 0; i < bullet_count; ++i) {
-      cct.payload->ball->y1 = sf.pos.y - 28;
+      const float y_offset = i > 0 ? 10.0f : 0.0f;
+      cct.payload->ball->y1 = sf.pos.y - 28 + y_offset;
+      cct.payload->ball->y2 = ball_goal_y + y_offset;
       cct.payload->ball->delay = delay + i * 120;
-      ClientRequest::SendToHost(cct);
-      ServerBallInstance::HandleServerB(cct.payload);
+      // 4111001 影分身：每颗飞镖都由影分身再补发一颗。
+      SendBallWithShadow(cct);
     }
     ItemGameInstance::DecItemNum(*ball, bullet_count);
     // 4100000 Claw Mastery：投掷攻击有概率回收飞镖。

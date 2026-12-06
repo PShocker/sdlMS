@@ -31,7 +31,7 @@ void CharacterStatUiSystem::RenderBackgrnd() {
       WzResource::ui_->find(u"CharacterStat.img/Main/backgrnd"));
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(backgrnd->w),
                      static_cast<float>(backgrnd->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 }
 
 void CharacterStatUiSystem::RenderText() {
@@ -40,7 +40,6 @@ void CharacterStatUiSystem::RenderText() {
   const auto& self = CharacterGameInstance::self_;
   auto& self_name = self.name;
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   Freetype::DrawLine(self_name, p.x, p.y);
   // job
@@ -55,7 +54,7 @@ void CharacterStatUiSystem::RenderText() {
       static_cast<float>(job_texture->w),
       static_cast<float>(job_texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, job_texture, nullptr, &pos_rect);
+  Window::Render(job_texture, nullptr, &pos_rect);
 
   // sub job
   auto job_sub_node = job_node->find(u"sub/" + std::u16string{self_job[0]});
@@ -70,7 +69,7 @@ void CharacterStatUiSystem::RenderText() {
       static_cast<float>(sub_job_texture->w),
       static_cast<float>(sub_job_texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, sub_job_texture, nullptr, &pos_rect);
+  Window::Render(sub_job_texture, nullptr, &pos_rect);
 
   // level
   p = {pos_.x + 60, pos_.y + 79};
@@ -149,7 +148,6 @@ void CharacterStatUiSystem::RenderRemainAp() {
   auto s = std::to_string(ap);
   auto s2 = std::u16string{s.begin(), s.end()};
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   Freetype::DrawLine(s2, pos_.x + 90, pos_.y + 258);
 }
@@ -248,7 +246,7 @@ void CharacterStatUiSystem::RenderDetail() {
   SDL_FRect pos_rect = {pos_.x + detail_rect.x, pos_.y + detail_rect.y,
                         static_cast<float>(backgrnd_detail->w),
                         static_cast<float>(backgrnd_detail->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd_detail, nullptr, &pos_rect);
+  Window::Render(backgrnd_detail, nullptr, &pos_rect);
 
   auto dx = detail_rect.x + pos_.x;
   auto dy = detail_rect.y + pos_.y;

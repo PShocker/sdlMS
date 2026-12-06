@@ -143,18 +143,18 @@ void NpcDlgUiSystem::RenderBackgrnd() {
 
     SDL_FRect src_l{0, 0, left, th};
     SDL_FRect dst_l{dx, dy, left, dh};
-    SDL_RenderTexture(Window::renderer_, tex, &src_l, &dst_l);
+    Window::Render(tex, &src_l, &dst_l);
 
     if (mid_src_w > 0.0f) {
       SDL_FRect src_m{left, 0, mid_src_w, th};
       SDL_FRect dst_m{dx + left, dy, mid_src_w + delta, dh};
-      SDL_RenderTextureTiled(Window::renderer_, tex, &src_m, 1, &dst_m);
+      Window::RenderTiled(tex, &src_m, 1, &dst_m);
     }
 
     if (right_w > 0.0f) {
       SDL_FRect src_r{tw - right_w, 0, right_w, th};
       SDL_FRect dst_r{dx + dw - right_w, dy, right_w, dh};
-      SDL_RenderTexture(Window::renderer_, tex, &src_r, &dst_r);
+      Window::Render(tex, &src_r, &dst_r);
     }
   };
 
@@ -205,12 +205,11 @@ void NpcDlgUiSystem::RenderNpc() {
 
   };
 
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
 
   Freetype::LoadSize(12);
 
-  Freetype::LoadAligned(true);
 
   Freetype::LoadColor(255, 255, 255, 255);
 
@@ -220,7 +219,6 @@ void NpcDlgUiSystem::RenderNpc() {
 
   Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y + 2);
 
-  Freetype::LoadAligned(false);
 }
 
 
@@ -432,7 +430,6 @@ void NpcDlgUiSystem::RenderText() {
     case NpcDlgEnum::kSelect: {
       Freetype::LoadSize(12);
 
-      Freetype::LoadAligned(true);
 
       Freetype::LoadColor(0, 0, 0, 255);
 
@@ -508,7 +505,6 @@ void NpcDlgUiSystem::RenderList() {
 
   Freetype::LoadSize(12);
 
-  Freetype::LoadAligned(true);
 
   Freetype::LoadColor(128, 0, 128, 255);
 
@@ -534,7 +530,7 @@ void NpcDlgUiSystem::RenderList() {
 
     };
 
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
 
     y += 20;
 
@@ -565,7 +561,7 @@ void NpcDlgUiSystem::RenderList() {
       if (SDL_PointInRectFloat(&mouse_pos, &r)) {
         SDL_SetRenderDrawColor(Window::renderer_, 128, 0, 128, 255);
 
-        SDL_RenderLine(Window::renderer_, text_x, text_y + lh, text_x + text_w,
+        Window::DrawLine(text_x, text_y + lh, text_x + text_w,
 
                        text_y + lh);
 
@@ -618,7 +614,7 @@ void NpcDlgUiSystem::RenderList() {
 
     };
 
-    SDL_RenderTexture(Window::renderer_, t_etc, nullptr, &pos_rect);
+    Window::Render(t_etc, nullptr, &pos_rect);
 
     auto text_x = pos_rect.x + 12;
 
@@ -651,7 +647,7 @@ void NpcDlgUiSystem::RenderList() {
     if (SDL_PointInRectFloat(&mouse_pos, &r)) {
       SDL_SetRenderDrawColor(Window::renderer_, 128, 0, 128, 255);
 
-      SDL_RenderLine(Window::renderer_, text_x, text_y + lh, text_x + text_w,
+      Window::DrawLine(text_x, text_y + lh, text_x + text_w,
 
                      text_y + lh);
 
@@ -688,7 +684,7 @@ void NpcDlgUiSystem::RenderObtain() {
 
   };
 
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
   pos_rect.y += 20;
 
@@ -701,11 +697,10 @@ void NpcDlgUiSystem::RenderObtain() {
 
     pos_rect.h = t2->h;
 
-    SDL_RenderTexture(Window::renderer_, t2, nullptr, &pos_rect);
+    Window::Render(t2, nullptr, &pos_rect);
 
     Freetype::LoadSize(12);
 
-    Freetype::LoadAligned(true);
 
     Freetype::LoadColor(0, 0, 0, 255);
 
@@ -731,11 +726,10 @@ void NpcDlgUiSystem::RenderObtain() {
 
     pos_rect.h = t3->h;
 
-    SDL_RenderTexture(Window::renderer_, t3, nullptr, &pos_rect);
+    Window::Render(t3, nullptr, &pos_rect);
 
     Freetype::LoadSize(12);
 
-    Freetype::LoadAligned(true);
 
     Freetype::LoadColor(0, 0, 0, 255);
 
@@ -770,7 +764,7 @@ void NpcDlgUiSystem::RenderObtain() {
 
     pos_rect.h = t->h;
 
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
 
     std::u16string name =
 
@@ -810,11 +804,10 @@ void NpcDlgUiSystem::RenderObtain() {
 
       pos_rect.h = t->h;
 
-      SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+      Window::Render(t, nullptr, &pos_rect);
 
       Freetype::LoadSize(12);
 
-      Freetype::LoadAligned(true);
 
       Freetype::LoadColor(0, 0, 0, 255);
 

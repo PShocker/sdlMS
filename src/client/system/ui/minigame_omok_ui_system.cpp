@@ -240,7 +240,7 @@ void MinigameOmokUiSystem::RenderBackgrnd() {
       static_cast<float>(backgrnd->w),
       static_cast<float>(backgrnd->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 }
 
 void MinigameOmokUiSystem::RenderPlayers() {
@@ -250,7 +250,6 @@ void MinigameOmokUiSystem::RenderPlayers() {
       WzResource::ui_->find(u"Minigame.img/Common/emptyTag"));
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
 
   auto draw_side = [&](int slot, bool present, const std::u16string& name,
                        GameCharacter* g) {
@@ -275,7 +274,7 @@ void MinigameOmokUiSystem::RenderPlayers() {
     } else {
       Freetype::LoadColor(150, 150, 150, 255);
     }
-    SDL_RenderTexture(Window::renderer_, present ? name_tag : name_tag_empty,
+    Window::Render(present ? name_tag : name_tag_empty,
                       nullptr, &tag_rect);
     if (!name.empty()) {
       // 名字在名片框里水平+垂直居中。
@@ -341,7 +340,7 @@ void MinigameOmokUiSystem::RenderStoneBoxes() {
     SDL_FRect r{std::floor(pos_.x + kSlotX[slot] - 46.0f),
                 std::floor(pos_.y + 40.0f), static_cast<float>(stone->w),
                 static_cast<float>(stone->h)};
-    SDL_RenderTexture(Window::renderer_, stone, nullptr, &r);
+    Window::Render(stone, nullptr, &r);
 
     // 就绪灯（095 DrawReadyOrNot：readyOn/readyOff）。
     bool ready = phase_ == Phase::kPlaying;
@@ -356,7 +355,7 @@ void MinigameOmokUiSystem::RenderStoneBoxes() {
          std::floor(pos_.y + kRowTop[0] +
                     (kRowH[0] - static_cast<float>(lamp->h)) / 2.0f),
          static_cast<float>(lamp->w), static_cast<float>(lamp->h)};
-    SDL_RenderTexture(Window::renderer_, lamp, nullptr, &r);
+    Window::Render(lamp, nullptr, &r);
   }
 }
 
@@ -423,7 +422,7 @@ void MinigameOmokUiSystem::RenderStones() {
       const int dh = std::max(1, static_cast<int>(std::lround(stone->h * scale)));
       SDL_FRect r{static_cast<float>(ix - dw / 2), static_cast<float>(iy - dh / 2),
                   static_cast<float>(dw), static_cast<float>(dh)};
-      SDL_RenderTexture(Window::renderer_, stone, nullptr, &r);
+      Window::Render(stone, nullptr, &r);
     }
   }
 }
@@ -436,7 +435,6 @@ void MinigameOmokUiSystem::RenderTurn() {
   // 闹钟图标实测 y569..582（中心 575.5）：行盒顶取 566，glyph 中心 ≈ 566 + 9.5。
   const float text_y = std::floor(pos_.y + 392.0f);
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   // 动作按钮已经挪到右侧面板，棋盘底栏左侧恢复显示回合文字。
   Freetype::LoadColor(235, 235, 235, 255);
   Freetype::DrawLine(
@@ -461,7 +459,6 @@ void MinigameOmokUiSystem::RenderTurn() {
                    WzResource::LoadMSString(u"minigameTimeSuffix");
   Freetype::LoadColor(255, 220, 120, 255);
   Freetype::DrawLine(time_text, std::floor(pos_.x + 282.0f), text_y);
-  Freetype::LoadAligned(false);
 
   if (phase_ != Phase::kPlaying) {
     return;
@@ -476,7 +473,7 @@ void MinigameOmokUiSystem::RenderTurn() {
   SDL_FRect r{std::floor(pos_.x + kSlotX[slot] - turn->w / 2.0f),
               std::floor(pos_.y + 32.0f), static_cast<float>(turn->w),
               static_cast<float>(turn->h)};
-  SDL_RenderTexture(Window::renderer_, turn, nullptr, &r);
+  Window::Render(turn, nullptr, &r);
 }
 
 void MinigameOmokUiSystem::RenderResult() {
@@ -500,7 +497,7 @@ void MinigameOmokUiSystem::RenderResult() {
   auto* big = result_ == 0 ? win : (result_ == 1 ? lose : draw);
   SDL_FRect r{pos_.x + 63, pos_.y + 151, static_cast<float>(big->w),
               static_cast<float>(big->h)};
-  SDL_RenderTexture(Window::renderer_, big, nullptr, &r);
+  Window::Render(big, nullptr, &r);
 
   // 头顶小牌（095：胜负牌画在头像上方 y=113）。
   auto* my_tag = result_ == 0   ? char_win
@@ -512,11 +509,11 @@ void MinigameOmokUiSystem::RenderResult() {
   r = {pos_.x + kSlotX[my_slot_] - static_cast<float>(my_tag->w) / 2,
        pos_.y + 108, static_cast<float>(my_tag->w),
        static_cast<float>(my_tag->h)};
-  SDL_RenderTexture(Window::renderer_, my_tag, nullptr, &r);
+  Window::Render(my_tag, nullptr, &r);
   r = {pos_.x + kSlotX[1 - my_slot_] - static_cast<float>(peer_tag->w) / 2,
        pos_.y + 108, static_cast<float>(peer_tag->w),
        static_cast<float>(peer_tag->h)};
-  SDL_RenderTexture(Window::renderer_, peer_tag, nullptr, &r);
+  Window::Render(peer_tag, nullptr, &r);
 }
 
 
@@ -563,7 +560,6 @@ void MinigameOmokUiSystem::EventButtonEnter() { SendChat(); }
 void MinigameOmokUiSystem::RenderChat() {
   ClampChatScroll();
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(80, 60, 20, 255);
   const int total = static_cast<int>(chat_log_.size());
   int begin = total - kChatMaxLines - chat_scroll_;

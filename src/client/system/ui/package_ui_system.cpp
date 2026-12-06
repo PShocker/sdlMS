@@ -85,7 +85,7 @@ void PackageUiSystem::RenderBackgrnd() {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 void PackageUiSystem::RenderNumber(uint32_t num, int x, int y) {
@@ -104,7 +104,7 @@ void PackageUiSystem::RenderNumber(uint32_t num, int x, int y) {
         (float)t->w,
         (float)t->h,
     };
-    SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+    Window::Render(t, nullptr, &pos_rect);
     w += t->w;
   }
 }
@@ -128,7 +128,7 @@ void PackageUiSystem::RenderTab() {
           static_cast<float>(icon->w),
           static_cast<float>(icon->h),
       };
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+      Window::Render(icon, nullptr, &pos_rect);
     }
   }
 }
@@ -210,7 +210,7 @@ void PackageUiSystem::RenderItems() {
           static_cast<float>(icon->w),
           static_cast<float>(icon->h),
       };
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+      Window::Render(icon, nullptr, &pos_rect);
       continue;
     }
     auto& item = items[i];
@@ -260,11 +260,11 @@ void PackageUiSystem::RenderItems() {
             static_cast<float>(active_icon->w),
             static_cast<float>(active_icon->h),
         };
-        SDL_RenderTexture(Window::renderer_, active_icon, nullptr, &badge);
+        Window::Render(active_icon, nullptr, &badge);
       }
     }
 
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+    Window::Render(icon, nullptr, &pos_rect);
 
     // 现金道具标记：Cash / Deco 页签都贴一个 UI.img/CashItem 到格子右下角。
     if (active_tab_ == (int)ItemEnum::kCash ||
@@ -280,7 +280,7 @@ void PackageUiSystem::RenderItems() {
                                 static_cast<float>(mark->h));
         pos_rect.w = static_cast<float>(mark->w);
         pos_rect.h = static_cast<float>(mark->h);
-        SDL_RenderTexture(Window::renderer_, mark, nullptr, &pos_rect);
+        Window::Render(mark, nullptr, &pos_rect);
       }
     }
 
@@ -300,7 +300,7 @@ void PackageUiSystem::RenderItems() {
             (int)pos_.y + slot_pos.y + row * (slot_size + slot_space_y) - 2;
         pos_rect.w = icon->w;
         pos_rect.h = icon->h;
-        SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+        Window::Render(icon, nullptr, &pos_rect);
       }
     }
     // render active ball
@@ -315,7 +315,7 @@ void PackageUiSystem::RenderItems() {
             (int)pos_.y + slot_pos.y + row * (slot_size + slot_space_y) - 2;
         pos_rect.w = icon->w;
         pos_rect.h = icon->h;
-        SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+        Window::Render(icon, nullptr, &pos_rect);
       }
     }
 
@@ -397,7 +397,6 @@ UIComponents& PackageUiSystem::GetComponent() {
 
 void PackageUiSystem::RenderMeso() {
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   auto meso = TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
   std::u16string meso2 = {meso.begin(), meso.end()};

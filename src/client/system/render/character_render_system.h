@@ -28,6 +28,9 @@ class CharacterRenderSystem {
   // 遍历队伍成员，在所有队友头顶画 GaugeBar2（每帧调用一次）
   static void RenderPartyHpBars();
   static void RenderNametag(GameCharacter& g_character);
+  // 影分身（4111001）：用 Skill/411.img/skill/4111001/special 里的分身素材，
+  // 按角色当前动作/帧同步绘制。
+  static void RenderShadowPartner(const GameCharacter& g_character);
   static bool Render(GameCharacter& g_character);
   static bool RenderCharacter(GameCharacter& g_character);
 };

@@ -773,7 +773,11 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
   if (g_character.debuffs.contains(GameDebuff::DebuffType::kWeaken)) {
     return false;
   }
-  if (character_action_input_.contains("jump")) {
+  // 跳跃键边沿：按住不会连续触发二段跳，必须松开再按一次。
+  const bool jump_down = character_action_input_.contains("jump");
+  const bool jump_pressed = jump_down && !self_jump_input_down_;
+  self_jump_input_down_ = jump_down;
+  if (jump_down) {
     auto g_action = LoadActionType(g_character);
     switch (g_action) {
       case ActionEnum::kStand:
@@ -813,8 +817,9 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
         break;
       }
       case ActionEnum::kJump: {
-        // two jump
-        if (self_two_jump_cooldown_ <= Window::dt_now_) {
+        // two jump：必须重新按一次跳跃键（按住不会自动二段跳），
+        // 并且本次滞空还没用过二段跳。
+        if (jump_pressed && self_two_jump_cooldown_ <= Window::dt_now_) {
           auto ski_id = JobSkillGameInstance::LoadTwoJump();
           if (!ski_id.empty()) {
             RunSkill(g_character, ski_id);
@@ -845,7 +850,7 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
         break;
       }
     }
-    self_two_jump_cooldown_ = Window::dt_now_ + 200;
+    self_two_jump_cooldown_ = 0;  // 二段跳可立刻接在第一段跳之后
     self_fall_fh_ = self_fh_;
     self_fh_ = 0;
     RunAction(g_character, u"jump");
@@ -1290,6 +1295,21 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
     }
     ServerBallInstance::HandleServerB(cct.payload);
     ClientRequest::SendToHost(cct);
+    // 4111001 影分身：普通攻击扔出的飞行道具也加倍（从身后补发一颗）。
+    if (std::ranges::any_of(SkillGameInstance::ski_,
+                            [](const GameSkill& s) {
+                              return s.id == u"4111001";
+                            })) {
+      fbs::ClientCharacterBallT shadow = cct;
+      if (shadow.payload != nullptr && shadow.payload->ball != nullptr) {
+        const float offset = g_character.flip ? -26.0f : 26.0f;
+        shadow.payload->ball->x1 += offset;
+        shadow.payload->ball->x2 += offset;
+        shadow.payload->ball->delay += 40;
+        ServerBallInstance::HandleServerB(shadow.payload);
+        ClientRequest::SendToHost(shadow);
+      }
+    }
   } else {
     auto cm = RunAttackCheck(g_character, g_r, 1);
     if (!cm.data.empty()) {
@@ -1857,6 +1877,18 @@ void CharacterLogicSystem::RunAnimateChair(GameCharacter& g_character) {
 
 void CharacterLogicSystem::RunStateMachine() {
   auto& g_character = CharacterGameInstance::self_;
+  // 落地后重置二段跳状态：无论从哪条路径落地（跳跃下落、走落、被击退），
+  // 只要脚踩在 foothold 上就允许下一次二段跳。
+  if (self_fh_ != 0) {
+    self_two_jump_cooldown_ = 0;
+    // 二段跳技能自身的施放冷却也要一起清掉，落地即恢复可用。
+    auto& skis = SkillGameInstance::Skis();
+    for (const char16_t* id : {u"4111005", u"4211005"}) {
+      if (auto it = skis.find(id); it != skis.end()) {
+        it->second.cd = 0;
+      }
+    }
+  }
   if (CraftUiSystem::Crafting()) {
     // 制作期间屏蔽移动、跳跃、攻击、技能和使用物品等动作。
     character_action_input_.clear();

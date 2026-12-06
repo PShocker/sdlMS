@@ -100,7 +100,7 @@ void AvatarResultUiSystem::RenderBackgrnd() {
       static_cast<float>(back->w),
       static_cast<float>(back->h),
   };
-  SDL_RenderTexture(Window::renderer_, back, nullptr, &rect);
+  Window::Render(back, nullptr, &rect);
 }
 
 void AvatarResultUiSystem::RenderNpc() {
@@ -138,7 +138,6 @@ void AvatarResultUiSystem::RenderText() {
   const float px = std::floor(pos_.x);
   const float py = std::floor(pos_.y);
 
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
 
   // NPC 台词：画在 notice_lt..notice_rb 的白框里。

@@ -155,7 +155,7 @@ void QuickSlotUiSystem::RenderInputIcon(const GameInput& i, int x, int y,
     pos_rect.y += (32 - pos_rect.h) / 2;
   }
   SDL_SetTextureAlphaMod(t, alpha);
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
   SDL_SetTextureAlphaMod(t, 255);
   if (i.type == "item") {
     auto num = PackageGameInstance::LoadItemNum(id);
@@ -200,7 +200,7 @@ void QuickSlotUiSystem::RenderQuickSlot() {
           static_cast<float>(q->w),
           static_cast<float>(q->h),
       };
-      SDL_RenderTexture(Window::renderer_, q, nullptr, &p);
+      Window::Render(q, nullptr, &p);
       std::vector<SDL_Scancode> scode = {
           (SDL_SCANCODE_LSHIFT), (SDL_SCANCODE_INSERT),   (SDL_SCANCODE_HOME),
           (SDL_SCANCODE_PAGEUP), (SDL_SCANCODE_LCTRL),    (SDL_SCANCODE_DELETE),
@@ -239,7 +239,7 @@ void QuickSlotUiSystem::RenderQuickSlot() {
             static_cast<float>(texture->w),
             static_cast<float>(texture->h),
         };
-        SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+        Window::Render(texture, nullptr, &pos_rect);
       }
 
       break;

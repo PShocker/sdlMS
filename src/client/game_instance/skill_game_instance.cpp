@@ -1227,8 +1227,7 @@ void RegionSkillGameInstance::Render(uint8_t page) {
     if (region.flip) {
       dst.x = x - (static_cast<float>(texture->w) - origin.x);
     }
-    SDL_RenderTextureRotated(
-        Window::renderer_, texture, nullptr, &dst, 0.0, nullptr,
+    Window::RenderRotated(texture, nullptr, &dst, 0.0, nullptr,
         region.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
 }

@@ -140,7 +140,7 @@ void StorageUiSystem::RenderBackgrnd() {
       static_cast<float>(back_texture->w),
       static_cast<float>(back_texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, back_texture, nullptr, &pos_rect);
+  Window::Render(back_texture, nullptr, &pos_rect);
 }
 
 void StorageUiSystem::RenderTab() {
@@ -163,7 +163,7 @@ void StorageUiSystem::RenderTab() {
       static_cast<float>(get_tab->w),
       static_cast<float>(get_tab->h),
   };
-  SDL_RenderTexture(Window::renderer_, get_tab, nullptr, &pos_rect);
+  Window::Render(get_tab, nullptr, &pos_rect);
 }
 
 void StorageUiSystem::RenderNpc() {
@@ -213,7 +213,7 @@ void StorageUiSystem::RenderItems(
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
       // 选中格子用淡蓝色高亮（参考客户端的选择色）。
       SDL_SetRenderDrawColor(Window::renderer_, 150, 200, 255, 110);
-      SDL_RenderFillRect(Window::renderer_, &sel);
+      Window::FillRect(&sel);
     }
 
     if (item->id.empty()) {
@@ -239,7 +239,7 @@ void StorageUiSystem::RenderItems(
         static_cast<float>(icon->w),
         static_cast<float>(icon->h),
     };
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+    Window::Render(icon, nullptr, &pos_rect);
 
     // 可叠加道具显示数量
     if (item->type == ItemEnum::kConsume || item->type == ItemEnum::kEtc) {
@@ -253,7 +253,6 @@ void StorageUiSystem::RenderItems(
 
 void StorageUiSystem::RenderMeso() {
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(0, 0, 0, 255);
   // 金币输入框在 backgrnd 里的范围是 y=343..356（高 14），数字要垂直居中：
   // DrawLine 的 y 是行框顶部，字形大约从 y+5 开始，所以这里减去半行高再微调。

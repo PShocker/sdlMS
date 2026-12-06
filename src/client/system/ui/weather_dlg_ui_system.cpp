@@ -160,7 +160,7 @@ void WeatherDlgUiSystem::RenderBackgrnd() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &rect);
+  Window::Render(t, nullptr, &rect);
 
   rect = {
       pos_.x,
@@ -168,7 +168,7 @@ void WeatherDlgUiSystem::RenderBackgrnd() {
       static_cast<float>(c->w),
       kWinH - t->h - s->h,
   };
-  SDL_RenderTextureTiled(Window::renderer_, c, nullptr, 1, &rect);
+  Window::RenderTiled(c, nullptr, 1, &rect);
 
   rect = {
       pos_.x,
@@ -176,12 +176,11 @@ void WeatherDlgUiSystem::RenderBackgrnd() {
       static_cast<float>(s->w),
       static_cast<float>(s->h),
   };
-  SDL_RenderTexture(Window::renderer_, s, nullptr, &rect);
+  Window::Render(s, nullptr, &rect);
 }
 
 void WeatherDlgUiSystem::RenderText() {
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(255, 255, 255, 255);
   auto text = WzResource::LoadMSString(u"weatherPrompt");
   auto w = Freetype::LoadW(text);
@@ -196,9 +195,9 @@ void WeatherDlgUiSystem::RenderInput() {
       kInput.h,
   };
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
-  SDL_RenderFillRect(Window::renderer_, &rect);
+  Window::FillRect(&rect);
   SDL_SetRenderDrawColor(Window::renderer_, 210, 210, 210, 255);
-  SDL_RenderRect(Window::renderer_, &rect);
+  Window::DrawRect(&rect);
   input_.Render();
 }
 

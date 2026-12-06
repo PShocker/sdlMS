@@ -51,7 +51,7 @@ void Scroll::Render() const {
                      static_cast<float>(prev->w), static_cast<float>(prev->h)};
   if (cur == 0) {
     // 禁用
-    SDL_RenderTexture(Window::renderer_, prev, nullptr, &pos_rect);
+    Window::Render(prev, nullptr, &pos_rect);
     pre = false;
   } else {
     SDL_Texture* pv;
@@ -64,7 +64,7 @@ void Scroll::Render() const {
     } else {
       pv = prev0;
     }
-    SDL_RenderTexture(Window::renderer_, pv, nullptr, &pos_rect);
+    Window::Render(pv, nullptr, &pos_rect);
   }
 
   // 下按钮
@@ -72,7 +72,7 @@ void Scroll::Render() const {
               static_cast<float>((int)y + length - next->h),
               static_cast<float>(next->w), static_cast<float>(next->h)};
   if (cur >= max_val) {
-    SDL_RenderTexture(Window::renderer_, next, nullptr, &pos_rect);
+    Window::Render(next, nullptr, &pos_rect);
     nex = false;
   } else {
     SDL_Texture* nx;
@@ -85,15 +85,15 @@ void Scroll::Render() const {
     } else {
       nx = next0;
     }
-    SDL_RenderTexture(Window::renderer_, nx, nullptr, &pos_rect);
+    Window::Render(nx, nullptr, &pos_rect);
   }
   // 滚动条
   pos_rect = {x, y + prev->h, static_cast<float>(base->w),
               static_cast<float>(length - prev->h - next->h)};
   if (pre == false && nex == false) {
-    SDL_RenderTextureTiled(Window::renderer_, base, nullptr, 1, &pos_rect);
+    Window::RenderTiled(base, nullptr, 1, &pos_rect);
   } else {
-    SDL_RenderTextureTiled(Window::renderer_, base0, nullptr, 1, &pos_rect);
+    Window::RenderTiled(base0, nullptr, 1, &pos_rect);
     if (top && SDL_PointInRectFloat(&Window::mouse_pos_, &pos_rect)) {
       if (!CursorGameInstance::cursor_vscr_) {
         CursorGameInstance::cursor_vscr_ = true;
@@ -112,9 +112,9 @@ void Scroll::Render() const {
               static_cast<float>(thumb0->w), static_cast<float>(thumb0->h)};
   if (pre == true || nex == true) {
     if (SDL_PointInRectFloat(&Window::mouse_pos_, &pos_rect) && top) {
-      SDL_RenderTexture(Window::renderer_, thumb2, nullptr, &pos_rect);
+      Window::Render(thumb2, nullptr, &pos_rect);
     } else {
-      SDL_RenderTexture(Window::renderer_, thumb0, nullptr, &pos_rect);
+      Window::Render(thumb0, nullptr, &pos_rect);
     }
   }
 }

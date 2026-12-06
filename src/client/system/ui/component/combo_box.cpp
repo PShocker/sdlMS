@@ -68,13 +68,13 @@ void ComboBox::Render() const {
       static_cast<float>(l->w),
       static_cast<float>(l->h),
   };
-  SDL_RenderTexture(Window::renderer_, l, nullptr, &pos_rect);
+  Window::Render(l, nullptr, &pos_rect);
   pos_rect.x += static_cast<float>(l->w);
   pos_rect.w = std::max(0.0f, static_cast<float>(w) - l->w - r->w);
-  SDL_RenderTextureTiled(Window::renderer_, c, nullptr, 1.0f, &pos_rect);
+  Window::RenderTiled(c, nullptr, 1.0f, &pos_rect);
   pos_rect.x += pos_rect.w;
   pos_rect.w = static_cast<float>(r->w);
-  SDL_RenderTexture(Window::renderer_, r, nullptr, &pos_rect);
+  Window::Render(r, nullptr, &pos_rect);
 
   if (!selected.empty()) {
     Freetype::LoadSize(12);
@@ -96,9 +96,9 @@ void ComboBox::Render() const {
   const float list_h = static_cast<float>(selects.size()) * kItemHeight;
   SDL_FRect list{list_x, list_y, list_w, list_h + kListBottomPad};
   SDL_SetRenderDrawColor(Window::renderer_, 245, 240, 230, 255);
-  SDL_RenderFillRect(Window::renderer_, &list);
+  Window::FillRect(&list);
   SDL_SetRenderDrawColor(Window::renderer_, 60, 50, 40, 255);
-  SDL_RenderRect(Window::renderer_, &list);
+  Window::DrawRect(&list);
 
   Freetype::LoadSize(12);
   for (size_t i = 0; i < selects.size(); ++i) {
@@ -109,7 +109,7 @@ void ComboBox::Render() const {
     if (hover || is_selected) {
       SDL_SetRenderDrawColor(Window::renderer_, hover ? 120 : 190, 170, 140,
                              255);
-      SDL_RenderFillRect(Window::renderer_, &item);
+      Window::FillRect(&item);
     }
     Freetype::LoadColor(40, 30, 20, 255);
     Freetype::DrawStr(selects[i], item.x + 8.0f, item.y, item.w - 10.0f, 1.2f);

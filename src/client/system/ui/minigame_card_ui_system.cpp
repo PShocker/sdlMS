@@ -217,7 +217,7 @@ void MinigameCardUiSystem::RenderBackgrnd() {
       static_cast<float>(backgrnd->w),
       static_cast<float>(backgrnd->h),
   };
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 
 }
 
@@ -228,7 +228,6 @@ void MinigameCardUiSystem::RenderPlayers() {
       WzResource::ui_->find(u"Minigame.img/Common/emptyTag"));
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
 
   auto draw_side = [&](int slot, bool present, const std::u16string& name,
                        GameCharacter* g) {
@@ -260,7 +259,7 @@ void MinigameCardUiSystem::RenderPlayers() {
     } else {
       Freetype::LoadColor(150, 150, 150, 255);
     }
-    SDL_RenderTexture(Window::renderer_, present ? name_tag : name_tag_empty,
+    Window::Render(present ? name_tag : name_tag_empty,
                       nullptr, &tag_rect);
     if (!name.empty()) {
       // 名字在名片框里水平+垂直居中。
@@ -387,10 +386,10 @@ void MinigameCardUiSystem::RenderCards() {
     if (open && cards_[i] <= 14) {
       auto* tex = tex_of(i);
       SDL_SetTextureAlphaMod(tex, face_[i] == Face::kMatched ? 200 : 255);
-      SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+      Window::Render(tex, nullptr, &r);
     } else {
       SDL_SetTextureAlphaMod(back, 255);
-      SDL_RenderTexture(Window::renderer_, back, nullptr, &r);
+      Window::Render(back, nullptr, &r);
     }
 
     // 卡面光效（095 DrawEffect）：出现时从 3 倍缩到 1 倍（zoom 300），之后常驻。
@@ -419,7 +418,7 @@ void MinigameCardUiSystem::RenderCards() {
       float w = fx->w * scale;
       float h = fx->h * scale;
       SDL_FRect fx_rect{cx - w / 2, cy - h / 2, w, h};
-      SDL_RenderTexture(Window::renderer_, fx, nullptr, &fx_rect);
+      Window::Render(fx, nullptr, &fx_rect);
     }
   }
 }
@@ -439,7 +438,6 @@ void MinigameCardUiSystem::RenderScore() {
       WzResource::ui_->find(u"Minigame.img/Common/mark"));
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
 
   for (int slot = 0; slot < 2; ++slot) {
     // 空槽位不画（参考图里空位只留灰名牌）。
@@ -490,7 +488,7 @@ void MinigameCardUiSystem::RenderScore() {
         std::floor(pos_.y + kRowTop[0] +
                    (kRowH[0] - static_cast<float>(lamp->h)) / 2.0f),
         static_cast<float>(lamp->w), static_cast<float>(lamp->h)};
-    SDL_RenderTexture(Window::renderer_, lamp, nullptr, &lamp_rect);
+    Window::Render(lamp, nullptr, &lamp_rect);
   }
 
   // 回合指示：当前行动者那一行的总分前面画 mark（整数坐标）。
@@ -501,7 +499,7 @@ void MinigameCardUiSystem::RenderScore() {
                 std::floor(pos_.y + kRowTop[0] +
                            (kRowH[0] - static_cast<float>(mark->h)) / 2.0f),
                 static_cast<float>(mark->w), static_cast<float>(mark->h)};
-    SDL_RenderTexture(Window::renderer_, mark, nullptr, &r);
+    Window::Render(mark, nullptr, &r);
   }
 }
 
@@ -549,7 +547,6 @@ void MinigameCardUiSystem::EventButtonEnter() { SendChat(); }
 void MinigameCardUiSystem::RenderChat() {
   ClampChatScroll();
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(60, 40, 20, 255);
   const int total = static_cast<int>(chat_log_.size());
   int begin = total - kChatMaxLines - chat_scroll_;
@@ -618,7 +615,6 @@ void MinigameCardUiSystem::RenderTurn() {
   // 闹钟图标实测 y569..582（中心 575.5）：行盒顶取 566，glyph 中心 ≈ 566 + 9.5。
   const float text_y = std::floor(pos_.y + 392.0f);
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   Freetype::LoadColor(235, 235, 235, 255);
   const std::u16string turn_text =
       phase_ == Phase::kPlaying
@@ -644,7 +640,6 @@ void MinigameCardUiSystem::RenderTurn() {
   Freetype::LoadColor(255, 220, 120, 255);
   // 闹钟图标右侧 6px 起画。
   Freetype::DrawLine(time_text, std::floor(pos_.x + 282.0f), text_y);
-  Freetype::LoadAligned(false);
 
   if (phase_ != Phase::kPlaying) {
     return;
@@ -659,7 +654,7 @@ void MinigameCardUiSystem::RenderTurn() {
   SDL_FRect r{std::floor(pos_.x + kSlotX[actor] - turn->w / 2.0f),
               std::floor(pos_.y + 32.0f), static_cast<float>(turn->w),
               static_cast<float>(turn->h)};
-  SDL_RenderTexture(Window::renderer_, turn, nullptr, &r);
+  Window::Render(turn, nullptr, &r);
 }
 
 void MinigameCardUiSystem::RenderResult() {
@@ -684,7 +679,7 @@ void MinigameCardUiSystem::RenderResult() {
   if (big != nullptr) {
     SDL_FRect r{std::floor(pos_.x + 63.0f), std::floor(pos_.y + 151.0f),
                 static_cast<float>(big->w), static_cast<float>(big->h)};
-    SDL_RenderTexture(Window::renderer_, big, nullptr, &r);
+    Window::Render(big, nullptr, &r);
   }
 
   // 两侧头像上的小牌（79x36，095 画在头像下方 y≈113）。
@@ -698,13 +693,13 @@ void MinigameCardUiSystem::RenderResult() {
     SDL_FRect r{std::floor(pos_.x + kSlotX[my_slot_] - my_tag->w / 2.0f),
                 std::floor(pos_.y + 108.0f), static_cast<float>(my_tag->w),
                 static_cast<float>(my_tag->h)};
-    SDL_RenderTexture(Window::renderer_, my_tag, nullptr, &r);
+    Window::Render(my_tag, nullptr, &r);
   }
   if (peer_tag != nullptr && has_peer_) {
     SDL_FRect r{std::floor(pos_.x + kSlotX[1 - my_slot_] - peer_tag->w / 2.0f),
                 std::floor(pos_.y + 108.0f), static_cast<float>(peer_tag->w),
                 static_cast<float>(peer_tag->h)};
-    SDL_RenderTexture(Window::renderer_, peer_tag, nullptr, &r);
+    Window::Render(peer_tag, nullptr, &r);
   }
 }
 

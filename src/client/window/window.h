@@ -12,6 +12,12 @@ class Window {
   static inline SDL_Window* win_;
   static inline SDL_Renderer* renderer_;
 
+  // 画面（逻辑）分辨率：渲染和 UI 坐标都以它为准。窗口比它小时由 SDL 缩放，
+  // 鼠标坐标经 SDL_RenderCoordinatesFromWindow / SDL_ConvertEventToRenderCoordinates
+  // 换算回这个坐标系。
+  static inline int32_t logic_w_ = 0;
+  static inline int32_t logic_h_ = 0;
+
   static inline SDL_FPoint mouse_pos_;
 
   static inline SDL_MouseButtonFlags pre_mouse_state_;
@@ -29,6 +35,25 @@ class Window {
 
   static void Create(const char* title, uint32_t logic_w, uint32_t logic_h,
                      uint32_t window_w, uint32_t window_h);
+
+  // 切换画面分辨率（Options 的 Resolution）：窗口按屏幕可用区域夹紧并居中，
+  // 画面仍按 w x h 渲染；和当前逻辑分辨率相同则什么都不做。
+  static void SetResolution(int32_t w, int32_t h);
+
+  // ---- 素材绘制 ----
+  // 所有贴图 / 矩形 / 线段的绘制都走这里：目标位置取整到像素（向下取整），
+  // 避免亚像素采样让像素图和文字发虚。参数和对应的 SDL 函数一一对应。
+  static void Render(SDL_Texture* texture, const SDL_FRect* src,
+                     const SDL_FRect* dst);
+  static void RenderTiled(SDL_Texture* texture, const SDL_FRect* src,
+                          float scale, const SDL_FRect* dst);
+  static void RenderRotated(SDL_Texture* texture, const SDL_FRect* src,
+                            const SDL_FRect* dst, double angle,
+                            const SDL_FPoint* center, SDL_FlipMode flip);
+  static void FillRect(const SDL_FRect* rect);
+  static void FillRects(const SDL_FRect* rects, int count);
+  static void DrawRect(const SDL_FRect* rect);
+  static void DrawLine(float x1, float y1, float x2, float y2);
 
   static void Tick();
 

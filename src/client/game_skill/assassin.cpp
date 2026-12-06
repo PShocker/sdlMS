@@ -16,6 +16,7 @@
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/request/client_request.h"
+#include "src/client/game_skill/shadow_partner_ball.h"
 #include "src/server/server_instance/server_ball_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
 
@@ -255,8 +256,8 @@ static void Drain() {
     auto cct = BallGameInstance::CreateBallPayload(
         cm, pos, goal, delay, sf.page, 700,
         u"410.img/skill/4101002/effect");
-    ClientRequest::SendToHost(cct);
-    ServerBallInstance::HandleServerB(cct.payload);
+    // 4111001 影分身：吸血飞镖也由影分身补发一颗。
+    SendBallWithShadow(cct);
 
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {

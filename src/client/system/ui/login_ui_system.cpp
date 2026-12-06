@@ -106,7 +106,7 @@ void LoginUiSystem::RenderBanner() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void LoginUiSystem::RenderBackgrnd() {
@@ -119,7 +119,7 @@ void LoginUiSystem::RenderBackgrnd() {
       static_cast<float>(t->w),
       static_cast<float>(t->h),
   };
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 void LoginUiSystem::RenderEffect() {
@@ -172,7 +172,7 @@ void LoginUiSystem::RenderEffect() {
         static_cast<float>(texture->h),
     };
     SDL_SetTextureAlphaMod(texture, alpha);
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
 }
 

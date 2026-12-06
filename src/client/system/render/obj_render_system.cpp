@@ -48,7 +48,7 @@ bool ObjRenderSystem::Render(GameObj& g_obj) {
     pos_rect.y -= camera.y;
     SDL_SetTextureAlphaMod(texture, g_obj.alpha);
     auto flip = g_obj.flip;
-    SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)flip);
   }
 

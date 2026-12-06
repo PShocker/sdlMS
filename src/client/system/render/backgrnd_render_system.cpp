@@ -84,7 +84,7 @@ bool BackgrndRenderSystem::Render(GameBackgrnd& g_backgrnd) {
         (float)tile_cnt_x * cx,       // 总宽度
         (float)tile_cnt_y * cy        // 总高度
     };
-    SDL_RenderTextureTiled(Window::renderer_, texture, nullptr, 1, &dst_rect);
+    Window::RenderTiled(texture, nullptr, 1, &dst_rect);
   } else {
     for (int i = 0; i < tile_cnt_y; i++) {
       for (int j = 0; j < tile_cnt_x; j++) {
@@ -94,7 +94,7 @@ bool BackgrndRenderSystem::Render(GameBackgrnd& g_backgrnd) {
             (float)texture->w,                     // 总宽度
             (float)texture->h                      // 总高度
         };
-        SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &dst_rect,
+        Window::RenderRotated(texture, nullptr, &dst_rect,
                                  0, nullptr, (SDL_FlipMode)g_backgrnd.flip);
       }
     }

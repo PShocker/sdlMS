@@ -93,7 +93,7 @@ void PetInfoUiSystem::RenderBackgrnd() {
       static_cast<float>(back->w),
       static_cast<float>(back->h),
   };
-  SDL_RenderTexture(Window::renderer_, back, nullptr, &pos_rect);
+  Window::Render(back, nullptr, &pos_rect);
 }
 
 void PetInfoUiSystem::RenderPet() {
@@ -129,7 +129,7 @@ void PetInfoUiSystem::RenderPet() {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTextureRotated(Window::renderer_, texture, nullptr, &pos_rect, 0,
+  Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                            nullptr,
                            pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 }
@@ -155,7 +155,7 @@ void PetInfoUiSystem::RenderEquip() {
       static_cast<float>(icon->w),
       static_cast<float>(icon->h),
   };
-  SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+  Window::Render(icon, nullptr, &pos_rect);
 }
 
 void PetInfoUiSystem::RenderText() {
@@ -164,7 +164,6 @@ void PetInfoUiSystem::RenderText() {
   if (!LoadViewedPet(pet, &owner)) {
     return;
   }
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
 
   auto to_u16 = [](uint32_t v) {

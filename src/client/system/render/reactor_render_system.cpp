@@ -45,7 +45,7 @@ bool ReactorRenderSystem::Render(GameReactor& g_reactor) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
       SDL_SetTextureAlphaMod(t, g_reactor.alpha);
-      SDL_RenderTextureRotated(Window::renderer_, t, nullptr, &pos_rect, 0,
+      Window::RenderRotated(t, nullptr, &pos_rect, 0,
                                nullptr, (SDL_FlipMode)g_reactor.f);
     }
   }

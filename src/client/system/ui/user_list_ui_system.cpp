@@ -104,7 +104,7 @@ void UserListUiSystem::RenderBackgrnd(float x, float y, float w, float h) {
     return;
   }
   SDL_FRect r{x, y, static_cast<float>(bg->w), static_cast<float>(bg->h)};
-  SDL_RenderTexture(Window::renderer_, bg, nullptr, &r);
+  Window::Render(bg, nullptr, &r);
 }
 
 void UserListUiSystem::RenderMembers() {
@@ -125,7 +125,6 @@ void UserListUiSystem::RenderMembers() {
   constexpr int kMaxRows = 16;
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
   const int first = std::clamp(scroll_, 0,
                                std::max(0, static_cast<int>(party.members.size()) - kMaxRows));
   for (size_t k = static_cast<size_t>(first);
@@ -141,7 +140,7 @@ void UserListUiSystem::RenderMembers() {
       // 星标与名字垂直居中对齐（12px 字形中心约在 base_y + 10）
       SDL_FRect r{base_x + 3, base_y + 3, static_cast<float>(leader_icon->w),
                   static_cast<float>(leader_icon->h)};
-      SDL_RenderTexture(Window::renderer_, leader_icon, nullptr, &r);
+      Window::Render(leader_icon, nullptr, &r);
     }
     std::u16string name;
     std::u16string job;
@@ -230,7 +229,7 @@ void UserListUiSystem::RenderButtons() {
     }
     SDL_FRect r{pos_.x + def.x, pos_.y + def.y, static_cast<float>(tex->w),
                 static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
   }
 }
 
@@ -262,13 +261,13 @@ void RenderListFrame(float px, float top, float height) {
   }
   // 表头
   SDL_FRect hr{px, top, static_cast<float>(head->w), static_cast<float>(head->h)};
-  SDL_RenderTexture(Window::renderer_, head, nullptr, &hr);
+  Window::Render(head, nullptr, &hr);
   // 底部收尾（贴着列表底边）
   const float tail_h = tail != nullptr ? static_cast<float>(tail->h) : 0.0f;
   const float bottom = top + height;
   if (tail != nullptr) {
     SDL_FRect tr{px, bottom - tail_h, static_cast<float>(tail->w), tail_h};
-    SDL_RenderTexture(Window::renderer_, tail, nullptr, &tr);
+    Window::Render(tail, nullptr, &tr);
   }
   // 中间用 list_body 平铺
   if (body == nullptr) {
@@ -281,7 +280,7 @@ void RenderListFrame(float px, float top, float height) {
     const float remain = body_bottom - y;
     const float draw_h = std::min(static_cast<float>(body->h), remain);
     SDL_FRect br{px, y, static_cast<float>(body->w), draw_h};
-    SDL_RenderTexture(Window::renderer_, body, nullptr, &br);
+    Window::Render(body, nullptr, &br);
   }
 }
 
@@ -310,7 +309,7 @@ void RenderMemberCount(float px, float py) {
       return;
     }
     SDL_FRect r{x, py, static_cast<float>(tex->w), static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
     x += static_cast<float>(tex->w);
   };
   draw_child(u"[");
@@ -330,7 +329,6 @@ namespace {
 
 // PARty LIST 标题 + Pick-Up Rights（纯文字，不加载任何不确定的 WZ 节点）
 void RenderTexts(float px, float py) {
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   // 标题横条：直接用 UI/UserList.img/Party/title（自带 PARTY LIST 文字和队伍图标）
   {
@@ -344,7 +342,7 @@ void RenderTexts(float px, float py) {
       SDL_FRect r{px + childwnd.x, py + scfg.y,
                   static_cast<float>(title_tex->w),
                   static_cast<float>(title_tex->h)};
-      SDL_RenderTexture(Window::renderer_, title_tex, nullptr, &r);
+      Window::Render(title_tex, nullptr, &r);
     }
   }
   // Pick-Up Rights：列表下方、按钮上方，右对齐
@@ -368,7 +366,6 @@ void RenderShowHp(float px, float py) {
   const bool on = UserListUiSystem::show_hp_;
   // px 传右侧对齐位置，py 传滚动条底部；文字在勾选框右侧
   const std::u16string label = u"Display HP";
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   const float tw = Freetype::LoadW(label);
   // Basic.img/CheckBox 的结构是 0/0..0/3：0=未选中, 2=选中
@@ -380,7 +377,7 @@ void RenderShowHp(float px, float py) {
   float x = px - total_w;
   if (tex != nullptr) {
     SDL_FRect r{x, py, box_w, static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
     x += box_w + 4.0f;
   }
   Freetype::LoadColor(0, 0, 0, 255);
@@ -434,7 +431,7 @@ void RenderTabs(float win_x, float win_y) {
     }
     SDL_FRect r{x, win_y + lt.y, static_cast<float>(tex->w),
                 static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
     x += static_cast<float>(tex->w);
   }
 }
@@ -471,7 +468,7 @@ void RenderCloseBtn(float px, float py, float w) {
   }
   auto* node = WzResource::ui_->find(path);
   auto* cur = node != nullptr ? WzResource::LoadTexture(node) : nullptr;
-  SDL_RenderTexture(Window::renderer_, cur != nullptr ? cur : tex, nullptr, &r);
+  Window::Render(cur != nullptr ? cur : tex, nullptr, &r);
 }
 
 }  // namespace
@@ -493,7 +490,7 @@ void RenderFriendCount(float px, float py, int n, int max_n,
       return;
     }
     SDL_FRect r{x, py, static_cast<float>(tex->w), static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
     adv += static_cast<float>(tex->w);
   };
   float x = px;
@@ -565,7 +562,7 @@ void RenderFriendButtons(float px, float py, const char16_t* page, float w) {
     }
     SDL_FRect r{px + def.x, py + def.y, static_cast<float>(tex->w),
                 static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
   }
 }
 
@@ -583,7 +580,7 @@ void RenderFriendPage(float px, float py, const char16_t* page,
     SDL_FRect r{px + childwnd.x,
                 py + scfg.y + 27.0f - static_cast<float>(t->h),
                 static_cast<float>(t->w), static_cast<float>(t->h)};
-      SDL_RenderTexture(Window::renderer_, t, nullptr, &r);
+      Window::Render(t, nullptr, &r);
     }
   }
   // 表头 + 列表体 + 收尾（节点缺失时给 nullptr，绝不能把 null 传给 LoadTexture）
@@ -599,13 +596,13 @@ void RenderFriendPage(float px, float py, const char16_t* page,
   if (head != nullptr) {
     SDL_FRect hr{px + childwnd.x, top, static_cast<float>(head->w),
                  static_cast<float>(head->h)};
-    SDL_RenderTexture(Window::renderer_, head, nullptr, &hr);
+    Window::Render(head, nullptr, &hr);
   }
   const float tail_h = tail != nullptr ? static_cast<float>(tail->h) : 0.0f;
   if (tail != nullptr) {
     SDL_FRect tr{px + childwnd.x, bottom - tail_h - 20.0f,
                  static_cast<float>(tail->w), tail_h};
-    SDL_RenderTexture(Window::renderer_, tail, nullptr, &tr);
+    Window::Render(tail, nullptr, &tr);
   }
   if (body != nullptr && head != nullptr) {
     for (float y = top + head->h; y < bottom - tail_h - 20.0f;
@@ -613,12 +610,11 @@ void RenderFriendPage(float px, float py, const char16_t* page,
       const float remain = bottom - tail_h - 20.0f - y;
       SDL_FRect br{px + childwnd.x, y, static_cast<float>(body->w),
                    std::min(static_cast<float>(body->h), remain)};
-      SDL_RenderTexture(Window::renderer_, body, nullptr, &br);
+      Window::Render(body, nullptr, &br);
     }
   }
   // 好友行（数据在客户端内存里，下线由 FriendGameInstance::Clear() 清空）
   // 名字/职业/等级都是左对齐，和表头列的起点保持一致
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   float row_y = top + (head != nullptr ? static_cast<float>(head->h) : 18.0f);
   for (const auto& f : FriendGameInstance::friends_) {

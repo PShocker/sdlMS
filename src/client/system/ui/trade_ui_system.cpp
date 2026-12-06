@@ -199,9 +199,9 @@ constexpr const char16_t* kWarningLines[] = {
 void DrawPlate(float x, float y, float w, float h) {
   SDL_FRect r{x, y, w, h};
   SDL_SetRenderDrawColor(Window::renderer_, 74, 106, 163, 255);
-  SDL_RenderFillRect(Window::renderer_, &r);
+  Window::FillRect(&r);
   SDL_SetRenderDrawColor(Window::renderer_, 168, 196, 240, 255);
-  SDL_RenderRect(Window::renderer_, &r);
+  Window::DrawRect(&r);
 }
 
 }  // namespace
@@ -299,7 +299,7 @@ void TradeUiSystem::RenderBackgrnd() {
       WzResource::ui_->find(u"Trade.img/TradingRoom/backgrnd"));
   SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(backgrnd->w),
                      static_cast<float>(backgrnd->h)};
-  SDL_RenderTexture(Window::renderer_, backgrnd, nullptr, &pos_rect);
+  Window::Render(backgrnd, nullptr, &pos_rect);
 }
 
 void TradeUiSystem::RenderGrids() {
@@ -320,7 +320,7 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
     float y = pos_.y + kMyGridY + (i / kGridCols) * kCellH;
     SDL_FRect r{x + (kCellW - tex->w) / 2, y + (kCellH - tex->h) / 2,
                 static_cast<float>(tex->w), static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
     // 数量渲染直接用背包那套（Basic.img/ItemNo 数字贴图）
     if (o.count > 1) {
       PackageUiSystem::RenderNumber(o.count, static_cast<int>(x) + 1,
@@ -356,7 +356,7 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
     float y = pos_.y + kOtherGridY + (i / kGridCols) * kCellH;
     SDL_FRect r{x + (kCellW - tex->w) / 2, y + (kCellH - tex->h) / 2,
                 static_cast<float>(tex->w), static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
     // 对方格子也显示数量（数字样式与背包一致）
     if (u.type == fbs::ItemUnion_Item) {
       if (auto* it = u.AsItem(); it != nullptr && it->item_num > 1) {
@@ -373,7 +373,7 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
                 kMyGridH};
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 165);
-    SDL_RenderFillRect(Window::renderer_, &o);
+    Window::FillRect(&o);
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_NONE);
   }
   // 095：点 TRADE 确认后，自己的物品格盖一层半透明白色遮罩
@@ -381,7 +381,7 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
     SDL_FRect r{pos_.x + kMyGridX, pos_.y + kMyGridY, kMyGridW, kMyGridH};
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 165);
-    SDL_RenderFillRect(Window::renderer_, &r);
+    Window::FillRect(&r);
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_NONE);
   }
   }
@@ -414,7 +414,6 @@ if (waiting_ || partner_left_) {
 }
 
 void TradeUiSystem::RenderNames() {
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
   // (comment restored)
@@ -431,7 +430,7 @@ auto draw_centered = [&](const std::u16string& name, float plate_x,
 SDL_FRect plate{pos_.x + kOtherNameX, pos_.y + kOtherNameY, kNameW,
                     kNameH};
     SDL_SetRenderDrawColor(Window::renderer_, 225, 223, 213, 255);
-    SDL_RenderFillRect(Window::renderer_, &plate);
+    Window::FillRect(&plate);
   } else {
     draw_centered(other_.name, pos_.x + kOtherNameX, pos_.y + kOtherNameY,
                   kNameW, kNameH);
@@ -441,7 +440,6 @@ SDL_FRect plate{pos_.x + kOtherNameX, pos_.y + kOtherNameY, kNameW,
 }
 void TradeUiSystem::RenderMeso() {
   //
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   Freetype::LoadColor(30, 30, 30, 255);
   //
@@ -467,14 +465,13 @@ void TradeUiSystem::RenderMeso() {
 void TradeUiSystem::RenderWarning() {
   static auto icon = WzResource::LoadTexture(
       WzResource::ui_->find(u"Trade.img/TradeWarning/icon"));
-  Freetype::LoadAligned(false);
   Freetype::LoadSize(12);
   float y = pos_.y + kWarnY + 3;
   for (const char16_t* line : kWarningLines) {
     if (icon != nullptr) {
       SDL_FRect r{pos_.x + kWarnX + 6, y, static_cast<float>(icon->w),
                   static_cast<float>(icon->h)};
-      SDL_RenderTexture(Window::renderer_, icon, nullptr, &r);
+      Window::Render(icon, nullptr, &r);
     }
     Freetype::LoadColor(40, 40, 40, 255);
     Freetype::DrawLine(line, pos_.x + kWarnX + 6 + (icon ? icon->w + 5 : 12), y);
@@ -569,7 +566,6 @@ bool TradeUiSystem::Render() {
   RenderMeso();
 
   //
-  Freetype::LoadAligned(false);
   Freetype::LoadSize(12);
   Freetype::LoadColor(30, 30, 30, 255);
   {
@@ -584,7 +580,6 @@ bool TradeUiSystem::Render() {
   }
   // (comment restored)
 if (waiting_) {
-    Freetype::LoadAligned(false);
     Freetype::LoadSize(12);
     Freetype::LoadColor(120, 120, 120, 255);
     Freetype::DrawLine(WzResource::LoadMSString(u"tradeWaiting"),

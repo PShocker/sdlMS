@@ -24,7 +24,7 @@ bool GaugeRenderSystem::RenderMob(SDL_FPoint pos, GameGauge& g) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= (int)camera.x;
     pos_rect.y -= (int)camera.y;
-    SDL_RenderTexture(Window::renderer_, back, nullptr, &pos_rect);
+    Window::Render(back, nullptr, &pos_rect);
 
     auto x = (int)pos_rect.x + 3;
     auto y = (int)pos_rect.y + 3;
@@ -35,11 +35,11 @@ bool GaugeRenderSystem::RenderMob(SDL_FPoint pos, GameGauge& g) {
     pos_rect.y = y;
     pos_rect.w = w * g.hp_percent;
     pos_rect.h = h;
-    SDL_RenderFillRect(Window::renderer_, &pos_rect);
+    Window::FillRect(&pos_rect);
 
     SDL_SetRenderDrawColor(Window::renderer_, 0, 255, 0, 255);
     pos_rect.w = w * g.hp_percent_now;
-    SDL_RenderFillRect(Window::renderer_, &pos_rect);
+    Window::FillRect(&pos_rect);
   }
 
   return true;
@@ -60,7 +60,7 @@ bool GaugeRenderSystem::RenderCharacter(SDL_FPoint pos, float hp_percent) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= (int)camera.x;
     pos_rect.y -= (int)camera.y;
-    SDL_RenderTexture(Window::renderer_, back, nullptr, &pos_rect);
+    Window::Render(back, nullptr, &pos_rect);
 
     auto x = (int)pos_rect.x + 3;
     auto y = (int)pos_rect.y + 3;
@@ -71,7 +71,7 @@ bool GaugeRenderSystem::RenderCharacter(SDL_FPoint pos, float hp_percent) {
     pos_rect.y = y;
     pos_rect.w = w * hp_percent;
     pos_rect.h = h;
-    SDL_RenderFillRect(Window::renderer_, &pos_rect);
+    Window::FillRect(&pos_rect);
   }
   return true;
 }

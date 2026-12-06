@@ -658,7 +658,7 @@ void DrawUi(const std::u16string& path, float dx = 0.0f, float dy = 0.0f) {
   auto pos = LoadOrigin(node);
   SDL_FRect dst{g_cash_shop_pos.x + pos.x + dx, g_cash_shop_pos.y + pos.y + dy,
                 static_cast<float>(texture->w), static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
 }
 
 void RenderPanel(const std::u16string& path) {
@@ -674,7 +674,7 @@ void RenderPanel(const std::u16string& path) {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 bool MouseIn(float x, float y, float w, float h) {
@@ -692,7 +692,7 @@ void DrawTextureAt(SDL_Texture* texture, float x, float y) {
   }
   SDL_FRect dst{x, y, static_cast<float>(texture->w),
                 static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
 }
 
 void DrawTextureAt(const std::u16string& path, float x, float y) {
@@ -746,7 +746,7 @@ void RenderButton(const std::u16string& base) {
   SDL_FRect pos_rect{std::floor(g_cash_shop_pos.x + pos.x),
                      std::floor(g_cash_shop_pos.y + pos.y),
                      static_cast<float>(t->w), static_cast<float>(t->h)};
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 }
 
 
@@ -776,7 +776,6 @@ std::u16string Num(int64_t value) {
 void LoadFont(uint8_t size, SDL_Color color) {
   Freetype::LoadSize(size);
   Freetype::LoadColor(color.r, color.g, color.b, color.a);
-  Freetype::LoadAligned(true);
 }
 
 void TextCenterAt(const std::u16string& text, float cx, float cy, uint8_t size,
@@ -1392,7 +1391,7 @@ void RenderSceneBackdrop() {
   SDL_SetRenderClipRect(Window::renderer_, &clip);
   SDL_FRect dst{g_cash_shop_pos.x + kSceneX, g_cash_shop_pos.y + kSceneY,
                 kSceneW, kSceneH};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
   SDL_SetRenderClipRect(Window::renderer_, nullptr);
 }
 
@@ -1412,7 +1411,7 @@ void RenderCashMark(float cell_x, float cell_y, float cell_w, float cell_h) {
                 cell_y + cell_h - static_cast<float>(texture->h),
                 static_cast<float>(texture->w),
                 static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
 }
 
 void RenderPreviewPanel() {
@@ -1438,7 +1437,6 @@ void RenderPreviewPanel() {
   RenderButton(u"preview/button:buyall");
 
   // preview 聊天输入框里的文字和光标（两者都按行高在框内垂直居中）。
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   const float line_h = Freetype::LoadLh();
   const float box_top = g_cash_shop_pos.y + kChatBoxT;
@@ -1454,7 +1452,7 @@ void RenderPreviewPanel() {
     SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 255);
     SDL_FRect caret{caret_x, box_top + (kChatBoxH - caret_h) / 2.0f, 1.0f,
                     caret_h};
-    SDL_RenderFillRect(Window::renderer_, &caret);
+    Window::FillRect(&caret);
   }
 
   // 试穿中的点装图标显示在 preview 下方那排格子里。
@@ -1477,7 +1475,7 @@ void RenderPreviewPanel() {
         cell_x + (kPreviewSlotSize - static_cast<float>(icon->w)) / 2.0f,
         cell_y + (kPreviewSlotSize - static_cast<float>(icon->h)) / 2.0f,
         static_cast<float>(icon->w), static_cast<float>(icon->h)};
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &dst);
+    Window::Render(icon, nullptr, &dst);
     RenderCashMark(cell_x, cell_y, kPreviewSlotSize, kPreviewSlotSize);
   }
 }
@@ -1505,7 +1503,7 @@ void RenderCombo(float x, float y, const std::u16string& label) {
     if (tex != nullptr) {
       SDL_FRect dst{g_cash_shop_pos.x + x + 1.0f, g_cash_shop_pos.y + y + 2.0f,
                     static_cast<float>(tex->w), static_cast<float>(tex->h)};
-      SDL_RenderTexture(Window::renderer_, tex, nullptr, &dst);
+      Window::Render(tex, nullptr, &dst);
     }
   }
   TextCenterRect(label, g_cash_shop_pos.x + x, g_cash_shop_pos.y + y + 2.0f,
@@ -1560,7 +1558,7 @@ void DrawUiAt(const std::u16string& path, float left, float top) {
   }
   SDL_FRect dst{left, top, static_cast<float>(texture->w),
                 static_cast<float>(texture->h)};
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+  Window::Render(texture, nullptr, &dst);
 }
 
 SDL_FRect CheckoutButtonRect(const char16_t* name) {
@@ -1602,7 +1600,7 @@ void RenderCheckoutRow(const CheckoutEntry& entry, float row_x, float row_top) {
     SDL_FRect dst{row_x + 50.5f - icon->w / 2.0f,
                   row_top + 24.5f - icon->h / 2.0f,
                   static_cast<float>(icon->w), static_cast<float>(icon->h)};
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &dst);
+    Window::Render(icon, nullptr, &dst);
   }
   TextLeft(commodity.name, row_x + 81.0f, row_top + 3.0f, kFontSize,
            kTextWhite);
@@ -1611,9 +1609,9 @@ void RenderCheckoutRow(const CheckoutEntry& entry, float row_x, float row_top) {
 
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
   SDL_FRect count_box{row_x + 93.0f, row_top + 31.0f, 35.0f, 15.0f};
-  SDL_RenderFillRect(Window::renderer_, &count_box);
+  Window::FillRect(&count_box);
   SDL_SetRenderDrawColor(Window::renderer_, 90, 90, 90, 255);
-  SDL_RenderRect(Window::renderer_, &count_box);
+  Window::DrawRect(&count_box);
   TextCenterRect(Num(entry.count), row_x + 93.0f, row_top + 30.0f, 35.0f,
                  16.0f, kFontSize, SDL_Color{0, 0, 0, 255});
 
@@ -1637,7 +1635,7 @@ void RenderCheckoutRow(const CheckoutEntry& entry, float row_x, float row_top) {
     }
     SDL_FRect dst{left, top, static_cast<float>(tex->w),
                   static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &dst);
+    Window::Render(tex, nullptr, &dst);
   };
   draw_state_btn(u"checkOut/entity/btMinus", row_x + 79.0f, row_top + 33.0f);
   draw_state_btn(u"checkOut/entity/btPlus", row_x + 131.0f, row_top + 33.0f);
@@ -1664,7 +1662,7 @@ void RenderCheckout() {
   SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 90);
   SDL_FRect full{0.0f, 0.0f, 1366.0f, 768.0f};
-  SDL_RenderFillRect(Window::renderer_, &full);
+  Window::FillRect(&full);
 
   DrawUiAt(u"checkOut/backgrnd_t", bx, layout.y);
   // 多出来的行：把 backgrnd_c（442x5 蓝色条）拉成 41px 当行背景。
@@ -1678,7 +1676,7 @@ void RenderCheckout() {
                       layout.y + kCheckoutTopH +
                           static_cast<float>(i - 1) * kCheckoutRowH,
                       kCheckoutW, kCheckoutRowH};
-        SDL_RenderTexture(Window::renderer_, strip, nullptr, &dst);
+        Window::Render(strip, nullptr, &dst);
       }
     }
   }
@@ -1703,13 +1701,13 @@ void RenderCheckout() {
   // Leaf Point 勾选框：参考图是一个白底浅灰边的方框（不在 WZ 素材里）。
   SDL_FRect leaf_box{bx + 80.0f, by + 21.0f, 13.0f, 14.0f};
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
-  SDL_RenderFillRect(Window::renderer_, &leaf_box);
+  Window::FillRect(&leaf_box);
   SDL_SetRenderDrawColor(Window::renderer_, 175, 175, 175, 255);
-  SDL_RenderRect(Window::renderer_, &leaf_box);
+  Window::DrawRect(&leaf_box);
   if (g_checkout_leaf) {
     SDL_FRect mark{leaf_box.x + 3.0f, leaf_box.y + 3.0f, 7.0f, 8.0f};
     SDL_SetRenderDrawColor(Window::renderer_, 200, 40, 40, 255);
-    SDL_RenderFillRect(Window::renderer_, &mark);
+    Window::FillRect(&mark);
   }
   TextLeft(u"Leaf Point", bx + 105.0f, by + 21.0f, kFontSize, kTextWhite);
 
@@ -1763,7 +1761,7 @@ void RenderLockerItems(int scroll) {
           SDL_FRect sel{cell_x - 2.0f, cell_y - 2.0f,
                         static_cast<float>(sel_tex->w),
                         static_cast<float>(sel_tex->h)};
-          SDL_RenderTexture(Window::renderer_, sel_tex, nullptr, &sel);
+          Window::Render(sel_tex, nullptr, &sel);
         }
       }
     }
@@ -1789,7 +1787,7 @@ void RenderLockerItems(int scroll) {
         std::floor(cell_x + (kSlotW - static_cast<float>(icon->w)) / 2.0f),
         std::floor(cell_y + (kSlotW - static_cast<float>(icon->h)) / 2.0f),
         static_cast<float>(icon->w), static_cast<float>(icon->h)};
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &dst);
+    Window::Render(icon, nullptr, &dst);
     RenderCashMark(cell_x, cell_y, kSlotW, kSlotW);
   }
 }
@@ -1847,7 +1845,7 @@ void RenderInventoryItems(float origin_x, float origin_y, int col_count,
     SDL_FRect dst{std::floor(cell_x + (kSlotW - icon->w) / 2.0f),
                   std::floor(cell_y + (kSlotW - icon->h) / 2.0f),
                   static_cast<float>(icon->w), static_cast<float>(icon->h)};
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &dst);
+    Window::Render(icon, nullptr, &dst);
     RenderCashMark(cell_x, cell_y, kSlotW, kSlotW);
     // 选中的格子叠 slotEntity/selected（只对当前页签生效）。
     if (tab_index == g_item_inven_tab &&
@@ -1859,7 +1857,7 @@ void RenderInventoryItems(float origin_x, float origin_y, int col_count,
         SDL_FRect sel{cell_x - 2.0f, cell_y - 2.0f,
                       static_cast<float>(sel_tex->w),
                       static_cast<float>(sel_tex->h)};
-        SDL_RenderTexture(Window::renderer_, sel_tex, nullptr, &sel);
+        Window::Render(sel_tex, nullptr, &sel);
       }
     }
   }
@@ -1881,7 +1879,7 @@ void RenderItemInvenPanel() {
       y += 20.0f - static_cast<float>(texture->h);
       SDL_FRect dst{x, y, static_cast<float>(texture->w),
                     static_cast<float>(texture->h)};
-      SDL_RenderTexture(Window::renderer_, texture, nullptr, &dst);
+      Window::Render(texture, nullptr, &dst);
     }
   }
   DrawUi(u"itemInven/layer:searchBack");
@@ -1907,7 +1905,6 @@ std::vector<SDL_FRect> LoadCategoryRects() {
   if (subs.empty()) {
     return rects;
   }
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   float x = g_cash_shop_pos.x + kCategoryBarX + 16.0f;
   for (int i = 0; i < static_cast<int>(subs.size()); ++i) {
@@ -1940,7 +1937,6 @@ void RenderCategoryBar() {
     return;
   }
 
-  Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   float x = g_cash_shop_pos.x + kCategoryBarX + 16.0f;
   const float y = g_cash_shop_pos.y + kCategoryBarY + 9.0f;
@@ -1986,7 +1982,7 @@ void RenderTabs() {
         static_cast<float>(texture->w),
         static_cast<float>(texture->h),
     };
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+    Window::Render(texture, nullptr, &pos_rect);
   }
 }
 
@@ -2015,7 +2011,7 @@ void RenderSaleCard(float x, float y, int index, bool in_cart_tab) {
     h *= fit;
     SDL_FRect dst{x + kBoxX + (kBoxW - w) / 2.0f,
                   y + kBoxY + (kBoxH - h) / 2.0f, w, h};
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &dst);
+    Window::Render(icon, nullptr, &dst);
   }
 
   bool has_quantity = commodity.count > 1;
@@ -2072,7 +2068,7 @@ void RenderSaleCard(float x, float y, int index, bool in_cart_tab) {
       }
       SDL_FRect r{x + 90.0f, y + 55.0f, static_cast<float>(t->w),
                   static_cast<float>(t->h)};
-      SDL_RenderTexture(Window::renderer_, t, nullptr, &r);
+      Window::Render(t, nullptr, &r);
     }
     TextCenterRect(Money(commodity.price) + u" NX", x + 90.0f, y + 55.0f,
                    134.0f, 21.0f, kFontSize, kTextDark);
@@ -2091,7 +2087,7 @@ void DrawPageArrow(float x, float y, bool right, SDL_Color color) {
     rects[i] = SDL_FRect{right ? x : x + (kWidth - w),
                          y + static_cast<float>(i), w, 1.0f};
   }
-  SDL_RenderFillRects(Window::renderer_, rects, kRows);
+  Window::FillRects(rects, kRows);
 }
 
 void RenderPageBar(int page, int pages) {
@@ -2200,7 +2196,7 @@ void RenderContextPanel() {
       const float caret_y = bar.y + (bar.h - caret_h) / 2.0f;
       SDL_SetRenderDrawColor(Window::renderer_, 40, 40, 40, 255);
       SDL_FRect caret{caret_x, caret_y, 1.0f, caret_h};
-      SDL_RenderFillRect(Window::renderer_, &caret);
+      Window::FillRect(&caret);
     }
   }
   RenderButton(u"context/button:chargeCash");
@@ -3218,7 +3214,7 @@ void CashShopUiSystem::RenderBackgrnd() {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 void CashShopUiSystem::RenderAvatar() {
@@ -3227,6 +3223,14 @@ void CashShopUiSystem::RenderAvatar() {
                 static_cast<int>(kSceneW), static_cast<int>(kSceneH)};
   SDL_SetRenderClipRect(Window::renderer_, &clip);
   auto& self = CharacterGameInstance::self_;
+  // 试穿小人和地图上一样按「世界坐标 - camera」绘制，但商城画布整体从
+  // g_cash_shop_pos 开始（分辨率大于 1366x768 时不为 0）。这里临时把 camera
+  // 挪到画布原点，人物/宠物/名片才会落在 preview 的场景框里；画完恢复。
+  auto& camera = CameraGameInstance::camera_;
+  const float saved_camera_x = camera.x;
+  const float saved_camera_y = camera.y;
+  camera.x = -g_cash_shop_pos.x;
+  camera.y = -g_cash_shop_pos.y;
   // 试用宠物：临时把 PetGameInstance 的列表换成这一只，复用地图的宠物渲染。
   if (g_preview_pet.has_value()) {
     auto saved = std::move(PetGameInstance::data_);
@@ -3242,6 +3246,8 @@ void CashShopUiSystem::RenderAvatar() {
   // 名片和聊天气泡直接用普通地图的渲染函数，保证样式/位置一致。
   CharacterRenderSystem::RenderNametag(self);
   CharacterRenderSystem::RenderChatballoon(self);
+  camera.x = saved_camera_x;
+  camera.y = saved_camera_y;
   SDL_SetRenderClipRect(Window::renderer_, nullptr);
 }
 

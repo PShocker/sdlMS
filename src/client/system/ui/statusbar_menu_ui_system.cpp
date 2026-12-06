@@ -67,7 +67,7 @@ void StatusbarMenuUiSystem::RenderBackgrnd() {
       static_cast<float>(t2->h),
   };
   SDL_SetTextureAlphaMod(t2, alpha_);
-  SDL_RenderTexture(Window::renderer_, t2, nullptr, &pos_rect);
+  Window::Render(t2, nullptr, &pos_rect);
   static auto c = WzResource::LoadTexture(
       WzResource::ui_->find(u"StatusBar.img/submenu/backgrnd/1"));
   static auto s = WzResource::LoadTexture(
@@ -79,7 +79,7 @@ void StatusbarMenuUiSystem::RenderBackgrnd() {
       static_cast<float>(h - t2->h - s->h),
   };
   SDL_SetTextureAlphaMod(c, alpha_);
-  SDL_RenderTextureTiled(Window::renderer_, c, nullptr, 1, &pos_rect);
+  Window::RenderTiled(c, nullptr, 1, &pos_rect);
 
   pos_rect = {
       x,
@@ -88,7 +88,7 @@ void StatusbarMenuUiSystem::RenderBackgrnd() {
       static_cast<float>(s->h),
   };
   SDL_SetTextureAlphaMod(s, alpha_);
-  SDL_RenderTexture(Window::renderer_, s, nullptr, &pos_rect);
+  Window::Render(s, nullptr, &pos_rect);
 }
 
 UIComponents& StatusbarMenuUiSystem::GetComponent() {
@@ -198,7 +198,7 @@ void StatusbarMenuUiSystem::RenderTitle() {
   SDL_SetTextureAlphaMod(t, alpha_);
   SDL_FRect pos{x + 6, y + 8, static_cast<float>(t->w),
                 static_cast<float>(t->h)};
-  SDL_RenderTexture(Window::renderer_, t, nullptr, &pos);
+  Window::Render(t, nullptr, &pos);
 }
 
 bool StatusbarMenuUiSystem::Render() {

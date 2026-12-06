@@ -45,18 +45,9 @@ inline void RegisterPuppet(const char16_t* id) {
       std::stoi(std::string(skill_id.begin() + 3, skill_id.end()));
   GameSkill g_skill;
   g_skill.id = skill_id;
-  g_skill.can_use = [](int) {
-    return PackageGameInstance::LoadItemNum(u"04006001") > 0;
-  };
+  // 三转傀儡不再要求/消耗召唤石。
   g_skill.use = [g_skill, skill_id, numeric_id](uint64_t,
                                                 int ski_lv) mutable {
-    if (PackageGameInstance::LoadItemNum(u"04006001") == 0) {
-      return;
-    }
-    if (auto* item = PackageGameInstance::LoadItem(u"04006001");
-        item != nullptr) {
-      ItemGameInstance::DecItemNum(*item, 1);
-    }
     std::erase_if(SkillGameInstance::ski_,
                   [&skill_id](const GameSkill& s) { return s.id == skill_id; });
     const int hp = std::max(

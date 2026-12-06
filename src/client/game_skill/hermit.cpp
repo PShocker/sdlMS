@@ -1,4 +1,5 @@
 
+#include "src/client/game/game_chat.h"
 #include "src/client/game/game_ball.h"
 #include "src/client/game/game_skill.h"
 #include "src/client/game/game_triangle.h"
@@ -6,6 +7,7 @@
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
@@ -18,6 +20,7 @@
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/request/client_request.h"
+#include "src/client/game_skill/shadow_partner_ball.h"
 #include "src/server/server_instance/server_ball_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
@@ -49,22 +52,17 @@ static void FlashJump() {
     if (action_type != CharacterLogicSystem::ActionEnum::kJump) {
       return;
     }
-    // WZ 4111005：x=水平速度 304..410，y=垂直速度 300（与风之步同单位）。
+    // 095 二段跳：竖直速度重置成一次完整跳跃的速度（不叠加当前下落速度），
+    // 水平方向给 WZ x 的固定冲刺速度，并重新播放 jump 动作。
     const int x = std::max(
         1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
                u"4111005", static_cast<uint8_t>(std::max(1, ski_lv)), u"x",
                304)));
-    const int y = std::max(
-        1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
-               u"4111005", static_cast<uint8_t>(std::max(1, ski_lv)), u"y",
-               300)));
-    CharacterLogicSystem::self_vspeed_ -= static_cast<float>(y) * 1.4f;
-    if (sf.flip == 1) {
-      // 朝右
-      CharacterLogicSystem::self_hspeed_ += static_cast<float>(x);
-    } else {
-      CharacterLogicSystem::self_hspeed_ -= static_cast<float>(x);
-    }
+    CharacterLogicSystem::self_vspeed_ =
+        CharacterStatGameInstance::GetVspeedMin() * 0.1f;
+    CharacterLogicSystem::self_hspeed_ =
+        (sf.flip == 1 ? 1.0f : -1.0f) * static_cast<float>(x);
+    CharacterLogicSystem::RunAction(sf, u"jump");
     CharacterLogicSystem::self_two_jump_cooldown_ = UINT64_MAX;
     auto ckt = SkillGameInstance::CreateSkillPayload(4111005, ski_lv);
     ckt.x = sf.pos.x;
@@ -110,8 +108,8 @@ static void Avenger() {
     CheckMobs cm;
     auto cct = BallGameInstance::CreateBallPayload(cm, pos, goal, delay, page,
                                                    800, path);
-    ClientRequest::SendToHost(cct);
-    ServerBallInstance::HandleServerB(cct.payload);
+    // 4111001 影分身：复仇者扔出的飞镖也由影分身补发一颗。
+    SendBallWithShadow(cct);
 
     fbs::ClientCharacterAttackT cat;
     SDL_FPoint lt{-w, -h};
@@ -241,8 +239,7 @@ void MesoSaver() {
   g_skill.can_use = [](int ski_lv) {
     const uint64_t cost = static_cast<uint64_t>(
         std::max(1, CharacterGameInstance::self_.level) * 30);
-    return PackageGameInstance::meso_ >= cost &&
-           PackageGameInstance::LoadItemNum(u"04006000") >= 1;
+    return PackageGameInstance::meso_ >= cost;
   };
   g_skill.hit = [](GameMob*, uint64_t damage) -> uint64_t {
     const int hp = CharacterStatGameInstance::GetHp();
@@ -257,18 +254,24 @@ void MesoSaver() {
                   [](const GameSkill& s) { return s.id == u"4111000"; });
     PushBuffState(4111000, 0);
     CharacterStatGameInstance::Update();
+    // 触发提示：说明这次是 Meso Saver 挡下了致命伤害。
+    {
+      GameChat chat{};
+      chat.type = GameChatEnum::kSystem;
+      chat.text = u"Meso Saver 效果发动：抵挡了致命伤害。";
+      chat.time = Window::dt_time_;
+      ChatGameInstance::chats_.push_back(std::move(chat));
+    }
     return static_cast<uint64_t>(std::max(0, hp - 1));
   };
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
     const uint64_t cost = static_cast<uint64_t>(
         std::max(1, CharacterGameInstance::self_.level) * 30);
-    if (PackageGameInstance::meso_ < cost ||
-        PackageGameInstance::LoadItemNum(u"04006000") < 1) {
+    if (PackageGameInstance::meso_ < cost) {
       return;
     }
     PackageGameInstance::meso_ -= cost;
-    TakeItem(u"04006000", 1);
     std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4111000"; });
     g_skill.lv = static_cast<uint8_t>(ski_lv);
     const int time_s = std::max(1, SkillValue(u"4111000", ski_lv, u"time", 600));
@@ -283,7 +286,27 @@ void MesoSaver() {
     ski.push_back(g_skill);
     PushBuffState(4111000, 1);
     CharacterStatGameInstance::Update();
-    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
+    // 让玩家明确看到 buff 已经激活（避免以为没施放却生效）。
+    {
+      GameChat chat{};
+      chat.type = GameChatEnum::kSystem;
+      chat.text = u"Meso Saver 已激活。";
+      chat.time = Window::dt_time_;
+      ChatGameInstance::chats_.push_back(std::move(chat));
+    }
+    // 必须施放才启动复活 buff；施放动作取 WZ 的 action（alert4）。
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert4");
+    // 施放特效：发技能包，服务端 HandleSki 会把
+    // Skill/411.img/skill/4111000 的 effect / effect0 作为 kSkillUse 特效
+    // 挂到角色身上；坐标 INT32_MAX = 不固定位置，特效跟随人物。
+    auto& sf = CharacterGameInstance::self_;
+    auto ckt = SkillGameInstance::CreateSkillPayload(4111000, ski_lv);
+    ckt.x = INT32_MAX;
+    ckt.y = INT32_MAX;
+    ckt.flip = sf.flip;
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0,
+                                       INT32_MAX, INT32_MAX, sf.flip);
+    ClientRequest::SendToHost(ckt);
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -293,15 +316,11 @@ void MesoSaver() {
 void ShadowPartner() {
   GameSkill g_skill;
   g_skill.id = u"4111001";
-  g_skill.can_use = [](int) {
-    return PackageGameInstance::LoadItemNum(u"04006001") > 0;
-  };
   // 伤害改为 CreateAttackPayload 里按 x% 追加一条分身伤害线；
-  // 不再用平加物攻/魔攻的近似。
+  // 不再用平加物攻/魔攻的近似。三转技能不再要求召唤石。
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
     std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4111001"; });
-    TakeItem(u"04006001", 1);
     g_skill.lv = static_cast<uint8_t>(ski_lv);
     const int time_s = std::max(1, SkillValue(u"4111001", ski_lv, u"time", 150));
     g_skill.duration = static_cast<uint64_t>(time_s) * 1000;
@@ -316,6 +335,17 @@ void ShadowPartner() {
     PushBuffState(4111001, 1);
     CharacterStatGameInstance::Update();
     CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
+    // 施放特效：发技能包，服务端 HandleSki 会把
+    // Skill/411.img/skill/4111001/effect 的帧作为 kSkillUse 特效挂到角色身上。
+    // 坐标传 INT32_MAX = 不固定位置，特效每帧跟随人物（移动/转身都跟随）。
+    auto& sf = CharacterGameInstance::self_;
+    auto ckt = SkillGameInstance::CreateSkillPayload(4111001, ski_lv);
+    ckt.x = INT32_MAX;
+    ckt.y = INT32_MAX;
+    ckt.flip = sf.flip;
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0,
+                                       INT32_MAX, INT32_MAX, sf.flip);
+    ClientRequest::SendToHost(ckt);
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }

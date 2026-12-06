@@ -110,7 +110,7 @@ bool DropRenderSystem::Render(GameDrop& g_drop) {
     pos_rect.y -= camera.y;
     SDL_FPoint center{g_drop.icon_w / 2, g_drop.icon_h / 2};
     SDL_SetTextureAlphaMod(icon, g_drop.alpha);
-    SDL_RenderTextureRotated(Window::renderer_, icon, nullptr, &pos_rect,
+    Window::RenderRotated(icon, nullptr, &pos_rect,
                              g_drop.rotate, &center, (SDL_FlipMode)0);
   }
   return true;

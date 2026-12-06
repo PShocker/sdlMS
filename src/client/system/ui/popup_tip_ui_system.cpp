@@ -110,7 +110,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
         SDL_SetTextureAlphaMod(party_bg, static_cast<uint8_t>(t.alpha));
         SDL_FRect r{p.x, p.y, static_cast<float>(party_bg->w),
                     static_cast<float>(party_bg->h)};
-        SDL_RenderTexture(Window::renderer_, party_bg, nullptr, &r);
+        Window::Render(party_bg, nullptr, &r);
       }
       if (party_icon != nullptr) {
         const float icon_y =
@@ -118,7 +118,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
         SDL_FRect r{p.x + 8.0f, icon_y, static_cast<float>(party_icon->w),
                     static_cast<float>(party_icon->h)};
         SDL_SetTextureAlphaMod(party_icon, static_cast<uint8_t>(t.alpha));
-        SDL_RenderTexture(Window::renderer_, party_icon, nullptr, &r);
+        Window::Render(party_icon, nullptr, &r);
       }
       return;
     }
@@ -134,7 +134,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
         SDL_SetTextureAlphaMod(trade_bg, static_cast<uint8_t>(t.alpha));
         SDL_FRect r{p.x, p.y, static_cast<float>(trade_bg->w),
                     static_cast<float>(trade_bg->h)};
-        SDL_RenderTexture(Window::renderer_, trade_bg, nullptr, &r);
+        Window::Render(trade_bg, nullptr, &r);
       }
       if (trade_icon != nullptr) {
         const float icon_y =
@@ -142,7 +142,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
         SDL_SetTextureAlphaMod(trade_icon, static_cast<uint8_t>(t.alpha));
         SDL_FRect r{p.x + 8.0f, icon_y, static_cast<float>(trade_icon->w),
                     static_cast<float>(trade_icon->h)};
-        SDL_RenderTexture(Window::renderer_, trade_icon, nullptr, &r);
+        Window::Render(trade_icon, nullptr, &r);
       }
       return;
     }
@@ -155,7 +155,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
       SDL_FRect r{p.x, p.y, static_cast<float>(bg->w),
                   static_cast<float>(bg->h)};
       SDL_SetTextureAlphaMod(bg, static_cast<uint8_t>(t.alpha));
-      SDL_RenderTexture(Window::renderer_, bg, nullptr, &r);
+      Window::Render(bg, nullptr, &r);
       return;
     }
 
@@ -201,7 +201,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
 
   SDL_SetTextureAlphaMod(te, t.alpha);
 
-  SDL_RenderTexture(Window::renderer_, te, nullptr, &pos_rect);
+  Window::Render(te, nullptr, &pos_rect);
 
 
   if (i != nullptr) {
@@ -215,7 +215,7 @@ void PopupTipUiSystem::RenderBackgrnd(GamePopupTip& t) {
 
     SDL_SetTextureAlphaMod(i, t.alpha);
 
-    SDL_RenderTexture(Window::renderer_, i, nullptr, &pos_rect);
+    Window::Render(i, nullptr, &pos_rect);
   }
 }
 
@@ -248,7 +248,6 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
 
       Freetype::LoadColor(255, 255, 255, t.alpha);
 
-      Freetype::LoadAligned(true);
 
       Freetype::DrawLine(name, x + 28, y + 3);
 
@@ -268,7 +267,6 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
                             player->character->name.end()};
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
-        Freetype::LoadAligned(true);
         Freetype::DrawLine(WzResource::LoadMSString(u"popupTradeRequestFrom"),
                            p.x + 28.0f, p.y + 1.0f);
         Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
@@ -287,7 +285,6 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         // 否则长名字会压到按钮上。
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
-        Freetype::LoadAligned(true);
         Freetype::DrawLine(name, p.x + 14, p.y + 7);
         const auto request_text = WzResource::LoadMSString(
             req->kind == 6 ? u"popupMinigameUndo" : u"popupMinigameDraw");
@@ -304,7 +301,6 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
                             player->character->name.end()};
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
-        Freetype::LoadAligned(true);
         Freetype::DrawLine(WzResource::LoadMSString(u"popupPartyInviteFrom"),
                            p.x + 28.0f, p.y + 1.0f);
         Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
@@ -320,7 +316,6 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
                             inv->player.character->name.end()};
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
-        Freetype::LoadAligned(true);
         Freetype::DrawLine(
             name + WzResource::LoadMSString(u"popupChatInviteSuffix"), p.x + 14,
             p.y + 16);
@@ -353,7 +348,7 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
         SDL_SetTextureAlphaMod(tex, static_cast<uint8_t>(t.alpha));
         SDL_FRect rr{r.x, r.y, static_cast<float>(tex->w),
                      static_cast<float>(tex->h)};
-        SDL_RenderTexture(Window::renderer_, tex, nullptr, &rr);
+        Window::Render(tex, nullptr, &rr);
       };
       draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtOK", PartyOkRect(t.slot));
       draw_party_btn(u"FadeYesNo.img/FadeYesNo/BtCancel",
@@ -375,7 +370,7 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
         SDL_SetTextureAlphaMod(tex, static_cast<uint8_t>(t.alpha));
         SDL_FRect rr{r.x, r.y, static_cast<float>(tex->w),
                      static_cast<float>(tex->h)};
-        SDL_RenderTexture(Window::renderer_, tex, nullptr, &rr);
+        Window::Render(tex, nullptr, &rr);
       };
       draw_btn(u"FadeYesNo.img/FadeYesNo/BtOK", PartyOkRect(t.slot));
       draw_btn(u"FadeYesNo.img/FadeYesNo/BtCancel", PartyCancelRect(t.slot));
@@ -397,7 +392,7 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
         SDL_SetTextureAlphaMod(tex, static_cast<uint8_t>(t.alpha));
         SDL_FRect rr{r.x, r.y, static_cast<float>(tex->w),
                      static_cast<float>(tex->h)};
-        SDL_RenderTexture(Window::renderer_, tex, nullptr, &rr);
+        Window::Render(tex, nullptr, &rr);
       };
       draw_btn(u"FadeYesNo.img/FadeYesNo/BtOK", FadeYesOkRect(p));
       draw_btn(u"FadeYesNo.img/FadeYesNo/BtCancel", FadeYesCancelRect(p));
@@ -441,7 +436,7 @@ void PopupTipUiSystem::RenderButton(GamePopupTip& t) {
 
     auto texture = WzResource::LoadTexture(nodes[i]->find((state + u"/0")));
 
-    SDL_RenderTexture(Window::renderer_, texture, nullptr, &rect);
+    Window::Render(texture, nullptr, &rect);
   }
 }
 

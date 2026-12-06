@@ -173,7 +173,7 @@ void MinigameSetupUiSystem::RenderBackgrnd() {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
-  SDL_RenderTexture(Window::renderer_, texture, nullptr, &pos_rect);
+  Window::Render(texture, nullptr, &pos_rect);
 }
 
 void MinigameSetupUiSystem::RenderInputs() {
@@ -193,7 +193,7 @@ void MinigameSetupUiSystem::RenderInputs() {
                        std::floor(pos_.y + layout.lock.y),
                        static_cast<float>(icon->w),
                        static_cast<float>(icon->h)};
-    SDL_RenderTexture(Window::renderer_, icon, nullptr, &pos_rect);
+    Window::Render(icon, nullptr, &pos_rect);
   }
 
   // 私密勾选框：白底灰边，勾上时画一个对勾。
@@ -201,14 +201,14 @@ void MinigameSetupUiSystem::RenderInputs() {
                 std::floor(pos_.y + layout.checkbox.y), layout.checkbox.w,
                 layout.checkbox.h};
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
-  SDL_RenderFillRect(Window::renderer_, &box);
+  Window::FillRect(&box);
   SDL_SetRenderDrawColor(Window::renderer_, 150, 150, 150, 255);
-  SDL_RenderRect(Window::renderer_, &box);
+  Window::DrawRect(&box);
   if (use_password_) {
     SDL_SetRenderDrawColor(Window::renderer_, 40, 90, 200, 255);
-    SDL_RenderLine(Window::renderer_, box.x + 2.0f, box.y + 5.0f, box.x + 4.0f,
+    Window::DrawLine(box.x + 2.0f, box.y + 5.0f, box.x + 4.0f,
                    box.y + 8.0f);
-    SDL_RenderLine(Window::renderer_, box.x + 4.0f, box.y + 8.0f, box.x + 9.0f,
+    Window::DrawLine(box.x + 4.0f, box.y + 8.0f, box.x + 9.0f,
                    box.y + 2.0f);
   }
 
@@ -224,7 +224,7 @@ void MinigameSetupUiSystem::RenderInputs() {
                        std::floor(pos_.y + layout.password_field.y),
                        static_cast<float>(input->w),
                        static_cast<float>(input->h)};
-    SDL_RenderTexture(Window::renderer_, input, nullptr, &pos_rect);
+    Window::Render(input, nullptr, &pos_rect);
   }
 
   // 两个输入框的文字。
@@ -261,7 +261,7 @@ void MinigameSetupUiSystem::RenderInputs() {
     }
     SDL_FRect dst{std::floor(pos_.x + rect.x), std::floor(pos_.y + rect.y),
                   static_cast<float>(tex->w), static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &dst);
+    Window::Render(tex, nullptr, &dst);
   };
   draw_button(u"Basic.img/BtOK2", ButtonOkRect(h));
   draw_button(u"Basic.img/BtCancel2", ButtonCancelRect(h));
@@ -273,7 +273,6 @@ void MinigameSetupUiSystem::RenderTexts() {
   (void)h;
   const auto& layout = GetLayout(game_type_);
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
 
   // 标题。
   Freetype::LoadColor(255, 255, 255, 255);
@@ -287,7 +286,6 @@ void MinigameSetupUiSystem::RenderTexts() {
                      std::floor(pos_.x + layout.password_label.x),
                      std::floor(pos_.y + layout.password_label.y));
 
-  Freetype::LoadAligned(false);
 }
 
 UIComponents& MinigameSetupUiSystem::GetComponent() {

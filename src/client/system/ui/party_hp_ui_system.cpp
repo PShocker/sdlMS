@@ -88,7 +88,7 @@ void RenderBackgrnd(float x, float y, float w, float h) {
     }
     SDL_FRect r{px, py, pw > 0 ? pw : static_cast<float>(tex->w),
                 ph > 0 ? ph : static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
   };
   const float iw = w - static_cast<float>(nw->w) - static_cast<float>(ne->w);
   const float ih = h - static_cast<float>(nw->h) - static_cast<float>(sw->h);
@@ -123,11 +123,10 @@ void RenderMembers() {
     }
     SDL_FRect r{px, py, pw > 0 ? pw : static_cast<float>(tex->w),
                 ph > 0 ? ph : static_cast<float>(tex->h)};
-    SDL_RenderTexture(Window::renderer_, tex, nullptr, &r);
+    Window::Render(tex, nullptr, &r);
   };
 
   Freetype::LoadSize(12);
-  Freetype::LoadAligned(true);
 
   float max_name_w = 0.0f;
   for (const auto& mm : party.members) {
