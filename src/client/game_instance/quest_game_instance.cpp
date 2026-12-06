@@ -1,11 +1,16 @@
 #include "src/client/game_instance/quest_game_instance.h"
+#include "src/client/game_instance/quest_check_instance.h"
+#include "src/client/game_instance/quest_recurring_instance.h"
 
 #include "src/client/game/game_quest.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
+#include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -137,123 +142,14 @@ std::vector<GameQuest> QuestGameInstance::LoadNpcQuest(
 
 std::optional<GameQuest> QuestGameInstance::LoadAvaliableQuest(
     const std::u16string& id) {
-  struct KeyCache {
-    std::u16string id;
-    int level;
-    std::u16string job;
-
-    auto operator<=>(const KeyCache&) const = default;
-  };
-  static std::flat_map<KeyCache, std::optional<GameQuest>> cache;
-  auto& sf = CharacterGameInstance::self_;
-  auto node = LoadQuestNode(id);
-  KeyCache kc{id, sf.level, sf.job};
-  if (!cache.contains(kc)) {
-    if (auto n = node->find(u"Check/0/lvmin"); n != nullptr) {
-      auto lv = static_cast<wz::Property<int>*>(n)->get();
-      if (kc.level < lv) {
-        cache.emplace(kc, std::nullopt);
-        return std::nullopt;
-      }
-    }
-    if (auto n = node->find(u"Check/0/job"); n != nullptr) {
-      int sf_job = 0;
-      if (!sf.job.empty()) {
-        try {
-          sf_job = std::stoi(std::string{sf.job.begin(), sf.job.end()});
-        } catch (...) {
-          sf_job = 0;
-        }
-      }
-      bool r = false;
-      for (auto [k, v] : *n->get_children()) {
-        auto job = static_cast<wz::Property<int>*>(v[0])->get();
-        r = sf_job == job;
-        if (r) {
-          break;
-        }
-      }
-      if (!r) {
-        cache.emplace(kc, std::nullopt);
-        return std::nullopt;
-      }
-    }
-    cache.emplace(kc, GameQuest{.quest_id = id});
-  }
-  auto q = cache.at(kc);
-  if (!q.has_value()) {
+  // 095 CQuestMan::CheckStartDemand：等级/职业/前置任务/技能/道具/人气/
+  // 时间窗/循环任务池/Citizenship 等维度统一交给 QuestCheckInstance 判定。
+  if (QuestCheckInstance::CheckStart(id, QuestCheckInstance::kAnyNpc) !=
+      QuestCheckInstance::kStartOk) {
     return std::nullopt;
   }
-  // Check/0/skill（12 个任务）：要求指定技能达到某等级。
-  // 技能等级会随游戏进程变化，不走上面的缓存，每次实时校验。
-  if (auto n = node->find(u"Check/0/skill"); n != nullptr) {
-    for (auto [k, v] : *n->get_children()) {
-      if (v.empty() || v[0] == nullptr) {
-        continue;
-      }
-      auto* id_node = v[0]->get_child(u"id");
-      if (id_node == nullptr || id_node->type != wz::Type::Int) {
-        continue;
-      }
-      auto ski_id = static_cast<wz::Property<int>*>(id_node)->get();
-      int need = 1;
-      if (auto* lv_node = v[0]->get_child(u"level");
-          lv_node != nullptr && lv_node->type == wz::Type::Int) {
-        need = static_cast<wz::Property<int>*>(lv_node)->get();
-      }
-      auto tmp = std::to_string(ski_id);
-      std::u16string ski_str{tmp.begin(), tmp.end()};
-      if (JobSkillGameInstance::LoadSkiLevel(ski_str) < need) {
-        return std::nullopt;
-      }
-    }
-  }
-  struct QuestCache {
-    std::u16string id;
-    int state;
-  };
-  static std::flat_map<std::u16string, std::vector<QuestCache>> cache2;
-  if (!cache2.contains(id)) {
-    if (auto n = node->find(u"Check/0/quest"); n != nullptr) {
-      for (auto [k, v] : *n->get_children()) {
-        auto q_id =
-            static_cast<wz::Property<int>*>(v[0]->get_child(u"id"))->get();
-        auto state =
-            static_cast<wz::Property<int>*>(v[0]->get_child(u"state"))->get();
-        auto tmp = std::format("{}.img", q_id);
-        std::u16string id2{tmp.begin(), tmp.end()};
-        cache2[id].push_back({id2, state});
-      }
-    } else {
-      cache2[id] = {};
-    }
-  }
-  auto quest_check = cache2.at(id);
-  // Check/0/quest 的 state 是 095 的 QuestInfo.state 语义：
-  //   2 = 前置任务必须已完成（本包 215 条前置需求全部是 2）；
-  //   1 = 进行中或已完成；
-  //   0 = 只要记录存在。
-  // 放弃记录（decline_quests_）不算完成，避免放弃前置任务后解锁后续。
-  for (auto& qc : quest_check) {
-    bool r = false;
-    if (qc.state >= 2) {
-      r = complete_quests_.contains(qc.id);
-    } else if (qc.state == 1) {
-      r = progress_quests_.contains(qc.id) ||
-          complete_quests_.contains(qc.id);
-    } else {
-      r = progress_quests_.contains(qc.id) ||
-          complete_quests_.contains(qc.id) ||
-          decline_quests_.contains(qc.id);
-    }
-    if (!r) {
-      return std::nullopt;
-    }
-  }
-  if (progress_quests_.contains(id) || complete_quests_.contains(id)) {
-    return std::nullopt;
-  }
-  auto quest = q.value();
+  GameQuest quest;
+  quest.quest_id = id;
   if (decline_quests_.contains(id)) {
     quest.index = decline_quests_[id].index;
   }
@@ -262,6 +158,8 @@ std::optional<GameQuest> QuestGameInstance::LoadAvaliableQuest(
 
 std::vector<GameQuest> QuestGameInstance::LoadAvaliableQuest() {
   EnsureJobIntroQuests();
+  // 换图/开任务窗时同样刷新一次池（参考项目在进图时刷新）。
+  QuestRecurringInstance::Refresh();
   static auto node = WzResource::LoadQuestNode(u"QuestData");
   std::vector<GameQuest> q;
   for (auto k : *node->get_children() | std::views::keys) {
@@ -366,6 +264,11 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
   progress_quests_.clear();
   complete_quests_.clear();
   decline_quests_.clear();
+  // 循环任务池：读回本周期被抽中的任务列表（095 QuestRecord qrID/qrKey）。
+  QuestRecurringInstance::Reset();
+  QuestRecurringInstance::Load(cs.quest_ex);
+  // 参考 Maple.GD ServerRecurringQuests.refresh：进游戏时按周期刷新每个池。
+  QuestRecurringInstance::Refresh();
   QuestAlarmUiSystem::quests_.clear();
   for (const auto& qa : cs.quest_alarms) {
     std::u16string id{qa.id.begin(), qa.id.end()};
@@ -419,7 +322,65 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
   }
 }
 
+namespace {
+
+// Act/0 是接任务时立刻发放的奖励（例如二转 20003 的资格证明 4031018）。
+// 交任务走 FinishQuest/SettleAct，只结算 Act/<当前 index>，这里补上接取时
+// 的 Act/0 道具。
+void GrantAcceptActItems(const std::u16string& quest_id) {
+  auto* node = QuestGameInstance::LoadQuestNode(quest_id);
+  if (node == nullptr) {
+    return;
+  }
+  auto* act = node->find("Act/0/item");
+  if (act == nullptr || act->get_children() == nullptr) {
+    return;
+  }
+  for (const auto& [k, v] : *act->get_children()) {
+    if (v.empty() || v[0] == nullptr) {
+      continue;
+    }
+    // prop 条目是"按概率给一件"，接取时先跳过（与 SettleAct 一致）。
+    if (v[0]->get_child(u"prop") != nullptr) {
+      continue;
+    }
+    auto* id_node = v[0]->get_child(u"id");
+    if (id_node == nullptr || id_node->type != wz::Type::Int) {
+      continue;
+    }
+    auto* count_node = v[0]->get_child(u"count");
+    const int count =
+        count_node != nullptr && count_node->type == wz::Type::Int
+            ? static_cast<wz::Property<int>*>(count_node)->get()
+            : 1;
+    if (count <= 0) {
+      continue;
+    }
+    auto tmp = std::format(
+        "{:08d}", static_cast<wz::Property<int>*>(id_node)->get());
+    const std::u16string id{tmp.begin(), tmp.end()};
+    std::polymorphic<GameItem> item;
+    if (ItemGameInstance::CheckItem(id)) {
+      item = ItemGameInstance::LoadItem(id, count);
+    } else {
+      item = EquipGameInstance::LoadItem(id);
+    }
+    if (!PackageGameInstance::AddNewItem(item)) {
+      break;
+    }
+  }
+}
+
+}  // namespace
+
 void QuestGameInstance::AcceptQuest(GameQuest& q) {
+  const bool was_new = !progress_quests_.contains(q.quest_id) &&
+                       !complete_quests_.contains(q.quest_id);
+  auto grant = [&] {
+    if (was_new) {
+      GrantAcceptActItems(q.quest_id);
+    }
+  };
   if (q.index == 0) {
     q.index = 1;
   }
@@ -429,17 +390,20 @@ void QuestGameInstance::AcceptQuest(GameQuest& q) {
   auto node = LoadQuestNode(q.quest_id);
   if (node == nullptr) {
     progress_quests_[q.quest_id] = q;
+    grant();
     return;
   }
   auto check = node->get_child(u"Check");
   if (check == nullptr) {
     progress_quests_[q.quest_id] = q;
+    grant();
     return;
   }
   auto i = std::to_string(q.index);
   node = check->get_child(i);
   if (node == nullptr) {
     progress_quests_[q.quest_id] = q;
+    grant();
     return;
   }
   if (auto n = node->get_child(u"item"); n != nullptr) {
@@ -487,6 +451,7 @@ void QuestGameInstance::AcceptQuest(GameQuest& q) {
     }
   }
   progress_quests_[q.quest_id] = q;
+  grant();
 }
 
 void QuestGameInstance::UpdateAcceptQuestTip(const std::u16string& quest_id) {
@@ -508,6 +473,9 @@ void QuestGameInstance::AcceptQuest(const std::u16string& id) {
 void QuestGameInstance::CompleteQuest(GameQuest& q) {
   q.index += 1;
   q.type = QuestEnum::kComplete;
+  // 完成时刻（Unix 秒）：interval / dayByDay / weeklyRepeat 与每日每周池
+  // 都靠它判断今天/本周是否已经做过。
+  q.complete_time = QuestRecurringInstance::NowSeconds();
   complete_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
   AudioGameInstance::PlayNow(u"Game.img/QuestClear");
@@ -862,34 +830,10 @@ std::flat_map<uint32_t, uint8_t> QuestGameInstance::LoadQuestActSkill(
 // 物品"完全丢失"（全部持有量为 0）时由调用方优先改用 Say/<idx>/lost 对白。
 std::u16string QuestGameInstance::CheckCompleteDemand(
     const std::u16string& id) {
-  auto it = progress_quests_.find(id);
-  if (it == progress_quests_.end()) {
-    return u"";
-  }
-  const auto& quest = it->second;
-  auto* node = LoadQuestNode(id);
-  if (node == nullptr) {
-    return u"";
-  }
-  auto* check = node->find("Check/" + std::to_string(quest.index));
-  if (check == nullptr) {
-    return u"";
-  }
-  // 等级：Check/1/lvmin，数据中 89 个任务使用，对应 Say/<idx>/stop/level。
-  if (auto* n = check->get_child(u"lvmin");
-      n != nullptr && n->type == wz::Type::Int) {
-    auto lv = static_cast<wz::Property<int>*>(n)->get();
-    if (CharacterGameInstance::self_.level < lv) {
-      return u"level";
-    }
-  }
-  if (!quest.item_bool) {
-    return u"item";
-  }
-  if (!quest.mob_bool) {
-    return u"mob";
-  }
-  return u"";
+  // 095 CQuestMan::CheckCompleteDemand：npc / lvmin / item / quest / mob
+  // 全部维度；返回值是 Say/<idx>/stop/<reason> 用的短词，空串＝可以交付。
+  return QuestCheckInstance::CompleteReason(
+      QuestCheckInstance::CheckComplete(id, QuestCheckInstance::kAnyNpc));
 }
 
 }  // namespace sdlms

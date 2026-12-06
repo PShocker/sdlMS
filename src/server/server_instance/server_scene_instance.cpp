@@ -12,6 +12,7 @@
 #include "src/server/server_instance/server_mob_instance.h"
 #include "src/server/server_instance/server_player_shop_instance.h"
 #include "src/server/server_instance/server_reactor_instance.h"
+#include "src/server/server_main.h"
 
 #include <ranges>
 #include <string>
@@ -149,6 +150,65 @@ void ServerSceneInstance::InitScene(uint64_t client_id,
 
     scenes_[map_id] = scene;
   }
+}
+
+void ServerSceneInstance::NotifyWarp(uint64_t client_id, uint32_t map_id) {
+  if (map_id == 0) {
+    return;
+  }
+  auto it = ServerClientInstance::clients_.find(client_id);
+  if (it == ServerClientInstance::clients_.end()) {
+    return;
+  }
+  if (it->second.map_id == map_id) {
+    return;
+  }
+  // 先从旧场景移除并通知旧场景其他人。客户端收到通知后发回来的 ClientScene
+  // 还会再清一次，但那时 client.map_id 已经是目标图，清不到旧场景。
+  CleanClient(client_id, fbs::ClientSceneT{});
+  it->second.map_id = map_id;
+
+  // 只发换图通知，不带场景快照：客户端收到后自己 EnterPrepare，
+  // 再按正常换图握手（渐隐、ClientScene{fade=true}）进入目标图。
+  fbs::ServerSceneT r;
+  r.map_id = map_id;
+  r.fade = false;
+  r.client_id = client_id;
+  r.time = Window::dt_time_;
+  ServerResponse::SendToClient(client_id, r);
+}
+
+void ServerSceneInstance::WarpClient(uint64_t client_id, uint32_t map_id) {
+  if (map_id == 0) {
+    return;
+  }
+  auto it = ServerClientInstance::clients_.find(client_id);
+  if (it == ServerClientInstance::clients_.end()) {
+    return;
+  }
+  auto& client = it->second;
+  if (client.map_id == map_id) {
+    return;
+  }
+  // 本地玩家和服务器在同一进程：直接推 ServerScene{fade=true} 会在服务端 tick
+  // 里重入客户端进图逻辑。改为只发 ServerScene{fade=false}，让客户端自己
+  // EnterPrepare，和走传送门时的换图流程保持一致。
+  if (client_id == ServerMain::local_addr_) {
+    NotifyWarp(client_id, map_id);
+    return;
+  }
+  // 1) 从旧场景移除，并通知旧场景其他人这角色离场。
+  CleanClient(client_id, fbs::ClientSceneT{});
+  // 2) 新场景：首次进入时加载怪物 / 地形 / 反应堆。
+  fbs::ClientSceneT scene;
+  scene.map_id = map_id;
+  scene.fade = true;
+  InitScene(client_id, scene);
+  client.map_id = map_id;
+  scenes_[map_id].clients.insert(client_id);
+  // 3) 把新场景快照发给本人，并通知新场景其他人有人进场。
+  SendSceneClients(client_id, scene);
+  SendInScene(client_id, scene);
 }
 
 void ServerSceneInstance::HandleScene(uint64_t client_id,

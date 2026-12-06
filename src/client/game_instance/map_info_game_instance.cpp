@@ -20,9 +20,15 @@
 namespace sdlms {
 
 wz::Node* MapInfoGameInstance::Load(uint32_t map_id) {
-  auto map_node = WzResource::LoadMapNode(map_id);
-  auto map_info = map_node->get_child(u"info");
-  return map_info;
+  // 地图还没有加载（map_id=0、换图黑屏期间）时 LoadMapNode 返回空；
+  // 之前的调用方直接 get_child 会段错误（例如启动阶段误用技能）。
+  static wz::Node kEmptyNode;
+  auto* map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return &kEmptyNode;
+  }
+  auto* map_info = map_node->get_child(u"info");
+  return map_info != nullptr ? map_info : &kEmptyNode;
 }
 
 SDL_FRect MapInfoGameInstance::LoadVrBorder(uint32_t map_id) {

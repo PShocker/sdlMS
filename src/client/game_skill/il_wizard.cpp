@@ -6,10 +6,12 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/foothold_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
@@ -283,6 +285,7 @@ void ColdBeam() {
 
     auto rect = SkillGameInstance::LoadSkiR(u"2201003");
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, rect, 1);
+    cm.element = u'I';
     for (auto& mob : cm.data) {
       mob.hits.assign(static_cast<size_t>(attack_count), mad);
       mob.magic_mastery = mastery;
@@ -334,6 +337,7 @@ void ThunderBolt() {
 
     auto g_r = SkillGameInstance::LoadSkiR(u"2201004");
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    cm.element = u'L';
     for (int i = 0; i < static_cast<int>(cm.data.size()); ++i) {
       cm.data[i].hits.assign(static_cast<size_t>(attack_count), mad);
       cm.data[i].magic_mastery = mastery;
@@ -366,6 +370,246 @@ void ThunderBolt() {
 
 }  // namespace
 
+// ---------------------------------------------------------------------------
+// 三转冰雷巫师（221）：元素抗性 / 魔力激化 / 冰咆哮 / 雷电枪 / 元素组合 /
+// 封印 / 法术加速。数值读 Skill.wz/221.img。
+// ---------------------------------------------------------------------------
+
+namespace {
+
+void IlElementalResistance() {
+  GameSkill g_skill;
+  g_skill.id = u"2210000";
+  g_skill.passive = [](int lv) {
+    const int res = std::max(
+        {SkillInt(u"2210000", lv, u"resF", 0),
+         SkillInt(u"2210000", lv, u"resI", 0),
+         SkillInt(u"2210000", lv, u"resL", 0)});
+    CharacterStatGameInstance::SetSkiMdef(res);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+void IlElementAmplification() {
+  GameSkill g_skill;
+  g_skill.id = u"2211000";
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    stat.mad += std::max(0, SkillInt(u"2211000", lv, u"x", 0));
+  };
+  g_skill.use = [g_skill](uint64_t, int lv) mutable {
+    std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+      return s.id == u"2211000";
+    });
+    g_skill.lv = static_cast<uint8_t>(lv);
+    g_skill.duration = 180000;
+    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+        return s.id == u"2211000";
+      });
+      SendBuffState(2211000, 0);
+      CharacterStatGameInstance::Update();
+    };
+    SkillGameInstance::ski_.push_back(g_skill);
+    SendBuffState(2211000, 1);
+    CharacterStatGameInstance::Update();
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 冰咆哮：4 目标魔法 + 减速。
+void IceStrike() {
+  GameSkill g_skill;
+  g_skill.id = u"2211001";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2211001");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r,
+        std::max(1, SkillGameInstance::LoadSkiMobCount(u"2211001", lv)));
+    cm.element = u'I';
+    const int mad = std::max(0, SkillInt(u"2211001", lv, u"mad", 60));
+    const int mastery =
+        std::clamp(SkillInt(u"2211001", lv, u"mastery", 1), 1, 10);
+    for (auto& mob : cm.data) {
+      mob.hits = {mad};
+      mob.magic_mastery = mastery;
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+      const int speed = std::max(0, SkillInt(u"2211001", lv, u"speed", 50));
+      const int time_s = std::max(1, SkillInt(u"2211001", lv, u"time", 2));
+      ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay,
+                     static_cast<uint64_t>(time_s) * 1000, speed);
+    }
+    SendSkill(2211001, lv, cat);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 雷电枪：2 目标魔法 + 眩晕。
+void ThunderSpear() {
+  GameSkill g_skill;
+  g_skill.id = u"2211002";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2211002");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r,
+        std::max(1, SkillGameInstance::LoadSkiMobCount(u"2211002", lv)));
+    cm.element = u'L';
+    const int mad = std::max(0, SkillInt(u"2211002", lv, u"mad", 150));
+    const int mastery =
+        std::clamp(SkillInt(u"2211002", lv, u"mastery", 1), 1, 10);
+    for (auto& mob : cm.data) {
+      mob.hits = {mad};
+      mob.magic_mastery = mastery;
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+      const int prop = std::clamp(SkillInt(u"2211002", lv, u"prop", 0), 0, 100);
+      std::uniform_int_distribution<int> roll(0, 99);
+      if (roll(RandomGameInstance::gen_) < prop) {
+        const int time_s = std::max(1, SkillInt(u"2211002", lv, u"time", 2));
+        ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
+                       static_cast<uint64_t>(time_s) * 1000);
+      }
+    }
+    SendSkill(2211002, lv, cat);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+void IlElementComposition() {
+  GameSkill g_skill;
+  g_skill.id = u"2211003";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2211003");
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
+    cm.element = u'I';
+    const int mad = std::max(0, SkillInt(u"2211003", lv, u"mad", 160));
+    const int mastery =
+        std::clamp(SkillInt(u"2211003", lv, u"mastery", 1), 1, 10);
+    for (auto& mob : cm.data) {
+      mob.hits = {mad};
+      mob.magic_mastery = mastery;
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+    }
+    SendSkill(2211003, lv, cat);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+void IlSeal() {
+  GameSkill g_skill;
+  g_skill.id = u"2211004";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2211004");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r,
+        std::max(1, SkillGameInstance::LoadSkiMobCount(u"2211004", lv)));
+    const int prop = std::clamp(SkillInt(u"2211004", lv, u"prop", 0), 0, 100);
+    std::uniform_int_distribution<int> roll(0, 99);
+    if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      const int time_s = std::max(1, SkillInt(u"2211004", lv, u"time", 10));
+      ApplyMobDebuff(GameDebuff::DebuffType::kSeal, cm, delay,
+                     static_cast<uint64_t>(time_s) * 1000);
+    }
+    SendSkill(2211004, lv, fbs::ClientCharacterAttackT{});
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+int il_booster_base_speed = -1;
+
+void IlSpellBooster() {
+  GameSkill g_skill;
+  g_skill.id = u"2211005";
+  g_skill.can_use = [](int) {
+    return PackageGameInstance::LoadItemNum(u"04006000") > 0;
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (PackageGameInstance::LoadItemNum(u"04006000") == 0) {
+      return;
+    }
+    if (auto* item = PackageGameInstance::LoadItem(u"04006000");
+        item != nullptr) {
+      ItemGameInstance::DecItemNum(*item, 1);
+    }
+    std::erase_if(SkillGameInstance::ski_,
+                  [](const GameSkill& s) { return s.id == u"2211005"; });
+    if (il_booster_base_speed < 0) {
+      il_booster_base_speed = sf.attack_speed;
+    }
+    sf.attack_speed = il_booster_base_speed + 2;
+    GameSkill buff;
+    buff.id = u"2211005";
+    buff.lv = static_cast<uint8_t>(lv);
+    const int time_s = std::max(1, SkillInt(u"2211005", lv, u"time", 100));
+    buff.duration = static_cast<uint64_t>(time_s) * 1000;
+    buff.destroy = Window::dt_now_ + buff.duration;
+    buff.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"2211005"; });
+      if (il_booster_base_speed >= 0) {
+        CharacterGameInstance::self_.attack_speed = il_booster_base_speed;
+        il_booster_base_speed = -1;
+      }
+      SendBuffState(2211005, 0);
+    };
+    SkillGameInstance::ski_.push_back(buff);
+    SendBuffState(2211005, 1);
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+}  // namespace
+
 [[maybe_unused]] static const bool r = [] {
   MpEaterPassive();
   Meditation();
@@ -373,6 +617,13 @@ void ThunderBolt() {
   Slow();
   ColdBeam();
   ThunderBolt();
+  IlElementalResistance();
+  IlElementAmplification();
+  IceStrike();
+  ThunderSpear();
+  IlElementComposition();
+  IlSeal();
+  IlSpellBooster();
   return true;
 }();
 

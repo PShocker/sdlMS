@@ -105,6 +105,11 @@ void EffectRenderSystem::RenderEffect(SDL_FPoint pos, GameEffect& g_effect) {
       if (WzResource::effect_ != nullptr) {
         node = WzResource::effect_->find(g_effect.id);
       }
+      // 组队任务的 clear/wrong 全屏特效在 Map.wz 的 Effect.img 下。
+      if (node == nullptr && WzResource::map_ != nullptr &&
+          g_effect.id.starts_with(u"Effect.img/")) {
+        node = WzResource::map_->find(g_effect.id);
+      }
       break;
     }
     case GameEffect::EffectSubType::kItem: {

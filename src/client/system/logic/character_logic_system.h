@@ -35,6 +35,9 @@ struct CheckMobs {
   };
   std::vector<Mobs> data;
   std::vector<Mobs> miss;
+  // 本次攻击的元素：u'F' 火 / u'I' 冰 / u'L' 雷 / u'S' 毒 / u'P' 圣；
+  // 0 表示无属性（由蓄力增益或具体技能设置）。
+  char16_t element = 0;
 };
 
 struct CheckReactors {

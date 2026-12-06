@@ -5,6 +5,7 @@
 #include "src/client/game/game_save.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/housing_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
@@ -12,6 +13,7 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/portal_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
+#include "src/client/game_instance/quest_recurring_instance.h"
 #include "src/client/game_instance/storage_game_instance.h"
 #include "src/client/system/ui/character_choose_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
@@ -110,6 +112,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
       cs.mp = c->mp;
       cs.portal_id = c->portal_id;
       cs.return_map_id = c->return_map_id;
+      // 房屋归属（0 = 没有，1 = 弓箭手村）。
+      cs.house_town = c->house_town;
 
       // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 /
       // 是否激活
@@ -145,6 +149,7 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         g_quest.quest_id = {quest->id.begin(), quest->id.end()};
         g_quest.index = quest->index;
         g_quest.type = (QuestEnum)quest->type;
+        g_quest.complete_time = quest->time;
         for (const auto& v : quest->mob) {
           QuestMob q_mob;
           auto tmp = std::format("{:07d}", v->mob_id);
@@ -159,6 +164,19 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         if (qa != nullptr) {
           cs.quest_alarms.push_back({qa->id});
         }
+      }
+
+      // 循环任务池：本周期提供列表（095 QuestRecord qrID/qrKey）。
+      for (const auto& qe : c->quest_ex) {
+        if (qe == nullptr) {
+          continue;
+        }
+        QuestExSaveData ex;
+        ex.qr_id = qe->qr_id;
+        ex.key = {qe->key.begin(), qe->key.end()};
+        ex.ids = {qe->ids.begin(), qe->ids.end()};
+        ex.period = {qe->period.begin(), qe->period.end()};
+        cs.quest_ex.push_back(std::move(ex));
       }
 
       for (const auto& k : c->key) {
@@ -263,6 +281,7 @@ bool GameSaveSystemInstance::SaveGame() {
     }
 
     cs.meso = PackageGameInstance::meso_;
+    cs.house_town = HousingGameInstance::house_town_;
 
     cs.hp = CharacterStatGameInstance::GetHp();
     cs.mp = CharacterStatGameInstance::GetMp();
@@ -281,6 +300,8 @@ bool GameSaveSystemInstance::SaveGame() {
     for (auto& id : QuestAlarmUiSystem::quests_) {
       cs.quest_alarms.push_back({std::string{id.begin(), id.end()}});
     }
+
+    cs.quest_ex = QuestRecurringInstance::Save();
 
     for (auto&& [k, v] : KeyboardGameInstance::data_) {
       cs.keys.push_back({
@@ -341,6 +362,7 @@ bool GameSaveSystemInstance::SaveGame() {
     cst.portal_id = character_s.portal_id;
     cst.return_map_id = character_s.return_map_id;
     cst.meso = character_s.meso;
+    cst.house_town = character_s.house_town;
 
     cst.hp = character_s.hp;
     cst.mp = character_s.mp;
@@ -367,6 +389,7 @@ bool GameSaveSystemInstance::SaveGame() {
       qt.id = {quest.quest_id.begin(), quest.quest_id.end()};
       qt.index = quest.index;
       qt.type = (uint8_t)quest.type;
+      qt.time = quest.complete_time;
       for (const auto& [k, v] : quest.mob) {
         fbs::QuestMobSaveT qmt;
         qmt.mob_id = std::stoi(std::string{k.begin(), k.end()});
@@ -374,6 +397,15 @@ bool GameSaveSystemInstance::SaveGame() {
         qt.mob.push_back(std::make_unique<fbs::QuestMobSaveT>(qmt));
       }
       cst.quest.push_back(std::make_unique<fbs::QuestSaveT>(qt));
+    }
+
+    for (auto& ex : character_s.quest_ex) {
+      fbs::QuestExSaveT qet;
+      qet.qr_id = ex.qr_id;
+      qet.key = {ex.key.begin(), ex.key.end()};
+      qet.ids = {ex.ids.begin(), ex.ids.end()};
+      qet.period = {ex.period.begin(), ex.period.end()};
+      cst.quest_ex.push_back(std::make_unique<fbs::QuestExSaveT>(qet));
     }
 
     for (auto& qa : character_s.quest_alarms) {

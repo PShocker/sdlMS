@@ -9,6 +9,7 @@
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/npc_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/shop_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
@@ -710,6 +711,56 @@ void ConfirmBeautySalon(const std::u16string& npc_id, bool hair) {
            : WzResource::LoadMSString(u"beautyResultFace"));
 }
 
+// 肤色沙龙：本地数据里身体/头部有 0000200X / 0001200X 七个肤色变体，
+// 选一个直接换色并弹出 Before/After 结果框。
+void ApplySkinSalon(const std::u16string& npc_id) {
+  const int select = std::clamp<int>(NpcDlgUiSystem::select_, 0, 6);
+  const uint8_t before_skin =
+      CharacterGameInstance::GetSkin(CharacterGameInstance::self_);
+  NpcDlgUiSystem::Close();
+  if (static_cast<uint8_t>(select) == before_skin) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"你现在就是这个肤色了。";
+    NoticeUiSystem::Open();
+    return;
+  }
+  auto label = [](int skin) {
+    const auto s = std::to_string(skin + 1);
+    return std::u16string(u"肤色 ") + std::u16string(s.begin(), s.end());
+  };
+  const GameCharacter before = CharacterGameInstance::self_;
+  CharacterGameInstance::SetSkin(static_cast<uint8_t>(select));
+  AvatarResultUiSystem::Open(before, CharacterGameInstance::self_,
+                             label(before_skin), label(select), npc_id,
+                             u"肤色结果");
+}
+
+void ShowSkinSalon(const std::u16string& npc_id) {
+  std::u16string text = u"想换成哪种肤色？";
+  for (int i = 0; i < 7; ++i) {
+    text += u"\n#L";
+    text += static_cast<char16_t>(u'0' + i);
+    text += u"#肤色 ";
+    text += static_cast<char16_t>(u'1' + i);
+    text += u"#l";
+  }
+  NpcDlgUiSystem::Close();
+  NpcDlgUiSystem::npc_id_ = npc_id;
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kSelect;
+  NpcDlgUiSystem::index_ = 0;
+  NpcDlgUiSystem::max_index_ = 0;
+  NpcDlgUiSystem::select_ = 0;
+  NpcDlgUiSystem::max_select_ = 6;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kDefault;
+  NpcDlgUiSystem::on_yes_ = nullptr;
+  NpcDlgUiSystem::on_no_ = nullptr;
+  NpcDlgUiSystem::on_ok_ = nullptr;
+  NpcDlgUiSystem::cb_ = [npc_id] { ApplySkinSalon(npc_id); };
+  NpcDlgUiSystem::text_ = text;
+  NpcDlgUiSystem::time_ = Window::dt_now_;
+  NpcDlgUiSystem::Open();
+}
+
 // 美容 NPC 的选择页：台词 + 两张券的图标 + 两个可选项。
 void ShowBeautySalon(const std::u16string& npc_id, bool hair) {
   const auto coupons = LoadBeautyCoupons(hair);
@@ -753,6 +804,31 @@ void ShowBeautySalon(const std::u16string& npc_id, bool hair) {
 
 }  // namespace
 
+// 二转教官在 String.wz 里没有 d0；任务进行中时任务对话会只剩一个空框。
+// 这里补一句进度提示，避免"在试炼场死亡复活后点教官出现空对话框"。
+namespace {
+
+std::u16string LoadQuestGreeting(const std::u16string& npc_id) {
+  auto text = NpcGameInstance::LoadNpcText(npc_id, u"d0");
+  if (!text.empty()) {
+    return text;
+  }
+  const bool instructor = npc_id == u"0000227" || npc_id == u"0000319" ||
+                          npc_id == u"0000424" || npc_id == u"0000514";
+  if (instructor) {
+    for (const auto& [id, quest] : QuestGameInstance::progress_quests_) {
+      (void)quest;
+      if (QuestGameInstance::LoadJobTestArea(id).has_value()) {
+        return u"你的考验还没有结束。\n"
+               u"把 30 颗试炼珠带回来，我才能承认你的实力。";
+      }
+    }
+  }
+  return u"……";
+}
+
+}  // namespace
+
 bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
   bool r = false;
   auto npc_id = npc.id;
@@ -760,6 +836,10 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
   // 美发 / 整容 NPC：参考图里的沙龙选择页（普通券 / 皇家券），
   // 选完检查并消耗背包里的券，再随机换造型并弹出 Before/After 结果框。
   const auto beauty = NpcGameInstance::LoadBeautyType(npc_id);
+  if (beauty == NpcGameInstance::BeautyType::kSkin) {
+    ShowSkinSalon(npc_id);
+    return true;
+  }
   if (beauty != NpcGameInstance::BeautyType::kNone) {
     ShowBeautySalon(npc_id, beauty == NpcGameInstance::BeautyType::kHair);
     return true;
@@ -790,10 +870,29 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
       }
       auto script_str =
           static_cast<wz::Property<std::u16string>*>(script_node)->get();
-      // 数据里引用了尚未实现的脚本名时直接忽略，避免 std::out_of_range。
       auto& fns = Script::fns();
       auto it = fns.find(script_str);
       if (it == fns.end()) {
+        // 数据里引用了尚未实现的脚本：退回 NPC 的普通对话（String d0），
+        // 否则双击 NPC 完全没有反应（npc_18/19、skin_* 等）。
+        auto text = NpcGameInstance::LoadNpcText(npc_id, u"d0");
+        if (text.empty()) {
+          text = u"……";
+        }
+        NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+        NpcDlgUiSystem::index_ = 0;
+        NpcDlgUiSystem::max_index_ = 0;
+        NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kOk;
+        NpcDlgUiSystem::on_ok_ = nullptr;
+        NpcDlgUiSystem::on_yes_ = nullptr;
+        NpcDlgUiSystem::on_no_ = nullptr;
+        NpcDlgUiSystem::cb_ = nullptr;
+        NpcDlgUiSystem::npc_id_ = npc_id;
+        NpcDlgUiSystem::text_ = std::move(text);
+        NpcDlgUiSystem::time_ = Window::dt_now_;
+        NpcDlgUiSystem::Close();
+        NpcDlgUiSystem::Open();
+        r = true;
         break;
       }
       // 脚本自己会重新设置需要的回调；先清掉，避免沿用上一个 NPC 的 on_ok_。
@@ -807,13 +906,48 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
       break;
     }
     case NpcGameInstance::NpcType::kQuest: {
+      // 二转试炼中断（在试炼场死亡复活、或中途离开）后，任务仍在进行中，
+      // 玩家回到教官这里时需要一条"重新进入试炼场"的入口；否则只能看到
+      // 任务列表，而教官没有 String d0，对话框会是空的。
+      const bool instructor = npc_id == u"0000227" || npc_id == u"0000319" ||
+                              npc_id == u"0000424" || npc_id == u"0000514";
+      if (instructor) {
+        for (const auto& [quest_id, quest] :
+             QuestGameInstance::progress_quests_) {
+          if (!QuestGameInstance::LoadJobTestArea(quest_id).has_value()) {
+            continue;
+          }
+          if (quest.item_bool && quest.mob_bool) {
+            break;  // 已达标：走正常的交任务流程
+          }
+          NpcDlgUiSystem::Close();
+          NpcDlgUiSystem::npc_id_ = npc_id;
+          NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+          NpcDlgUiSystem::index_ = 0;
+          NpcDlgUiSystem::max_index_ = 0;
+          NpcDlgUiSystem::select_ = 0;
+          NpcDlgUiSystem::max_select_ = 0;
+          NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
+          NpcDlgUiSystem::on_ok_ = nullptr;
+          NpcDlgUiSystem::cb_ = nullptr;
+          NpcDlgUiSystem::on_yes_ = [quest_id] {
+            QuestGameInstance::EnterJobTestArena(quest_id);
+          };
+          NpcDlgUiSystem::on_no_ = [] { NpcDlgUiSystem::Close(); };
+          NpcDlgUiSystem::time_ = Window::dt_now_;
+          NpcDlgUiSystem::text_ =
+              u"你的考验还没有完成。\n要重新进入试炼场吗？";
+          NpcDlgUiSystem::Open();
+          return true;
+        }
+      }
       NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kQuest;
       NpcDlgUiSystem::index_ = 0;
       NpcDlgUiSystem::max_index_ = 0;
       NpcDlgUiSystem::npc_id_ = npc_id;
       NpcDlgUiSystem::time_ = Window::dt_now_;
-      // string.wz找d0
-      NpcDlgUiSystem::text_ = NpcGameInstance::LoadNpcText(npc_id, u"d0");
+      // string.wz找d0；教官没有 d0 时用任务进度提示兜底，避免空对话框。
+      NpcDlgUiSystem::text_ = LoadQuestGreeting(npc_id);
       NpcDlgUiSystem::cb_ = {};
       NpcDlgUiSystem::Close();
       NpcDlgUiSystem::Open();

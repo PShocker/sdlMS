@@ -19,6 +19,8 @@ class CashShopUiSystem {
   static void Open();
   static void Close();
   static void Toggle();
+  // 商城是否已打开（含淡入/淡出中）。
+  static bool IsOpen();
 };
 
 }  // namespace sdlms

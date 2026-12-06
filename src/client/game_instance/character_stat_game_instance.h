@@ -129,6 +129,9 @@ class CharacterStatGameInstance {
   // ============ 主动技能 buff 加成 (buff_) ============
   static inline int64_t buff_hp_ = 0;
   static inline int64_t buff_mp_ = 0;
+  static inline int64_t buff_hp_rate_ = 0;  // 最大 HP%（Hyper Body）
+  static inline int64_t buff_mp_rate_ = 0;  // 最大 MP%
+  static inline int64_t buff_exp_rate_ = 0;  // 经验加成%（Holy Symbol）
   static inline uint32_t buff_pad_ = 0;    // 物攻
   static inline uint32_t buff_mad_ = 0;    // 魔攻
   static inline uint32_t buff_acc_ = 0;    // 命中

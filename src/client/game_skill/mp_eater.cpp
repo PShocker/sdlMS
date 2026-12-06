@@ -69,17 +69,17 @@ void TryMpEater(CheckMobs& cm, int ski_lv, const std::u16string& skill_id,
 
 void TriggerMpEater(CheckMobs& cm) {
   const auto& sf = CharacterGameInstance::self_;
-  if (sf.job == u"210") {
+  if (JobSkillGameInstance::IsSameJobLine(sf.job, u"210")) {
     const int lv = JobSkillGameInstance::LoadSkiLevel(u"2100000");
     if (lv > 0) {
       TryMpEater(cm, lv, u"2100000", 2100000);
     }
-  } else if (sf.job == u"220") {
+  } else if (JobSkillGameInstance::IsSameJobLine(sf.job, u"220")) {
     const int lv = JobSkillGameInstance::LoadSkiLevel(u"2200000");
     if (lv > 0) {
       TryMpEater(cm, lv, u"2200000", 2200000);
     }
-  } else if (sf.job == u"230") {
+  } else if (JobSkillGameInstance::IsSameJobLine(sf.job, u"230")) {
     const int lv = JobSkillGameInstance::LoadSkiLevel(u"2300000");
     if (lv > 0) {
       TryMpEater(cm, lv, u"2300000", 2300000);

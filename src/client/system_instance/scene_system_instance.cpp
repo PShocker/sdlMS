@@ -16,8 +16,11 @@
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/map_clock_game_instance.h"
 #include "src/client/game_instance/map_ship_game_instance.h"
+#include "src/client/game_instance/ship_ride_game_instance.h"
+#include "src/client/game_instance/summon_entity_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/npc_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/obj_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/portal_game_instance.h"
@@ -148,6 +151,44 @@ bool SceneSystemInstance::RenderGame() {
     PetRenderSystem::Render(static_cast<uint8_t>(i), false);
     for (auto& character : character_array[i]) {
       CharacterRenderSystem::Render(*character);
+      // 影分身（4111001）：本地玩家身后再画一个半透明分身。
+      if (character == &CharacterGameInstance::self_ &&
+          std::ranges::any_of(SkillGameInstance::ski_,
+                              [](const GameSkill& s) {
+                                return s.id == u"4111001";
+                              })) {
+        GameCharacter clone = *character;
+        clone.pos.x += clone.flip == 1 ? 22.0f : -22.0f;
+        clone.color = SDL_Color{90, 80, 150, 170};
+        CharacterRenderSystem::Render(clone);
+      }
+      // 召唤物实体：傀儡/银鹰/金鹰/神龙，用玩家外观 + 兵种颜色显示。
+      if (character == &CharacterGameInstance::self_) {
+        for (const auto& summon : SummonEntityGameInstance::summons_) {
+          GameCharacter clone = *character;
+          clone.pos = summon.pos;
+          clone.flip = summon.flip ? 1 : 0;
+          switch (summon.skill_id) {
+            case 3111000:
+            case 3211000:
+              clone.color = SDL_Color{175, 175, 175, 235};  // 傀儡
+              break;
+            case 3111004:
+              clone.color = SDL_Color{235, 225, 150, 235};  // 银鹰
+              break;
+            case 3211004:
+              clone.color = SDL_Color{255, 205, 80, 235};  // 金鹰
+              break;
+            case 2311005:
+              clone.color = SDL_Color{120, 225, 205, 235};  // 神龙
+              break;
+            default:
+              clone.color = SDL_Color{205, 205, 255, 220};
+              break;
+          }
+          CharacterRenderSystem::Render(clone);
+        }
+      }
     }
     PetRenderSystem::Render(static_cast<uint8_t>(i), true);
     for (auto& drop : drop_array[i]) {
@@ -295,6 +336,8 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       ReactorLogicSystem::Run,   ItemLogicSystem::Run,
       TrapLogicSystem::Run,      PetLogicSystem::Run,
       MapShipGameInstance::Run,
+      ShipRideGameInstance::Run,
+      SummonEntityGameInstance::Run,
       WeatherGameInstance::Run,
   };
   System::render_systems_ = {

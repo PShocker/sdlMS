@@ -7,10 +7,12 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/foothold_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
@@ -164,6 +166,8 @@ void FireArrow() {
         SDL_FPoint{0, -30},
     }};
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, 1);
+    cm.element = u'F';
+
     for (auto& mob : cm.data) {
       mob.hits = {mad};
       mob.magic_mastery = mastery;
@@ -245,6 +249,7 @@ void PoisonBreath() {
         SDL_FPoint{0, -30},
     }};
     auto hit_cm = CharacterLogicSystem::RunAttackCheck(sf, tri, 1);
+    hit_cm.element = u'S';
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto pos = sf.pos;
@@ -441,6 +446,228 @@ void Slow() {
 
 }  // namespace
 
+// ---------------------------------------------------------------------------
+// 三转火毒巫师（211）：元素抗性 / 魔力激化 / 爆炸 / 毒雾 / 元素组合 / 封印 /
+// 法术加速。数值读 Skill.wz/211.img。
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// 被动：元素抗性（本地没有元素抗性模型，按魔法防御近似）。
+void FpElementalResistance() {
+  GameSkill g_skill;
+  g_skill.id = u"2110000";
+  g_skill.passive = [](int lv) {
+    const int res = std::max(
+        {SkillInt(u"2110000", lv, u"resF", 0),
+         SkillInt(u"2110000", lv, u"resI", 0),
+         SkillInt(u"2110000", lv, u"resL", 0)});
+    CharacterStatGameInstance::SetSkiMdef(res);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 魔力激化：本地没有"伤害 %"增益，用 x 点魔法攻击近似；持续 180 秒。
+void FpElementAmplification() {
+  GameSkill g_skill;
+  g_skill.id = u"2111000";
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    stat.mad += std::max(0, SkillInt(u"2111000", lv, u"x", 0));
+  };
+  g_skill.use = [g_skill](uint64_t, int lv) mutable {
+    std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+      return s.id == u"2111000";
+    });
+    g_skill.lv = static_cast<uint8_t>(lv);
+    g_skill.duration = 180000;
+    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_, [](const GameSkill& s) {
+        return s.id == u"2111000";
+      });
+      SendBuffState(2111000, 0);
+      CharacterStatGameInstance::Update();
+    };
+    SkillGameInstance::ski_.push_back(g_skill);
+    SendBuffState(2111000, 1);
+    CharacterStatGameInstance::Update();
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 爆炸：前方 4 目标魔法范围攻击。
+void Explosion() {
+  GameSkill g_skill;
+  g_skill.id = u"2111001";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2111001");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r, std::max(1, SkillGameInstance::LoadSkiMobCount(u"2111001", lv)));
+    cm.element = u'F';
+    const int mad = std::max(0, SkillInt(u"2111001", lv, u"mad", 90));
+    const int mastery = std::clamp(SkillInt(u"2111001", lv, u"mastery", 1), 1, 10);
+    for (auto& mob : cm.data) {
+      mob.hits = {mad};
+      mob.magic_mastery = mastery;
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+    }
+    SendSkill(2111001, lv, cat);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 毒雾：范围中毒（WZ 没有 dot 数据，按魔法总攻的 40% 每跳近似）。
+void PoisonMist() {
+  GameSkill g_skill;
+  g_skill.id = u"2111002";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2111002");
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 6);
+    if (!cm.data.empty()) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      const int dot = std::max(
+          1, static_cast<int>(CharacterStatGameInstance::GetMagicTotal() * 0.4));
+      ApplyMobDebuff(GameDebuff::DebuffType::kPoison, cm, delay, 8000, 0, dot,
+                     1000);
+    }
+    SendSkill(2111002, lv, fbs::ClientCharacterAttackT{});
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 元素组合：单体高伤害魔法（2111003）。
+void ElementComposition() {
+  GameSkill g_skill;
+  g_skill.id = u"2111003";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2111003");
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 1);
+    cm.element = u'F';
+    const int mad = std::max(0, SkillInt(u"2111003", lv, u"mad", 160));
+    const int mastery =
+        std::clamp(SkillInt(u"2111003", lv, u"mastery", 1), 1, 10);
+    for (auto& mob : cm.data) {
+      mob.hits = {mad};
+      mob.magic_mastery = mastery;
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+    }
+    SendSkill(2111003, lv, cat);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 封印：范围封印（kSeal）。
+void Seal() {
+  GameSkill g_skill;
+  g_skill.id = u"2111004";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2111004");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r, std::max(1, SkillGameInstance::LoadSkiMobCount(u"2111004", lv)));
+    const int prop = std::clamp(SkillInt(u"2111004", lv, u"prop", 0), 0, 100);
+    std::uniform_int_distribution<int> roll(0, 99);
+    if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      const int time_s = std::max(1, SkillInt(u"2111004", lv, u"time", 10));
+      ApplyMobDebuff(GameDebuff::DebuffType::kSeal, cm, delay,
+                     static_cast<uint64_t>(time_s) * 1000);
+    }
+    SendSkill(2111004, lv, fbs::ClientCharacterAttackT{});
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 法术加速：消耗魔法石，按时间提升攻击速度（与二转 Booster 同思路）。
+int mage_booster_base_speed = -1;
+
+void SpellBooster() {
+  GameSkill g_skill;
+  g_skill.id = u"2111005";
+  g_skill.can_use = [](int) {
+    return PackageGameInstance::LoadItemNum(u"04006000") > 0;
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (PackageGameInstance::LoadItemNum(u"04006000") == 0) {
+      return;
+    }
+    if (auto* item = PackageGameInstance::LoadItem(u"04006000");
+        item != nullptr) {
+      ItemGameInstance::DecItemNum(*item, 1);
+    }
+    std::erase_if(SkillGameInstance::ski_,
+                  [](const GameSkill& s) { return s.id == u"2111005"; });
+    if (mage_booster_base_speed < 0) {
+      mage_booster_base_speed = sf.attack_speed;
+    }
+    sf.attack_speed = mage_booster_base_speed + 2;
+    GameSkill buff;
+    buff.id = u"2111005";
+    buff.lv = static_cast<uint8_t>(lv);
+    const int time_s = std::max(1, SkillInt(u"2111005", lv, u"time", 100));
+    buff.duration = static_cast<uint64_t>(time_s) * 1000;
+    buff.destroy = Window::dt_now_ + buff.duration;
+    buff.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"2111005"; });
+      if (mage_booster_base_speed >= 0) {
+        CharacterGameInstance::self_.attack_speed = mage_booster_base_speed;
+        mage_booster_base_speed = -1;
+      }
+      SendBuffState(2111005, 0);
+    };
+    SkillGameInstance::ski_.push_back(buff);
+    SendBuffState(2111005, 1);
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+}  // namespace
+
 [[maybe_unused]] static const bool r = [] {
   MpEaterPassive();
   Meditation();
@@ -448,6 +675,13 @@ void Slow() {
   Slow();
   FireArrow();
   PoisonBreath();
+  FpElementalResistance();
+  FpElementAmplification();
+  Explosion();
+  PoisonMist();
+  ElementComposition();
+  Seal();
+  SpellBooster();
   return true;
 }();
 

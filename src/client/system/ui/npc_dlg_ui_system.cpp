@@ -13,6 +13,7 @@
 #include "src/client/game_instance/npc_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
+#include "src/client/game_instance/quest_check_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
@@ -979,6 +980,9 @@ void NpcDlgUiSystem::Open() {
 void NpcDlgUiSystem::Close() {
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
+  // 选择页回调跟着窗口一起清掉：否则 ESC 关掉职业分支菜单后，下一次任意
+  // 脚本页按 OK 会命中残留的 cb_，直接把职业改掉。
+  cb_ = nullptr;
 }
 
 int8_t NpcDlgUiSystem::LoadSelect() {
@@ -1124,8 +1128,6 @@ bool NpcDlgUiSystem::SettleAct() {
 bool NpcDlgUiSystem::FinishQuest() {
   // 脚本接管了交任务流程，这里自己结算 Act 奖励并把任务标记完成。
 
-  // 不自动推进 nextQuest：脚本对话结束后玩家再找 NPC 接下一环即可。
-
   if (quest_id_.empty() ||
 
       !QuestGameInstance::progress_quests_.contains(quest_id_)) {
@@ -1148,6 +1150,13 @@ bool NpcDlgUiSystem::FinishQuest() {
     Close();
 
     return false;
+  }
+
+  // 参考 095 / Maple.GD：交任务后如果 Act 里有 nextQuest，直接把下一环的
+  // 接取对话弹出来（二转链 20002 交完立刻接 20003、拿到资格证明）。
+  // StartNextQuest 自己会完成当前任务并打开下一环的 EventList。
+  if (StartNextQuest()) {
+    return true;
   }
 
   QuestGameInstance::CompleteQuest(quest_id_);
@@ -1778,6 +1787,19 @@ void NpcDlgUiSystem::EventList() {
 
 
 void NpcDlgUiSystem::EventButtonQuestYes() {
+  // 095 CQuestMan::CheckStartDemand：接任务前做完整校验（等级/职业/前置任务/
+  // 技能/道具/人气/时间窗/循环任务池）。不通过就不发任务，直接关窗。
+  int32_t npc_num = 0;
+  try {
+    npc_num = std::stoi(std::string{npc_id_.begin(), npc_id_.end()});
+  } catch (...) {
+    npc_num = 0;
+  }
+  if (QuestCheckInstance::CheckStart(quest_id_, npc_num) !=
+      QuestCheckInstance::kStartOk) {
+    Close();
+    return;
+  }
   if (!script_id_.empty()) {
     index_++;
 

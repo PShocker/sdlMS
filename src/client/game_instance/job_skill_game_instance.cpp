@@ -97,12 +97,14 @@ uint8_t JobSkillGameInstance::LoadSkiLevel(const std::u16string& id) {
 std::vector<JobType> JobSkillGameInstance::LoadSkiTree(
     const std::u16string& id) {
   std::vector<JobType> r = {JobType::kBeginner};
-  if (id == u"0") {
+  if (id == u"0" || id.size() < 3) {
     return r;
   }
-  // 千位是职业群，冒险家默认是0，省略，百位是职业群
+  // 千位是职业群，冒险家默认是0，省略，百位是职业群；十位是二转分支，
+  // 个位是三转（1 = 三转；2 预留给四转，本地没有四转技能书）。
   auto ch = id[id.size() - 3];   // 倒数第3位
   auto ch2 = id[id.size() - 2];  // 倒数第2位
+  const bool third = id.back() == u'1';
   if (ch == u'0') {
     return r;
   }
@@ -112,14 +114,23 @@ std::vector<JobType> JobSkillGameInstance::LoadSkiTree(
       switch (ch2) {
         case u'1': {
           r.push_back(JobType::kFighter);
+          if (third) {
+            r.push_back(JobType::kCrusader);
+          }
           break;
         }
         case u'2': {
           r.push_back(JobType::kPage);
+          if (third) {
+            r.push_back(JobType::kWhiteKnight);
+          }
           break;
         }
         case u'3': {
           r.push_back(JobType::kSpearman);
+          if (third) {
+            r.push_back(JobType::kDragonKnight);
+          }
           break;
         }
       }
@@ -130,14 +141,23 @@ std::vector<JobType> JobSkillGameInstance::LoadSkiTree(
       switch (ch2) {
         case u'1': {
           r.push_back(JobType::kFpWizard);
+          if (third) {
+            r.push_back(JobType::kFpMage);
+          }
           break;
         }
         case u'2': {
           r.push_back(JobType::kIlWizard);
+          if (third) {
+            r.push_back(JobType::kIlMage);
+          }
           break;
         }
         case u'3': {
           r.push_back(JobType::kCleric);
+          if (third) {
+            r.push_back(JobType::kPriest);
+          }
           break;
         }
       }
@@ -148,10 +168,16 @@ std::vector<JobType> JobSkillGameInstance::LoadSkiTree(
       switch (ch2) {
         case u'1': {
           r.push_back(JobType::kHunter);
+          if (third) {
+            r.push_back(JobType::kRanger);
+          }
           break;
         }
         case u'2': {
           r.push_back(JobType::kCrossbowman);
+          if (third) {
+            r.push_back(JobType::kSniper);
+          }
           break;
         }
       }
@@ -162,10 +188,16 @@ std::vector<JobType> JobSkillGameInstance::LoadSkiTree(
       switch (ch2) {
         case u'1': {
           r.push_back(JobType::kAssassin);
+          if (third) {
+            r.push_back(JobType::kHermit);
+          }
           break;
         }
         case u'2': {
           r.push_back(JobType::kBandit);
+          if (third) {
+            r.push_back(JobType::kChiefBandit);
+          }
           break;
         }
       }
@@ -208,8 +240,47 @@ std::u16string JobSkillGameInstance::LoadJobId(JobType type) {
       return u"410";
     case JobType::kBandit:
       return u"420";
+    case JobType::kCrusader:
+      return u"111";
+    case JobType::kWhiteKnight:
+      return u"121";
+    case JobType::kDragonKnight:
+      return u"131";
+    case JobType::kFpMage:
+      return u"211";
+    case JobType::kIlMage:
+      return u"221";
+    case JobType::kPriest:
+      return u"231";
+    case JobType::kRanger:
+      return u"311";
+    case JobType::kSniper:
+      return u"321";
+    case JobType::kHermit:
+      return u"411";
+    case JobType::kChiefBandit:
+      return u"421";
   }
   return u"";
+}
+
+bool JobSkillGameInstance::IsSameJobLine(const std::u16string& job,
+                                         const std::u16string& line) {
+  return job.size() >= 2 && line.size() >= 2 &&
+         job.compare(0, 2, line, 0, 2) == 0;
+}
+
+std::u16string JobSkillGameInstance::LoadJobName(const std::u16string& job) {
+  // 本地 sdlMS.wz 的职业名只到二转；三转名先用内置表兜底（默认中文）。
+  static const std::flat_map<std::u16string, std::u16string> kThirdJobNames = {
+      {u"111", u"十字军"},   {u"121", u"白骑士"},   {u"131", u"龙骑士"},
+      {u"211", u"火毒巫师"}, {u"221", u"冰雷巫师"}, {u"231", u"祭司"},
+      {u"311", u"游侠"},     {u"321", u"狙击手"},   {u"411", u"隐士"},
+      {u"421", u"侠盗"},
+  };
+  auto it = kThirdJobNames.find(job);
+  return WzResource::LoadMSString(
+      job, it == kThirdJobNames.end() ? std::u16string{} : it->second);
 }
 
 wz::WzMap JobSkillGameInstance::LoadJobSkis(JobType type) {
@@ -245,6 +316,7 @@ std::vector<JobType> JobSkillGameInstance::LoadSkiTree(int i) {
 std::u16string JobSkillGameInstance::LoadTwoJump() {
   const static std::flat_set<std::u16string> strs = {
       u"4111005",
+      u"4211005",
   };
   for (auto k : strs) {
     auto ski = LoadSkiLevel(k);

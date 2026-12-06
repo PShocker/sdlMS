@@ -1,9 +1,11 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/ship_ride_game_instance.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 #include <cstdint>
 #include <functional>
@@ -14,34 +16,36 @@ namespace sdlms {
 
 namespace {
 
-// 传送/出口 NPC 脚本。
+// 天空之城（Orbis）航线脚本。
 //
-// 本地 WZ 无船票道具（Consume.img 中无 4031xxx 票类道具），
-// 脚本采用直接扣金币+传送模式（类似出租车 cab 脚本）。
-//
-// NPC 对照：
-//   NPC 322  sell_ticket        弓箭手村码头售票（去 Orbis）
-//   NPC 323  get_ticket         弓箭手村码头检票登船
-//   NPC 324  goOutWaitingRoom   船上离开（回弓箭手村）
-//   NPC 418  the_ticket_gate   Orbis 站检票闸门
-//   NPC 419  exit_419           Orbis 站出口
-//   NPC 1000 sell_ticket        Orbis 站售票（去 Victoria Island）
-//   NPC 1001 getAboard_1001     Orbis 站平台引导
-//   NPC 1004 get_ticket         Orbis 站检票登船
-//   NPC 1006 goOutWaitingRoom   船上离开（回 Orbis 站）
+// 本地数据里相关地图都存在（8 位地图 id）：
+//   10002090  魔法密林站（Ellinia Station）    NPC 322 售票 / 323 检票
+//   20000010  天空之城售票处                 NPC 1000 售票 / 1001 站台引导
+//   20000012  天空之城站                     NPC 1004 检票
+//   20000013  起飞前站台                     NPC 1006 出口
+//   20000000  天空之城
+// 船内地图（20000022/20000023）没有定时航行系统，因此这里把"买票/检票"
+// 简化为直接到达对岸车站（票价 5000），而不是让玩家卡在空的船舱里。
 
-inline constexpr uint32_t kHenesys = 10001000;
-inline constexpr uint32_t kShipInterior = 200000112;
-inline constexpr uint32_t kOrbisJetty = 200000111;
+inline constexpr uint32_t kElliniaStation = 10002090;
+inline constexpr uint32_t kOrbisTicketBooth = 20000010;
+inline constexpr uint32_t kOrbisStation = 20000012;
+inline constexpr uint32_t kOrbisBeforeTakeoff = 20000013;
+inline constexpr uint32_t kOrbisTown = 20000000;
+// 艾尔纳斯（雪原城镇）：三转教官所在城镇。
+inline constexpr uint32_t kElNath = 20001000;
+
+// 船内地图（航行途中）与航行秒数。
+inline constexpr uint32_t kShipToOrbis = 20000022;
+inline constexpr uint32_t kShipToEllinia = 20000023;
+inline constexpr int kRideSeconds = 30;
 
 inline constexpr uint64_t kOrbisFare = 5000;
-inline constexpr uint64_t kVictoriaFare = 5000;
 
 void CloseDialog() { NpcDlgUiSystem::Close(); }
 
 // 通用对话页（单页）。kYesNo 时用 on_yes_/on_no_，kOk 时用 on_ok_。
-void ShowScript(const std::u16string& npc_id,
-                const std::u16string& text,
+void ShowScript(const std::u16string& npc_id, const std::u16string& text,
                 NpcDlgUiSystem::NpcDlgButton btn =
                     NpcDlgUiSystem::NpcDlgButton::kOk,
                 std::function<void()> on_ok = CloseDialog,
@@ -69,8 +73,37 @@ std::u16string Num(uint64_t v) {
   return {s.begin(), s.end()};
 }
 
-// 结算船费并传送（类似 cab::RideCab）。
-void RideShip(uint32_t map, uint64_t cost, const std::u16string& npc_id) {
+// 目标地图是否存在（防止进入空场景）。
+bool MapExists(uint32_t map_id) {
+  std::string id = std::to_string(map_id);
+  while (id.size() < 9) {
+    id.insert(id.begin(), '0');
+  }
+  const std::string path =
+      "Map/Map" + std::to_string(map_id / 100000000) + "/" + id + ".img";
+  const std::u16string p(path.begin(), path.end());
+  return WzResource::map_ != nullptr && WzResource::map_->find(p) != nullptr;
+}
+
+// 传送到目标地图；地图缺失时给出提示而不是进入空场景。
+void WarpOrNotice(uint32_t map, const std::u16string& npc_id) {
+  if (!MapExists(map)) {
+    ShowScript(npc_id, u"这条航线还没有开放。\n抱歉，请改天再来吧。",
+               NpcDlgUiSystem::NpcDlgButton::kOk);
+    return;
+  }
+  NpcDlgUiSystem::Close();
+  SceneSystemInstance::EnterPrepare(map, u"sp", 0);
+}
+
+// 结算船费并登船（进入船内地图开始航行）。
+void RideShip(uint32_t ship_map, uint32_t dest_map, uint64_t cost,
+              const std::u16string& npc_id) {
+  if (!MapExists(ship_map) || !MapExists(dest_map)) {
+    ShowScript(npc_id, u"这条航线还没有开放。\n抱歉，请改天再来吧。",
+               NpcDlgUiSystem::NpcDlgButton::kOk);
+    return;
+  }
   if (PackageGameInstance::meso_ < cost) {
     ShowScript(npc_id, u"金币好像不够。\n抱歉，没有金币就坐不了船了。",
                NpcDlgUiSystem::NpcDlgButton::kOk);
@@ -78,109 +111,105 @@ void RideShip(uint32_t map, uint64_t cost, const std::u16string& npc_id) {
   }
   PackageGameInstance::meso_ -= cost;
   NpcDlgUiSystem::Close();
-  SceneSystemInstance::EnterPrepare(map, u"sp", 0);
+  ShipRideGameInstance::Board(ship_map, dest_map, kRideSeconds);
 }
 
 // ---------- sell_ticket（售票） ----------
-
+// 322 在魔法密林站（去天空之城）；1000 在天空之城售票处（去魔法密林）。
 void SellTicket(std::any) {
-  // 同名脚本区分 NPC：322=去 Orbis，1000=去 Victoria Island。
   const auto& npc_id = NpcDlgUiSystem::npc_id_;
-  const bool to_orbis = (npc_id == u"0000322");
-  const uint64_t cost = to_orbis ? kOrbisFare : kVictoriaFare;
-  const std::u16string dest = to_orbis ? u"奥比斯车站" : u"维多利亚岛";
+  const bool to_orbis = (npc_id == u"0000322" || npc_id == u"0000323");
+  const uint64_t cost = kOrbisFare;
+  const std::u16string dest = to_orbis ? u"天空之城" : u"魔法密林";
   ShowScript(npc_id,
              u"需要购买船票才能乘坐前往" + dest + u"的船。\n"
-             u"车费是 " + Num(cost) + u" 金币，要买一张吗？",
+             u"船票是 " + Num(cost) + u" 金币，要买一张吗？",
              NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
-             [npc_id, cost] { RideShip(kShipInterior, cost, npc_id); },
-             CloseDialog);
-}
-
-// ---------- get_ticket（检票登船） ----------
-
-void GetTicket(std::any) {
-  const auto& npc_id = NpcDlgUiSystem::npc_id_;
-  const bool from_orbis = (npc_id == u"0000323");
-  const std::u16string dest = from_orbis ? u"奥比斯车站" : u"维多利亚岛";
-  ShowScript(npc_id,
-             u"想乘坐前往" + dest + u"的船，请给我看看船票。\n"
-             u"船的容量有限，请尽快登船，船马上就要出发了。",
-             NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id] { RideShip(kShipInterior, 0, npc_id); });
-}
-
-// ---------- goOutWaitingRoom（下船离开） ----------
-
-void GoOutWaitingRoom(std::any) {
-  const auto& npc_id = NpcDlgUiSystem::npc_id_;
-  const bool from_orbis = (npc_id == u"0000324");
-  const uint32_t return_map = from_orbis ? kHenesys : kOrbisJetty;
-  const std::u16string return_name = from_orbis ? u"弓箭手村" : u"奥比斯码头";
-  ShowScript(npc_id,
-             u"旅途中有任何困扰吗？希望您旅途愉快。\n"
-             u"想下船返回" + return_name + u"的话，请来和我说话。",
-             NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
-             [npc_id, return_map] {
-               NpcDlgUiSystem::Close();
-               SceneSystemInstance::EnterPrepare(return_map, u"sp", 0);
+             [npc_id, cost, to_orbis] {
+               RideShip(to_orbis ? kShipToOrbis : kShipToEllinia,
+                        to_orbis ? kOrbisStation : kElliniaStation, cost,
+                        npc_id);
              },
              CloseDialog);
 }
 
-// ---------- the_ticket_gate_418（检票闸门） ----------
+// ---------- get_ticket（检票登船） ----------
+void GetTicket(std::any) {
+  const auto& npc_id = NpcDlgUiSystem::npc_id_;
+  const bool from_ellinia = (npc_id == u"0000323");
+  const std::u16string dest = from_ellinia ? u"天空之城" : u"魔法密林";
+  ShowScript(npc_id,
+             u"想乘坐前往" + dest + u"的船，请给我看看船票。\n"
+             u"船的容量有限，请尽快登船，船马上就要出发了。",
+             NpcDlgUiSystem::NpcDlgButton::kOk,
+             [npc_id, from_ellinia] {
+               RideShip(from_ellinia ? kShipToOrbis : kShipToEllinia,
+                        from_ellinia ? kOrbisStation : kElliniaStation, 0,
+                        npc_id);
+             });
+}
 
+// ---------- goOutWaitingRoom（离开候船室/下船） ----------
+// 324 在魔法密林码头，1006 在天空之城起飞前站台。
+void GoOutWaitingRoom(std::any) {
+  const auto& npc_id = NpcDlgUiSystem::npc_id_;
+  const bool at_ellinia = (npc_id == u"0000324");
+  const uint32_t return_map = at_ellinia ? kElliniaStation : kOrbisStation;
+  const std::u16string return_name = at_ellinia ? u"魔法密林站" : u"天空之城站";
+  ShowScript(npc_id,
+             u"旅途中有任何困扰吗？希望您旅途愉快。\n"
+             u"想离开的话，请来和我说话，我会送你回" +
+                 return_name + u"。",
+             NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
+             [npc_id, return_map] { WarpOrNotice(return_map, npc_id); },
+             CloseDialog);
+}
+
+// ---------- the_ticket_gate_418（检票闸门） ----------
 void TicketGate(std::any) {
   const std::u16string npc_id = u"0000418";
   ShowScript(npc_id,
              u"请出示船票通过检票闸门。\n"
-             u"前往奥比斯站台的旅客请通过。",
+             u"前往天空之城站台的旅客请通过。",
              NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id] {
-               NpcDlgUiSystem::Close();
-               SceneSystemInstance::EnterPrepare(kOrbisJetty, u"sp", 0);
-             });
+             [npc_id] { WarpOrNotice(kOrbisStation, npc_id); });
 }
 
 // ---------- exit_419（出口） ----------
-
 void ExitOrbis(std::any) {
   const std::u16string npc_id = u"0000419";
-  ShowScript(npc_id, u"你已离开奥比斯车站。",
+  ShowScript(npc_id, u"你已离开天空之城站。",
              NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id] {
-               NpcDlgUiSystem::Close();
-               SceneSystemInstance::EnterPrepare(kHenesys, u"sp", 0);
-             });
+             [npc_id] { WarpOrNotice(kOrbisTown, npc_id); });
 }
 
-// ---------- getAboard_1001（平台引导） ----------
-
+// ---------- getAboard_1001（站台引导） ----------
+// 本地数据缺少"天空之城 → 艾尔纳斯"的常规传送门，这里在站台引导里加一个
+// 前往艾尔纳斯的选项，保证三转教官可达。
 void GetAboard(std::any) {
   const std::u16string npc_id = u"0001001";
-
-  std::u16string text =
-      u"奥比斯车站很大，我带你去站台。\n"
-      u"不同目的地对应不同站台，通过我来使用站台吧！";
-  // 目的地列表（#L0#...#l 格式，与出租车选项页一致）。
-  text += u"\n#L0#前往维多利亚岛#l";
-
   NpcDlgUiSystem::Close();
   NpcDlgUiSystem::npc_id_ = npc_id;
   NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kSelect;
   NpcDlgUiSystem::index_ = 0;
   NpcDlgUiSystem::max_index_ = 0;
   NpcDlgUiSystem::select_ = 0;
-  NpcDlgUiSystem::max_select_ = 0;
+  NpcDlgUiSystem::max_select_ = 1;
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kDefault;
   NpcDlgUiSystem::on_yes_ = nullptr;
   NpcDlgUiSystem::on_no_ = nullptr;
   NpcDlgUiSystem::on_ok_ = nullptr;
-  NpcDlgUiSystem::text_ = text;
+  NpcDlgUiSystem::text_ =
+      u"天空之城站很大，我带你去站台。\n"
+      u"#L0#前往魔法密林站台（去魔法密林）#l\n"
+      u"#L1#前往艾尔纳斯（雪原城镇）#l";
   NpcDlgUiSystem::time_ = Window::dt_now_;
   NpcDlgUiSystem::cb_ = [npc_id] {
-    NpcDlgUiSystem::Close();
-    SceneSystemInstance::EnterPrepare(kShipInterior, u"sp", 0);
+    if (NpcDlgUiSystem::LoadSelect() == 0) {
+      WarpOrNotice(kOrbisBeforeTakeoff, npc_id);
+      return;
+    }
+    WarpOrNotice(kElNath, npc_id);
   };
   NpcDlgUiSystem::Open();
 }

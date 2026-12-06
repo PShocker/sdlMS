@@ -8,7 +8,10 @@
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
+#include "src/client/game_skill/element_damage.h"
 #include "src/client/game_skill/assassin_attack.h"
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
@@ -21,6 +24,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <flat_map>
 #include <string>
@@ -471,14 +475,113 @@ void SkillGameInstance::AddMissEffect(const CheckMobs::Mobs& mob,
   effect.index = 0;
   EffectGameInstance::data_[7].push_back(std::move(effect));
 }
+// 偷窃（4211003，侠盗）：攻击命中时按 WZ prop 掉落金币。
+void TriggerPickpocket() {
+  const bool active =
+      std::ranges::any_of(SkillGameInstance::ski_, [](const GameSkill& s) {
+        return s.id == u"4211003";
+      });
+  if (!active) {
+    return;
+  }
+  const int lv = JobSkillGameInstance::LoadSkiLevel(u"4211003");
+  if (lv <= 0) {
+    return;
+  }
+  const int prop = std::clamp(
+      SkillGameInstance::LoadSkiLevelInt(u"4211003", static_cast<uint8_t>(lv),
+                                         u"prop", 40),
+      0, 100);
+  std::uniform_int_distribution<int> roll(0, 99);
+  if (roll(RandomGameInstance::gen_) >= prop) {
+    return;
+  }
+  const int base = std::max(
+      1, SkillGameInstance::LoadSkiLevelInt(u"4211003",
+                                            static_cast<uint8_t>(lv), u"y", 10));
+  std::uniform_int_distribution<int> amount(base / 2, base * 2);
+  PackageGameInstance::AddMeso(static_cast<uint32_t>(std::max(1, amount(
+      RandomGameInstance::gen_))));
+}
+
+// 致命打击（3110000 游侠 / 3210000 狙击手，被动）：弓箭手攻击时按 WZ prop
+// 追加一次 damage% 的伤害。本地没有"被动触发攻击"的统一钩子，这里挂在
+// CreateAttackPayload 上，对所有弓/弩攻击生效。
+void TriggerMortalBlow(CheckMobs& cm) {
+  const auto& job = CharacterGameInstance::self_.job;
+  const bool ranger = JobSkillGameInstance::IsSameJobLine(job, u"310");
+  const bool sniper = JobSkillGameInstance::IsSameJobLine(job, u"320");
+  if (!ranger && !sniper) {
+    return;
+  }
+  const std::u16string id = ranger ? u"3110000" : u"3210000";
+  const int lv = JobSkillGameInstance::LoadSkiLevel(id);
+  if (lv <= 0) {
+    return;
+  }
+  const int prop = std::clamp(
+      SkillGameInstance::LoadSkiLevelInt(id, static_cast<uint8_t>(lv), u"prop",
+                                         50),
+      0, 100);
+  std::uniform_int_distribution<int> roll(0, 99);
+  if (roll(RandomGameInstance::gen_) >= prop) {
+    return;
+  }
+  const int damage = std::max(
+      1, SkillGameInstance::LoadSkiLevelInt(id, static_cast<uint8_t>(lv),
+                                           u"damage", 120));
+  for (auto& mob : cm.data) {
+    if (!mob.hits.empty()) {
+      mob.hits.push_back(damage);
+    }
+  }
+}
+
+// 战士蓄力（1211001 火 / 1211002 冰 / 1211003 雷）：当前攻击附带元素。
+char16_t ChargeElement() {
+  for (const auto& s : SkillGameInstance::ski_) {
+    if (s.id == u"1211001") {
+      return u'F';
+    }
+    if (s.id == u"1211002") {
+      return u'I';
+    }
+    if (s.id == u"1211003") {
+      return u'L';
+    }
+  }
+  return 0;
+}
+
+// 按怪物 elemAttr 缩放伤害百分比（弱点 1.5 / 抗性 0.5 / 免疫 0）。
+void ApplyElementToHits(CheckMobs& cm) {
+  const char16_t element = cm.element != 0 ? cm.element : ChargeElement();
+  if (element == 0) {
+    return;
+  }
+  for (auto& mob : cm.data) {
+    const double mult = ElementMultiplier(mob.mob, element);
+    if (mult == 1.0) {
+      continue;
+    }
+    for (auto& hit : mob.hits) {
+      hit = static_cast<int64_t>(
+          std::llround(static_cast<double>(hit) * mult));
+    }
+  }
+}
+
 fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     CheckMobs& cm, SDL_FPoint pos, uint64_t delay, uint32_t interval,
     std::string effect, std::string sound, float knockback) {
   fbs::ClientCharacterAttackT attack_payload;
   // 魔法攻击命中时统一触发 MP Eater（普通攻击的 hits 为空，不触发）。
-  if (CharacterGameInstance::self_.job == u"210" ||
-      CharacterGameInstance::self_.job == u"220" ||
-      CharacterGameInstance::self_.job == u"230") {
+  if (JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
+                                          u"210") ||
+      JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
+                                          u"220") ||
+      JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
+                                          u"230")) {
     for (auto& mob : cm.data) {
       if (!mob.hits.empty()) {
         TriggerMpEater(cm);
@@ -486,6 +589,17 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       }
     }
   }
+  // 偷窃（4211003）：有实际命中时按概率掉落金币。
+  for (const auto& mob : cm.data) {
+    if (!mob.hits.empty()) {
+      TriggerPickpocket();
+      // 致命打击（3110000/3210000）：弓/弩攻击按概率追加一次伤害。
+      TriggerMortalBlow(cm);
+      break;
+    }
+  }
+  // 元素属性：蓄力状态下按怪物 elemAttr 缩放伤害百分比。
+  ApplyElementToHits(cm);
   for (const auto& miss : cm.miss) {
     AddMissEffect(miss, delay + miss.delay);
   }

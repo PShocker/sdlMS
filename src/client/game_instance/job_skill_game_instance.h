@@ -25,6 +25,17 @@ enum class JobType : uint8_t {
   kCrossbowman,  // 320
   kAssassin,     // 410
   kBandit,       // 420
+  // 三转职业（等级 70 转职，技能书 <job>.img 在本地 Skill.wz 里齐全）。
+  kCrusader,     // 111
+  kWhiteKnight,  // 121
+  kDragonKnight, // 131
+  kFpMage,       // 211
+  kIlMage,       // 221
+  kPriest,       // 231
+  kRanger,       // 311
+  kSniper,       // 321
+  kHermit,       // 411
+  kChiefBandit,  // 421
 };
 
 class JobSkillGameInstance {
@@ -39,6 +50,13 @@ class JobSkillGameInstance {
   static std::vector<JobType> LoadSkiTree(const std::u16string& id);
   static std::vector<JobType> LoadSkiTree(int i);
   static std::u16string LoadJobId(JobType type);
+  // 是否同一条职业线（如 410 刺客 / 411 隐士都是 "41" 线）。
+  // 二转被动技能在三转后要继续生效，用这个代替 == "410" 的精确比较。
+  static bool IsSameJobLine(const std::u16string& job,
+                            const std::u16string& line);
+  // 职业显示名：本地 sdlMS.wz 只做到二转，三转职业名用内置表兜底，
+  // 避免状态栏/角色信息/Cash Shop 对空节点解引用崩溃。
+  static std::u16string LoadJobName(const std::u16string& job);
   static wz::WzMap LoadJobSkis(JobType type);
   // 按 MeowDB 的 9 + 3/级 SP 公式重新校验剩余 SP。
   static void RecalculateRemainSp();

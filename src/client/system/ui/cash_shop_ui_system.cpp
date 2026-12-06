@@ -1,6 +1,7 @@
 #include "src/client/system/ui/cash_shop_ui_system.h"
 
 #include "src/client/game/game_character.h"
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
@@ -11,6 +12,7 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/portal_game_instance.h"
 #include "src/client/system/input/keyboard_input_system.h"
+#include "src/client/system/logic/audio_logic_system.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/game/game_chatballoon.h"
@@ -42,6 +44,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <ctime>
+#include <flat_map>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -150,9 +154,6 @@ constexpr float kGridGapX = 5.0f;
 constexpr float kGridGapY = 5.25f;
 constexpr int kPageSize = kGridCols * kGridRows;
 
-constexpr int64_t kNxBalance = 0;
-constexpr int64_t kLeafPointBalance = 0;
-
 const SDL_Color kTextDark = {32, 32, 32, 255};
 const SDL_Color kTextWhite = {255, 255, 255, 255};
 
@@ -223,54 +224,6 @@ struct DecoSnapshot {
 DecoSnapshot g_deco_snapshot;
 
 // 试穿中的点装：按点击先后顺序从左往右填进 preview 面板下方的格子。
-// 页签下的二级分类：标签文字 -> 装备类型。
-// type_a 为空表示「非装备（现金道具）」；type_b 非空表示第二种可匹配类型。
-struct SubCategory {
-  const char16_t* label;
-  const char16_t* type_a;
-  const char16_t* type_b = nullptr;
-};
-constexpr SubCategory kFashionSubCategories[] = {
-    {u"Weapon", u"Weapon"},   {u"Hat", u"Cap"},
-    {u"Outfits", u"Longcoat"}, {u"Tops", u"Coat"},
-    {u"Bottoms", u"Pants"},   {u"Cape", u"Cape"},
-    {u"Shoes", u"Shoes"},     {u"Gloves", u"Glove"},
-    {u"Accessories", u"Accessory"}, {u"Rings", u"Ring"},
-    {u"Effect", nullptr},  // 非装备（现金道具）
-};
-constexpr int kFashionSubCount =
-    static_cast<int>(std::size(kFashionSubCategories));
-
-// MAIN / SEASONAL / SPECIAL：只有一个标签，等价于「全部」。
-// type_a = u"All" 是「不过滤」的哨兵值（nullptr 专指非装备道具）。
-constexpr SubCategory kMainSubCategories[] = {{u"Main", u"All"}};
-constexpr SubCategory kSeasonalSubCategories[] = {{u"Seasonal", u"All"}};
-constexpr SubCategory kSpecialSubCategories[] = {{u"Special", u"All"}};
-
-// BEAUTY 页签：Hair Styles / Faces / Misc
-constexpr SubCategory kBeautySubCategories[] = {
-    {u"Hair Styles", u"Hair"},
-    {u"Faces", u"Face"},
-    {u"Misc", u"Skin", u"Body"},
-};
-constexpr int kBeautySubCount =
-    static_cast<int>(std::size(kBeautySubCategories));
-
-// PETS 页签：Pets / Pet Equip / Pet Care
-constexpr SubCategory kPetsSubCategories[] = {
-    {u"Pets", u"Pet"},
-    {u"Pet Equip", u"PetEquip"},
-    {u"Pet Care", u"PetCare"},
-};
-constexpr int kPetsSubCount = static_cast<int>(std::size(kPetsSubCategories));
-
-// UTILITY 页签：Convenience / Social
-constexpr SubCategory kUtilitySubCategories[] = {
-    {u"Convenience", u"UtilityConvenience"},
-    {u"Social", u"UtilitySocial"},
-};
-constexpr int kUtilitySubCount =
-    static_cast<int>(std::size(kUtilitySubCategories));
 
 // 二级分类条（context/categoryBar/<tab>，726x33）
 constexpr float kCategoryBarX = 457.0f;
@@ -278,48 +231,13 @@ constexpr float kCategoryBarY = 116.0f;
 constexpr float kCategoryBarW = 726.0f;
 constexpr float kCategoryBarH = 33.0f;
 
-// 当前 tab 的二级分类表（没有就返回空）
-const SubCategory* LoadSubCategories(int tab, int& count) {
-  if (tab == 0) {
-    count = 1;
-    return kMainSubCategories;
-  }
-  if (tab == 1) {
-    count = 1;
-    return kSeasonalSubCategories;
-  }
-  if (tab == 2) {
-    count = 1;
-    return kSpecialSubCategories;
-  }
-  if (tab == 3) {
-    count = kFashionSubCount;
-    return kFashionSubCategories;
-  }
-  if (tab == 4) {
-    count = kBeautySubCount;
-    return kBeautySubCategories;
-  }
-  if (tab == 5) {
-    count = kPetsSubCount;
-    return kPetsSubCategories;
-  }
-  if (tab == 6) {
-    count = kUtilitySubCount;
-    return kUtilitySubCategories;
-  }
-  count = 0;
-  return nullptr;
-}
-
-bool HasSubCategory(int tab) {
-  int count = 0;
-  LoadSubCategories(tab, count);
-  return count > 0;
-}
-
 // Cash Inventory 暂存区：购买后先进这里，再点一次才移进 Item Inventory。
-std::vector<std::u16string> g_locker_items;
+struct LockerItem {
+  std::u16string id;
+  // 过期时刻（Unix 毫秒；0 = 永久），由商品的 Period（天）折算。
+  uint64_t expire = 0;
+};
+std::vector<LockerItem> g_locker_items;
 int g_locker_selected = -1;
 // Item Inventory 里选中的格子（下标对应当前页签的 PackageGameInstance::data_）。
 int g_item_inven_selected = -1;
@@ -927,31 +845,58 @@ void TextCenterBox(const std::u16string& text, float left, float right,
 }
 
 
-enum class CsCategory {
-  kSeasonal,
-  kSpecial,
-  kFashion,
-  kBeauty,
-  kPets,
-  kUtility,
-  kOther,
-};
-
+// ---------------------------------------------------------------------------
+// 商品目录（对齐 Maple.GD 的 CashShopData）
+//   - Etc.wz/Commodity.img：每个 SN 一条商品，字段有 ItemId / Count / Price /
+//     originalPrice / discount / Period / Priority / Class / Limit …
+//   - Etc.wz/CashShopCategory.img：标签页与二级分类，二级分类用显式 SN 列表
+//     （commoditySN）和品类码（scope）圈定商品。
+//   - 品类码 = SN / 100000 % 1000（Maple.GD CashShopData.get_category_code）。
+//   - 只上架 OnSale != 0 且位于 termStart/termEnd 时间窗内的商品；同一二级
+//     分类先列显式 SN，再按品类码补全，最后按 Priority 降序稳定排序。
+// ---------------------------------------------------------------------------
 struct CashCommodity {
+  int sn = 0;
+  int item_id = 0;
   std::u16string id;
   std::u16string name;
   int price = 0;
   int count = 1;
-  CsCategory cat = CsCategory::kOther;
+  // 使用期限（天，0 = 永久）：购买时折算成道具的过期时刻。
+  int period = 0;
+  int priority = 0;
+  // Class：0 = NEW，2 = HOT（其余不上角标）。
+  int class_tag = -1;
+  int limit = 0;
+  int limit_max = 1;
+  int gender = 2;
+  int req_lev = 0;
+  int scope = 0;
+  int term_start = 0;
+  int term_end = 0;
+  bool on_sale = false;
+};
+
+struct CashSubTab {
+  std::u16string name;
+  std::vector<int> sns;
+  std::vector<int> scopes;
+};
+
+struct CashTab {
+  std::u16string name;
+  std::vector<CashSubTab> subs;
 };
 
 std::vector<CashCommodity> g_commodities;
+std::vector<CashTab> g_tabs;
+std::flat_map<int, int> g_commodity_index;  // SN -> g_commodities 下标
 std::vector<SDL_Texture*> g_commodity_icons;
 bool g_commodities_loaded = false;
 
 int g_active_tab = 0;
-// 当前 tab 下的二级分类（-1 = 全部）。目前只有 FASHION 有二级分类数据。
-int g_sub_category = -1;
+// 当前二级分类；0 是默认项，-1 表示没有二级分类。
+int g_sub_category = 0;
 int g_page = 0;
 // 搜索栏：输入的文字与是否聚焦。
 std::u16string g_search_text;
@@ -961,6 +906,26 @@ int g_item_inven_tab = 0;
 
 int g_locker_scroll = 0;
 int g_item_inven_scroll = 0;
+
+// 钱包：售价固定为 0，这里只按 UI 展示，不参与结算。
+int64_t g_nx_balance = 0;
+int64_t g_leaf_point_balance = 0;
+
+// CART 页（第 8 个标签）：最多 15 种，最多勾选 5 种。
+constexpr int kCartTab = 7;
+constexpr int kCartMaxKinds = 15;
+constexpr int kCartMaxChecked = 5;
+
+struct CartLine {
+  int commodity_index = -1;
+  bool checked = true;
+};
+std::vector<CartLine> g_cart;
+
+// 商城内部的短提示（加入 CART 超限、勾选太多等）：现金商城打开时
+// 场景的 NoticeUiSystem 不在渲染列表里，所以自己画一条。
+std::u16string g_cash_shop_notice;
+uint64_t g_cash_shop_notice_time = 0;
 
 int ReadIntChild(wz::Node* node, const char16_t* key, int def) {
   if (node == nullptr) {
@@ -1022,43 +987,6 @@ std::u16string LoadItemName(const std::u16string& id8) {
   return {};
 }
 
-CsCategory CategorizeCommodity(int item_id, const std::u16string& id8,
-                               int cls) {
-  // 0515xxxx 是美容券（发型/脸型/皮肤），归 BEAUTY。
-  if (id8.rfind(u"0515", 0) == 0) {
-    return CsCategory::kBeauty;
-  }
-  if (cls == 0) {
-    return CsCategory::kSeasonal;
-  }
-  if (cls == 2) {
-    return CsCategory::kSpecial;
-  }
-  // 0500 = 宠物，0503 = 宠物护理，0517/0518/0519 = 宠物名签/复活药/技能。
-  if ((item_id >= 5000000 && item_id < 5020000) ||
-      (item_id >= 5030000 && item_id < 5040000) ||
-      (item_id >= 5170000 && item_id < 5200000)) {
-    return CsCategory::kPets;
-  }
-  auto etype = EquipGameInstance::LoadEquipType(id8);
-  if (etype == u"PetEquip") {
-    return CsCategory::kPets;
-  }
-  if (etype == u"Hair" || etype == u"Face" || etype == u"Skin" ||
-      etype == u"Body") {
-    return CsCategory::kBeauty;
-  }
-  if (!etype.empty()) {
-    return CsCategory::kFashion;
-  }
-  auto itype = ItemGameInstance::LoadItemType(id8);
-  if (itype == u"Cash" || itype == u"Consume" || itype == u"Etc" ||
-      itype == u"Ins") {
-    return CsCategory::kUtility;
-  }
-  return CsCategory::kOther;
-}
-
 SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
   auto type = ItemGameInstance::LoadItemType(id);
   if (type == u"Cash" || type == u"Consume" || type == u"Etc" ||
@@ -1083,164 +1011,294 @@ SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
   return nullptr;
 }
 
+bool IsNumberKey(const std::u16string& key) {
+  return !key.empty() && std::ranges::all_of(key, [](char16_t c) {
+    return c >= u'0' && c <= u'9';
+  });
+}
+
+int KeyNumber(const std::u16string& key) {
+  int value = 0;
+  for (char16_t c : key) {
+    value = value * 10 + static_cast<int>(c - u'0');
+  }
+  return value;
+}
+
+std::vector<int> ReadIntList(wz::Node* node) {
+  std::vector<int> out;
+  if (node == nullptr || node->get_children() == nullptr) {
+    return out;
+  }
+  for (auto it = node->get_children()->begin();
+       it != node->get_children()->end(); ++it) {
+    for (auto* child : it->second) {
+      if (child != nullptr && child->type == wz::Type::Int) {
+        out.push_back(static_cast<wz::Property<int>*>(child)->get());
+      }
+    }
+  }
+  return out;
+}
+
+// 标签页和二级分类：名字、显式 SN 列表、品类码（scope）。
+void LoadCashTabs() {
+  g_tabs.clear();
+  if (WzResource::etc_ == nullptr) {
+    return;
+  }
+  auto* root = WzResource::etc_->find(u"CashShopCategory.img");
+  if (root == nullptr || root->get_children() == nullptr) {
+    return;
+  }
+  std::vector<std::pair<int, wz::Node*>> categories;
+  for (auto it = root->get_children()->begin();
+       it != root->get_children()->end(); ++it) {
+    if (!IsNumberKey(it->first)) {
+      continue;
+    }
+    for (auto* node : it->second) {
+      categories.emplace_back(KeyNumber(it->first), node);
+    }
+  }
+  std::ranges::sort(categories, {}, &std::pair<int, wz::Node*>::first);
+  for (auto& [index, node] : categories) {
+    CashTab tab;
+    tab.name = ReadStringChild(node, u"name");
+    std::vector<std::pair<int, wz::Node*>> subs;
+    if (node->get_children() != nullptr) {
+      for (auto it = node->get_children()->begin();
+           it != node->get_children()->end(); ++it) {
+        if (!IsNumberKey(it->first)) {
+          continue;
+        }
+        for (auto* sub : it->second) {
+          subs.emplace_back(KeyNumber(it->first), sub);
+        }
+      }
+    }
+    std::ranges::sort(subs, {}, &std::pair<int, wz::Node*>::first);
+    for (auto& [sub_index, sub] : subs) {
+      CashSubTab entry;
+      entry.name = ReadStringChild(sub, u"name");
+      entry.sns = ReadIntList(sub->get_child(u"commoditySN"));
+      entry.scopes = ReadIntList(sub->get_child(u"scope"));
+      tab.subs.push_back(std::move(entry));
+    }
+    g_tabs.push_back(std::move(tab));
+  }
+}
+
+// 当前时刻的 YYYYMMDDHH（UTC），和 Maple.GD CashShopData.get_now() 一致。
+int64_t CashShopNowTerm() {
+  std::time_t now = std::time(nullptr);
+  std::tm* utc = std::gmtime(&now);
+  if (utc == nullptr) {
+    return 0;
+  }
+  return static_cast<int64_t>(utc->tm_year + 1900) * 1000000 +
+         static_cast<int64_t>(utc->tm_mon + 1) * 10000 +
+         static_cast<int64_t>(utc->tm_mday) * 100 +
+         static_cast<int64_t>(utc->tm_hour);
+}
+
+bool IsCommodityOnSale(const CashCommodity& c, int64_t now) {
+  if (!c.on_sale) {
+    return false;
+  }
+  if (c.term_start != 0 && now < c.term_start) {
+    return false;
+  }
+  if (c.term_end != 0 && now >= c.term_end) {
+    return false;
+  }
+  return true;
+}
+
 void LoadCommodities() {
   if (g_commodities_loaded) {
     return;
   }
   g_commodities_loaded = true;
+  if (WzResource::etc_ == nullptr) {
+    return;
+  }
   auto* root = WzResource::etc_->find(u"Commodity.img");
-  if (root == nullptr) {
-    return;
-  }
-  auto* children = root->get_children();
-  if (children == nullptr) {
-    return;
-  }
-  for (auto it = children->begin(); it != children->end(); ++it) {
-    for (auto* node : it->second) {
-      int item_id = ReadIntChild(node, u"ItemId", 0);
-      if (item_id == 0 || ReadIntChild(node, u"OnSale", 1) != 1) {
-        continue;
+  if (root != nullptr && root->get_children() != nullptr) {
+    for (auto it = root->get_children()->begin();
+         it != root->get_children()->end(); ++it) {
+      for (auto* node : it->second) {
+        CashCommodity c;
+        c.sn = ReadIntChild(node, u"SN", 0);
+        c.item_id = ReadIntChild(node, u"ItemId", 0);
+        if (c.item_id == 0) {
+          continue;
+        }
+        c.id = PadItemId(c.item_id);
+        c.name = LoadItemName(c.id);
+        // 售价固定为 0：现金道具不接经济系统，Commodity.img 的 Price 不采用。
+        c.price = 0;
+        c.count = std::max(1, ReadIntChild(node, u"Count", 1));
+        c.period = ReadIntChild(node, u"Period", 0);
+        c.priority = ReadIntChild(node, u"Priority", 0);
+        c.class_tag = ReadIntChild(node, u"Class", -1);
+        c.limit = ReadIntChild(node, u"Limit", 0);
+        c.limit_max = std::max(1, ReadIntChild(node, u"LimitMax", 1));
+        c.gender = ReadIntChild(node, u"Gender", 2);
+        c.req_lev = ReadIntChild(node, u"ReqLEV", 0);
+        c.term_start = ReadIntChild(node, u"termStart", 0);
+        c.term_end = ReadIntChild(node, u"termEnd", 0);
+        c.on_sale = ReadIntChild(node, u"OnSale", 0) != 0;
+        c.scope = c.sn / 100000 % 1000;
+        g_commodity_index[c.sn] = static_cast<int>(g_commodities.size());
+        g_commodities.push_back(std::move(c));
       }
-      int cls = ReadIntChild(node, u"Class", -1);
-      CashCommodity c;
-      c.id = PadItemId(item_id);
-      c.name = LoadItemName(c.id);
-      c.price = 0;
-      c.count = ReadIntChild(node, u"Count", 1);
-      if (c.count <= 0) {
-        c.count = 1;
-      }
-      c.cat = CategorizeCommodity(item_id, c.id, cls);
-      g_commodities.push_back(std::move(c));
     }
   }
+  LoadCashTabs();
   g_commodity_icons.reserve(g_commodities.size());
   for (auto& c : g_commodities) {
     g_commodity_icons.push_back(LoadCommodityIcon(c.id));
   }
 }
 
-bool MatchSubCategory(int tab, int sub, const std::u16string& id) {
-  // PETS：0500=宠物、0180=宠物装备、0503=宠物护理。
-  if (tab == 5) {
-    if (sub < 0 || sub > 2 || id.size() < 4) {
-      return true;
-    }
-    const auto prefix = id.substr(0, 4);
-    if (sub == 0) {
-      return prefix == u"0500";
-    }
-    if (sub == 1) {
-      return prefix == u"0180";
-    }
-    // Pet Care：0503 宠物护理/道具、0517 宠物名签、0518 复活药、0519 宠物技能
-    return prefix == u"0503" || prefix == u"0517" || prefix == u"0518" ||
-           prefix == u"0519";
+// 一个二级分类里的商品下标：先显式 SN，再按品类码补全，最后按 Priority
+// 降序稳定排序（Maple.GD CashShopData.get_sub_entries）。
+std::vector<int> SubEntries(int tab, int sub) {
+  std::vector<int> entries;
+  if (tab < 0 || tab >= static_cast<int>(g_tabs.size())) {
+    return entries;
   }
-  // UTILITY：Convenience = 便利道具；Social = 喇叭/特效/表情。
-  if (tab == 6) {
-    if (sub < 0 || sub > 1 || id.size() < 4) {
-      return true;
-    }
-    const auto prefix = id.substr(0, 4);
-    if (sub == 0) {
-      return prefix == u"0505" || prefix == u"0513" || prefix == u"0514" ||
-             prefix == u"0568";
-    }
-    return prefix == u"0507" || prefix == u"0512" || prefix == u"0516";
-  }
-  // BEAUTY：0515 之后一位区分 0/1=发型、2=脸型、3=皮肤（Misc）。
-  if (tab == 4) {
-    if (sub < 0 || sub > 2 || id.size() < 5 || id.rfind(u"0515", 0) != 0) {
-      return true;
-    }
-    const char16_t kind = id[4];
-    if (sub == 0) {
-      return kind == u'0' || kind == u'1';
-    }
-    if (sub == 1) {
-      return kind == u'2';
-    }
-    return kind == u'3';
-  }
-  int count = 0;
-  const SubCategory* subs = LoadSubCategories(tab, count);
-  if (subs == nullptr || sub < 0 || sub >= count) {
-    return true;
+  const auto& subs = g_tabs[tab].subs;
+  if (sub < 0 || sub >= static_cast<int>(subs.size())) {
+    return entries;
   }
   const auto& entry = subs[sub];
-  if (entry.type_a != nullptr && std::u16string(entry.type_a) == u"All") {
-    return true;
+  const int64_t now = CashShopNowTerm();
+  std::vector<bool> added(g_commodities.size(), false);
+  for (int sn : entry.sns) {
+    auto it = g_commodity_index.find(sn);
+    if (it == g_commodity_index.end()) {
+      continue;
+    }
+    if (!IsCommodityOnSale(g_commodities[it->second], now) ||
+        added[it->second]) {
+      continue;
+    }
+    added[it->second] = true;
+    entries.push_back(it->second);
   }
-  const auto item_type = EquipGameInstance::LoadEquipType(id);
-  if (entry.type_a == nullptr) {
-    // Effect：非装备的现金道具
-    return item_type.empty();
+  if (!entry.scopes.empty()) {
+    std::vector<int> scoped;
+    for (int i = 0; i < static_cast<int>(g_commodities.size()); ++i) {
+      if (added[i] ||
+          std::ranges::find(entry.scopes, g_commodities[i].scope) ==
+              entry.scopes.end()) {
+        continue;
+      }
+      if (!IsCommodityOnSale(g_commodities[i], now)) {
+        continue;
+      }
+      scoped.push_back(i);
+    }
+    std::ranges::sort(scoped, [](int a, int b) {
+      return g_commodities[a].sn < g_commodities[b].sn;
+    });
+    for (int i : scoped) {
+      added[i] = true;
+      entries.push_back(i);
+    }
   }
-  if (item_type == entry.type_a) {
-    return true;
+  std::stable_sort(entries.begin(), entries.end(), [](int a, int b) {
+    return g_commodities[a].priority > g_commodities[b].priority;
+  });
+  return entries;
+}
+
+int CartIndexOf(int commodity_index) {
+  for (int i = 0; i < static_cast<int>(g_cart.size()); ++i) {
+    if (g_cart[i].commodity_index == commodity_index) {
+      return i;
+    }
   }
-  return entry.type_b != nullptr && item_type == entry.type_b;
+  return -1;
+}
+
+void ShowCashShopNotice(const std::u16string& text) {
+  g_cash_shop_notice = text;
+  g_cash_shop_notice_time = Window::dt_now_ + 2500;
+}
+
+// 卡片右下角的购物车勾选框：点一下放进 CART，再点一下拿出来。
+void CartToggle(int commodity_index) {
+  const int at = CartIndexOf(commodity_index);
+  if (at >= 0) {
+    g_cart.erase(g_cart.begin() + at);
+    return;
+  }
+  if (static_cast<int>(g_cart.size()) >= kCartMaxKinds) {
+    ShowCashShopNotice(u"You can store up to 15 types of items in your cart.");
+    return;
+  }
+  g_cart.push_back(CartLine{commodity_index, true});
+}
+
+int CartCheckedCount() {
+  int count = 0;
+  for (const auto& line : g_cart) {
+    if (line.checked && line.commodity_index >= 0 &&
+        line.commodity_index < static_cast<int>(g_commodities.size())) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+int64_t CartCheckedTotal() {
+  int64_t total = 0;
+  for (const auto& line : g_cart) {
+    if (line.checked && line.commodity_index >= 0 &&
+        line.commodity_index < static_cast<int>(g_commodities.size())) {
+      total += g_commodities[line.commodity_index].price;
+    }
+  }
+  return total;
 }
 
 std::vector<int> FilterCommodities() {
   std::vector<int> result;
-  for (int i = 0; i < static_cast<int>(g_commodities.size()); ++i) {
-    const auto& c = g_commodities[i];
-    bool keep = false;
-    switch (g_active_tab) {
-      case 0:
-        keep = true;
-        break;
-      case 1:
-        keep = c.cat == CsCategory::kSeasonal;
-        break;
-      case 2:
-        keep = c.cat == CsCategory::kSpecial;
-        break;
-      case 3:
-        keep = c.cat == CsCategory::kFashion;
-        break;
-      case 4:
-        keep = c.cat == CsCategory::kBeauty;
-        break;
-      case 5:
-        keep = c.cat == CsCategory::kPets;
-        break;
-      case 6:
-        keep = c.cat == CsCategory::kUtility;
-        break;
-      default:
-        keep = false;
-        break;
-    }
-    // FASHION 二级分类过滤
-    if (keep && !MatchSubCategory(g_active_tab, g_sub_category, c.id)) {
-      keep = false;
-    }
-    if (keep && !g_search_text.empty()) {
-      auto lower = [](std::u16string str) {
-        for (auto& ch : str) {
-          if (ch >= u'A' && ch <= u'Z') {
-            ch = static_cast<char16_t>(ch - u'A' + u'a');
-          }
-        }
-        return str;
-      };
-      const auto needle = lower(g_search_text);
-      if (lower(c.name).find(needle) == std::u16string::npos &&
-          lower(c.id).find(needle) == std::u16string::npos) {
-        keep = false;
+  if (g_active_tab == kCartTab) {
+    for (const auto& line : g_cart) {
+      if (line.commodity_index >= 0 &&
+          line.commodity_index < static_cast<int>(g_commodities.size())) {
+        result.push_back(line.commodity_index);
       }
     }
-    if (keep) {
-      result.push_back(i);
-    }
+    return result;
+  }
+  if (g_active_tab < 0 || g_active_tab >= static_cast<int>(g_tabs.size())) {
+    return result;
+  }
+  const int sub = g_sub_category < 0 ? 0 : g_sub_category;
+  result = SubEntries(g_active_tab, sub);
+  if (!g_search_text.empty()) {
+    auto lower = [](std::u16string str) {
+      for (auto& ch : str) {
+        if (ch >= u'A' && ch <= u'Z') {
+          ch = static_cast<char16_t>(ch - u'A' + u'a');
+        }
+      }
+      return str;
+    };
+    const auto needle = lower(g_search_text);
+    std::erase_if(result, [&](int index) {
+      const auto& c = g_commodities[index];
+      return lower(c.name).find(needle) == std::u16string::npos &&
+             lower(c.id).find(needle) == std::u16string::npos;
+    });
   }
   return result;
 }
-
 int PageCount() {
   int total = static_cast<int>(FilterCommodities().size());
   return std::max(1, (total + kPageSize - 1) / kPageSize);
@@ -1313,14 +1371,10 @@ std::u16string Utf8ToU16(const char* text) {
 
 std::u16string LoadJobName() {
   auto& self = CharacterGameInstance::self_;
-  if (self.job.empty() || WzResource::ms_ == nullptr) {
+  if (self.job.empty()) {
     return {};
   }
-  auto* node = WzResource::LoadMSNode(self.job);
-  if (node == nullptr || node->type != wz::Type::String) {
-    return {};
-  }
-  return static_cast<wz::Property<std::u16string>*>(node)->get();
+  return JobSkillGameInstance::LoadJobName(self.job);
 }
 
 void RenderSceneBackdrop() {
@@ -1693,7 +1747,7 @@ void RenderLockerItems(int scroll) {
     if (idx < 0 || idx >= static_cast<int>(g_locker_items.size())) {
       continue;
     }
-    const auto& id = g_locker_items[idx];
+    const auto& id = g_locker_items[idx].id;
     const int col = i % kLockerCols;
     const int row = i / kLockerCols;
     const float cell_x =
@@ -1846,19 +1900,21 @@ void RenderItemInvenPanel() {
 // 计算二级分类条上每个标签的命中矩形（不绘制）。
 std::vector<SDL_FRect> LoadCategoryRects() {
   std::vector<SDL_FRect> rects;
-  int sub_count = 0;
-  const SubCategory* subs = LoadSubCategories(g_active_tab, sub_count);
-  if (subs == nullptr || sub_count == 0) {
+  if (g_active_tab < 0 || g_active_tab >= static_cast<int>(g_tabs.size())) {
+    return rects;
+  }
+  const auto& subs = g_tabs[g_active_tab].subs;
+  if (subs.empty()) {
     return rects;
   }
   Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   float x = g_cash_shop_pos.x + kCategoryBarX + 16.0f;
-  for (int i = 0; i < sub_count; ++i) {
+  for (int i = 0; i < static_cast<int>(subs.size()); ++i) {
     if (i > 0) {
       x += 10.0f;
     }
-    const std::u16string label = subs[i].label;
+    const std::u16string label = subs[i].name;
     const float w = Freetype::LoadW(label);
     rects.push_back(SDL_FRect{x - 4.0f,
                               g_cash_shop_pos.y + kCategoryBarY + 4.0f,
@@ -1870,20 +1926,25 @@ std::vector<SDL_FRect> LoadCategoryRects() {
 
 // 画二级分类条和标签（位置与 LoadCategoryRects 一致）。
 void RenderCategoryBar() {
-  int sub_count = 0;
-  const SubCategory* subs = LoadSubCategories(g_active_tab, sub_count);
-  if (subs == nullptr || sub_count == 0) {
+  if (g_active_tab < 0 || g_active_tab >= static_cast<int>(g_tabs.size())) {
     return;
   }
-  std::u16string suffix(1, static_cast<char16_t>(u'0' + g_active_tab));
-  DrawUiAt(u"context/categoryBar/" + suffix, g_cash_shop_pos.x + kCategoryBarX,
-           g_cash_shop_pos.y + kCategoryBarY);
+  const auto& tab = g_tabs[g_active_tab];
+  if (g_active_tab < kCartTab) {
+    std::u16string suffix(1, static_cast<char16_t>(u'0' + g_active_tab));
+    DrawUiAt(u"context/categoryBar/" + suffix,
+             g_cash_shop_pos.x + kCategoryBarX,
+             g_cash_shop_pos.y + kCategoryBarY);
+  }
+  if (tab.subs.empty()) {
+    return;
+  }
 
   Freetype::LoadAligned(true);
   Freetype::LoadSize(12);
   float x = g_cash_shop_pos.x + kCategoryBarX + 16.0f;
   const float y = g_cash_shop_pos.y + kCategoryBarY + 9.0f;
-  for (int i = 0; i < sub_count; ++i) {
+  for (int i = 0; i < static_cast<int>(tab.subs.size()); ++i) {
     if (i > 0) {
       Freetype::LoadColor(60, 90, 120, 255);
       Freetype::DrawLine(u"|", x, y);
@@ -1893,7 +1954,7 @@ void RenderCategoryBar() {
     Freetype::LoadBold(active);
     Freetype::LoadColor(active ? 20 : 60, active ? 20 : 60, active ? 40 : 80,
                         255);
-    const std::u16string label = subs[i].label;
+    const std::u16string label = tab.subs[i].name;
     const float w = Freetype::LoadW(label);
     Freetype::DrawLine(label, x, y);
     x += w + 6.0f;
@@ -1929,10 +1990,17 @@ void RenderTabs() {
   }
 }
 
-void RenderSaleCard(float x, float y, int index) {
+void RenderSaleCard(float x, float y, int index, bool in_cart_tab) {
   const auto& commodity = g_commodities[index];
 
   DrawTextureAt(u"saleEntry/backgrnd", x, y);
+
+  // 左上角角标（Commodity.img 的 Class：0 = NEW，2 = HOT）。
+  if (commodity.class_tag == 0) {
+    DrawTextureAt(u"saleEntry/tag/new", x + 8.0f, y + 6.0f);
+  } else if (commodity.class_tag == 2) {
+    DrawTextureAt(u"saleEntry/tag/hot", x + 8.0f, y + 6.0f);
+  }
 
   auto* icon = g_commodity_icons[index];
   if (icon != nullptr && icon->w > 0 && icon->h > 0) {
@@ -1958,6 +2026,24 @@ void RenderSaleCard(float x, float y, int index) {
     TextRight(u"x" + Num(commodity.count), x + 225.0f, y + 11.0f, kFontSize,
               SDL_Color{96, 96, 96, 255});
   }
+
+  // CART 页：勾选框 + 单价，没有购买按钮。
+  if (in_cart_tab) {
+    const int at = CartIndexOf(index);
+    const bool checked = at >= 0 && g_cart[at].checked;
+    DrawTextureAt(checked ? u"saleEntry/chkBuy/checked"
+                          : u"saleEntry/chkBuy/unchecked",
+                  x + 8.0f, y + 9.0f);
+    TextRight(Money(commodity.price), x + 225.0f, y + 55.0f, kFontSize,
+              kTextDark);
+    return;
+  }
+
+  // 非 CART 页：购物车勾选框（chkToCart），点一下加入 / 移出 CART。
+  const bool in_cart = CartIndexOf(index) >= 0;
+  DrawTextureAt(in_cart ? u"saleEntry/chkToCart/checked"
+                        : u"saleEntry/chkToCart/unchecked",
+                x + 62.0f, y + 9.0f);
 
   auto* normal = FindUi(u"saleEntry/btBuy/normal/0");
   if (normal != nullptr) {
@@ -1988,15 +2074,8 @@ void RenderSaleCard(float x, float y, int index) {
                   static_cast<float>(t->h)};
       SDL_RenderTexture(Window::renderer_, t, nullptr, &r);
     }
-    // BEAUTY（发型/脸型券）用 LP 计价，其余用 NX。
-    std::u16string price =
-        Money(commodity.price) +
-        (commodity.cat == CsCategory::kBeauty ||
-                 commodity.cat == CsCategory::kUtility
-             ? u" LP"
-             : u" NX");
-    TextCenterRect(price, x + 90.0f, y + 55.0f, 134.0f, 21.0f, kFontSize,
-                   kTextDark);
+    TextCenterRect(Money(commodity.price) + u" NX", x + 90.0f, y + 55.0f,
+                   134.0f, 21.0f, kFontSize, kTextDark);
   }
 }
 
@@ -2042,6 +2121,7 @@ void RenderPageBar(int page, int pages) {
 void RenderSaleList() {
   LoadCommodities();
   auto filtered = FilterCommodities();
+  const bool cart_tab = g_active_tab == kCartTab;
   int total = static_cast<int>(filtered.size());
   int pages = std::max(1, (total + kPageSize - 1) / kPageSize);
   g_page = std::clamp(g_page, 0, pages - 1);
@@ -2055,7 +2135,7 @@ void RenderSaleList() {
         DrawTextureAt(u"saleEntry/empty", pos.x, pos.y);
         continue;
       }
-      RenderSaleCard(pos.x, pos.y, filtered[idx]);
+      RenderSaleCard(pos.x, pos.y, filtered[idx], cart_tab);
     }
 
     RenderPageBar(g_page, pages);
@@ -2070,20 +2150,33 @@ void RenderSaleList() {
 void RenderWallet() {
   TextLeft(u"NX", g_cash_shop_pos.x + 509.0f, g_cash_shop_pos.y + 705.0f,
            kFontSize, kTextDark);
-  TextRight(Money(kNxBalance), g_cash_shop_pos.x + 685.0f,
+  TextRight(Money(g_nx_balance), g_cash_shop_pos.x + 685.0f,
             g_cash_shop_pos.y + 705.0f, kFontSize, kTextDark);
   TextLeft(u"Leaf Points", g_cash_shop_pos.x + 490.0f,
            g_cash_shop_pos.y + 733.0f, kFontSize, kTextDark);
-  TextRight(Money(kLeafPointBalance), g_cash_shop_pos.x + 685.0f,
+  TextRight(Money(g_leaf_point_balance), g_cash_shop_pos.x + 685.0f,
             g_cash_shop_pos.y + 733.0f, kFontSize, kTextDark);
 }
 
+// CART 页底部：底图、购买 / 删除按钮、勾选件数与合计。
+void RenderCartBar() {
+  DrawUiAt(u"context/canvas:cartCheckOut", g_cash_shop_pos.x + 907.0f,
+           g_cash_shop_pos.y + 638.0f);
+  RenderButton(u"context/button:cartDelete");
+  RenderButton(u"context/button:cartBuy");
+  TextLeft(u"Total " + Num(CartCheckedCount()), g_cash_shop_pos.x + 929.0f,
+           g_cash_shop_pos.y + 644.0f, kFontSize, kTextWhite);
+  TextRight(Money(CartCheckedTotal()), g_cash_shop_pos.x + 1102.0f,
+            g_cash_shop_pos.y + 643.0f, kFontSize, kTextWhite);
+}
+
 void RenderContextPanel() {
+  LoadCommodities();
   RenderPanel(u"context/backgrnd");
   RenderTabs();
   RenderCategoryBar();
-  LoadCommodities();
-  if (!FilterCommodities().empty() || !g_search_text.empty()) {
+  if (g_active_tab != kCartTab &&
+      (!FilterCommodities().empty() || !g_search_text.empty())) {
     RenderPanel(u"context/layer:searchBackgrnd");
     auto bar = SearchBarRect();
     // 左边是搜索图标，文字只排在图标右侧的区域里，并且上下/左右居中。
@@ -2110,25 +2203,36 @@ void RenderContextPanel() {
       SDL_RenderFillRect(Window::renderer_, &caret);
     }
   }
+  RenderButton(u"context/button:chargeCash");
   RenderButton(u"context/button:checkCash");
   RenderButton(u"context/button:coupon");
   RenderButton(u"context/button:probability");
   RenderButton(u"context/button:help");
   RenderButton(u"context/button:exit");
+  if (g_active_tab == kCartTab) {
+    RenderCartBar();
+  }
+  if (!g_cash_shop_notice.empty() &&
+      Window::dt_now_ < g_cash_shop_notice_time) {
+    TextCenterAt(g_cash_shop_notice, g_cash_shop_pos.x + 818.0f,
+                 g_cash_shop_pos.y + 672.0f, kFontSize, kTextWhite);
+  }
 }
 
 
 // 真正放进背包：装备类进 Deco 页，其余进 Cash 页
 // （Item Inventory 的两个页签分别读 PackageGameInstance::data_[kCash/kDeco]）。
-void AddPurchasedItem(const std::u16string& id) {
-  if (EquipGameInstance::LoadEquipType(id).empty()) {
+void AddPurchasedItem(const LockerItem& locker_item) {
+  if (EquipGameInstance::LoadEquipType(locker_item.id).empty()) {
     GameCashItem cash;
-    cash.id = id;
+    cash.id = locker_item.id;
+    cash.expire = locker_item.expire;
     std::polymorphic<GameItem> item(cash);
     PackageGameInstance::AddNewItem(item);
   } else {
     GameDecoItem deco;
-    deco.id = id;
+    deco.id = locker_item.id;
+    deco.expire = locker_item.expire;
     std::polymorphic<GameItem> item(deco);
     PackageGameInstance::AddNewItem(item);
   }
@@ -2140,9 +2244,9 @@ void MoveLockerItemToInventory(int idx) {
   if (idx < 0 || idx >= static_cast<int>(g_locker_items.size())) {
     return;
   }
-  const auto id = g_locker_items[idx];
-  const bool is_equip = !EquipGameInstance::LoadEquipType(id).empty();
-  AddPurchasedItem(id);
+  const LockerItem locker_item = g_locker_items[idx];
+  const bool is_equip = !EquipGameInstance::LoadEquipType(locker_item.id).empty();
+  AddPurchasedItem(locker_item);
   g_locker_items.erase(g_locker_items.begin() + idx);
   g_locker_selected = -1;
   g_item_inven_tab = is_equip ? 1 : 0;
@@ -2162,7 +2266,7 @@ void MoveInventoryItemToLocker(int idx) {
       items[idx]->id.empty()) {
     return;
   }
-  g_locker_items.push_back(items[idx]->id);
+  g_locker_items.push_back(LockerItem{items[idx]->id, items[idx]->expire});
   items[idx]->id.clear();
   g_item_inven_selected = -1;
   g_locker_selected = -1;
@@ -2246,7 +2350,7 @@ void PreviewBuyAll() {
   g_checkout_open = true;
 }
 
-void HandleCashShopClick(float mx, float my) {
+bool HandleCashShopClick(float mx, float my) {
   SDL_FPoint p{mx, my};
 
   // Cash Inventory 暂存区格子：第一次点选中，再点一次移进 Item Inventory。
@@ -2270,7 +2374,7 @@ void HandleCashShopClick(float mx, float my) {
       } else {
         g_locker_selected = -1;
       }
-      return;
+      return true;
     }
     g_locker_selected = -1;
   }
@@ -2301,22 +2405,34 @@ void HandleCashShopClick(float mx, float my) {
       } else {
         g_item_inven_selected = -1;
       }
-      return;
+      return true;
     }
     g_item_inven_selected = -1;
   }
 
-  // 面板上的两个转移按钮：>> 移入背包、<< 移回暂存区。
+  // 面板上的三个按钮：>> 移入背包、<< 移回暂存区、删除暂存区道具。
   {
     auto to_inven = PreviewButtonRect(u"cashLocker/button:moveToInven");
     if (to_inven.w > 0.0f && SDL_PointInRectFloat(&p, &to_inven)) {
       MoveLockerItemToInventory(g_locker_selected);
-      return;
+      return true;
     }
     auto to_locker = PreviewButtonRect(u"itemInven/button:moveToLocker");
     if (to_locker.w > 0.0f && SDL_PointInRectFloat(&p, &to_locker)) {
       MoveInventoryItemToLocker(g_item_inven_selected);
-      return;
+      return true;
+    }
+    auto destroy = PreviewButtonRect(u"cashLocker/button:destroy");
+    if (destroy.w > 0.0f && SDL_PointInRectFloat(&p, &destroy)) {
+      if (g_locker_selected >= 0 &&
+          g_locker_selected < static_cast<int>(g_locker_items.size())) {
+        g_locker_items.erase(g_locker_items.begin() + g_locker_selected);
+        g_locker_selected = -1;
+        const int max_scroll = std::max(
+            0, static_cast<int>(g_locker_items.size()) - kLockerSlotCount);
+        g_locker_scroll = std::clamp(g_locker_scroll, 0, max_scroll);
+      }
+      return true;
     }
   }
 
@@ -2327,15 +2443,15 @@ void HandleCashShopClick(float mx, float my) {
     auto buy_all = PreviewButtonRect(u"preview/button:buyall");
     if (revert.w > 0.0f && SDL_PointInRectFloat(&p, &revert)) {
       PreviewRevert();
-      return;
+      return true;
     }
     if (remove_all.w > 0.0f && SDL_PointInRectFloat(&p, &remove_all)) {
       PreviewRemoveAll();
-      return;
+      return true;
     }
     if (buy_all.w > 0.0f && SDL_PointInRectFloat(&p, &buy_all)) {
       PreviewBuyAll();
-      return;
+      return true;
     }
   }
 
@@ -2345,12 +2461,12 @@ void HandleCashShopClick(float mx, float my) {
     g_chat_focus = true;
     g_search_focus = false;
     SDL_StartTextInput(Window::win_);
-    return;
+    return true;
   }
   if (MouseIn(g_cash_shop_pos.x + kChatEnterL, g_cash_shop_pos.y + kChatEnterT,
               kChatEnterW, kChatEnterH)) {
     SubmitChatMessage();
-    return;
+    return true;
   }
   // 点其它地方取消聊天输入焦点。
   g_chat_focus = false;
@@ -2384,46 +2500,54 @@ void HandleCashShopClick(float mx, float my) {
             g_checkout_open = false;
           }
         }
-        return;
+        return true;
       }
       if (plus.w > 0.0f && SDL_PointInRectFloat(&p, &plus)) {
         g_checkout_entries[i].count =
             std::min(g_checkout_entries[i].count + 1, 99);
-        return;
+        return true;
       }
     }
 
     if (SDL_PointInRectFloat(&p, &cancel)) {
       g_checkout_open = false;
       g_checkout_entries.clear();
-      return;
+      return true;
     }
     if (SDL_PointInRectFloat(&p, &buy)) {
+      // 售价固定为 0，不做结算（不扣 NX、不校验余额），直接把道具放进
+      // Cash Inventory 暂存区。
+      const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
       for (const auto& entry : g_checkout_entries) {
         if (entry.commodity_index < 0 ||
             entry.commodity_index >= static_cast<int>(g_commodities.size())) {
           continue;
         }
-        const auto id = g_commodities[entry.commodity_index].id;
+        const auto& commodity = g_commodities[entry.commodity_index];
+        // Period（天）折算成过期时刻；0 表示永久。
+        const uint64_t expire =
+            commodity.period > 0
+                ? now_ms + static_cast<uint64_t>(commodity.period) * 86400000ULL
+                : 0;
         for (int i = 0; i < std::max(1, entry.count); ++i) {
-          g_locker_items.push_back(id);
+          g_locker_items.push_back(LockerItem{commodity.id, expire});
         }
       }
       g_locker_selected = -1;
       g_checkout_open = false;
       g_checkout_entries.clear();
-      return;
+      return true;
     }
     if (SDL_PointInRectFloat(&p, &gift)) {
       g_checkout_open = false;
       g_checkout_entries.clear();
-      return;
+      return true;
     }
     const float bx = layout.x;
     const float by = layout.bottom_y();
     if (MouseIn(bx + 80.0f, by + 21.0f, 82.0f, 14.0f)) {
       g_checkout_leaf = !g_checkout_leaf;
-      return;
+      return true;
     }
     for (int i = 0; i < layout.rows; ++i) {
       const float row_x = bx + 2.0f;
@@ -2432,30 +2556,31 @@ void HandleCashShopClick(float mx, float my) {
         continue;
       }
       if (i >= static_cast<int>(g_checkout_entries.size())) {
-        return;
+        return false;
       }
       if (MouseIn(row_x + 79.0f, row_top + 33.0f, 19.0f, 19.0f)) {
         g_checkout_entries[i].count =
             std::max(1, g_checkout_entries[i].count - 1);
-        return;
+        return true;
       }
       if (MouseIn(row_x + 131.0f, row_top + 33.0f, 19.0f, 19.0f)) {
         g_checkout_entries[i].count =
             std::min(99, g_checkout_entries[i].count + 1);
-        return;
+        return true;
       }
-      return;
+      return false;
     }
-    return;
+    return false;
   }
 
   auto search_bar = SearchBarRect();
-  if (search_bar.w > 0.0f && SDL_PointInRectFloat(&p, &search_bar)) {
+  if (g_active_tab != kCartTab && search_bar.w > 0.0f &&
+      SDL_PointInRectFloat(&p, &search_bar)) {
     if (!g_search_focus) {
       g_search_focus = true;
       SDL_StartTextInput(Window::win_);
     }
-    return;
+    return true;
   }
   if (g_search_focus) {
     g_search_focus = false;
@@ -2466,18 +2591,51 @@ void HandleCashShopClick(float mx, float my) {
                       67.0f, 36.0f};
   if (SDL_PointInRectFloat(&p, &exit_rect)) {
     CashShopUiSystem::Close();
-    return;
+    return true;
   }
 
-  // FASHION 二级分类：命中哪个标签就按它过滤。
-  if (HasSubCategory(g_active_tab)) {
+  // 二级分类：命中哪个标签就按它过滤。
+  {
     auto rects = LoadCategoryRects();
     for (int i = 0; i < static_cast<int>(rects.size()); ++i) {
       if (SDL_PointInRectFloat(&p, &rects[i])) {
         g_sub_category = i;
         g_page = 0;
-        return;
+        return true;
       }
+    }
+  }
+
+  // CART 页：底部的 BUY / 删除按钮。
+  if (g_active_tab == kCartTab) {
+    auto buy_rect = PreviewButtonRect(u"context/button:cartBuy");
+    if (buy_rect.w > 0.0f && SDL_PointInRectFloat(&p, &buy_rect)) {
+      std::vector<CheckoutEntry> entries;
+      for (const auto& line : g_cart) {
+        if (!line.checked) {
+          continue;
+        }
+        entries.push_back(CheckoutEntry{line.commodity_index, 1});
+      }
+      if (entries.empty()) {
+        ShowCashShopNotice(u"Select the items you want to buy.");
+        return true;
+      }
+      if (static_cast<int>(entries.size()) > kCartMaxChecked) {
+        ShowCashShopNotice(
+            u"You can only purchase up to 5 items at a time.");
+        return true;
+      }
+      g_checkout_entries = std::move(entries);
+      g_checkout_leaf = false;
+      g_checkout_open = true;
+      return true;
+    }
+    auto delete_rect = PreviewButtonRect(u"context/button:cartDelete");
+    if (delete_rect.w > 0.0f && SDL_PointInRectFloat(&p, &delete_rect)) {
+      std::erase_if(g_cart, [](const CartLine& line) { return line.checked; });
+      g_page = 0;
+      return true;
     }
   }
 
@@ -2495,9 +2653,9 @@ void HandleCashShopClick(float mx, float my) {
         }
       }
       g_active_tab = i;
-      g_sub_category = -1;
+      g_sub_category = 0;
       g_page = 0;
-      return;
+      return true;
     }
   }
 
@@ -2507,11 +2665,11 @@ void HandleCashShopClick(float mx, float my) {
                       30.0f, 25.0f};
   if (SDL_PointInRectFloat(&p, &prev_rect)) {
     g_page = std::max(0, g_page - 1);
-    return;
+    return true;
   }
   if (SDL_PointInRectFloat(&p, &next_rect)) {
     g_page = std::min(PageCount() - 1, g_page + 1);
-    return;
+    return true;
   }
 
   if (InScrollBar(kLockerScrollX, kLockerScrollY, kLockerScrollLength)) {
@@ -2519,7 +2677,7 @@ void HandleCashShopClick(float mx, float my) {
         MakeScroll(g_locker_scroll, kInvenSlotCount, kLockerCols * kLockerRows,
                    kLockerScrollX, kLockerScrollY, kLockerScrollLength)
             .Click(p));
-    return;
+    return true;
   }
   if (InScrollBar(kItemInvenScrollX, kItemInvenScrollY,
                   kItemInvenScrollLength)) {
@@ -2528,7 +2686,7 @@ void HandleCashShopClick(float mx, float my) {
                    kItemInvenCols * kItemInvenRows, kItemInvenScrollX,
                    kItemInvenScrollY, kItemInvenScrollLength)
             .Click(p));
-    return;
+    return true;
   }
 
   if (MouseIn(g_cash_shop_pos.x + 392.0f, g_cash_shop_pos.y + 436.0f, 19.0f,
@@ -2537,7 +2695,7 @@ void HandleCashShopClick(float mx, float my) {
               18.0f) ||
       MouseIn(g_cash_shop_pos.x + 414.0f, g_cash_shop_pos.y + 616.0f, 19.0f,
               18.0f)) {
-    return;
+    return false;
   }
 
   for (int i = 0; i < 2; ++i) {
@@ -2546,7 +2704,7 @@ void HandleCashShopClick(float mx, float my) {
     if (SDL_PointInRectFloat(&p, &r)) {
       g_item_inven_tab = i;
       g_item_inven_selected = -1;
-      return;
+      return true;
     }
   }
 
@@ -2559,16 +2717,16 @@ void HandleCashShopClick(float mx, float my) {
                          kPreviewArrowW, kPreviewArrowH};
   if (SDL_PointInRectFloat(&p, &preview_prev)) {
     g_preview_offset = std::max(0, g_preview_offset - 1);
-    return;
+    return true;
   }
   if (SDL_PointInRectFloat(&p, &preview_next)) {
     const int max_offset =
         std::max(0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
     g_preview_offset = std::min(max_offset, g_preview_offset + 1);
-    return;
+    return true;
   }
 
-  // 商品卡片：点一下试穿，再点一次取消。
+  // 商品卡片：CART 页点卡片切换勾选，其余页点一下试穿。
   auto filtered = FilterCommodities();
   for (int slot = 0; slot < kPageSize; ++slot) {
     int idx = g_page * kPageSize + slot;
@@ -2578,6 +2736,18 @@ void HandleCashShopClick(float mx, float my) {
     auto pos = CardPos(slot);
     if (MouseIn(pos.x, pos.y, kCardW, kCardH)) {
       const auto& commodity = g_commodities[filtered[idx]];
+      if (g_active_tab == kCartTab) {
+        const int at = CartIndexOf(filtered[idx]);
+        if (at >= 0) {
+          g_cart[at].checked = !g_cart[at].checked;
+        }
+        return true;
+      }
+      // 购物车勾选框 -> 加入 / 移出 CART。
+      if (MouseIn(pos.x + 62.0f, pos.y + 9.0f, 18.0f, 15.0f)) {
+        CartToggle(filtered[idx]);
+        return true;
+      }
       // 卡片右下角的购买按钮 -> 打开 Check Out（尺寸取按钮贴图，和绘制一致）。
       float buy_w = 143.0f;
       float buy_h = 22.0f;
@@ -2591,11 +2761,11 @@ void HandleCashShopClick(float mx, float my) {
         g_checkout_open = true;
         g_checkout_entries = {CheckoutEntry{filtered[idx], 1}};
         g_checkout_leaf = false;
-        return;
+        return true;
       }
       // 表情商品：做一次表情，不换装。
       if (PlayCommodityEmotion(commodity.id, commodity.name)) {
-        return;
+        return true;
       }
       // 宠物商品：在预览场景里放一只宠物跟着人物（不换装）。
       if (PetGameInstance::IsPetItem(commodity.id)) {
@@ -2617,12 +2787,13 @@ void HandleCashShopClick(float mx, float my) {
           g_preview_offset = std::max(
               0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
         }
-        return;
+        return true;
       }
       TryOnItem(commodity.id);
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 void OpenImmediate() {
@@ -2658,7 +2829,10 @@ void OpenImmediate() {
   self.chatballoon = std::nullopt;
   CharacterLogicSystem::RunStandAction(self);
 
-  System::logic_systems_ = {CashShopUiSystem::Run, CursorLogicSystem::Run};
+  // 商城的逻辑系统：自己 + 光标；AudioLogicSystem 必须留着，否则
+  // RunBackgrnd 不跑、BGM 流没有数据也不会淡出，商城音乐听不到。
+  System::logic_systems_ = {CashShopUiSystem::Run, CursorLogicSystem::Run,
+                            AudioLogicSystem::Run};
   System::render_systems_ = {CashShopUiSystem::Render,
                              CursorRenderSystem::Render};
   System::event_systems_ = {CashShopUiSystem::Event,
@@ -2669,7 +2843,7 @@ void OpenImmediate() {
   SaveDecoSnapshot();
 
   g_active_tab = 0;
-  g_sub_category = -1;
+  g_sub_category = 0;
   g_page = 0;
   g_search_text.clear();
   g_search_focus = false;
@@ -2686,9 +2860,15 @@ void OpenImmediate() {
   g_item_inven_tab = 0;
   g_locker_scroll = 0;
   g_item_inven_scroll = 0;
+  g_cash_shop_notice.clear();
+  g_cash_shop_notice_time = 0;
 
   g_cash_shop_visible = true;
   g_cash_shop_fading = false;
+
+  // 095 CCashShop：进商城播 BgmUI.img/ShopBgm；退出时 EnterCashShopReturn
+  // 的切图流程会重新加载地图 BGM。
+  AudioGameInstance::LoadBackgrndAudio(u"BgmUI.img/ShopBgm");
 
   FadeSystemInstance::EnterOut();
   FadeSystemInstance::EnterOut();
@@ -2791,7 +2971,7 @@ void RenderHoverTooltip() {
     }
     const SDL_FPoint tip{Window::mouse_pos_.x + 15.0f,
                          Window::mouse_pos_.y + 15.0f};
-    const auto& id = g_locker_items[idx];
+    const auto& id = g_locker_items[idx].id;
     if (EquipGameInstance::LoadEquipType(id).empty()) {
       GameCashItem cash;
       cash.id = id;
@@ -3113,6 +3293,7 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
     case SDL_EVENT_KEY_DOWN: {
       if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
         if (g_checkout_open) {
+          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           g_checkout_open = false;
           g_checkout_entries.clear();
           return false;
@@ -3128,6 +3309,7 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
           SDL_StopTextInput(Window::win_);
           return false;
         }
+        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         Close();
         return false;
       }
@@ -3193,7 +3375,10 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
       if (event->button.button == SDL_BUTTON_LEFT) {
-        HandleCashShopClick(Window::mouse_pos_.x, Window::mouse_pos_.y);
+        // 和其他 UI 一致：点到商城里的可交互元素就播按钮点击音。
+        if (HandleCashShopClick(Window::mouse_pos_.x, Window::mouse_pos_.y)) {
+          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+        }
       }
       return false;
     }
@@ -3254,5 +3439,7 @@ void CashShopUiSystem::Toggle() {
     Open();
   }
 }
+
+bool CashShopUiSystem::IsOpen() { return g_cash_shop_visible || g_cash_shop_fading; }
 
 }  // namespace sdlms

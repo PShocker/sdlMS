@@ -810,6 +810,14 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
         mob.hp = s->val;
         break;
       }
+      case fbs::StateEnum_BUFF_SKILL: {
+        // 怪物技能 140（PImmune）走 BUFF_SKILL + src_skill 下发：
+        // 到期前物理伤害固定为 1，与服务器的 MobVsMobDamage 判定一致。
+        if (s->src_skill == 140) {
+          mob.pimmune_end = Window::dt_now_ + s->time;
+        }
+        break;
+      }
       default: {
         break;
       }
@@ -1252,6 +1260,32 @@ std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
     dt.x1 = x;
     dt.y1 = y;
     dt.page = page;
+    // 095 掉落表的金币条目：id 全零（"00000000"），chance 是掉金币的概率。
+    // 金额按参考项目 Maple.GD（server_field.gd drop_loot / get_meso_drop）：
+    //   非 boss → (floor(2.1 × level) + 3) × rand(90..110) / 100
+    //   boss   → 掉落表里的 min_quantity..max_quantity
+    // 之前这里落到 Equip 分支，生成 equip_id = 0 的假装备，金币永远掉不出来。
+    if (drop.id == u"00000000") {
+      int64_t meso = 0;
+      if (ServerMobInstance::LoadMobInfoInt(mob_id, u"boss", 0) != 0) {
+        std::uniform_int_distribution<int> boss_meso(drop.min_quantity,
+                                                     drop.max_quantity);
+        meso = boss_meso(gen_);
+      } else {
+        const int level =
+            std::max(1, ServerMobInstance::LoadMobInfoInt(mob_id, u"level", 1));
+        const int base = static_cast<int>(std::floor(2.1 * level)) + 3;
+        std::uniform_int_distribution<int> roll(90, 110);
+        meso = static_cast<int64_t>(base) * roll(gen_) / 100;
+      }
+      meso = std::max<int64_t>(meso, 1);
+      fbs::ItemT meso_item;
+      meso_item.item_id = 0;
+      meso_item.item_num = static_cast<uint32_t>(meso);
+      dt.drop.Set(meso_item);
+      dts.push_back(dt);
+      continue;
+    }
     if (ItemGameInstance::CheckItem(drop.id)) {
       auto min_quantity = drop.min_quantity;
       auto max_quantity = drop.max_quantity;

@@ -275,6 +275,9 @@ void CharacterStatGameInstance::UpdateSfSkillStat() {
 void CharacterStatGameInstance::UpdateSfBuffStat() {
   buff_hp_ = 0;
   buff_mp_ = 0;
+  buff_hp_rate_ = 0;
+  buff_mp_rate_ = 0;
+  buff_exp_rate_ = 0;
   buff_pad_ = 0;
   buff_mad_ = 0;
   buff_acc_ = 0;
@@ -296,6 +299,9 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
     }
     buff_hp_ += stat.hp;
     buff_mp_ += stat.mp;
+    buff_hp_rate_ += stat.hp_rate;
+    buff_mp_rate_ += stat.mp_rate;
+    buff_exp_rate_ += stat.exp_rate;
     buff_pad_ += stat.pad;
     buff_mad_ += stat.mad;
     buff_acc_ += stat.acc;
@@ -425,7 +431,8 @@ void CharacterStatGameInstance::Update() {
   const int32_t old_hp_max = hp_point_max_;
   const int64_t base_hp = GetBaseHpMax();
   const int64_t hp_with_rate =
-      base_hp * (100 + std::max<int64_t>(0, ski_hp_rate_)) / 100;
+      base_hp *
+      (100 + std::max<int64_t>(0, ski_hp_rate_ + buff_hp_rate_)) / 100;
   hp_point_max_ = static_cast<int32_t>(std::clamp<int64_t>(
       hp_with_rate + equip_hp_ + item_hp_ + ski_hp_ + buff_hp_, 1, INT32_MAX));
   // Max HP Increase 加点后当前 HP 同步增加差额。
@@ -436,7 +443,8 @@ void CharacterStatGameInstance::Update() {
   const int32_t old_mp_max = mp_point_max_;
   const int64_t base_mp = GetBaseMpMax();
   const int64_t mp_with_rate =
-      base_mp * (100 + std::max<int64_t>(0, ski_mp_rate_)) / 100;
+      base_mp *
+      (100 + std::max<int64_t>(0, ski_mp_rate_ + buff_mp_rate_)) / 100;
   mp_point_max_ = static_cast<int32_t>(std::clamp<int64_t>(
       mp_with_rate + equip_mp_ + item_mp_ + ski_mp_ + buff_mp_, 1, INT32_MAX));
   // Max MP Increase 加点后当前 MP 同步增加差额。
@@ -668,6 +676,12 @@ bool CharacterStatGameInstance::Upgrade() {
 void CharacterStatGameInstance::AddExp(uint32_t num) {
   if (num == 0)
     return;
+  // 技能经验加成（Holy Symbol 的 buff + 被动 exp）。
+  const int64_t exp_rate = std::max<int64_t>(0, ski_exp_ + buff_exp_rate_);
+  if (exp_rate > 0) {
+    num = static_cast<uint32_t>(
+        static_cast<int64_t>(num) * (100 + exp_rate) / 100);
+  }
   exp_point_ += num;
   Upgrade();
   Update();
@@ -871,6 +885,17 @@ int32_t ReadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
 // elemAttr 字段，按中性 1.0 跳过）。返回修正后的伤害。
 double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
   auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  // 参考 Maple.GD damage_formulas.gd is_physically_immune：模板 info/PImmune
+  // 或 MobSkill 140 的 Weapon Immunity 都算物理免疫；物理伤害固定为
+  // PImmuneDamage（至少 1），魔法照常。
+  if (!magic) {
+    const bool immune = mob.pimmune_end > Window::dt_now_ ||
+                        ReadMobInfoInt(info, u"PImmune", 0) != 0;
+    if (immune) {
+      return static_cast<double>(
+          std::max<int32_t>(1, ReadMobInfoInt(info, u"PImmuneDamage", 1)));
+    }
+  }
   // 1) 防御：Raw × 100 / (EffectiveDEF + 100)。
   //    095 怪物防御只有基值（info/PDDamage、MDDamage），无 flat/% 附加。
   const int32_t def =
@@ -1190,8 +1215,8 @@ void CharacterStatGameInstance::SetSkiDef(int32_t n) {
 }
 void CharacterStatGameInstance::SetSkiMdef(int32_t n) {
   ski_magic_def_ = n;
-  Update();
-}  // 修复：原写 ski_attack_def
+  // 与 SetSkiDef 一致：被动技能在 Update() 内部调用本函数，不能再递归 Update()。
+}
 void CharacterStatGameInstance::SetSkiExp(uint32_t n) {
   ski_exp_ = n;
   Update();

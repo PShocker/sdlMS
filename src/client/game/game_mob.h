@@ -43,6 +43,9 @@ struct GameMob {
   std::optional<GameGauge> gauge;
 
   std::flat_map<GameDebuff::DebuffType, GameDebuff> debuffs;
+
+  // 武器免疫（MobSkill 140 PImmune）到期时刻：期间物理伤害固定为 1。
+  uint64_t pimmune_end = 0;
 };
 
 }  // namespace sdlms

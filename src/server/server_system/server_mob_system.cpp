@@ -1209,6 +1209,76 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
   return true;
 }
 
+// ---- MobSkill 114 / 140：治疗与武器免疫（v95 MobSkill.img）----
+
+// 治疗目标：区域技能（level.area 非空）覆盖到的怪物，含施法者自己；
+// 没有区域时只治疗自己。区域按施法朝向镜像，与攻击判定同一套 AdjustRect。
+void ServerMobSystem::RunSkillHeal(ServerMob& mob, const MobSkillLevel& level) {
+  if (mobs_ == nullptr) {
+    return;
+  }
+  const SDL_FRect area =
+      AdjustRect(level.area, mob.pos.x, mob.pos.y, !mob.flip);
+  const bool has_area = level.area.w != 0 || level.area.h != 0;
+  std::uniform_int_distribution<int32_t> extra(0, std::max(0, level.y));
+
+  std::vector<ServerMob*> targets;
+  targets.push_back(&mob);
+  if (has_area) {
+    for (auto other_it = mobs_->begin(); other_it != mobs_->end();
+         ++other_it) {
+      ServerMob& other = other_it->second;
+      if (other.index == mob.index || other.dead || other.reviving) {
+        continue;
+      }
+      const SDL_FRect target = LoadMobRect(other);
+      if (SDL_HasRectIntersectionFloat(&area, &target)) {
+        targets.push_back(&other);
+      }
+    }
+  }
+
+  for (auto* target : targets) {
+    if (target == nullptr || target->dead) {
+      continue;
+    }
+    // v95 治疗量 = x + rand(0..y)，y 缺省时只有 x；上限 max HP。
+    int64_t amount = std::max<int64_t>(0, level.x);
+    if (level.y > 0) {
+      amount += extra(RandomGameInstance::gen_);
+    }
+    if (amount <= 0) {
+      continue;
+    }
+    target->hp = std::min<int64_t>(target->max_hp, target->hp + amount);
+    // 参考 Maple.GD mob_skills.gd heal()：蓝色数字显示的是**掷出的治疗量**，
+    // 即使 HP 已经满了也照常显示（它的返回值就是掷出的数）。
+    RunSendHitMob(mob, *target, amount, 1);
+  }
+}
+
+// 武器免疫：duration 内物理伤害固定 1；没有 time 字段时按 10 秒兜底。
+// 通过 ServerMobState(BUFF_SKILL, src_skill=140) 广播，客户端据此同判定。
+void ServerMobSystem::RunSkillPImmune(ServerMob& mob,
+                                      const MobSkillLevel& level) {
+  const uint64_t duration = level.duration != 0 ? level.duration : 10000;
+  mob.pimmune_end = Window::dt_now_ + duration;
+
+  fbs::ServerMobStateT state;
+  state.mob_index = mob.index;
+  fbs::StateT st;
+  st.state = fbs::StateEnum_BUFF_SKILL;
+  st.val = 1;
+  st.time = duration;
+  st.src_skill = 140;
+  st.src_lv = 1;
+  state.payload.push_back(std::make_unique<fbs::StateT>(std::move(st)));
+
+  fbs::MobEventUnionUnion muu;
+  muu.Set(std::move(state));
+  events_.payload.push_back(std::move(muu));
+}
+
 void ServerMobSystem::RunSkillHit(ServerMob& mob) {
   mob.skill_hit = 0;
   const auto& skills = ServerMobInstance::LoadMobSkills(mob.id);
@@ -1219,6 +1289,19 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
   const auto& ref = skills[static_cast<size_t>(mob.skill_index)];
   const auto level = ServerMobInstance::LoadMobSkillLevel(ref.skill_id, ref.slv);
   if (!level.valid) {
+    return;
+  }
+
+  // 114 = 治疗（Heal）：范围内怪物按 x + rand(0..y) 回复 HP，显示蓝色数字。
+  // 140 = 武器免疫（PImmune）：期间物理伤害固定为 1，魔法照常。
+  // 两者在本地精简 MobSkill.img 里没有（只有 100~103 / 110~113 / 120~126 /
+  // 160~167 / 200），但逻辑按 v95 的技能语义实现，换成完整数据即可生效。
+  if (ref.skill_id == 114) {
+    RunSkillHeal(mob, level);
+    return;
+  }
+  if (ref.skill_id == 140) {
+    RunSkillPImmune(mob, level);
     return;
   }
 
@@ -1354,6 +1437,18 @@ SDL_FRect ServerMobSystem::LoadMobRect(const ServerMob& mob) {
 
 int64_t ServerMobSystem::MobVsMobDamage(const ServerMob& attacker,
                                         const ServerMob& victim, bool magic) {
+  // 参考 Maple.GD damage_formulas.gd：物理免疫（模板 info/PImmune 或
+  // MobSkill 140 的 Weapon Immunity）时，物理伤害固定为 PImmuneDamage（至少 1），
+  // 魔法伤害不受影响。
+  if (!magic) {
+    const bool immune =
+        victim.IsPImmune(Window::dt_now_) ||
+        ServerMobInstance::LoadMobInfoInt(victim.id, u"PImmune", 0) != 0;
+    if (immune) {
+      return std::max<int64_t>(
+          1, ServerMobInstance::LoadMobInfoInt(victim.id, u"PImmuneDamage", 1));
+    }
+  }
   // v95 CalcDamage::PDamage(const MobStat*, const MobStat*)：
   // dmg = max(1, rand[0.85,1] × atk.PAD × (100 - 目标 PDRate) / 100)
   int32_t atk = std::clamp(
@@ -1375,7 +1470,7 @@ int64_t ServerMobSystem::MobVsMobDamage(const ServerMob& attacker,
 }
 
 void ServerMobSystem::RunSendHitMob(ServerMob& mob, const ServerMob& victim,
-                                    int64_t damage) {
+                                    int64_t damage, uint8_t color) {
   fbs::ServerMobHitMobT event;
   event.mob_index = victim.index;
   event.from_index = mob.index;
@@ -1384,7 +1479,7 @@ void ServerMobSystem::RunSendHitMob(ServerMob& mob, const ServerMob& victim,
       .num = static_cast<uint64_t>(std::max<int64_t>(1, damage)),
       .x = victim.pos.x,
       .y = victim.pos.y,
-      .type = 0,
+      .type = color,
   });
 
   fbs::MobEventUnionUnion muu;

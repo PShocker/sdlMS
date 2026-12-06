@@ -19,6 +19,11 @@ namespace sdlms {
 struct SkillBuffStat {
   int32_t hp = 0;
   int32_t mp = 0;
+  // 最大 HP / MP 百分比（Hyper Body 的 indieMhpR 等）。
+  int32_t hp_rate = 0;
+  int32_t mp_rate = 0;
+  // 经验值加成百分比（Holy Symbol 的 x）。
+  int32_t exp_rate = 0;
   int32_t pad = 0;    // 物理攻击
   int32_t mad = 0;    // 魔法攻击
   int32_t acc = 0;    // 命中

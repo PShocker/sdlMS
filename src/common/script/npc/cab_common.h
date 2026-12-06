@@ -27,11 +27,10 @@
 // 本头文件放共享部分：对话页工具、扣款传送、普通出租车流程与各城票价表。
 // 各脚本文件（cab_ant_104.cpp、cab_henesys_200.cpp 等）只写入口与注册。
 //
-// 票价与对话对齐 095（HeavenMS / OdinMS 的 cab 脚本）：
-//   初心者（未转职）一律九折优惠（原价 / 10）；
+// 票价与对话对齐 Maple.GD 的 CW 实测数据（各城 taxi 脚本 0000200/301/400/500/600）：
+//   初心者（未转职）一律一折优惠（原价 / 10，即 90% off）；
 //   VIP 出租车 10000 金币直达蚂蚁洞公园（初心者 1000）；
-//   普通出租车只在四大主城间运营（密林只能步行或 VIP 车中转），
-//   目的地票价 800 或 1000（废弃都市车队对各城一律 1000）。
+//   普通出租车在主城与密林之间运营，票价 800~2500，密林方向 2500。
 // 城镇地图 id 是本地 WZ 的 9 位编号。
 
 namespace sdlms::cab {
@@ -42,6 +41,7 @@ inline constexpr uint32_t kHenesys = 10001000;        // 010001000 弓箭手村
 inline constexpr uint32_t kEllinia = 10002000;        // 010002000 魔法森林
 inline constexpr uint32_t kKerning = 10003000;        // 010003000 废弃都市
 inline constexpr uint32_t kPerion = 10004000;         // 010004000 勇士部落
+inline constexpr uint32_t kSleepywood = 10005000;  // 010005000 密林
 inline constexpr uint32_t kAntTunnelPark = 10005070;  // 010005070 蚂蚁洞公园
 
 struct CabDest {
@@ -52,39 +52,54 @@ struct CabDest {
 struct RegularCab {
   const char16_t* script;
   const char16_t* npc_id;  // 对话头像用的 NPC id
-  CabDest dests[4];
+  CabDest dests[5];
+  size_t count;
 };
 
 // 目的地统一按“立方港 → 弓箭手村 → 魔法森林 → 勇士部落 → 废弃都市”的顺序，
 // 去掉出租车所在城市后展示。
 inline constexpr RegularCab kRegularCabs[] = {
-    // 095 1012000.js（弓箭手村车队）。
+    // 驾车人 200（弓箭手村）：目的地与票价按 Maple.GD 0000200.gd（CW 实测）。
     {u"cab_henesys_200",
      u"0000200",
-     {{kLithHarbor, 1000}, {kEllinia, 800}, {kPerion, 1000}, {kKerning, 1000}}},
-    // 095 没有魔法森林车队脚本，按其余车队对魔法森林的票价对称补齐
-    // （各城到魔法森林都是 800，废弃都市方向 1000）。
+     {{kLithHarbor, 800},
+      {kPerion, 1200},
+      {kEllinia, 1000},
+      {kKerning, 1200},
+      {kSleepywood, 2500}},
+     5},
+    // 驾车人 301（魔法密林）。
     {u"cab_ellinia_301",
      u"0000301",
-     {{kLithHarbor, 800}, {kHenesys, 800}, {kPerion, 800}, {kKerning, 1000}}},
-    // 095 1032000.js（废弃都市车队，对各城一律 1000）。
+     {{kLithHarbor, 1200},
+      {kPerion, 1000},
+      {kHenesys, 1000},
+      {kKerning, 1200},
+      {kSleepywood, 2500}},
+     5},
+    // 驾车人 400（废弃都市）。
     {u"cab_kerningcity_400",
      u"0000400",
      {{kLithHarbor, 1000},
-      {kHenesys, 1000},
-      {kEllinia, 1000},
-      {kPerion, 1000}}},
-    // 095 1022001.js（勇士部落车队）。
+      {kPerion, 800},
+      {kEllinia, 1200},
+      {kHenesys, 1200},
+      {kSleepywood, 2500}},
+     5},
+    // 驾车人 500（勇士部落）。
     {u"cab_perion_500",
      u"0000500",
-     {{kLithHarbor, 1000},
-      {kHenesys, 1000},
-      {kEllinia, 800},
-      {kKerning, 1000}}},
-    // 095 1052016.js（密林车队）。
+     {{kLithHarbor, 1200},
+      {kHenesys, 1200},
+      {kEllinia, 1000},
+      {kKerning, 800},
+      {kSleepywood, 2500}},
+     5},
+    // 驾车人 600（密林）：四个主城各 2500。
     {u"cab_sleepywood_600",
      u"0000600",
-     {{kLithHarbor, 1000}, {kHenesys, 1000}, {kEllinia, 800}, {kPerion, 1000}}},
+     {{kHenesys, 2500}, {kEllinia, 2500}, {kKerning, 2500}, {kPerion, 2500}},
+     4},
 };
 
 inline const RegularCab* FindRegularCab(std::u16string_view script) {
@@ -96,7 +111,7 @@ inline const RegularCab* FindRegularCab(std::u16string_view script) {
   return nullptr;
 }
 
-// 初心者（未一转）享受九折优惠（095 "90% discount for beginners"）。
+// 初心者（未一转）享受一折票价（CW "90% discount for beginners"，即只收 10%）。
 inline bool IsBeginner() {
   const auto& job = CharacterGameInstance::self_.job;
   return job.empty() || job == u"000";
@@ -182,7 +197,7 @@ inline void RegularConfirm(const RegularCab& cab, const CabDest& dest) {
 
 // 选项页确认（NEXT ▶）：取玩家当前选中的目的地。
 inline void RegularChoose(const RegularCab* cab) {
-  const auto count = static_cast<int>(std::size(cab->dests));
+  const auto count = static_cast<int>(cab->count);
   const int select = NpcDlgUiSystem::LoadSelect();
   if (select < 0 || select >= count) {
     return;  // 没有可选项：保持在选择页
@@ -190,16 +205,16 @@ inline void RegularChoose(const RegularCab* cab) {
   RegularConfirm(*cab, cab->dests[select]);
 }
 
-// 目的地选择页（095 sendSimple：#L 列表 + 车费，初心者显示九折后的价）。
+// 目的地选择页（095 sendSimple：#L 列表 + 车费，初心者显示一折后的价）。
 inline void RegularSelect(const RegularCab* cab) {
   std::u16string text;
   if (IsBeginner()) {
-    // 095 "We have a special 90% discount for beginners."
-    text += u"初心者可以享受九折优惠.";
+    // 095 "We have a special 90% discount for beginners."：只收一成车费。
+    text += u"初心者可以享受一折优惠。";
   }
   // 095 "Choose your destination, for fees will change from place to place."
   text += u"要去哪里？车费因目的地而不同。\n";
-  for (size_t i = 0; i < std::size(cab->dests); ++i) {
+  for (size_t i = 0; i < cab->count; ++i) {
     const auto& d = cab->dests[i];
     text += u"\n#L";
     text += static_cast<char16_t>(u'0' + i);
@@ -216,7 +231,7 @@ inline void RegularSelect(const RegularCab* cab) {
   NpcDlgUiSystem::index_ = 0;
   NpcDlgUiSystem::max_index_ = 0;
   NpcDlgUiSystem::select_ = 0;
-  NpcDlgUiSystem::max_select_ = static_cast<int8_t>(std::size(cab->dests) - 1);
+  NpcDlgUiSystem::max_select_ = static_cast<int8_t>(cab->count - 1);
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kDefault;
   NpcDlgUiSystem::on_ok_ = nullptr;
   NpcDlgUiSystem::on_yes_ = nullptr;

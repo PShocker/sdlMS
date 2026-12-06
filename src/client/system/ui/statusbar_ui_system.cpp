@@ -356,9 +356,8 @@ void StatusbarUiSystem::RenderCharacterStat() {
   SDL_RenderTexture(Window::renderer_, gauge_cover, nullptr, &pos_rect);
 
   // job
-  auto job_node =
-      WzResource::LoadMSNode(CharacterGameInstance::self_.job);
-  auto job_name = static_cast<wz::Property<std::u16string>*>(job_node)->get();
+  auto job_name =
+      JobSkillGameInstance::LoadJobName(CharacterGameInstance::self_.job);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::LoadAligned(true);
@@ -565,6 +564,10 @@ bool StatusbarUiSystem::CursorIn() {
 
 void StatusbarUiSystem::EventButtonCashshop() {
   // 打开/关闭现金商店覆盖层（参考 095 CCashShop：ESC 或按钮退出）。
+  // 进店前置条件：只在 alert（受击硬直）状态下拒绝，其余情况都放行。
+  if (!CashShopUiSystem::IsOpen() && CharacterLogicSystem::IsAlert()) {
+    return;
+  }
   CashShopUiSystem::Toggle();
   return;
 }

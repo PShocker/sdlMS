@@ -292,7 +292,7 @@ static void Drain() {
 
 void ApplyCriticalRecovery() {
   const auto& sf = CharacterGameInstance::self_;
-  if (sf.job != u"410") {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"410")) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"4100002");
@@ -331,7 +331,7 @@ void ApplyCriticalRecovery() {
 
 void TryClawStarRecovery() {
   const auto& sf = CharacterGameInstance::self_;
-  if (sf.job != u"410") {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"410")) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"4100000");

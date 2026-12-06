@@ -8,17 +8,22 @@
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/effect_logic_system.h"
 #include "src/client/system/render/effect_render_system.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/request/client_request.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_character_instance.h"
+#include "src/server/server_instance/server_mob_instance.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
@@ -271,23 +276,43 @@ static void ComboAttack() {
   skills[g_skill.id] = g_skill;
 }
 
+// 三转辅助函数（定义在文件后面），Shout 也要用。
+namespace {
+
+int SkillValue(const char16_t* id, int lv, const char16_t* key, int def);
+bool RollPercent(int percent);
+void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
+                    uint64_t delay, uint64_t duration, int64_t sub_val = 0);
+
+}  // namespace
+
 static void Shout() {
   GameSkill g_skill;
   g_skill.id = u"1111003";
   g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     CharacterLogicSystem::RunAction(sf, u"alert3");
+    const auto id = u"1111003";
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(u"1111003");
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
-      // Create and send attack payload
+      const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 30));
+      // WZ x=2：两段伤害。
       for (auto& data : cm.data) {
-        data.hits = {30, 30};
+        data.hits = {damage, damage};
       }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+      if (RollPercent(SkillValue(id, ski_lv, u"prop", 0))) {
+        ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
+                       static_cast<uint64_t>(
+                           std::max(1, SkillValue(id, ski_lv, u"time", 5))) *
+                           1000);
+      }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111003, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -297,9 +322,217 @@ static void Shout() {
   skills[g_skill.id] = g_skill;
 }
 
+// ---------------------------------------------------------------------------
+// 三转十字军：强化 MP 恢复 / Panic / Coma / Armor Crash / Power Guard
+// 数值全部读本地 Skill.wz 的 111.img/level/<lv>。
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// 给命中怪物施加减益（与 fp_wizard.cpp 的同名实现一致）。
+void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
+                    uint64_t delay, uint64_t duration, int64_t sub_val) {
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (auto& mob : cm.data) {
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end()) {
+      continue;
+    }
+    if (it->second.mob.debuffs.contains(type)) {
+      continue;
+    }
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(type);
+    md->payload->sub_val = sub_val;
+    md->payload->delay = delay;
+    md->payload->time = delay + duration;
+    cmb.payload.push_back(std::move(md));
+  }
+  if (!cmb.payload.empty()) {
+    ServerMobInstance::HandleDebuff(0, cmb);
+  }
+}
+
+bool RollPercent(int percent) {
+  if (percent <= 0) {
+    return false;
+  }
+  std::uniform_int_distribution<int> roll(0, 99);
+  return roll(RandomGameInstance::gen_) < percent;
+}
+
+int SkillValue(const char16_t* id, int lv, const char16_t* key, int def) {
+  return static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+      id, static_cast<uint8_t>(lv), key, def));
+}
+
+// 1110000 强化 MP 恢复：被动提升 MP 恢复率。
+void ImprovedMpRecovery() {
+  GameSkill g_skill;
+  g_skill.id = u"1110000";
+  g_skill.passive = [](int ski_lv) {
+    const int x = std::max(0, SkillValue(u"1110000", ski_lv, u"x", 0));
+    CharacterStatGameInstance::ApplyPassiveMpRecovery(
+        static_cast<uint32_t>(x));
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 1111001 Panic：单体重击，按 prop 造成黑暗。
+void Panic() {
+  GameSkill g_skill;
+  g_skill.id = u"1111001";
+  g_skill.use = [](uint64_t, int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    CharacterLogicSystem::RunAttackAction(sf, false);
+    const auto id = u"1111001";
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
+    auto g_r = SkillGameInstance::LoadSkiR(id);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 100));
+    const int attack_count =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(id, ski_lv));
+    for (auto& mob : cm.data) {
+      mob.hits.assign(attack_count, damage);
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+      if (RollPercent(SkillValue(id, ski_lv, u"prop", 0))) {
+        ApplyMobDebuff(GameDebuff::DebuffType::kDarkness, cm, delay,
+                       static_cast<uint64_t>(
+                           std::max(1, SkillValue(id, ski_lv, u"time", 5))) *
+                           1000);
+      }
+    }
+    auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111001, ski_lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 1111002 Coma：范围重击 + 眩晕。
+void Coma() {
+  GameSkill g_skill;
+  g_skill.id = u"1111002";
+  g_skill.use = [](uint64_t, int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    CharacterLogicSystem::RunAttackAction(sf, false);
+    const auto id = u"1111002";
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
+    auto g_r = SkillGameInstance::LoadSkiR(id);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 100));
+    const int attack_count =
+        std::max(1, SkillGameInstance::LoadSkiAtkCount(id, ski_lv));
+    for (auto& mob : cm.data) {
+      mob.hits.assign(attack_count, damage);
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+      if (RollPercent(SkillValue(id, ski_lv, u"prop", 0))) {
+        ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay, 4000);
+      }
+    }
+    auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111002, ski_lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 1111004 Armor Crash：无伤害，按 WZ time 秒降低目标防御/攻击。
+// 本地怪物减益里没有"破防"类型，用 kThreaten 表示，服务器端暂按显示处理。
+void ArmorCrash() {
+  GameSkill g_skill;
+  g_skill.id = u"1111004";
+  g_skill.use = [](uint64_t, int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    CharacterLogicSystem::RunAttackAction(sf, false);
+    const auto id = u"1111004";
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
+    auto g_r = SkillGameInstance::LoadSkiR(id);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    if (!cm.data.empty()) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      const int time_s = std::max(1, SkillValue(id, ski_lv, u"time", 8));
+      ApplyMobDebuff(GameDebuff::DebuffType::kThreaten, cm, delay,
+                     static_cast<uint64_t>(time_s) * 1000);
+    }
+    auto ckt = SkillGameInstance::CreateSkillPayload(1111004, ski_lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 1111005 Power Guard：持续时间内按 x% 减伤（反伤暂未接入怪物伤害通道）。
+void PowerGuard() {
+  GameSkill g_skill;
+  g_skill.id = u"1111005";
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    stat.damage_reduce += std::max(0, SkillValue(u"1111005", lv, u"x", 0));
+  };
+  g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
+    auto& ski = SkillGameInstance::ski_;
+    std::erase_if(ski, [](const GameSkill& s) { return s.id == u"1111005"; });
+    auto& sf = CharacterGameInstance::self_;
+    g_skill.lv = static_cast<uint8_t>(ski_lv);
+    const int time_s =
+        std::max(1, SkillValue(u"1111005", ski_lv, u"time", 1));
+    g_skill.duration = static_cast<uint64_t>(time_s) * 1000;
+    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"1111005"; });
+      fbs::StateT st;
+      st.state = fbs::StateEnum_BUFF_SKILL;
+      st.val = 1111005;
+      st.sub_val = 0;
+      CharacterLogicSystem::ccs_.payload.push_back(
+          std::make_unique<fbs::StateT>(st));
+      CharacterStatGameInstance::Update();
+    };
+    ski.push_back(g_skill);
+    {
+      fbs::StateT st;
+      st.state = fbs::StateEnum_BUFF_SKILL;
+      st.val = 1111005;
+      st.sub_val = 1;
+      CharacterLogicSystem::ccs_.payload.push_back(
+          std::make_unique<fbs::StateT>(st));
+    }
+    CharacterStatGameInstance::Update();
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto ckt = SkillGameInstance::CreateSkillPayload(1111005, ski_lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+}  // namespace
+
 [[maybe_unused]] static const bool r = [] {
   ComboAttack();
   Shout();
+  ImprovedMpRecovery();
+  Panic();
+  Coma();
+  ArmorCrash();
+  PowerGuard();
   return true;
 }();
 

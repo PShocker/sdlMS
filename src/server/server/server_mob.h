@@ -264,6 +264,12 @@ struct ServerMob {
   int32_t buff_mad = 0;
   uint64_t buff_end = 0;
 
+  // ---- 武器免疫（MobSkill 140 PImmune）----
+  // v95 CMob::IsPImmune：期间物理伤害固定为 1，魔法伤害照常；到点自动失效。
+  // 原版 MobSkill.img 的 140/level/<n> 提供 time（秒）。
+  uint64_t pimmune_end = 0;
+  bool IsPImmune(uint64_t now) const { return pimmune_end > now; }
+
   // ---- 护送怪（moveAbility 6，v95 OnEscortFullPath）----
   // v95 的路线完全由服务器下发（opcode 0x130），客户端不做本地寻路；
   // 本工程由服务端自己生成/保存路线，这里存的就是服务器侧路线。

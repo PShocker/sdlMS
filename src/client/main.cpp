@@ -93,7 +93,7 @@ SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
 
   CharacterGameInstance::LoadSelfCharacter();
   CharacterGameInstance::self_.job = u"000";
-  CharacterGameInstance::self_.level = 30;
+  CharacterGameInstance::self_.level = 120;
   CharacterGameInstance::self_.name = u"进击的蓝蘑菇";
   // CharacterGameInstance::self_.morph = u"0001";
   CharacterSaveData cs;

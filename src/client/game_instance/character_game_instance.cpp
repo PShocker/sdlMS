@@ -1,7 +1,5 @@
 #include "src/client/game_instance/character_game_instance.h"
 
-#include <chrono>
-
 #include "src/client/game/game_character.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
@@ -12,6 +10,7 @@
 #include <wz/Property.h>
 #include <wz/Wz.h>
 
+#include <chrono>
 #include <cstdint>
 #include <flat_map>
 #include <flat_set>
@@ -19,6 +18,7 @@
 #include <ranges>
 #include <string>
 #include <vector>
+
 
 namespace sdlms {
 
@@ -215,21 +215,12 @@ std::optional<SDL_FPoint> CharacterGameInstance::LoadFaceOrigin(
 }
 
 void CharacterGameInstance::LoadSelfCharacter() {
-  // 角色唯一 id 正常应从人物存档读取；存档里没有时先随机一个，
-  // 保证好友/组队等按 id 定位的功能可用。
-  if (self_.id == 0) {
-    const uint64_t now_s = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::seconds>(
-            std::chrono::system_clock::now().time_since_epoch())
-            .count());
-    self_.id = (now_s << 32) |
-               (static_cast<uint64_t>(RandomGameInstance::gen_()) & 0xFFFFFFFFULL);
-  }
+  self_.id = 1;
   AddBody(self_, u"00002000");
   AddHead(self_, u"00012000");
   AddCoat(self_, u"01040002");
   AddCap(self_, u"01002005");
-  AddWeapon(self_, u"01452000");
+  AddWeapon(self_, u"01472000");
   AddPants(self_, u"01060001");
   AddFace(self_, u"00020000");
   AddHair(self_, u"00030000");
@@ -276,7 +267,31 @@ void CharacterGameInstance::AddBody(GameCharacter& g,
 void CharacterGameInstance::AddHead(GameCharacter& g,
                                     const std::u16string& val) {
   g.head = val;
-  AddAvatarCache(val, u"");
+  // 肤色编号记录在身体 id 的最后一位（0000200X）；头部也用同一个编号的
+  // 0001200X 变体，否则会出现"身体换色、头还是原色"的错位。
+  if (val == u"00012000" && g.body.size() == 8 &&
+      g.body.starts_with(u"0000200")) {
+    g.head = u"0001200" + g.body.substr(7);
+  }
+  AddAvatarCache(g.head, u"");
+}
+
+uint8_t CharacterGameInstance::GetSkin(const GameCharacter& g) {
+  if (g.body.size() == 8 && g.body.starts_with(u"0000200")) {
+    const char16_t c = g.body.back();
+    if (c >= u'0' && c <= u'6') {
+      return static_cast<uint8_t>(c - u'0');
+    }
+  }
+  return 0;
+}
+
+void CharacterGameInstance::SetSkin(uint8_t skin) {
+  auto& self = self_;
+  const uint8_t value = static_cast<uint8_t>(std::min<int>(skin, 6));
+  const char16_t digit = static_cast<char16_t>(u'0' + value);
+  AddBody(self_, std::u16string(u"0000200") + digit);
+  AddHead(self_, std::u16string(u"0001200") + digit);
 }
 
 void CharacterGameInstance::AddEar(GameCharacter& g,
@@ -512,16 +527,17 @@ std::u16string CharacterGameInstance::RandomStyle(const std::u16string& current,
 
 std::u16string CharacterGameInstance::LoadStyleName(const std::u16string& id,
                                                     bool hair) {
-  // 名字在 String.wz（WzResource::string_）的 Eqp.img/ClassicWorld/<类别>/<id>/name，
-  // key 里的 id 去掉前导零（00030000 -> 30000）。
+  // 名字在 String.wz（WzResource::string_）的
+  // Eqp.img/ClassicWorld/<类别>/<id>/name， key 里的 id 去掉前导零（00030000 ->
+  // 30000）。
   if (id.empty() || WzResource::string_ == nullptr) {
     return u"";
   }
-  const auto num = static_cast<uint32_t>(
-      std::stoul(std::string(id.begin(), id.end())));
+  const auto num =
+      static_cast<uint32_t>(std::stoul(std::string(id.begin(), id.end())));
   const auto digits = std::to_string(num);
-  auto key = std::u16string(u"Eqp.img/ClassicWorld/") +
-             (hair ? u"Hair/" : u"Face/");
+  auto key =
+      std::u16string(u"Eqp.img/ClassicWorld/") + (hair ? u"Hair/" : u"Face/");
   key += std::u16string(digits.begin(), digits.end());
   key += u"/name";
   auto* node = WzResource::LoadStringNode(key);
@@ -628,8 +644,8 @@ void CharacterGameInstance::LoadAccessoryFace(const std::u16string& val) {
     }
     // 表情节点有时包了一层（default/default 才是 canvas），往下找到 canvas。
     auto* canvas = nodes[0];
-    for (int depth = 0; depth < 3 && canvas != nullptr &&
-                        canvas->type != wz::Type::Canvas;
+    for (int depth = 0;
+         depth < 3 && canvas != nullptr && canvas->type != wz::Type::Canvas;
          ++depth) {
       if (canvas->type == wz::Type::UOL) {
         canvas = static_cast<wz::Property<wz::WzUOL>*>(canvas)->get_uol();
@@ -649,8 +665,7 @@ void CharacterGameInstance::LoadAccessoryFace(const std::u16string& val) {
     auto* origin = canvas->find(u"origin");
     auto* map_children =
         map_node == nullptr ? nullptr : map_node->get_children();
-    if (map_children == nullptr || map_children->empty() ||
-        origin == nullptr) {
+    if (map_children == nullptr || map_children->empty() || origin == nullptr) {
       continue;
     }
     auto ori = static_cast<wz::Property<wz::WzVec2D>*>(origin)->get();
@@ -659,8 +674,7 @@ void CharacterGameInstance::LoadAccessoryFace(const std::u16string& val) {
       z = static_cast<wz::Property<std::u16string>*>(zn)->get();
     }
     // 没有 z 就按槽位在 smap（z -> 槽位）里反查默认图层。
-    if (z.empty() ||
-        std::ranges::find(zmap_, z) == zmap_.end()) {
+    if (z.empty() || std::ranges::find(zmap_, z) == zmap_.end()) {
       for (const auto& zz : zmap_) {
         auto it = smap_.find(zz);
         if (it != smap_.end() && it->second.contains(slot)) {

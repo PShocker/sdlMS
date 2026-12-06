@@ -148,9 +148,6 @@ void ReviveUiSystem::EventButtonOk() {
   auto map_id = SceneSystemInstance::map_id_;
   auto r_map = MapInfoGameInstance::LoadReturnMap(map_id);
 
-  // 二转试炼场里死亡算作考验失败：在传送之前运行任务的 failscript。
-  QuestGameInstance::RunJobTestFailScript();
-
   SceneSystemInstance::EnterPrepare(r_map, u"sp", 0);
 
   CharacterLogicSystem::self_portal_cooldown_ = Window::dt_now_ + 1500;

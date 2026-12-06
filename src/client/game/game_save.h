@@ -79,8 +79,11 @@ struct CharacterSaveData {
   uint32_t hp;
   uint32_t mp;
   uint64_t exp;
+  // 房屋归属：0 = 没有，1 = 弓箭手村。
+  uint32_t house_town = 0;
 
   std::vector<GameQuest> quests;
+  std::vector<QuestExSaveData> quest_ex;
   std::vector<QuestAlarmSave> quest_alarms;
   std::vector<KeySave> keys;
   std::vector<CraftSave> craft;

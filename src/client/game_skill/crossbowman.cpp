@@ -304,7 +304,7 @@ void IronArrowCrossbow() {
 
 void ApplyCrossbowAmazonJudgement(GameMob& mob, uint64_t delay) {
   const auto& sf = CharacterGameInstance::self_;
-  if (sf.job != u"320" || !IsCrossbow(sf)) {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"320") || !IsCrossbow(sf)) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"3200001");
@@ -344,7 +344,7 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
     return;
   }
   auto& sf = CharacterGameInstance::self_;
-  if (sf.job != u"320" || !IsCrossbow(sf)) {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"320") || !IsCrossbow(sf)) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"3201000");

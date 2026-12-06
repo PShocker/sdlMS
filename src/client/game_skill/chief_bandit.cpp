@@ -2,14 +2,19 @@
 #include "src/client/game/game_drop.h"
 #include "src/client/game/game_skill.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/drop_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/effect_logic_system.h"
 #include "src/client/system/render/effect_render_system.h"
+#include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
+#include "src/common/flatbuffers/common.h"
 #include "src/common/request/client_request.h"
 #include "src/server/server_instance/server_character_instance.h"
 
@@ -110,6 +115,12 @@ static void Assaulter() {
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
+      const int damage = std::max(
+          0, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+                 u"4211001", static_cast<uint8_t>(ski_lv), u"damage", 480)));
+      for (auto& data : cm.data) {
+        data.hits = {damage};
+      }
       // Create and send attack payload
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
@@ -123,9 +134,185 @@ static void Assaulter() {
   skills[g_skill.id] = g_skill;
 }
 
+// ---------------------------------------------------------------------------
+// 三转侠盗：Chakra / Meso Guard / Band of Thieves / 三转二段跳
+// 数值读本地 Skill.wz 的 421.img/level/<lv>。
+// ---------------------------------------------------------------------------
+namespace {
+
+int SkillValue(const char16_t* id, int lv, const char16_t* key, int def) {
+  return static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+      id, static_cast<uint8_t>(std::max(1, lv)), key, def));
+}
+
+void PushBuffState(int id, int sub) {
+  fbs::StateT st;
+  st.state = fbs::StateEnum_BUFF_SKILL;
+  st.val = id;
+  st.sub_val = sub;
+  CharacterLogicSystem::ccs_.payload.push_back(std::make_unique<fbs::StateT>(st));
+}
+
+// 4210000 Chakra：按最大 HP 的 x% 回血。
+void Chakra() {
+  GameSkill g_skill;
+  g_skill.id = u"4210000";
+  g_skill.use = [](uint64_t, int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    const int x = std::max(1, SkillValue(u"4210000", ski_lv, u"x", 5));
+    const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
+    const int heal = std::max(1, hp_max * x / 100);
+    CharacterStatGameInstance::SetHp(std::min(
+        hp_max, CharacterStatGameInstance::GetHp() + heal));
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto ckt = SkillGameInstance::CreateSkillPayload(4210000, ski_lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 4211000 Meso Guard：持续时间内按 x% 减伤（金币抵伤用减伤近似）。
+void MesoGuard() {
+  GameSkill g_skill;
+  g_skill.id = u"4211000";
+  // WZ：x% 的伤害由金币吸收，吸收部分再按 y% 折算成金币消耗。
+  g_skill.hit = [](GameMob*, uint64_t damage) -> uint64_t {
+    const int lv = JobSkillGameInstance::LoadSkiLevel(u"4211000");
+    if (lv <= 0 || damage == 0) {
+      return damage;
+    }
+    const int x = std::clamp(SkillValue(u"4211000", lv, u"x", 30), 0, 90);
+    const int y = std::clamp(SkillValue(u"4211000", lv, u"y", 50), 1, 100);
+    uint64_t absorbed = damage * static_cast<uint64_t>(x) / 100;
+    uint64_t cost = absorbed * static_cast<uint64_t>(y) / 100;
+    const uint64_t meso = PackageGameInstance::meso_;
+    if (cost > meso) {
+      cost = meso;
+      absorbed = cost * 100 / static_cast<uint64_t>(y);
+    }
+    if (cost == 0 || absorbed == 0) {
+      return damage;
+    }
+    PackageGameInstance::meso_ -= cost;
+    return damage - std::min(absorbed, damage);
+  };
+  g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
+    auto& ski = SkillGameInstance::ski_;
+    std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4211000"; });
+    g_skill.lv = static_cast<uint8_t>(ski_lv);
+    // WZ 没有 time：按 180 秒的增益处理，可再次施放刷新。
+    g_skill.duration = 180000;
+    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"4211000"; });
+      PushBuffState(4211000, 0);
+      CharacterStatGameInstance::Update();
+    };
+    ski.push_back(g_skill);
+    PushBuffState(4211000, 1);
+    CharacterStatGameInstance::Update();
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 4211002 Band of Thieves：范围连击。
+void BandOfThieves() {
+  GameSkill g_skill;
+  g_skill.id = u"4211002";
+  g_skill.use = [](uint64_t, int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    CharacterLogicSystem::RunAttackAction(sf, false);
+    const auto id = u"4211002";
+    const int mob_count =
+        std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
+    auto g_r = SkillGameInstance::LoadSkiR(id);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    const int damage = std::max(0, SkillValue(id, ski_lv, u"damage", 160));
+    for (auto& mob : cm.data) {
+      mob.hits = {damage};
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+    }
+    auto ckt = SkillGameInstance::CreateSkillPayload(cat, 4211002, ski_lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 4211003 偷窃：开启后攻击命中按 prop 掉金币（实际掉落逻辑在
+// SkillGameInstance::CreateAttackPayload 的 TriggerPickpocket 里）。
+void Pickpocket() {
+  GameSkill g_skill;
+  g_skill.id = u"4211003";
+  g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
+    auto& ski = SkillGameInstance::ski_;
+    std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4211003"; });
+    g_skill.lv = static_cast<uint8_t>(ski_lv);
+    // WZ 没有 time：按 180 秒增益处理，可再次施放刷新。
+    g_skill.duration = 180000;
+    g_skill.destroy = Window::dt_now_ + g_skill.duration;
+    g_skill.end = [] {
+      std::erase_if(SkillGameInstance::ski_,
+                    [](const GameSkill& s) { return s.id == u"4211003"; });
+      PushBuffState(4211003, 0);
+    };
+    ski.push_back(g_skill);
+    PushBuffState(4211003, 1);
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 4211005 三转二段跳（与隐士 Flash Jump 同机制）。
+void ChiefFlashJump() {
+  GameSkill g_skill;
+  g_skill.fall = true;
+  g_skill.id = u"4211005";
+  g_skill.end = []() {};
+  g_skill.frame = []() { return; };
+  g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
+    auto& sf = CharacterGameInstance::self_;
+    auto action_type = CharacterLogicSystem::LoadActionType(sf);
+    if (action_type != CharacterLogicSystem::ActionEnum::kJump) {
+      return;
+    }
+    CharacterLogicSystem::self_vspeed_ -= 420;
+    if (sf.flip == 1) {
+      CharacterLogicSystem::self_hspeed_ += 480;
+    } else {
+      CharacterLogicSystem::self_hspeed_ -= 480;
+    }
+    CharacterLogicSystem::self_two_jump_cooldown_ = UINT64_MAX;
+    auto ckt = SkillGameInstance::CreateSkillPayload(4211005, ski_lv);
+    ckt.x = sf.pos.x;
+    ckt.y = sf.pos.y;
+    ckt.flip = sf.flip;
+    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0,
+                                       ckt.x, ckt.y, ckt.flip);
+    ClientRequest::SendToHost(ckt);
+    SkillGameInstance::Skis()[u"4211005"].cd = Window::dt_now_ + 100;
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+}  // namespace
+
 [[maybe_unused]] static const bool r = [] {
   MesoExplosion();
   Assaulter();
+  Chakra();
+  MesoGuard();
+  BandOfThieves();
+  Pickpocket();
+  ChiefFlashJump();
   return true;
 }();
 

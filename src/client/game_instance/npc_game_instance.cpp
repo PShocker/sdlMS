@@ -302,8 +302,20 @@ NpcGameInstance::NpcType NpcGameInstance::LoadNpcType(
   if (npc_node != nullptr && npc_node->type == wz::Type::UOL) {
     npc_node = static_cast<wz::Property<wz::WzUOL>*>(npc_node)->get_uol();
   }
-  if (!QuestGameInstance::LoadNpcQuest(id).empty() ||
-      !NpcGameInstance::LoadProgressCompleteQuest(id).empty()) {
+  // 三转：艾尔纳斯的四位教官（1104~1107）由 job_advance_3rd.cpp 处理；
+  // 城镇二转教官的脚本只负责指路。
+  // 只有"还能接/正在做/可以交"的任务才让 NPC 进入任务对话；否则回落到脚本。
+  // 之前只要 NPC 在任意任务的 Check/0/npc 里出现过就一直走任务列表，导致
+  // 任务全部完成后 NPC 的脚本（如工匠大师的问答）永远打不开。
+  bool has_quest = false;
+  for (const auto& quest : QuestGameInstance::LoadNpcQuest(id)) {
+    if (QuestGameInstance::progress_quests_.contains(quest.quest_id) ||
+        QuestGameInstance::LoadAvaliableQuest(quest.quest_id).has_value()) {
+      has_quest = true;
+      break;
+    }
+  }
+  if (has_quest || !NpcGameInstance::LoadProgressCompleteQuest(id).empty()) {
     return NpcType::kQuest;
   }
   if (npc_node != nullptr && npc_node->find(u"info/script")) {
@@ -332,6 +344,9 @@ NpcGameInstance::BeautyType NpcGameInstance::LoadBeautyType(
   }
   if (lower.find("face") != std::string::npos) {
     return BeautyType::kFace;
+  }
+  if (lower.find("skin") != std::string::npos) {
+    return BeautyType::kSkin;
   }
   return BeautyType::kNone;
 }

@@ -8,6 +8,8 @@
 #include "src/server/server_system/server_drop_system.h"
 #include "src/server/server_system/server_heartbeat_system.h"
 #include "src/server/server_system/server_mob_system.h"
+#include "src/server/server_system/server_party_quest_system.h"
+#include "src/server/server_system/server_party_quest_system.h"
 #include "src/server/server_system/server_reactor_system.h"
 #include "src/server/server_system/server_system.h"
 
@@ -22,6 +24,7 @@ void ServerSystemInstance::Enter(bool host) {
         ServerHeartbeatSystem::RunServerHeartbeat,
         ServerHeartbeatSystem::RunClientHeartbeat,
         ServerMobSystem::Run,
+        ServerPartyQuestSystem::Run,
         ServerDropSystem::Run,
         ServerReactorSystem::Run,
         ServerMinigameInstance::Run,

@@ -16,6 +16,8 @@
 
 #include "src/client/game_instance/equip_game_instance.h"
 
+#include "src/client/game_instance/job_skill_game_instance.h"
+
 #include "src/client/game_instance/pet_game_instance.h"
 
 #include "src/client/system/logic/character_logic_system.h"
@@ -501,9 +503,7 @@ void CharacterInfoUiSystem::RenderText() {
 
   // job
 
-  auto job_node = WzResource::LoadMSNode(character_.job);
-
-  auto job_name = static_cast<wz::Property<std::u16string>*>(job_node)->get();
+  auto job_name = JobSkillGameInstance::LoadJobName(character_.job);
 
   Freetype::DrawLine(job_name, int(pos_.x + 208), int(pos_.y + 72));
 

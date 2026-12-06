@@ -445,7 +445,7 @@ PendingPageFinalAttack pending_page_final_attack;
 
 void RegisterPageFinalAttack(GameCharacter& g_character,
                              uint64_t attack_delay) {
-  if (g_character.job != u"120") {
+  if (!JobSkillGameInstance::IsSameJobLine(g_character.job, u"120")) {
     return;
   }
   const bool sword = IsSword(g_character);

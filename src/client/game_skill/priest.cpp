@@ -1,0 +1,273 @@
+
+#include "src/client/game/game_skill.h"
+#include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/map_info_game_instance.h"
+#include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/game_skill/summon_attack.h"
+#include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system_instance/scene_system_instance.h"
+#include "src/client/window/window.h"
+#include "src/common/flatbuffers/client.h"
+#include "src/common/flatbuffers/common.h"
+#include "src/common/request/client_request.h"
+#include "src/server/server_instance/server_character_instance.h"
+#include "src/server/server_instance/server_mob_instance.h"
+
+#include <SDL3/SDL_rect.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <wz/Property.h>
+
+namespace sdlms {
+
+namespace {
+
+int SkillInt(const std::u16string& id, int lv, const char16_t* key,
+             int32_t def) {
+  return SkillGameInstance::LoadSkiLevelInt(
+      id, static_cast<uint8_t>(std::max(1, lv)), key, def);
+}
+
+bool IsMagicWeapon(const GameCharacter& c) {
+  return EquipGameInstance::LoadWeaponType(c) ==
+         EquipGameInstance::WeaponType::kWand;
+}
+
+void SendBuffState(int id, int sub) {
+  fbs::StateT st;
+  st.state = fbs::StateEnum_BUFF_SKILL;
+  st.val = id;
+  st.sub_val = sub;
+  CharacterLogicSystem::ccs_.payload.push_back(
+      std::make_unique<fbs::StateT>(st));
+}
+
+void SendSkill(uint32_t id, int lv, const fbs::ClientCharacterAttackT& cat) {
+  auto ckt = SkillGameInstance::CreateSkillPayload(cat, id, lv);
+  ServerCharacterInstance::HandleSki(ckt.ski_id, lv, ckt.payload, 0);
+  ClientRequest::SendToHost(ckt);
+}
+
+void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
+                    uint64_t delay, uint64_t duration, int64_t sub_val = 0) {
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (auto& mob : cm.data) {
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end() ||
+        it->second.mob.debuffs.contains(type)) {
+      continue;
+    }
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(type);
+    md->payload->sub_val = sub_val;
+    md->payload->delay = delay;
+    md->payload->time = delay + duration;
+    cmb.payload.push_back(std::move(md));
+  }
+  if (!cmb.payload.empty()) {
+    ServerMobInstance::HandleDebuff(0, cmb);
+  }
+}
+
+void StartBuff(GameSkill buff, int lv, int seconds, int id,
+               const std::u16string& skill_id) {
+  std::erase_if(SkillGameInstance::ski_,
+                [&skill_id](const GameSkill& s) { return s.id == skill_id; });
+  buff.lv = static_cast<uint8_t>(lv);
+  buff.duration = static_cast<uint64_t>(std::max(1, seconds)) * 1000;
+  buff.destroy = Window::dt_now_ + buff.duration;
+  buff.end = [skill_id, id] {
+    std::erase_if(SkillGameInstance::ski_,
+                  [&skill_id](const GameSkill& s) { return s.id == skill_id; });
+    SendBuffState(id, 0);
+    CharacterStatGameInstance::Update();
+  };
+  SkillGameInstance::ski_.push_back(std::move(buff));
+  SendBuffState(id, 1);
+  CharacterStatGameInstance::Update();
+}
+
+// 2310000 元素抗性（本地无元素抗性模型，按魔法防御近似）。
+void ElementalResistance() {
+  GameSkill g_skill;
+  g_skill.id = u"2310000";
+  g_skill.passive = [](int lv) {
+    const int res = std::max(
+        {SkillInt(u"2310000", lv, u"resF", 0),
+         SkillInt(u"2310000", lv, u"resI", 0),
+         SkillInt(u"2310000", lv, u"resL", 0)});
+    CharacterStatGameInstance::SetSkiMdef(res);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 2311000 净化（Dispel）：先清掉自身全部减益（怪物 buff 的清除需要服务端
+// 支持，暂未接入）。
+void Dispel() {
+  GameSkill g_skill;
+  g_skill.id = u"2311000";
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    sf.debuffs.clear();
+    CharacterStatGameInstance::Update();
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    SendSkill(2311000, lv, fbs::ClientCharacterAttackT{});
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 2311002 神圣祈祷（Holy Symbol）：组队经验 +x%。
+void HolySymbol() {
+  GameSkill g_skill;
+  g_skill.id = u"2311002";
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    stat.exp_rate += std::max(0, SkillInt(u"2311002", lv, u"x", 0));
+  };
+  g_skill.use = [g_skill](uint64_t client_id, int lv) mutable {
+    StartBuff(g_skill, lv, SkillInt(u"2311002", lv, u"time", 900), 2311002,
+              u"2311002");
+    if (client_id != 0) {
+      return;
+    }
+    auto& sf = CharacterGameInstance::self_;
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2311002");
+    auto players = CharacterLogicSystem::RunBuffCheck(sf, g_r);
+    auto ckt = SkillGameInstance::CreateSkillPayload(players, 2311002, lv);
+    ServerCharacterInstance::HandleSki(ckt.ski_id, lv, ckt.payload, 0);
+    ClientRequest::SendToHost(ckt);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 2311003 圣光：范围魔法攻击。
+void ShiningRay() {
+  GameSkill g_skill;
+  g_skill.id = u"2311003";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2311003");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r,
+        std::max(1, SkillGameInstance::LoadSkiMobCount(u"2311003", lv)));
+    cm.element = u'P';
+    const int mad = std::max(0, SkillInt(u"2311003", lv, u"mad", 70));
+    const int mastery =
+        std::clamp(SkillInt(u"2311003", lv, u"mastery", 1), 1, 10);
+    for (auto& mob : cm.data) {
+      mob.hits = {mad};
+      mob.magic_mastery = mastery;
+    }
+    fbs::ClientCharacterAttackT cat;
+    if (!cm.data.empty()) {
+      auto delay = SkillGameInstance::LoadSkiTime(sf);
+      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      ClientRequest::SendToHost(cat);
+    }
+    SendSkill(2311003, lv, cat);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 2311001 神圣之门：本地没有可交互的传送门实体，简化成"消耗 2 颗魔法石，
+// 打开回城之门把自己送回射手村"（相当于一次有代价的组队回城）。
+void MysticDoor() {
+  GameSkill g_skill;
+  g_skill.id = u"2311001";
+  g_skill.can_use = [](int) {
+    return PackageGameInstance::LoadItemNum(u"04006000") >= 2;
+  };
+  g_skill.use = [](uint64_t, int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    const auto map_id = SceneSystemInstance::map_id_;
+    if (MapInfoGameInstance::LoadIsTown(map_id)) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"这里已经是城镇了，不需要开传送门。";
+      NoticeUiSystem::Open();
+      return;
+    }
+    if (PackageGameInstance::LoadItemNum(u"04006000") < 2) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"需要 2 颗魔法石才能打开传送门。";
+      NoticeUiSystem::Open();
+      return;
+    }
+    if (auto* item = PackageGameInstance::LoadItem(u"04006000");
+        item != nullptr) {
+      ItemGameInstance::DecItemNum(*item, 2);
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    SceneSystemInstance::EnterPrepare(10001000, u"sp", 0);
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+
+// 2311004 末日（Doom）：范围控制，本地用眩晕（kDizz）近似。
+void Doom() {
+  GameSkill g_skill;
+  g_skill.id = u"2311004";
+  g_skill.can_use = [](int) {
+    return IsMagicWeapon(CharacterGameInstance::self_);
+  };
+  g_skill.use = [](uint64_t, int lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    CharacterLogicSystem::RunAction(sf, u"alert2");
+    auto g_r = SkillGameInstance::LoadSkiR(u"2311004");
+    auto cm = CharacterLogicSystem::RunAttackCheck(
+        sf, g_r,
+        std::max(1, SkillGameInstance::LoadSkiMobCount(u"2311004", lv)));
+    const int prop = std::clamp(SkillInt(u"2311004", lv, u"prop", 0), 0, 100);
+    std::uniform_int_distribution<int> roll(0, 99);
+    if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {
+      const auto delay = SkillGameInstance::LoadSkiTime(sf);
+      const int time_s = std::max(1, SkillInt(u"2311004", lv, u"time", 15));
+      ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
+                     static_cast<uint64_t>(time_s) * 1000);
+    }
+    SendSkill(2311004, lv, fbs::ClientCharacterAttackT{});
+  };
+  SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+}  // namespace
+
+[[maybe_unused]] static const bool r = [] {
+  ElementalResistance();
+  Dispel();
+  MysticDoor();
+  HolySymbol();
+  ShiningRay();
+  Doom();
+  // 2311005 召唤神龙：消耗召唤石，按 mad 每 1.5 秒自动攻击附近一只怪物。
+  RegisterSummonAttack(u"2311005", u"04006001", u"mad", true, 1500);
+  return true;
+}();
+
+}  // namespace sdlms

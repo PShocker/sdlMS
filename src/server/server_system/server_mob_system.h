@@ -71,6 +71,10 @@ class ServerMobSystem {
   // ---- 怪物技能（v95 TryDoingSkill + MobSkill.img）----
   static bool RunTrySkill(ServerMob& mob);
   static void RunSkillHit(ServerMob& mob);
+  // 114 治疗：范围内怪物按 x + rand(0..y) 回血（上限 maxHP），蓝色数字。
+  static void RunSkillHeal(ServerMob& mob, const MobSkillLevel& level);
+  // 140 武器免疫（PImmune）：期间物理伤害固定为 1，并广播给客户端。
+  static void RunSkillPImmune(ServerMob& mob, const MobSkillLevel& level);
 
 
   // ---- 迷惑（v95 Dazzle）：怪打怪 ----
@@ -84,7 +88,7 @@ class ServerMobSystem {
   // 迷惑怪的追击目标改为最近的怪（v95 TryFirstAttack 的迷惑分支）
   static void RunDazzleTarget(ServerMob& mob);
   static void RunSendHitMob(ServerMob& mob, const ServerMob& victim,
-                            int64_t damage);
+                            int64_t damage, uint8_t color = 0);
 
   // 下发怪物特效（v95 sEffect / sHit / areaWarning / MobSkill effect）
   // kind 0 = Mob.wz，1 = Skill.wz；x/y 是世界坐标

@@ -1438,12 +1438,12 @@ bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
           g_pos.x == std::clamp(g_pos.x, p_pos.x - half_w, p_pos.x + half_w) &&
           g_pos.y == std::clamp(g_pos.y, p_pos.y - 50, p_pos.y + 50);
 
-      if (por.tm == 999999999) {
-        // 095：tm=999999999 且 type∈{7,8} 是脚本传送门，按上触发 WZ
-        // script 字段指定的脚本；未注册的脚本（目标图本地不存在等，
-        // 如 market00~03、Zakum05）静默跳过。
-        if (up && is_near && on_ground &&
-            (por.pt == 7 || por.pt == 8) && !por.script.empty()) {
+      // 095 脚本传送门：pt 7/8（tm=999999999 的 SCRIPT 门）和 pt 14
+      // （组队任务的 next00 门）都按 WZ 的 script 字段触发脚本；
+      // 未注册的脚本（目标图本地不存在等，如 market00~03）静默跳过。
+      const bool script_portal = por.pt == 7 || por.pt == 8 || por.pt == 14;
+      if (script_portal && !por.script.empty()) {
+        if (up && is_near && on_ground) {
           auto& fns = Script::fns();
           if (auto it = fns.find(por.script); it != fns.end()) {
             it->second(std::any{});
@@ -1451,6 +1451,10 @@ bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
             return true;
           }
         }
+        if (por.tm == 999999999) {
+          continue;
+        }
+      } else if (por.tm == 999999999) {
         continue;
       }
 
@@ -1727,7 +1731,13 @@ CharacterLogicSystem::ActionEnum CharacterLogicSystem::LoadActionType(
       {u"sit", ActionEnum::kSit},         {u"fly", ActionEnum::kSkill},
       {u"rushO", ActionEnum::kSkill},
   };
-  auto action = MapName.at(g_character.action);
+  // 空/未知 action（刚进游戏、换图或数据里没有的动作名）按站立处理，
+  // 避免 flat_map::at 抛异常导致进程 abort。
+  auto action_it = MapName.find(g_character.action);
+  if (action_it == MapName.end()) {
+    return ActionEnum::kStand;
+  }
+  auto action = action_it->second;
   if (action == ActionEnum::kDead) {
     return action;
   }

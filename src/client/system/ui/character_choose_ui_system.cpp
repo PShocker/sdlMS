@@ -5,6 +5,7 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/craft_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/housing_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
@@ -202,10 +203,9 @@ void CharacterChooseUiSystem::RenderCharacterBoard(uint8_t i) {
       return std::u16string{str.begin(), str.end()};
     };
 
-    auto job_node = WzResource::LoadMSNode(cs.character.job);
-    if (job_node != nullptr) {
-      draw_center(static_cast<wz::Property<std::u16string>*>(job_node)->get(),
-                  0.0f);
+    auto job_name = JobSkillGameInstance::LoadJobName(cs.character.job);
+    if (!job_name.empty()) {
+      draw_center(job_name, 0.0f);
     }
     draw_center(to_text(cs.character.level), 24.0f);
     draw_center(to_text(cs.ap.str_ap), 57.0f);
@@ -270,6 +270,7 @@ void CharacterChooseUiSystem::EventButtonSelect() {
       CraftGameInstance::Load(cs);
       CharacterStatGameInstance::Load(cs);
       JobSkillGameInstance::Load(cs);
+      HousingGameInstance::house_town_ = cs.house_town;
       KeyboardGameInstance::Load(cs);
       QuestGameInstance::Load(cs);
 

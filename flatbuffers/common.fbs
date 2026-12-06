@@ -271,6 +271,17 @@ table QuestSave{
    index:uint8;
    type:uint8;
    mob:[QuestMobSave];
+   // 完成时刻（Unix 秒）：循环任务/每日每周池据此判断是否还能再接。
+   time:uint64;
+}
+
+// 循环任务池的提供记录（095 QuestRecord 的 qrID/qrKey）：
+// 每个角色每周期记录"这一池里被抽中的任务"，只有它们能开始。
+table QuestExSave{
+   qr_id:uint32;
+   key:string;
+   ids:string;      // '|' 分隔的本周期提供列表
+   period:string;   // 生成这批 ids 的周期（daily=YYYYMMDD，weekly=W<序号>）
 }
 
 table KeyConfigSave{
@@ -321,6 +332,7 @@ table CharacterSave{
     mp:uint32;
     exp:uint64;
     quest:[QuestSave];
+    quest_ex:[QuestExSave];
     quest_alarm:[QuestAlarmSave];
     key:[KeyConfigSave];
     craft:[CraftSave];
@@ -328,6 +340,8 @@ table CharacterSave{
     pet:PetSave;
     // 拥有的全部宠物状态（095：每个宠物道具都有独立的等级/饱食度/名字）
     pets:[PetSave];
+    // 拥有房屋的城镇：0 = 没有，1 = 弓箭手村（房屋地图 088000000）。
+    house_town:uint32;
 }
 
 table PlayerSave{

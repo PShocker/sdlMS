@@ -139,6 +139,10 @@ struct QuestSave;
 struct QuestSaveBuilder;
 struct QuestSaveT;
 
+struct QuestExSave;
+struct QuestExSaveBuilder;
+struct QuestExSaveT;
+
 struct KeyConfigSave;
 struct KeyConfigSaveBuilder;
 struct KeyConfigSaveT;
@@ -3779,6 +3783,7 @@ struct QuestSaveT : public ::flatbuffers::NativeTable {
   uint8_t index = 0;
   uint8_t type = 0;
   std::vector<std::unique_ptr<fbs::QuestMobSaveT>> mob{};
+  uint64_t time = 0;
   QuestSaveT() = default;
   QuestSaveT(const QuestSaveT &o);
   QuestSaveT(QuestSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -3792,7 +3797,8 @@ struct QuestSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ID = 4,
     VT_INDEX = 6,
     VT_TYPE = 8,
-    VT_MOB = 10
+    VT_MOB = 10,
+    VT_TIME = 12
   };
   const ::flatbuffers::String *id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ID);
@@ -3818,6 +3824,12 @@ struct QuestSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestMobSave>> *mutable_mob() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestMobSave>> *>(VT_MOB);
   }
+  uint64_t time() const {
+    return GetField<uint64_t>(VT_TIME, 0);
+  }
+  bool mutate_time(uint64_t _time = 0) {
+    return SetField<uint64_t>(VT_TIME, _time, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3828,6 +3840,7 @@ struct QuestSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_MOB) &&
            verifier.VerifyVector(mob()) &&
            verifier.VerifyVectorOfTables(mob()) &&
+           VerifyField<uint64_t>(verifier, VT_TIME, 8) &&
            verifier.EndTable();
   }
   QuestSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -3851,6 +3864,9 @@ struct QuestSaveBuilder {
   void add_mob(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestMobSave>>> mob) {
     fbb_.AddOffset(QuestSave::VT_MOB, mob);
   }
+  void add_time(uint64_t time) {
+    fbb_.AddElement<uint64_t>(QuestSave::VT_TIME, time, 0);
+  }
   explicit QuestSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3867,8 +3883,10 @@ inline ::flatbuffers::Offset<QuestSave> CreateQuestSave(
     ::flatbuffers::Offset<::flatbuffers::String> id = 0,
     uint8_t index = 0,
     uint8_t type = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestMobSave>>> mob = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestMobSave>>> mob = 0,
+    uint64_t time = 0) {
   QuestSaveBuilder builder_(_fbb);
+  builder_.add_time(time);
   builder_.add_mob(mob);
   builder_.add_id(id);
   builder_.add_type(type);
@@ -3881,7 +3899,8 @@ inline ::flatbuffers::Offset<QuestSave> CreateQuestSaveDirect(
     const char *id = nullptr,
     uint8_t index = 0,
     uint8_t type = 0,
-    const std::vector<::flatbuffers::Offset<fbs::QuestMobSave>> *mob = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::QuestMobSave>> *mob = nullptr,
+    uint64_t time = 0) {
   auto id__ = id ? _fbb.CreateString(id) : 0;
   auto mob__ = mob ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestMobSave>>(*mob) : 0;
   return fbs::CreateQuestSave(
@@ -3889,10 +3908,129 @@ inline ::flatbuffers::Offset<QuestSave> CreateQuestSaveDirect(
       id__,
       index,
       type,
-      mob__);
+      mob__,
+      time);
 }
 
 ::flatbuffers::Offset<QuestSave> CreateQuestSave(::flatbuffers::FlatBufferBuilder &_fbb, const QuestSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct QuestExSaveT : public ::flatbuffers::NativeTable {
+  typedef QuestExSave TableType;
+  uint32_t qr_id = 0;
+  std::string key{};
+  std::string ids{};
+  std::string period{};
+};
+
+struct QuestExSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef QuestExSaveT NativeTableType;
+  typedef QuestExSaveBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_QR_ID = 4,
+    VT_KEY = 6,
+    VT_IDS = 8,
+    VT_PERIOD = 10
+  };
+  uint32_t qr_id() const {
+    return GetField<uint32_t>(VT_QR_ID, 0);
+  }
+  bool mutate_qr_id(uint32_t _qr_id = 0) {
+    return SetField<uint32_t>(VT_QR_ID, _qr_id, 0);
+  }
+  const ::flatbuffers::String *key() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_KEY);
+  }
+  ::flatbuffers::String *mutable_key() {
+    return GetPointer<::flatbuffers::String *>(VT_KEY);
+  }
+  const ::flatbuffers::String *ids() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_IDS);
+  }
+  ::flatbuffers::String *mutable_ids() {
+    return GetPointer<::flatbuffers::String *>(VT_IDS);
+  }
+  const ::flatbuffers::String *period() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_PERIOD);
+  }
+  ::flatbuffers::String *mutable_period() {
+    return GetPointer<::flatbuffers::String *>(VT_PERIOD);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_QR_ID, 4) &&
+           VerifyOffset(verifier, VT_KEY) &&
+           verifier.VerifyString(key()) &&
+           VerifyOffset(verifier, VT_IDS) &&
+           verifier.VerifyString(ids()) &&
+           VerifyOffset(verifier, VT_PERIOD) &&
+           verifier.VerifyString(period()) &&
+           verifier.EndTable();
+  }
+  QuestExSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(QuestExSaveT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<QuestExSave> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const QuestExSaveT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct QuestExSaveBuilder {
+  typedef QuestExSave Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_qr_id(uint32_t qr_id) {
+    fbb_.AddElement<uint32_t>(QuestExSave::VT_QR_ID, qr_id, 0);
+  }
+  void add_key(::flatbuffers::Offset<::flatbuffers::String> key) {
+    fbb_.AddOffset(QuestExSave::VT_KEY, key);
+  }
+  void add_ids(::flatbuffers::Offset<::flatbuffers::String> ids) {
+    fbb_.AddOffset(QuestExSave::VT_IDS, ids);
+  }
+  void add_period(::flatbuffers::Offset<::flatbuffers::String> period) {
+    fbb_.AddOffset(QuestExSave::VT_PERIOD, period);
+  }
+  explicit QuestExSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<QuestExSave> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<QuestExSave>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<QuestExSave> CreateQuestExSave(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t qr_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> key = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> ids = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> period = 0) {
+  QuestExSaveBuilder builder_(_fbb);
+  builder_.add_period(period);
+  builder_.add_ids(ids);
+  builder_.add_key(key);
+  builder_.add_qr_id(qr_id);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<QuestExSave> CreateQuestExSaveDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t qr_id = 0,
+    const char *key = nullptr,
+    const char *ids = nullptr,
+    const char *period = nullptr) {
+  auto key__ = key ? _fbb.CreateString(key) : 0;
+  auto ids__ = ids ? _fbb.CreateString(ids) : 0;
+  auto period__ = period ? _fbb.CreateString(period) : 0;
+  return fbs::CreateQuestExSave(
+      _fbb,
+      qr_id,
+      key__,
+      ids__,
+      period__);
+}
+
+::flatbuffers::Offset<QuestExSave> CreateQuestExSave(::flatbuffers::FlatBufferBuilder &_fbb, const QuestExSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct KeyConfigSaveT : public ::flatbuffers::NativeTable {
   typedef KeyConfigSave TableType;
@@ -4340,11 +4478,13 @@ struct CharacterSaveT : public ::flatbuffers::NativeTable {
   uint32_t mp = 0;
   uint64_t exp = 0;
   std::vector<std::unique_ptr<fbs::QuestSaveT>> quest{};
+  std::vector<std::unique_ptr<fbs::QuestExSaveT>> quest_ex{};
   std::vector<std::unique_ptr<fbs::QuestAlarmSaveT>> quest_alarm{};
   std::vector<std::unique_ptr<fbs::KeyConfigSaveT>> key{};
   std::vector<std::unique_ptr<fbs::CraftSaveT>> craft{};
   std::unique_ptr<fbs::PetSaveT> pet{};
   std::vector<std::unique_ptr<fbs::PetSaveT>> pets{};
+  uint32_t house_town = 0;
   CharacterSaveT() = default;
   CharacterSaveT(const CharacterSaveT &o);
   CharacterSaveT(CharacterSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4369,11 +4509,13 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_MP = 26,
     VT_EXP = 28,
     VT_QUEST = 30,
-    VT_QUEST_ALARM = 32,
-    VT_KEY = 34,
-    VT_CRAFT = 36,
-    VT_PET = 38,
-    VT_PETS = 40
+    VT_QUEST_EX = 32,
+    VT_QUEST_ALARM = 34,
+    VT_KEY = 36,
+    VT_CRAFT = 38,
+    VT_PET = 40,
+    VT_PETS = 42,
+    VT_HOUSE_TOWN = 44
   };
   const fbs::Character *character() const {
     return GetPointer<const fbs::Character *>(VT_CHARACTER);
@@ -4459,6 +4601,12 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestSave>> *mutable_quest() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestSave>> *>(VT_QUEST);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestExSave>> *quest_ex() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestExSave>> *>(VT_QUEST_EX);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestExSave>> *mutable_quest_ex() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestExSave>> *>(VT_QUEST_EX);
+  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestAlarmSave>> *quest_alarm() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestAlarmSave>> *>(VT_QUEST_ALARM);
   }
@@ -4489,6 +4637,12 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>> *mutable_pets() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>> *>(VT_PETS);
   }
+  uint32_t house_town() const {
+    return GetField<uint32_t>(VT_HOUSE_TOWN, 0);
+  }
+  bool mutate_house_town(uint32_t _house_town = 0) {
+    return SetField<uint32_t>(VT_HOUSE_TOWN, _house_town, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4515,6 +4669,9 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_QUEST) &&
            verifier.VerifyVector(quest()) &&
            verifier.VerifyVectorOfTables(quest()) &&
+           VerifyOffset(verifier, VT_QUEST_EX) &&
+           verifier.VerifyVector(quest_ex()) &&
+           verifier.VerifyVectorOfTables(quest_ex()) &&
            VerifyOffset(verifier, VT_QUEST_ALARM) &&
            verifier.VerifyVector(quest_alarm()) &&
            verifier.VerifyVectorOfTables(quest_alarm()) &&
@@ -4529,6 +4686,7 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PETS) &&
            verifier.VerifyVector(pets()) &&
            verifier.VerifyVectorOfTables(pets()) &&
+           VerifyField<uint32_t>(verifier, VT_HOUSE_TOWN, 4) &&
            verifier.EndTable();
   }
   CharacterSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -4582,6 +4740,9 @@ struct CharacterSaveBuilder {
   void add_quest(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestSave>>> quest) {
     fbb_.AddOffset(CharacterSave::VT_QUEST, quest);
   }
+  void add_quest_ex(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestExSave>>> quest_ex) {
+    fbb_.AddOffset(CharacterSave::VT_QUEST_EX, quest_ex);
+  }
   void add_quest_alarm(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestAlarmSave>>> quest_alarm) {
     fbb_.AddOffset(CharacterSave::VT_QUEST_ALARM, quest_alarm);
   }
@@ -4596,6 +4757,9 @@ struct CharacterSaveBuilder {
   }
   void add_pets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>>> pets) {
     fbb_.AddOffset(CharacterSave::VT_PETS, pets);
+  }
+  void add_house_town(uint32_t house_town) {
+    fbb_.AddElement<uint32_t>(CharacterSave::VT_HOUSE_TOWN, house_town, 0);
   }
   explicit CharacterSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -4624,19 +4788,23 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(
     uint32_t mp = 0,
     uint64_t exp = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestSave>>> quest = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestExSave>>> quest_ex = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestAlarmSave>>> quest_alarm = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::KeyConfigSave>>> key = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CraftSave>>> craft = 0,
     ::flatbuffers::Offset<fbs::PetSave> pet = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>>> pets = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>>> pets = 0,
+    uint32_t house_town = 0) {
   CharacterSaveBuilder builder_(_fbb);
   builder_.add_exp(exp);
   builder_.add_meso(meso);
+  builder_.add_house_town(house_town);
   builder_.add_pets(pets);
   builder_.add_pet(pet);
   builder_.add_craft(craft);
   builder_.add_key(key);
   builder_.add_quest_alarm(quest_alarm);
+  builder_.add_quest_ex(quest_ex);
   builder_.add_quest(quest);
   builder_.add_mp(mp);
   builder_.add_hp(hp);
@@ -4668,15 +4836,18 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
     uint32_t mp = 0,
     uint64_t exp = 0,
     const std::vector<::flatbuffers::Offset<fbs::QuestSave>> *quest = nullptr,
+    const std::vector<::flatbuffers::Offset<fbs::QuestExSave>> *quest_ex = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::QuestAlarmSave>> *quest_alarm = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::KeyConfigSave>> *key = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::CraftSave>> *craft = nullptr,
     ::flatbuffers::Offset<fbs::PetSave> pet = 0,
-    const std::vector<::flatbuffers::Offset<fbs::PetSave>> *pets = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::PetSave>> *pets = nullptr,
+    uint32_t house_town = 0) {
   auto sp__ = sp ? _fbb.CreateVector<::flatbuffers::Offset<fbs::SPSave>>(*sp) : 0;
   auto remain_sp__ = remain_sp ? _fbb.CreateVector<uint32_t>(*remain_sp) : 0;
   auto package__ = package ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>>(*package) : 0;
   auto quest__ = quest ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestSave>>(*quest) : 0;
+  auto quest_ex__ = quest_ex ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestExSave>>(*quest_ex) : 0;
   auto quest_alarm__ = quest_alarm ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestAlarmSave>>(*quest_alarm) : 0;
   auto key__ = key ? _fbb.CreateVector<::flatbuffers::Offset<fbs::KeyConfigSave>>(*key) : 0;
   auto craft__ = craft ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CraftSave>>(*craft) : 0;
@@ -4697,11 +4868,13 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
       mp,
       exp,
       quest__,
+      quest_ex__,
       quest_alarm__,
       key__,
       craft__,
       pet,
-      pets__);
+      pets__,
+      house_town);
 }
 
 ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -6317,7 +6490,8 @@ inline ::flatbuffers::Offset<QuestMobSave> QuestMobSave::Pack(::flatbuffers::Fla
 inline QuestSaveT::QuestSaveT(const QuestSaveT &o)
       : id(o.id),
         index(o.index),
-        type(o.type) {
+        type(o.type),
+        time(o.time) {
   mob.reserve(o.mob.size());
   for (const auto &mob_ : o.mob) { mob.emplace_back((mob_) ? new fbs::QuestMobSaveT(*mob_) : nullptr); }
 }
@@ -6327,6 +6501,7 @@ inline QuestSaveT &QuestSaveT::operator=(QuestSaveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(index, o.index);
   std::swap(type, o.type);
   std::swap(mob, o.mob);
+  std::swap(time, o.time);
   return *this;
 }
 
@@ -6343,6 +6518,7 @@ inline void QuestSave::UnPackTo(QuestSaveT *_o, const ::flatbuffers::resolver_fu
   { auto _e = index(); _o->index = _e; }
   { auto _e = type(); _o->type = _e; }
   { auto _e = mob(); if (_e) { _o->mob.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->mob[_i]) { _e->Get(_i)->UnPackTo(_o->mob[_i].get(), _resolver); } else { _o->mob[_i] = std::unique_ptr<fbs::QuestMobSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->mob.resize(0); } }
+  { auto _e = time(); _o->time = _e; }
 }
 
 inline ::flatbuffers::Offset<QuestSave> CreateQuestSave(::flatbuffers::FlatBufferBuilder &_fbb, const QuestSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6357,12 +6533,49 @@ inline ::flatbuffers::Offset<QuestSave> QuestSave::Pack(::flatbuffers::FlatBuffe
   auto _index = _o->index;
   auto _type = _o->type;
   auto _mob = _o->mob.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestMobSave>> (_o->mob.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestMobSave(*__va->__fbb, __va->__o->mob[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _time = _o->time;
   return fbs::CreateQuestSave(
       _fbb,
       _id,
       _index,
       _type,
-      _mob);
+      _mob,
+      _time);
+}
+
+inline QuestExSaveT *QuestExSave::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<QuestExSaveT>(new QuestExSaveT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void QuestExSave::UnPackTo(QuestExSaveT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = qr_id(); _o->qr_id = _e; }
+  { auto _e = key(); if (_e) _o->key = _e->str(); }
+  { auto _e = ids(); if (_e) _o->ids = _e->str(); }
+  { auto _e = period(); if (_e) _o->period = _e->str(); }
+}
+
+inline ::flatbuffers::Offset<QuestExSave> CreateQuestExSave(::flatbuffers::FlatBufferBuilder &_fbb, const QuestExSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return QuestExSave::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<QuestExSave> QuestExSave::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const QuestExSaveT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const QuestExSaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _qr_id = _o->qr_id;
+  auto _key = _o->key.empty() ? 0 : _fbb.CreateString(_o->key);
+  auto _ids = _o->ids.empty() ? 0 : _fbb.CreateString(_o->ids);
+  auto _period = _o->period.empty() ? 0 : _fbb.CreateString(_o->period);
+  return fbs::CreateQuestExSave(
+      _fbb,
+      _qr_id,
+      _key,
+      _ids,
+      _period);
 }
 
 inline KeyConfigSaveT *KeyConfigSave::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -6514,13 +6727,16 @@ inline CharacterSaveT::CharacterSaveT(const CharacterSaveT &o)
         hp(o.hp),
         mp(o.mp),
         exp(o.exp),
-        pet((o.pet) ? new fbs::PetSaveT(*o.pet) : nullptr) {
+        pet((o.pet) ? new fbs::PetSaveT(*o.pet) : nullptr),
+        house_town(o.house_town) {
   sp.reserve(o.sp.size());
   for (const auto &sp_ : o.sp) { sp.emplace_back((sp_) ? new fbs::SPSaveT(*sp_) : nullptr); }
   package.reserve(o.package.size());
   for (const auto &package_ : o.package) { package.emplace_back((package_) ? new fbs::PackageSaveT(*package_) : nullptr); }
   quest.reserve(o.quest.size());
   for (const auto &quest_ : o.quest) { quest.emplace_back((quest_) ? new fbs::QuestSaveT(*quest_) : nullptr); }
+  quest_ex.reserve(o.quest_ex.size());
+  for (const auto &quest_ex_ : o.quest_ex) { quest_ex.emplace_back((quest_ex_) ? new fbs::QuestExSaveT(*quest_ex_) : nullptr); }
   quest_alarm.reserve(o.quest_alarm.size());
   for (const auto &quest_alarm_ : o.quest_alarm) { quest_alarm.emplace_back((quest_alarm_) ? new fbs::QuestAlarmSaveT(*quest_alarm_) : nullptr); }
   key.reserve(o.key.size());
@@ -6546,11 +6762,13 @@ inline CharacterSaveT &CharacterSaveT::operator=(CharacterSaveT o) FLATBUFFERS_N
   std::swap(mp, o.mp);
   std::swap(exp, o.exp);
   std::swap(quest, o.quest);
+  std::swap(quest_ex, o.quest_ex);
   std::swap(quest_alarm, o.quest_alarm);
   std::swap(key, o.key);
   std::swap(craft, o.craft);
   std::swap(pet, o.pet);
   std::swap(pets, o.pets);
+  std::swap(house_town, o.house_town);
   return *this;
 }
 
@@ -6577,11 +6795,13 @@ inline void CharacterSave::UnPackTo(CharacterSaveT *_o, const ::flatbuffers::res
   { auto _e = mp(); _o->mp = _e; }
   { auto _e = exp(); _o->exp = _e; }
   { auto _e = quest(); if (_e) { _o->quest.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->quest[_i]) { _e->Get(_i)->UnPackTo(_o->quest[_i].get(), _resolver); } else { _o->quest[_i] = std::unique_ptr<fbs::QuestSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->quest.resize(0); } }
+  { auto _e = quest_ex(); if (_e) { _o->quest_ex.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->quest_ex[_i]) { _e->Get(_i)->UnPackTo(_o->quest_ex[_i].get(), _resolver); } else { _o->quest_ex[_i] = std::unique_ptr<fbs::QuestExSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->quest_ex.resize(0); } }
   { auto _e = quest_alarm(); if (_e) { _o->quest_alarm.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->quest_alarm[_i]) { _e->Get(_i)->UnPackTo(_o->quest_alarm[_i].get(), _resolver); } else { _o->quest_alarm[_i] = std::unique_ptr<fbs::QuestAlarmSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->quest_alarm.resize(0); } }
   { auto _e = key(); if (_e) { _o->key.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->key[_i]) { _e->Get(_i)->UnPackTo(_o->key[_i].get(), _resolver); } else { _o->key[_i] = std::unique_ptr<fbs::KeyConfigSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->key.resize(0); } }
   { auto _e = craft(); if (_e) { _o->craft.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->craft[_i]) { _e->Get(_i)->UnPackTo(_o->craft[_i].get(), _resolver); } else { _o->craft[_i] = std::unique_ptr<fbs::CraftSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->craft.resize(0); } }
   { auto _e = pet(); if (_e) { if(_o->pet) { _e->UnPackTo(_o->pet.get(), _resolver); } else { _o->pet = std::unique_ptr<fbs::PetSaveT>(_e->UnPack(_resolver)); } } else if (_o->pet) { _o->pet.reset(); } }
   { auto _e = pets(); if (_e) { _o->pets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->pets[_i]) { _e->Get(_i)->UnPackTo(_o->pets[_i].get(), _resolver); } else { _o->pets[_i] = std::unique_ptr<fbs::PetSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->pets.resize(0); } }
+  { auto _e = house_town(); _o->house_town = _e; }
 }
 
 inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6606,11 +6826,13 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
   auto _mp = _o->mp;
   auto _exp = _o->exp;
   auto _quest = _o->quest.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestSave>> (_o->quest.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestSave(*__va->__fbb, __va->__o->quest[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _quest_ex = _o->quest_ex.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestExSave>> (_o->quest_ex.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestExSave(*__va->__fbb, __va->__o->quest_ex[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _quest_alarm = _o->quest_alarm.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestAlarmSave>> (_o->quest_alarm.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestAlarmSave(*__va->__fbb, __va->__o->quest_alarm[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _key = _o->key.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::KeyConfigSave>> (_o->key.size(), [](size_t i, _VectorArgs *__va) { return CreateKeyConfigSave(*__va->__fbb, __va->__o->key[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _craft = _o->craft.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CraftSave>> (_o->craft.size(), [](size_t i, _VectorArgs *__va) { return CreateCraftSave(*__va->__fbb, __va->__o->craft[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _pet = _o->pet ? CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
   auto _pets = _o->pets.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PetSave>> (_o->pets.size(), [](size_t i, _VectorArgs *__va) { return CreatePetSave(*__va->__fbb, __va->__o->pets[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _house_town = _o->house_town;
   return fbs::CreateCharacterSave(
       _fbb,
       _character,
@@ -6627,11 +6849,13 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
       _mp,
       _exp,
       _quest,
+      _quest_ex,
       _quest_alarm,
       _key,
       _craft,
       _pet,
-      _pets);
+      _pets,
+      _house_town);
 }
 
 inline PlayerSaveT::PlayerSaveT(const PlayerSaveT &o)

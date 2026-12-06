@@ -1,7 +1,9 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
@@ -17,6 +19,7 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace sdlms {
@@ -88,6 +91,50 @@ void CloseDialog() {
   NpcDlgUiSystem::Close();
 }
 
+// 交任务时收走任务要求的道具（095 的 check 道具在交任务时扣除，
+// Maple.GD 的二转脚本也是显式 take_item）。数量不足时按实际持有量扣。
+void TakeItem(const std::u16string& id, int count) {
+  if (id.empty() || count <= 0) {
+    return;
+  }
+  if (PackageGameInstance::LoadItemNum(id) == 0) {
+    return;
+  }
+  auto* item = PackageGameInstance::LoadItem(id);
+  if (item == nullptr) {
+    return;
+  }
+  ItemGameInstance::DecItemNum(*item, count);
+}
+
+// 二转试炼道具（黑/红/蓝/绿 marbles）与资格证明，按一转职业分支取。
+std::u16string TestMarbleId(const std::u16string& quest_id) {
+  if (quest_id == u"20002.img") {
+    return u"04031017";
+  }
+  if (quest_id == u"20102.img") {
+    return u"04031019";
+  }
+  if (quest_id == u"20202.img") {
+    return u"04031021";
+  }
+  return u"04031023";
+}
+
+std::u16string ProofId(const JobChain& chain) {
+  const std::u16string_view job{chain.job_id};
+  if (job == u"200") {
+    return u"04031020";
+  }
+  if (job == u"300") {
+    return u"04031022";
+  }
+  if (job == u"400") {
+    return u"04031024";
+  }
+  return u"04031018";
+}
+
 // 用脚本对话的形式显示一段文字。btn 决定底部按钮（kOk 时只能点 OK 继续）。
 void ShowText(
     const std::u16string& text,
@@ -116,28 +163,48 @@ void ApplySecondJob(const SecondJob& job) {
 
   JobSkillGameInstance::RecalculateRemainSp();
   CharacterStatGameInstance::Update();
+  // 095 ChangeJob：转职后 HP/MP 回满。
+  CharacterStatGameInstance::SetHp(CharacterStatGameInstance::GetHpMax());
+  CharacterStatGameInstance::SetMp(CharacterStatGameInstance::GetMpMax());
   SkillUiSystem::SelectSecondJobTab();
   // 下一帧把新职业同步给服务器和同地图玩家。
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
   AudioGameInstance::PlayNow(u"Game.img/LevelUp");
 }
 
-void ConfirmSecondJob(const JobChain& chain) {
+void ConfirmSecondJob(const JobChain& chain, const SecondJob& job) {
+  // FinishQuest 失败（背包满、任务已被完成等）时绝不改职业。
+  if (!NpcDlgUiSystem::FinishQuest()) {
+    return;
+  }
+  // 参考 Maple.GD second_job_advance.gd：交任务时收走资格证明。
+  TakeItem(ProofId(chain), 1);
+  ApplySecondJob(job);
+  ShowText(u"你成为" + std::u16string(job.name) + u"了！");
+}
+
+// 分支菜单选完后先确认一次 Yes/No，避免一次误点就永久转职。
+void ChooseBranch(const JobChain& chain) {
   const int count = static_cast<int>(chain.branch_count);
   // 优先鼠标悬停、退回键盘选择（与出租车选项页一致）。
   const int select = static_cast<int>(NpcDlgUiSystem::LoadSelect());
   const int index = std::clamp(select, 0, count - 1);
   const SecondJob job = chain.branches[index];
 
-  // 先结算 200X3 的奖励并标记完成，再改职业。
-  const bool settled = NpcDlgUiSystem::FinishQuest();
-  ApplySecondJob(job);
-
-  std::u16string text = u"你成为" + std::u16string(job.name) + u"了！";
-  if (!settled) {
-    text = u"背包空间不足，奖励没能全部领取。\n请整理背包后再来找我。";
-  }
-  ShowText(text);
+  NpcDlgUiSystem::Close();
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+  NpcDlgUiSystem::index_ = 0;
+  NpcDlgUiSystem::max_index_ = 0;
+  NpcDlgUiSystem::select_ = 0;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
+  NpcDlgUiSystem::on_yes_ = [chain, job] { ConfirmSecondJob(chain, job); };
+  NpcDlgUiSystem::on_no_ = [] { ShowText(u"想好了再来找我吧。"); };
+  NpcDlgUiSystem::on_ok_ = nullptr;
+  NpcDlgUiSystem::cb_ = nullptr;
+  NpcDlgUiSystem::time_ = Window::dt_now_;
+  NpcDlgUiSystem::text_ = u"你想成为#r" + std::u16string(job.name) +
+                          u"#k吗？\n转职之后就不能再更改了。";
+  NpcDlgUiSystem::Open();
 }
 
 void StartChoice(const JobChain& chain) {
@@ -146,9 +213,9 @@ void StartChoice(const JobChain& chain) {
   for (size_t i = 0; i < chain.branch_count; ++i) {
     text += u"\n#L";
     text += static_cast<char16_t>(u'0' + i);
-    text += u"#";
+    text += u"##r";
     text += chain.branches[i].name;
-    text += u"#l";
+    text += u"#k#l";
   }
 
   NpcDlgUiSystem::Close();
@@ -163,7 +230,7 @@ void StartChoice(const JobChain& chain) {
   NpcDlgUiSystem::on_ok_ = nullptr;
   NpcDlgUiSystem::text_ = text;
   NpcDlgUiSystem::time_ = Window::dt_now_;
-  NpcDlgUiSystem::cb_ = [chain] { ConfirmSecondJob(chain); };
+  NpcDlgUiSystem::cb_ = [chain] { ChooseBranch(chain); };
   NpcDlgUiSystem::Open();
 }
 
@@ -204,14 +271,19 @@ void StartTest(std::any) {
     QuestGameInstance::AcceptQuest(id);
     QuestAlarmUiSystem::AcceptQuest(id);
   }
+  const auto area = QuestGameInstance::LoadJobTestArea(id);
+  // 玩家读完“去试炼场”的说明并按 OK 后再换图：换图会重建 UI 系统，
+  // 先换图的话这句提示根本来不及显示。
+  auto warp = [area] {
+    if (area.has_value()) {
+      SceneSystemInstance::EnterPrepare(area->arena_map, u"sp", 0);
+    }
+  };
   ShowText(
       u"想通过考验，就先证明你的实力。\n进到试炼场去打倒里头的怪物，"
       u"把 30 颗 " +
-      TestItemIcon(id) + u" 带回来给我。\n准备妥当就开始吧。");
-  if (const auto area = QuestGameInstance::LoadJobTestArea(id);
-      area.has_value()) {
-    SceneSystemInstance::EnterPrepare(area->arena_map, u"sp", 0);
-  }
+          TestItemIcon(id) + u" 带回来给我。\n准备妥当就开始吧。",
+      NpcDlgUiSystem::NpcDlgButton::kOk, warp);
 }
 
 // 试炼场里的教官（Npc.wz 里 link 到城里教官的自定义 NPC）：可以中途离开，
@@ -223,6 +295,21 @@ void ArenaExit(std::any) {
     const auto area = QuestGameInstance::LoadJobTestArea(id);
     if (!area.has_value() || area->arena_map != map_id) {
       continue;
+    }
+    // 试炼场 NPC 的 id：对话头像是它自己的（Npc.wz 里 link 到城里教官）。
+    const char16_t* arena_npc = u"0800003";
+    switch (map_id) {
+      case 80001100:
+        arena_npc = u"0800004";
+        break;
+      case 80001000:
+        arena_npc = u"0800005";
+        break;
+      case 80001200:
+        arena_npc = u"0800006";
+        break;
+      default:
+        break;
     }
     if (auto it = QuestGameInstance::progress_quests_.find(id);
         it != QuestGameInstance::progress_quests_.end()) {
@@ -237,6 +324,7 @@ void ArenaExit(std::any) {
                u"才能重新进入试炼场。要离开吗？";
       }
       NpcDlgUiSystem::Close();
+      NpcDlgUiSystem::npc_id_ = arena_npc;
       NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
       NpcDlgUiSystem::index_ = 0;
       NpcDlgUiSystem::max_index_ = 0;
@@ -262,31 +350,30 @@ void ArenaExit(std::any) {
 
 // Check/1/endscript：交 "Test of Qualification"。
 void PassTest(std::any) {
+  const auto id = NpcDlgUiSystem::quest_id_;
   if (!NpcDlgUiSystem::FinishQuest()) {
-    return;  // 背包不足，FinishQuest 已经提示并关闭对话
+    return;  // 背包不足时 FinishQuest 已经提示并关闭对话
   }
-  AudioGameInstance::PlayNow(u"Game.img/QuestClear");
-  ShowText(u"很好，你通过了考验。\n回去把结果告诉教官吧。");
+  // 参考 Maple.GD second_job_test.gd：交任务时收走 30 颗试炼道具。
+  // FinishQuest 只结算 Act，不会扣 Check/1 的收集品，这里显式扣除。
+  TakeItem(TestMarbleId(id), 30);
 }
 
 // Check/1/failscript：测试失败（当前流程还不会触发，先补齐以保证可调用）。
-void FailTest(std::any) {
-  ShowText(u"这次没能通过考验。\n调整一下状态，再回来挑战一次吧。");
-}
+// Check/1/failscript：死亡/复活不再弹失败提示（玩家要求去掉），保留空实现
+// 以免以后有其它调用路径再次弹出。重新挑战由教官的"重新进入试炼场"入口负责。
+void FailTest(std::any) {}
 
 // Check/1/endscript：交 "Proof of Qualification"，在这里选择二转职业。
+// 与 Maple.GD 一致：没有进行中的 200X3 时不结算、也不改职业。
 void SecondJobAdvance(std::any) {
   auto& self = CharacterGameInstance::self_;
   if (self.job.empty() || self.job == u"0" || self.job == u"000") {
-    // 还没一转（数据上不该出现），直接结算任务收尾。
-    NpcDlgUiSystem::FinishQuest();
     ShowText(u"先去完成一转再来找我吧。");
     return;
   }
   const JobChain* chain = ChainOf(self.job);
   if (chain == nullptr) {
-    // 已经是二转职业了：只结算任务，不再改职业。
-    NpcDlgUiSystem::FinishQuest();
     ShowText(u"你已经二转过一次了，无法再次转职。");
     return;
   }

@@ -24,7 +24,7 @@ void VipConfirm() {
   // 095 "The Ant Tunnel is located deep inside in the dungeon ... where the
   // 24 Hr Mobile Store is. Would you like to go there for #bN mesos#k?"
   std::u16string text = cab::IsBeginner()
-                            ? u"初心者可以享受九折优惠。\n蚂蚁洞位于维多利亚岛"
+                            ? u"初心者可以享受一折优惠。\n蚂蚁洞位于维多利亚岛"
                               u"中央的迷宫深处，那里有 24 小时移动商店。\n花 "
                             : u"老顾客按正常价收费。\n蚂蚁洞位于维多利亚岛中央"
                               u"的迷宫深处，那里有 24 小时移动商店。\n花 ";

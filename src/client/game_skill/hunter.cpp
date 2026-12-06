@@ -340,7 +340,7 @@ void ArrowBombBow() {
 
 void ApplyAmazonJudgement(GameMob& mob, uint64_t delay) {
   const auto& sf = CharacterGameInstance::self_;
-  if (sf.job != u"310") {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"310")) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"3100001");
@@ -379,7 +379,7 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
     return;
   }
   auto& sf = CharacterGameInstance::self_;
-  if (sf.job != u"310" || !IsBow(sf)) {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"310") || !IsBow(sf)) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"3101000");

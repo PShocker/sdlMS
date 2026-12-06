@@ -358,6 +358,7 @@ void HolyArrow() {
         SDL_FPoint{0, -30},
     }};
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, target_count);
+    cm.element = u'P';
     for (auto& mob : cm.data) {
       // One damage packet for all three arrows: 3 hits, 120ms apart.
       mob.hits.assign(static_cast<size_t>(attack_count * bullet_count), mad);

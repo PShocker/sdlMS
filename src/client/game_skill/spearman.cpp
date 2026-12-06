@@ -451,7 +451,7 @@ PendingSpearmanFinalAttack pending_spearman_final_attack;
 
 void RegisterSpearmanFinalAttack(GameCharacter& g_character,
                              uint64_t attack_delay) {
-  if (g_character.job != u"130") {
+  if (!JobSkillGameInstance::IsSameJobLine(g_character.job, u"130")) {
     return;
   }
   const bool sword = IsSpear(g_character);

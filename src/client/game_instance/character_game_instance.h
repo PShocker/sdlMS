@@ -74,6 +74,9 @@ class CharacterGameInstance {
   static void AddCap(GameCharacter& g, const std::u16string& val);
   static void AddPants(GameCharacter& g, const std::u16string& val);
   static void AddHead(GameCharacter& g, const std::u16string& val);
+  // 换肤色：身体/头部贴图用 0000200X / 0001200X 变体（X=0..6）。
+  static void SetSkin(uint8_t skin);
+  static uint8_t GetSkin(const GameCharacter& g);
   static void AddEar(GameCharacter& g, const std::u16string& val);
   static void AddFace(GameCharacter& g, const std::u16string& val);
   static void LoadAccessoryFace(const std::u16string& val);
