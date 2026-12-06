@@ -69,6 +69,19 @@ static void ComboAttack() {
       ski.erase(it);
       end_ski(nullptr);
     }
+    SkillGameInstance::combo_count_ = 0;
+    SkillGameInstance::combo_max_ = 0;
+    CharacterStatGameInstance::Update();
+  };
+
+  // 连击至少 1 时，所有攻击伤害 +x%（WZ x=5..20）。
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    if (SkillGameInstance::combo_count_ > 0) {
+      stat.damage_rate += std::max(
+          0, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+                 u"1111000", static_cast<uint8_t>(std::max(1, lv)), u"x",
+                 0)));
+    }
   };
 
   g_skill.frame = []() { return; };
@@ -257,6 +270,13 @@ static void ComboAttack() {
     g_skill.destroy = 0;
     g_skill.start = 0;
     ski.push_back(g_skill);
+    // 连击上限 y（3..5），开启时从 0 开始累积。
+    SkillGameInstance::combo_max_ = std::max(
+        1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+               u"1111000", static_cast<uint8_t>(std::max(1, ski_lv)), u"y",
+               3)));
+    SkillGameInstance::combo_count_ = 0;
+    CharacterStatGameInstance::Update();
 
     auto& sf = CharacterGameInstance::self_;
     auto ckt = SkillGameInstance::CreateSkillPayload(1111000, ski_lv);
@@ -317,6 +337,11 @@ static void Shout() {
                            std::max(1, SkillValue(id, ski_lv, u"time", 5))) *
                            1000,
                        x);
+      }
+      // 连击开启时，命中后按 prop% 获得 2 点连击（h1 70%）。
+      if (SkillGameInstance::IsComboActive() &&
+          RollPercent(SkillValue(id, ski_lv, u"prop", 70))) {
+        SkillGameInstance::AddCombo(2);
       }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111003, ski_lv);
@@ -444,6 +469,9 @@ void Panic() {
     auto& sf = CharacterGameInstance::self_;
     CharacterLogicSystem::RunAttackAction(sf, false);
     const auto id = u"1111001";
+    // 消耗全部连击（描述：消耗连击数，消耗越多威力越高；本地伤害公式未
+    // 记录每点连击的精确加成，这里至少保证连击被清空）。
+    SkillGameInstance::ResetCombo();
     const int mob_count =
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
@@ -481,6 +509,9 @@ void Coma() {
     auto& sf = CharacterGameInstance::self_;
     CharacterLogicSystem::RunAttackAction(sf, false);
     const auto id = u"1111002";
+    // 消耗全部连击；每消耗 1 点，流血概率 +20%（描述明确给出）。
+    const int combo = SkillGameInstance::combo_count_;
+    SkillGameInstance::ResetCombo();
     const int mob_count =
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
@@ -497,8 +528,10 @@ void Coma() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
       // 1111002 Coma：prop% 概率造成流血（dot% 总伤害，持续 dotTime 秒），
-      // 不再是固定 4 秒眩晕；dotInterval 的单位是秒。
-      if (RollPercent(SkillValue(id, ski_lv, u"prop", 0))) {
+      // 每消耗 1 点连击额外 +20% 概率。
+      const int bleed_chance = std::min(
+          100, SkillValue(id, ski_lv, u"prop", 0) + combo * 20);
+      if (RollPercent(bleed_chance)) {
         const int dot_percent = std::max(0, SkillValue(id, ski_lv, u"dot", 0));
         const int dot_time = std::max(1, SkillValue(id, ski_lv, u"dotTime", 3));
         const int dot_interval =

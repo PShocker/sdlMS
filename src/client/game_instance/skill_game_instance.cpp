@@ -210,8 +210,7 @@ std::u16string SkillGameInstance::LoadSubSkillId(const std::u16string& id) {
 namespace {
 
 int64_t PayloadDamageForMob(const fbs::ClientCharacterAttackT& cat,
-                            uint32_t mob_index) {
-  int64_t total = 0;
+                            uint32_t mob_index) {  int64_t total = 0;
   for (const auto& attack : cat.payload) {
     if (attack != nullptr && attack->attack != nullptr &&
         attack->mob_index == mob_index) {
@@ -826,10 +825,47 @@ void SkillGameInstance::ApplyMobDebuff(GameDebuff::DebuffType type,
   }
 }
 
+bool SkillGameInstance::IsComboActive() {
+  return std::ranges::any_of(ski_, [](const GameSkill& s) {
+    return s.id == u"1111000";
+  });
+}
+
+void SkillGameInstance::AddCombo(int amount) {
+  if (amount <= 0 || !IsComboActive()) {
+    return;
+  }
+  if (combo_max_ <= 0) {
+    const int lv = JobSkillGameInstance::LoadSkiLevel(u"1111000");
+    combo_max_ = std::max(
+        1, LoadSkiLevelInt(u"1111000", static_cast<uint8_t>(std::max(1, lv)),
+                           u"y", 3));
+  }
+  const int before = combo_count_;
+  combo_count_ = std::clamp(combo_count_ + amount, 0, combo_max_);
+  if (combo_count_ != before) {
+    CharacterStatGameInstance::Update();
+  }
+}
+
+void SkillGameInstance::ResetCombo() {
+  if (combo_count_ == 0) {
+    return;
+  }
+  combo_count_ = 0;
+  CharacterStatGameInstance::Update();
+}
+
 fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     CheckMobs& cm, SDL_FPoint pos, uint64_t delay, uint32_t interval,
     std::string effect, std::string sound, float knockback) {
   fbs::ClientCharacterAttackT attack_payload;
+  // 1111000 连击：不消耗连击的攻击（普通攻击/其它技能）累积 1 点；
+  // Panic/Coma/Shout 由各自技能处理。
+  if (current_skill_id_ != u"1111001" && current_skill_id_ != u"1111002" &&
+      current_skill_id_ != u"1111003") {
+    AddCombo(1);
+  }
   // 技能自身的 elemAttr/elemAttr2：只补未指定项，蓄力等显式元素优先。
   if (!current_skill_id_.empty()) {
     ApplySkillElement(current_skill_id_, cm);

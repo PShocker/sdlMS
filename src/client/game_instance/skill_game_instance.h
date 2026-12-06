@@ -23,6 +23,13 @@ class SkillGameInstance {
   // CreateAttackPayload 用它把 Skill.wz 的 elemAttr/elemAttr2 自动套到命中上，
   // 避免每个技能各写一遍元素（与 maplegd 的 skill elemAttr 读取一致）。
   static inline std::u16string current_skill_id_;
+  // 1111000 连击：当前连击数 / 上限。Combo Attack 开启时由攻击累积，
+  // Panic/Coma 消耗；仅十字军使用，但状态放在共享层便于攻击包统一处理。
+  static inline int combo_count_ = 0;
+  static inline int combo_max_ = 0;
+  static bool IsComboActive();
+  static void AddCombo(int amount);
+  static void ResetCombo();
   static auto& Skis() {
     static std::flat_map<std::u16string, GameSkill> instance;
     return instance;
