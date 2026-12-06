@@ -202,6 +202,19 @@ void DragonRoar() {
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1311002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
     ClientRequest::SendToHost(ckt);
+    // WZ x=4..2：龙吼的冲击使自己眩晕 x 秒（描述与 h1 一致）。
+    const int self_stun = std::clamp(SkillValue(id, ski_lv, u"x", 4), 0, 10);
+    if (self_stun > 0) {
+      GameDebuff db{
+          .type = GameDebuff::DebuffType::kDizz,
+          .val = 0,
+          .val2 = 0,
+          .delay = 0,
+          .destroy = Window::dt_time_ +
+                     static_cast<uint64_t>(self_stun) * 1000,
+      };
+      sf.debuffs[GameDebuff::DebuffType::kDizz] = db;
+    }
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }

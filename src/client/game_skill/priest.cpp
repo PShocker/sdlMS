@@ -269,7 +269,8 @@ void MysticDoor() {
 }
 
 
-// 2311004 末日（Doom）：范围控制，本地用眩晕（kDizz）近似。
+// 2311004 末日（Doom）：本地没有怪物 morph 外观系统，无法真正变成蜗牛；
+// 这里按描述改变其"攻击能力和移动速度"：降攻 + 减速（不再用眩晕）。
 void Doom() {
   GameSkill g_skill;
   g_skill.id = u"2311004";
@@ -291,8 +292,12 @@ void Doom() {
     if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int time_s = std::max(1, SkillInt(u"2311004", lv, u"time", 15));
-      ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
-                     static_cast<uint64_t>(time_s) * 1000);
+      const uint64_t duration = static_cast<uint64_t>(time_s) * 1000;
+      // 攻击力 -50（服务端 nDisorder 是 flat 扣减）、移速 -50%
+      // （近似"变成蜗牛"后的弱化；外观 morph 未实现）。
+      ApplyMobDebuff(GameDebuff::DebuffType::kDisorder, cm, delay, duration,
+                     50);
+      ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay, duration, 50);
     }
     SendSkill(2311004, lv, fbs::ClientCharacterAttackT{});
   };
