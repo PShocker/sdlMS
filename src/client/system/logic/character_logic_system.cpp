@@ -2734,6 +2734,20 @@ std::u16string CharacterLogicSystem::LoadMorphType(GameCharacter& g_character) {
 
 void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
   auto& sf = CharacterGameInstance::self_;
+  // 4110000 爪之守护：y% 概率格挡物理攻击。伤害已由服务端事件扣过，
+  // 这里把这次伤害补回，并跳过受击动作/击退。
+  if (num > 0 && SkillGameInstance::claw_guard_chance_ > 0) {
+    std::uniform_int_distribution<int> roll(0, 99);
+    if (roll(RandomGameInstance::gen_) <
+        SkillGameInstance::claw_guard_chance_) {
+      CharacterStatGameInstance::SetHp(std::min(
+          CharacterStatGameInstance::GetHpMax(),
+          CharacterStatGameInstance::GetHp() +
+              static_cast<int32_t>(std::min<uint64_t>(
+                  num, static_cast<uint64_t>(INT32_MAX)))));
+      return;
+    }
+  }
   sf.action_animate = true;
   auto action_type = CharacterLogicSystem::LoadActionType(sf);
   switch (action_type) {

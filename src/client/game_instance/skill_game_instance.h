@@ -27,6 +27,8 @@ class SkillGameInstance {
   // Panic/Coma 消耗；仅十字军使用，但状态放在共享层便于攻击包统一处理。
   static inline int combo_count_ = 0;
   static inline int combo_max_ = 0;
+  // 4110000 爪之守护：格挡物理攻击的概率（%）。
+  static inline int claw_guard_chance_ = 0;
   static bool IsComboActive();
   static void AddCombo(int amount);
   static void ResetCombo();

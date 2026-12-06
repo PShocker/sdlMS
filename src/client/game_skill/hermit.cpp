@@ -226,6 +226,9 @@ void ClawGuard() {
   g_skill.passive = [](int ski_lv) {
     const int pdd_x = std::max(0, SkillValue(u"4110000", ski_lv, u"pddX", 0));
     CharacterStatGameInstance::SetSkiDef(pdd_x);
+    // y=3..5：格挡物理攻击的概率（%）。
+    SkillGameInstance::claw_guard_chance_ =
+        std::clamp(SkillValue(u"4110000", ski_lv, u"y", 0), 0, 100);
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }

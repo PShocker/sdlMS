@@ -214,7 +214,18 @@ void ShiningRay() {
     const int mastery =
         std::clamp(SkillInt(u"2311003", lv, u"mastery", 1), 1, 10);
     for (auto& mob : cm.data) {
-      mob.hits = {mad};
+      int hit = mad;
+      // 描述"对不死系和恶魔系造成巨额伤害"：本地数据只有 info/undead，
+      // 按 1.5 倍结算（095 圣属性对不死系的常用倍率）。
+      auto* info = MobGameInstance::LoadMobInfo(mob.mob.id);
+      if (info != nullptr) {
+        if (auto* undead = info->get_child(u"undead");
+            undead != nullptr && undead->type == wz::Type::Int &&
+            static_cast<wz::Property<int32_t>*>(undead)->get() != 0) {
+          hit = hit * 3 / 2;
+        }
+      }
+      mob.hits = {hit};
       mob.magic_mastery = mastery;
     }
     fbs::ClientCharacterAttackT cat;
@@ -294,10 +305,18 @@ void Doom() {
       const int time_s = std::max(1, SkillInt(u"2311004", lv, u"time", 15));
       const uint64_t duration = static_cast<uint64_t>(time_s) * 1000;
       // 攻击力 -50（服务端 nDisorder 是 flat 扣减）、移速 -50%
-      // （近似"变成蜗牛"后的弱化；外观 morph 未实现）。
+      // （近似"变成蜗牛"后的弱化）。
       ApplyMobDebuff(GameDebuff::DebuffType::kDisorder, cm, delay, duration,
                      50);
       ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay, duration, 50);
+      // 外观：morph 成蓝色蜗牛（客户端渲染替换 id，逻辑仍按原怪物）。
+      for (auto& mob : cm.data) {
+        auto it = MobGameInstance::data_.find(mob.mob.index);
+        if (it != MobGameInstance::data_.end()) {
+          it->second.mob.morph_id = u"0100101";
+          it->second.mob.morph_end = Window::dt_time_ + duration;
+        }
+      }
     }
     SendSkill(2311004, lv, fbs::ClientCharacterAttackT{});
   };

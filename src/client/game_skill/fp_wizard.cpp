@@ -531,8 +531,54 @@ void Explosion() {
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
+      // 描述：若目标处于中毒状态，立即结算剩余持续伤害并解除中毒。
+      // 客户端镜像里有服务端下发的 GameDebuff（val=每跳伤害，val2=间隔，
+      // destroy=结束时刻），据此计算剩余伤害。
+      std::vector<std::pair<uint32_t, int64_t>> detonated;
+      const uint64_t now = Window::dt_time_;
+      for (const auto& mob : cm.data) {
+        auto it = mob.mob.debuffs.find(GameDebuff::DebuffType::kPoison);
+        if (it == mob.mob.debuffs.end() || it->second.val <= 0) {
+          continue;
+        }
+        const int64_t interval = std::max<int64_t>(1, it->second.val2);
+        const int64_t ticks =
+            it->second.destroy > now
+                ? std::max<int64_t>(1, (it->second.destroy - now) / interval)
+                : 1;
+        detonated.push_back(
+            {mob.mob.index,
+             std::min<int64_t>(it->second.val * ticks, 99999)});
+      }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      for (const auto& [index, damage] : detonated) {
+        fbs::CharacterAttackT ct;
+        ct.mob_index = index;
+        ct.attack = std::make_unique<fbs::AttackT>();
+        ct.attack->num = static_cast<uint64_t>(damage);
+        ct.attack->delay = delay;
+        ct.attack->type =
+            static_cast<uint8_t>(DamageData::DamageColor::kRed);
+        cat.payload.push_back(
+            std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+      }
       ClientRequest::SendToHost(cat);
+      if (!detonated.empty()) {
+        fbs::ClientMobDebuffT cmb;
+        cmb.map_id = SceneSystemInstance::map_id_;
+        for (const auto& [index, damage] : detonated) {
+          auto md = std::make_unique<fbs::MobDebuffT>();
+          md->mob_index = index;
+          md->payload = std::make_unique<fbs::StateT>();
+          md->payload->val =
+              static_cast<int64_t>(GameDebuff::DebuffType::kPoison);
+          md->payload->sub_val = 0;
+          md->payload->delay = now;
+          md->payload->time = now;
+          cmb.payload.push_back(std::move(md));
+        }
+        ServerMobInstance::HandleDebuff(0, cmb);
+      }
     }
     SendSkill(2111001, lv, cat);
   };
