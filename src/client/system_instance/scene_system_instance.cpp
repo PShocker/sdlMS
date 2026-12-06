@@ -23,6 +23,7 @@
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/obj_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
+#include "src/client/game_instance/region_skill_game_instance.h"
 #include "src/client/game_instance/portal_game_instance.h"
 #include "src/client/game_instance/reactor_game_instance.h"
 #include "src/client/game_instance/seat_game_instance.h"
@@ -203,6 +204,10 @@ bool SceneSystemInstance::RenderGame() {
   for (auto& f_backgrnd : BackgrndGameInstance::front_ | std::views::values) {
     BackgrndRenderSystem::Render(f_backgrnd);
   }
+  // 区域技能实体（神秘之门/毒雾）：前景之后、天气之前，避免被前景树遮挡。
+  for (uint8_t page = 0; page < 8; ++page) {
+    RegionSkillGameInstance::Render(page);
+  }
   // 095 CShip / CField::RestoreClock：地图内船与时钟画在前景之后。
   MapShipGameInstance::Render();
   MapClockGameInstance::Render();
@@ -281,6 +286,7 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   // 这里只按保留下来的 buff 重算属性 (含移速/跳跃上限)。
   CharacterStatGameInstance::Update();
   EffectGameInstance::Reset();
+  RegionSkillGameInstance::Clear();
   MobGameInstance::effect_.clear();
   CameraGameInstance::Reset();
   StatusbarUiSystem::Reset();
@@ -338,6 +344,7 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       MapShipGameInstance::Run,
       ShipRideGameInstance::Run,
       SummonEntityGameInstance::Run,
+      RegionSkillGameInstance::Run,
       WeatherGameInstance::Run,
   };
   System::render_systems_ = {

@@ -11,6 +11,7 @@
 #include "src/server/server_system/server_party_quest_system.h"
 #include "src/server/server_system/server_party_quest_system.h"
 #include "src/server/server_system/server_reactor_system.h"
+#include "src/server/server_system/server_region_skill_system.h"
 #include "src/server/server_system/server_system.h"
 
 #include <algorithm>
@@ -27,6 +28,7 @@ void ServerSystemInstance::Enter(bool host) {
         ServerPartyQuestSystem::Run,
         ServerDropSystem::Run,
         ServerReactorSystem::Run,
+        ServerRegionSkillSystem::Run,
         ServerMinigameInstance::Run,
         ServerPartyInstance::Run,
         ServerPlayerShopInstance::Run,

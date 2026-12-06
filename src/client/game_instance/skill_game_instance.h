@@ -114,6 +114,12 @@ class SkillGameInstance {
   static void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
                              uint64_t delay, uint64_t duration,
                              int64_t sub_val = 0);
+  // 发送区域技能（RSkill）：神秘之门 / 毒雾等留在场上的实体。
+  static void SendRegionSkill(uint32_t ski_id, uint8_t ski_lv,
+                              SDL_FPoint pos, uint8_t page, bool flip,
+                              uint64_t duration_ms, int64_t val = 0,
+                              uint64_t goal_map = 0,
+                              SDL_FPoint goal_pos = {0.0f, 0.0f});
   static fbs::ClientCharacterAttackT CreateAttackPayload(CheckMobs& cm,
                                                          SDL_FPoint pos,
                                                          uint64_t delay);

@@ -83,6 +83,31 @@ void ServerSceneInstance::SendSceneClients(uint64_t client_id,
     rt->reactor_index = rs.index;
     rt->state = rs.state;
   }
+  // 区域技能（神秘之门/毒雾）：进图补发仍有效的实体。
+  for (const auto& rski : scene.rskis) {
+    if (rski.end <= Window::dt_time_) {
+      continue;
+    }
+    auto& entry = r.region_skill.emplace_back(std::make_unique<fbs::RSkillT>());
+    entry->client_id = rski.client_id;
+    entry->ski_id =
+        static_cast<uint32_t>(std::stoi(std::string{rski.id.begin(),
+                                                    rski.id.end()}));
+    entry->ski_lv = rski.lv;
+    entry->x = rski.pos.x;
+    entry->y = rski.pos.y;
+    entry->flip = rski.flip;
+    entry->page = rski.page;
+    entry->start = rski.start;
+    entry->end = rski.end;
+    entry->val = rski.val;
+    if (rski.goal_map != 0) {
+      entry->portal = std::make_unique<fbs::RSkillPortalT>();
+      entry->portal->goal_map = rski.goal_map;
+      entry->portal->goal_x = rski.goal_pos.x;
+      entry->portal->goal_y = rski.goal_pos.y;
+    }
+  }
   for (const auto& [k, m] : scene.mobs) {
     auto& mobt = r.mobs.emplace_back(std::make_unique<fbs::MobT>());
     mobt->mob_hp = m.hp;

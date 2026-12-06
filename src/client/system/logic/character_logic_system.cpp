@@ -22,6 +22,7 @@
 #include "src/client/game_instance/portal_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/reactor_game_instance.h"
+#include "src/client/game_instance/region_skill_game_instance.h"
 #include "src/client/game_instance/seat_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/triangle_game_instance.h"
@@ -1476,6 +1477,17 @@ bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
     const bool up = character_action_input_.contains("up");
     // 095 HandleUpKeyDown：按上进门要求在脚点上（空中不可进门）。
     const bool on_ground = self_fh_ != 0;
+    // 2311001 神秘之门（RSkill 区域实体）：站在门上按上进入。
+    if (up && on_ground) {
+      const uint64_t goal =
+          RegionSkillGameInstance::FindDoor(g_character.pos);
+      if (goal != 0) {
+        SceneSystemInstance::EnterPrepare(static_cast<uint32_t>(goal), u"sp",
+                                         0);
+        self_portal_cooldown_ = Window::dt_now_ + 1200;
+        return true;
+      }
+    }
     for (const auto& por : PortalGameInstance::data_ | std::views::values) {
       // 095 FindPortal：所有传送门统一 ±20×±50 触发窗口；
       // 碰撞门（pt3）用 FindPortal_Collision 的 hRange/vRange（默认 ±50）。

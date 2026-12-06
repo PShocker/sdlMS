@@ -3,12 +3,14 @@
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_gauge.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
+#include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/region_skill_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
@@ -19,10 +21,12 @@
 #include "src/client/game_skill/mp_eater.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
+#include "src/common/request/client_request.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_mob_instance.h"
 
 #include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_render.h>
 #include <wz/Node.h>
 #include <wz/Property.h>
 
@@ -1030,6 +1034,34 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   return attack_payload;
 }
 
+void SkillGameInstance::SendRegionSkill(uint32_t ski_id, uint8_t ski_lv,
+                                        SDL_FPoint pos, uint8_t page,
+                                        bool flip, uint64_t duration_ms,
+                                        int64_t val, uint64_t goal_map,
+                                        SDL_FPoint goal_pos) {
+  fbs::ClientRSkillT packet;
+  packet.map_id = SceneSystemInstance::map_id_;
+  auto entry = std::make_unique<fbs::RSkillT>();
+  entry->client_id = 0;  // 服务端会补成本客户端 id
+  entry->ski_id = ski_id;
+  entry->ski_lv = ski_lv;
+  entry->x = pos.x;
+  entry->y = pos.y;
+  entry->flip = flip;
+  entry->page = page;
+  entry->start = Window::dt_time_;
+  entry->end = entry->start + std::max<uint64_t>(1000, duration_ms);
+  entry->val = val;
+  if (goal_map != 0) {
+    entry->portal = std::make_unique<fbs::RSkillPortalT>();
+    entry->portal->goal_map = goal_map;
+    entry->portal->goal_x = goal_pos.x;
+    entry->portal->goal_y = goal_pos.y;
+  }
+  packet.payload.push_back(std::move(entry));
+  ClientRequest::SendToHost(packet);
+}
+
 fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     CheckMobs& cm, SDL_FPoint pos, uint64_t delay) {
   return CreateAttackPayload(cm, pos, delay, 60, "", "");
@@ -1083,6 +1115,137 @@ fbs::ClientCharacterSkillT SkillGameInstance::CreateSkillPayload(
   skill_payload.y = INT32_MAX;
 
   return skill_payload;
+}
+
+// ---------------------------------------------------------------------------
+// RegionSkillGameInstance（RSkill）：神秘之门 / 毒雾等场上实体
+// ---------------------------------------------------------------------------
+
+void RegionSkillGameInstance::Add(const GameRegionSkill& skill) {
+  data_.push_back(skill);
+}
+
+void RegionSkillGameInstance::Clear() {
+  data_.clear();
+}
+
+bool RegionSkillGameInstance::Run() {
+  const auto now = Window::dt_time_;
+  std::erase_if(data_,
+                [now](const GameRegionSkill& s) { return s.end <= now; });
+  for (auto& region : data_) {
+    // 2111002 毒雾：每秒对区域内怪物挂一次中毒（每跳 val）。
+    if (region.id != u"2111002") {
+      continue;
+    }
+    if (region.next_tick == 0) {
+      region.next_tick = region.start + 1000;
+    }
+    while (region.next_tick < region.end && now >= region.next_tick) {
+      SDL_FRect area{
+          .x = region.pos.x - 160.0f,
+          .y = region.pos.y - 140.0f,
+          .w = 320.0f,
+          .h = 200.0f,
+      };
+      auto cm = CharacterLogicSystem::RunAttackCheck(region.pos, area, 15);
+      if (!cm.data.empty()) {
+        SkillGameInstance::ApplyFlatDot(
+            cm, 0, std::max<int64_t>(1, region.val), 1000, 1000);
+      }
+      region.next_tick += 1000;
+    }
+  }
+  return true;
+}
+
+void RegionSkillGameInstance::Render(uint8_t page) {
+  const auto now = Window::dt_time_;
+  for (const auto& region : data_) {
+    if (region.page != page) {
+      continue;
+    }
+    auto* root = SkillGameInstance::LoadSkiNode(region.id);
+    if (root == nullptr) {
+      continue;
+    }
+    wz::Node* anim =
+        root->get_child(region.id == u"2311001" ? u"cDoor" : u"effect");
+    if (anim == nullptr) {
+      anim = root->get_child(u"effect");
+    }
+    if (anim == nullptr || anim->get_children() == nullptr) {
+      continue;
+    }
+    struct Frame {
+      wz::Node* node;
+      int delay;
+    };
+    std::vector<Frame> frames;
+    int total = 0;
+    for (const auto& [key, nodes] : *anim->get_children()) {
+      if (key.empty() || key[0] < u'0' || key[0] > u'9' || nodes.empty()) {
+        continue;
+      }
+      int delay = 100;
+      if (auto* d = nodes[0]->get_child(u"delay");
+          d != nullptr && d->type == wz::Type::Int) {
+        delay = std::max(1, static_cast<wz::Property<int32_t>*>(d)->get());
+      }
+      frames.push_back({nodes[0], delay});
+      total += delay;
+    }
+    if (frames.empty() || total <= 0) {
+      continue;
+    }
+    uint64_t elapsed = now > region.start ? now - region.start : 0;
+    int remain = static_cast<int>(elapsed % static_cast<uint64_t>(total));
+    wz::Node* frame = frames.back().node;
+    for (const auto& f : frames) {
+      if (remain < f.delay) {
+        frame = f.node;
+        break;
+      }
+      remain -= f.delay;
+    }
+    auto* texture = WzResource::LoadTexture(frame);
+    if (texture == nullptr) {
+      continue;
+    }
+    SDL_FPoint origin{0.0f, 0.0f};
+    if (auto* o = frame->get_child(u"origin")) {
+      origin = WzResource::LoadFpoint(o);
+    }
+    const float x = region.pos.x - CameraGameInstance::camera_.x;
+    const float y = region.pos.y - CameraGameInstance::camera_.y;
+    SDL_FRect dst{
+        .x = x - origin.x,
+        .y = y - origin.y,
+        .w = static_cast<float>(texture->w),
+        .h = static_cast<float>(texture->h),
+    };
+    if (region.flip) {
+      dst.x = x - (static_cast<float>(texture->w) - origin.x);
+    }
+    SDL_RenderTextureRotated(
+        Window::renderer_, texture, nullptr, &dst, 0.0, nullptr,
+        region.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+  }
+}
+
+uint64_t RegionSkillGameInstance::FindDoor(SDL_FPoint pos) {
+  const auto now = Window::dt_time_;
+  for (const auto& region : data_) {
+    if (region.id != u"2311001" || region.goal_map == 0 ||
+        region.end <= now) {
+      continue;
+    }
+    if (std::abs(pos.x - region.pos.x) <= 50.0f &&
+        std::abs(pos.y - region.pos.y) <= 60.0f) {
+      return region.goal_map;
+    }
+  }
+  return 0;
 }
 
 }  // namespace sdlms

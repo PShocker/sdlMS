@@ -22,6 +22,10 @@ struct ServerRegionSkill {
   uint64_t end;
   int64_t val;
 
+  // 传送门目标（RSkillPortal）。
+  uint64_t goal_map = 0;
+  SDL_FPoint goal_pos = {0.0f, 0.0f};
+
   std::any data;
 };
 

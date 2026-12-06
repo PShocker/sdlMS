@@ -320,6 +320,11 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
         for (const auto& r : r.reactors) {
           ServerReactorInstance::HandleSReactor(*r);
         }
+        for (const auto& rs : r.region_skill) {
+          if (rs != nullptr) {
+            ServerRegionSkillInstance::AddRegionSkill(*rs);
+          }
+        }
       } else {
         // 服务端主动换图（组队任务阶段推进等）：本机玩家被送进另一张图时，
         // 服务端只推一条 ServerScene{fade=false}，不会带整张场景快照。

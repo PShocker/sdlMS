@@ -43,7 +43,14 @@ bool MobRenderSystem::RenderMob(GameMob& g_mob) {
   if (action_type == MobLogicSystem::ActionEnum::kRevive) {
     return false;
   }
-  auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  // 2311004 末日：morph 期间用 0000003 的外观渲染（逻辑仍是原怪物）。
+  if (!g_mob.morph_id.empty() &&
+      (g_mob.morph_end == 0 || Window::dt_time_ >= g_mob.morph_end)) {
+    g_mob.morph_id.clear();
+    g_mob.morph_end = 0;
+  }
+  auto mob_node = MobGameInstance::LoadLinkMobNode(
+      g_mob.morph_id.empty() ? g_mob.id : g_mob.morph_id);
   if (mob_node == nullptr) {
     return false;
   }

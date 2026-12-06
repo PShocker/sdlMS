@@ -274,7 +274,14 @@ void MysticDoor() {
       ItemGameInstance::DecItemNum(*item, item_count);
     }
     CharacterLogicSystem::RunAction(sf, u"alert2");
-    SceneSystemInstance::EnterPrepare(10001000, u"sp", 0);
+    // 用 RSkill 协议生成一个真正的场上传送门实体：持续 time 秒，
+    // 队伍成员站在门上按上即可进入（目标：最近城镇 10001000）。
+    const int time_s = std::max(1, SkillInt(u"2311001", ski_lv, u"time", 40));
+    SkillGameInstance::SendRegionSkill(
+        2311001, static_cast<uint8_t>(std::max(1, ski_lv)),
+        SDL_FPoint{sf.pos.x + (sf.flip == 1 ? 40.0f : -40.0f), sf.pos.y},
+        sf.page, sf.flip == 1, static_cast<uint64_t>(time_s) * 1000, 0,
+        10001000, SDL_FPoint{0.0f, 0.0f});
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -305,10 +312,18 @@ void Doom() {
       const int time_s = std::max(1, SkillInt(u"2311004", lv, u"time", 15));
       const uint64_t duration = static_cast<uint64_t>(time_s) * 1000;
       // 攻击力 -50（服务端 nDisorder 是 flat 扣减）、移速 -50%
-      // （近似"变成蜗牛"后的弱化；本地没有可用蜗牛模板做外观替换）。
+      // （近似"变成蜗牛"后的弱化）。
       ApplyMobDebuff(GameDebuff::DebuffType::kDisorder, cm, delay, duration,
                      50);
       ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay, duration, 50);
+      // 外观：morph 成本地可用的 0000003（客户端渲染替换 id）。
+      for (auto& mob : cm.data) {
+        auto it = MobGameInstance::data_.find(mob.mob.index);
+        if (it != MobGameInstance::data_.end()) {
+          it->second.mob.morph_id = u"0000003";
+          it->second.mob.morph_end = Window::dt_time_ + duration;
+        }
+      }
     }
     SendSkill(2311004, lv, fbs::ClientCharacterAttackT{});
   };

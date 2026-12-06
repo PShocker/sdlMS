@@ -22,6 +22,11 @@ struct GameMob {
 
   std::u16string action;
 
+  // 2311004 末日：临时替换外观的怪物 id（本地可用的 0000003）与结束时刻。
+  // 只影响渲染，逻辑/数值仍按原 id 结算。
+  std::u16string morph_id;
+  uint64_t morph_end = 0;
+
   uint8_t alpha = 255;
   // 复活开始时刻；非 0 时 alpha 在 1 秒内由 0 渐显到 255。
   uint64_t revive_time = 0;

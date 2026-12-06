@@ -603,20 +603,22 @@ void PoisonMist() {
     CharacterLogicSystem::RunAction(sf, u"alert3");
     auto g_r = SkillGameInstance::LoadSkiR(u"2111002");
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, 6);
+    const std::u16string dot_id = u"2111006";
+    const int per_tick = std::max(1, SkillInt(dot_id, lv, u"dot", 110));
+    // 毒雾在"前方最近怪物"的位置生成一个 RSkill 区域实体，持续 time 秒；
+    // 区域每秒对范围内怪物结算一次 per_tick 伤害（见 RegionSkillGameInstance）。
+    SDL_FPoint pos{sf.pos.x + (sf.flip == 1 ? 180.0f : -180.0f),
+                   sf.pos.y - 20.0f};
     if (!cm.data.empty()) {
-      const auto delay = SkillGameInstance::LoadSkiTime(sf);
-      const std::u16string dot_id = u"2111006";
-      const int prop = std::clamp(SkillInt(dot_id, lv, u"prop", 70), 0, 100);
-      std::uniform_int_distribution<int> roll(0, 99);
-      if (roll(RandomGameInstance::gen_) < prop) {
-        const int per_tick =
-            std::max(1, SkillInt(dot_id, lv, u"dot", 110));
-        SkillGameInstance::ApplyFlatDot(
-            cm, delay, per_tick,
-            std::max(1, SkillInt(dot_id, lv, u"dotTime", 5)) * 1000,
-            std::max(1, SkillInt(dot_id, lv, u"dotInterval", 1)) * 1000);
-      }
+      pos = cm.data[0].mob.pos;
     }
+    const int time_s =
+        std::max(1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+                         dot_id, static_cast<uint8_t>(std::max(1, lv)), u"time",
+                         5)));
+    SkillGameInstance::SendRegionSkill(
+        2111002, static_cast<uint8_t>(std::max(1, lv)), pos, sf.page,
+        sf.flip == 1, static_cast<uint64_t>(time_s) * 1000, per_tick);
     SendSkill(2111002, lv, fbs::ClientCharacterAttackT{});
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;

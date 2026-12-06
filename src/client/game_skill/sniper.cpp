@@ -1,7 +1,9 @@
 #include "src/client/game/game_skill.h"
+#include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_skill/puppet.h"
@@ -10,6 +12,7 @@
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/request/client_request.h"
+#include "src/server/server_instance/server_ball_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
 
 #include <SDL3/SDL_rect.h>
@@ -133,6 +136,23 @@ void ArrowEruption() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+      // 箭爆发表现：从角色向每个目标射出一支会落地的箭。
+      auto ball = PackageGameInstance::LoadActiveBall();
+      if (ball != nullptr) {
+        const auto path = BallGameInstance::LoadBallPath((*ball)->id);
+        int index = 0;
+        for (auto& mob : cm.data) {
+          auto ccb = BallGameInstance::CreateBallPayload(
+              cm, sf.pos, mob.mob.pos, delay + index * 65, sf.page, 900,
+              path);
+          if (ccb.payload != nullptr && ccb.payload->ball != nullptr) {
+            ccb.payload->ball->mob_index = mob.mob.index;
+          }
+          ClientRequest::SendToHost(ccb);
+          ServerBallInstance::HandleServerB(ccb.payload);
+          ++index;
+        }
+      }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3211002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
