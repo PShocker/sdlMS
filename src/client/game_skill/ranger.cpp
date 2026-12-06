@@ -53,10 +53,16 @@ bool RollPercent(int percent) {
 void Inferno() {
   GameSkill g_skill;
   g_skill.id = u"3111001";
-  g_skill.can_use = [](int) { return IsBow(CharacterGameInstance::self_); };
+  g_skill.can_use = [](int lv) {
+    return IsBow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3111001", lv);
+  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsBow(sf)) {
+      return;
+    }
+    if (!SkillGameInstance::ConsumeAmmo(u"3111001", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunAttackAction(sf, true);
@@ -97,10 +103,16 @@ void Inferno() {
 void ArrowRain() {
   GameSkill g_skill;
   g_skill.id = u"3111002";
-  g_skill.can_use = [](int) { return IsBow(CharacterGameInstance::self_); };
+  g_skill.can_use = [](int lv) {
+    return IsBow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3111002", lv);
+  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsBow(sf)) {
+      return;
+    }
+    if (!SkillGameInstance::ConsumeAmmo(u"3111002", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunSkillAction(sf, u"3111002", ski_lv, true);
@@ -132,10 +144,16 @@ void ArrowRain() {
 void Strafe() {
   GameSkill g_skill;
   g_skill.id = u"3111003";
-  g_skill.can_use = [](int) { return IsBow(CharacterGameInstance::self_); };
+  g_skill.can_use = [](int lv) {
+    return IsBow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3111003", lv);
+  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsBow(sf)) {
+      return;
+    }
+    if (!SkillGameInstance::ConsumeAmmo(u"3111003", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunAttackAction(sf, true);

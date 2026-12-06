@@ -83,8 +83,15 @@ static void FlashJump() {
 static void Avenger() {
   GameSkill g_skill;
   g_skill.id = u"4111004";
+  g_skill.can_use = [](int lv) {
+    return SkillGameInstance::HasAmmo(u"4111004", lv);
+  };
   g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
+    // WZ bulletConsume=4：复仇者一次消耗 4 枚飞镖。
+    if (!SkillGameInstance::ConsumeAmmo(u"4111004", ski_lv)) {
+      return;
+    }
     CharacterLogicSystem::RunAction(sf, u"avenger");
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto ski_lvl2 = std::to_string(ski_lv);
@@ -259,11 +266,8 @@ void ShadowPartner() {
   g_skill.can_use = [](int) {
     return PackageGameInstance::LoadItemNum(u"04006001") > 0;
   };
-  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    const int x = std::max(0, SkillValue(u"4111001", lv, u"x", 0));
-    stat.pad += CharacterStatGameInstance::GetAttack() * x / 100;
-    stat.mad += CharacterStatGameInstance::GetMagic() * x / 100;
-  };
+  // 伤害改为 CreateAttackPayload 里按 x% 追加一条分身伤害线；
+  // 不再用平加物攻/魔攻的近似。
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
     std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4111001"; });
@@ -306,8 +310,20 @@ void ShadowWeb() {
       ApplyMobDebuff(GameDebuff::DebuffType::kWeb, cm, delay,
                      static_cast<uint64_t>(time_s) * 1000);
       if (dot > 0) {
-        ApplyMobDebuff(GameDebuff::DebuffType::kPoison, cm, delay,
-                       static_cast<uint64_t>(dot_time) * 1000, 0, dot, 1000);
+        // 描述：5 秒内累计造成 dot% 伤害。以当前一次普通攻击的伤害为
+        // 基准，按 dot% 分摊到 dotTime 秒（而不是固定 25 点/秒）。
+        fbs::ClientCharacterAttackT base;
+        for (auto& mob : cm.data) {
+          fbs::CharacterAttackT ct;
+          ct.mob_index = mob.mob.index;
+          ct.attack = std::make_unique<fbs::AttackT>();
+          ct.attack->num = CharacterStatGameInstance::RollAttackDamage(
+              100, mob.mob, nullptr);
+          base.payload.push_back(
+              std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+        }
+        SkillGameInstance::ApplyDotFromPayload(
+            cm, base, delay, dot, dot_time * 1000, 1000);
       }
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(4111002, ski_lv);

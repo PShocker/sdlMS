@@ -72,6 +72,12 @@ class SkillGameInstance {
   static int LoadSkiBallNum(const std::u16string& id, uint8_t lv);
   static int LoadSkiMobCount(const std::u16string& id, uint8_t lv);
   static int LoadSkiAtkCount(const std::u16string& id, uint8_t lv);
+  // 弓箭/飞镖技能每发消耗的弹药数（WZ bulletConsume，缺省 1）。
+  static int LoadSkiBulletConsume(const std::u16string& id, uint8_t lv);
+  // 当前弹药是否足够释放该技能（无弹药道具时 false）。
+  static bool HasAmmo(const std::u16string& id, int lv);
+  // 扣除弹药（bulletConsume 发）；返回是否成功。
+  static bool ConsumeAmmo(const std::u16string& id, int lv);
   // 主动技能 MP 消耗（Skill.wz level/<lv>/mpCon）。
   static int LoadSkiMpCost(const std::u16string& id, uint8_t lv);
   // 主动技能冷却（毫秒；Skill.wz level/<lv>/cooltimeMS，缺省 1000×cooltime）。

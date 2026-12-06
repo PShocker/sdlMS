@@ -7,6 +7,7 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
@@ -531,6 +532,49 @@ int SkillGameInstance::LoadSkiAtkCount(const std::u16string& id, uint8_t lv) {
   return std::max(1, LoadSkiLevelInt(id, lv, u"attackCount", 1));
 }
 
+int SkillGameInstance::LoadSkiBulletConsume(const std::u16string& id,
+                                            uint8_t lv) {
+  // 095：bulletConsume 缺省为 1；箭雨/箭爆发 8..4、复仇者 4。
+  return std::max(1, LoadSkiLevelInt(id, lv, u"bulletConsume", 1));
+}
+
+bool SkillGameInstance::HasAmmo(const std::u16string& id, int lv) {
+  auto ball = PackageGameInstance::LoadActiveBall();
+  if (ball == nullptr) {
+    return false;
+  }
+  int count =
+      LoadSkiBulletConsume(id, static_cast<uint8_t>(std::max(1, lv)));
+  // 4111001 Shadow Partner：所有攻击消耗的飞镖数量翻倍（描述）。
+  if (std::ranges::any_of(ski_,
+                          [](const GameSkill& s) {
+                            return s.id == u"4111001";
+                          })) {
+    count *= 2;
+  }
+  return ItemGameInstance::LoadItemNum(*ball) >= count;
+}
+
+bool SkillGameInstance::ConsumeAmmo(const std::u16string& id, int lv) {
+  auto ball = PackageGameInstance::LoadActiveBall();
+  if (ball == nullptr) {
+    return false;
+  }
+  int count =
+      LoadSkiBulletConsume(id, static_cast<uint8_t>(std::max(1, lv)));
+  if (std::ranges::any_of(ski_,
+                          [](const GameSkill& s) {
+                            return s.id == u"4111001";
+                          })) {
+    count *= 2;
+  }
+  if (ItemGameInstance::LoadItemNum(*ball) < count) {
+    return false;
+  }
+  ItemGameInstance::DecItemNum(*ball, count);
+  return true;
+}
+
 int SkillGameInstance::LoadSkiMpCost(const std::u16string& id, uint8_t lv) {
   if (lv == 0) {
     return 0;
@@ -815,6 +859,16 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   }
   // 元素属性：蓄力状态下按怪物 elemAttr 缩放伤害百分比。
   ApplyElementToHits(cm);
+  // 4111001 Shadow Partner：影分身按 x% 追加一条伤害线（maplegd 未建模，
+  // 这里按 095 的"额外 10%..40% 伤害"处理；基础攻击路径另见 RunAttack）。
+  int shadow_partner_percent = 0;
+  for (const auto& buff : ski_) {
+    if (buff.id == u"4111001" && buff.lv > 0) {
+      shadow_partner_percent =
+          std::max(0, LoadSkiLevelInt(u"4111001", buff.lv, u"x", 0));
+      break;
+    }
+  }
   for (const auto& miss : cm.miss) {
     AddMissEffect(miss, delay + miss.delay);
   }
@@ -862,8 +916,28 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       ct.left = pos.x < mob.mob.pos.x;
       ct.effect = effect;
       ct.sound = sound;
+      const uint64_t line_damage = ct.attack->num;
+      const uint64_t line_delay = ct.attack->delay;
+      const uint8_t line_type = ct.attack->type;
       attack_payload.payload.push_back(
           std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+      if (shadow_partner_percent > 0 && !mob.raw_damage) {
+        fbs::CharacterAttackT clone;
+        clone.mob_index = mob.mob.index;
+        clone.attack = std::make_unique<fbs::AttackT>();
+        clone.attack->num = std::max<uint64_t>(
+            1, line_damage * static_cast<uint64_t>(shadow_partner_percent) /
+                   100);
+        clone.attack->delay = line_delay + 60;
+        clone.attack->x = mob.x;
+        clone.attack->y = mob.y;
+        clone.attack->type = line_type;
+        clone.left = pos.x < mob.mob.pos.x;
+        clone.effect = effect;
+        clone.sound = sound;
+        attack_payload.payload.push_back(
+            std::make_unique<fbs::CharacterAttackT>(std::move(clone)));
+      }
     }
     // gauge
     if (!mb.gauge.has_value()) {
@@ -872,6 +946,49 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       g.hp_percent_now = g.hp_percent;
       g.last_hit = Window::dt_now_;
       mb.gauge = g;
+    }
+  }
+  // 1211001-1211003 蓄力：命中时按 prop% 追加点燃/冰冻/触电。
+  const char16_t* charge_id = nullptr;
+  for (const char16_t* id : {u"1211001", u"1211002", u"1211003"}) {
+    if (std::ranges::any_of(ski_, [id](const GameSkill& s) {
+          return s.id == id;
+        })) {
+      charge_id = id;
+      break;
+    }
+  }
+  if (charge_id != nullptr) {
+    const int charge_lv = JobSkillGameInstance::LoadSkiLevel(charge_id);
+    const int prop = std::clamp(LoadSkiLevelInt(
+                                    charge_id, static_cast<uint8_t>(
+                                                   std::max(1, charge_lv)),
+                                    u"prop", 45),
+                                0, 100);
+    std::uniform_int_distribution<int> roll(0, 99);
+    if (roll(RandomGameInstance::gen_) < prop) {
+      const uint8_t lv = static_cast<uint8_t>(std::max(1, charge_lv));
+      if (std::u16string(charge_id) == u"1211001") {
+        ApplyDotFromPayload(
+            cm, attack_payload, delay,
+            std::max(0, LoadSkiLevelInt(charge_id, lv, u"dot", 40)),
+            std::max(1, LoadSkiLevelInt(charge_id, lv, u"dotTime", 3)) * 1000,
+            std::max(1, LoadSkiLevelInt(charge_id, lv, u"dotInterval", 1)) *
+                1000);
+      } else if (std::u16string(charge_id) == u"1211002") {
+        ApplyMobDebuff(
+            GameDebuff::DebuffType::kFreeze, cm, delay,
+            static_cast<uint64_t>(
+                std::max(1, LoadSkiLevelInt(charge_id, lv, u"time2", 2))) *
+                1000,
+            LoadSkiLevelInt(charge_id, lv, u"y", 50));
+      } else {
+        ApplyMobDebuff(
+            GameDebuff::DebuffType::kDizz, cm, delay,
+            static_cast<uint64_t>(
+                std::max(1, LoadSkiLevelInt(charge_id, lv, u"time2", 2))) *
+                1000);
+      }
     }
   }
   return attack_payload;

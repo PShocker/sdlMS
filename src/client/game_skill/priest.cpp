@@ -123,7 +123,7 @@ void ElementalResistance() {
 void Dispel() {
   GameSkill g_skill;
   g_skill.id = u"2311000";
-  g_skill.use = [](uint64_t, int lv) {
+  g_skill.use = [](uint64_t client_id, int lv) {
     auto& sf = CharacterGameInstance::self_;
     const int prop = std::clamp(SkillInt(u"2311000", lv, u"prop", 40), 0, 100);
     std::uniform_int_distribution<int> roll(0, 99);
@@ -151,6 +151,12 @@ void Dispel() {
           target->debuffs.erase(type);
         }
       }
+    }
+    // 服务端 HandleSki 会以 client_id != 0 回调一次本函数（表示“给别人
+    // 施加/被施加”）。此时只结算效果，不再广播，否则会无限递归。
+    if (client_id != 0) {
+      CharacterStatGameInstance::Update();
+      return;
     }
     CharacterStatGameInstance::Update();
     CharacterLogicSystem::RunAction(sf, u"alert2");

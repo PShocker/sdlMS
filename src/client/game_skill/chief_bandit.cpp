@@ -31,9 +31,13 @@ static void MesoExplosion() {
   g_skill.id = u"4211004";
   g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
+    const auto id = u"4211004";
     CharacterLogicSystem::RunAction(sf, u"prone2");
-    auto g_r = SkillGameInstance::LoadSkiR(u"4211004");
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r);
+    auto g_r = SkillGameInstance::LoadSkiR(id);
+    const int mob_count = std::max(
+        1, static_cast<int>(SkillGameInstance::LoadSkiMobCount(
+               id, static_cast<uint8_t>(std::max(1, ski_lv)))));
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     fbs::ClientCharacterAttackT cat;
     fbs::ClientDropFadeT ccdf;
     uint64_t meso = 0;
@@ -53,9 +57,13 @@ static void MesoExplosion() {
     }
     if (!cm.data.empty() && meso > 0) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
-      // Create and send attack payload
+      // WZ x=900..1500：每枚楓币按 x% 结算（h1 的"熟练度90%"对应
+      // 90%~110% 浮动，这里保留 x% 的整数结算）。
+      const int x = std::max(
+          1, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+                 id, static_cast<uint8_t>(std::max(1, ski_lv)), u"x", 900)));
       for (auto& data : cm.data) {
-        data.hits = {(int64_t)meso};
+        data.hits = {static_cast<int64_t>(meso) * x / 100};
         data.raw_damage = true;
       }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
@@ -154,22 +162,13 @@ void PushBuffState(int id, int sub) {
   CharacterLogicSystem::ccs_.payload.push_back(std::make_unique<fbs::StateT>(st));
 }
 
-// 4210000 Chakra：按最大 HP 的 x% 回血。
+// 4210000 Chakra：被动。实际效果挂在 thug（4001001 Dark Sight）的 frame 上：
+// 隐身术期间 HP 低于 y% 时，在 time 秒内恢复 z% 最大 HP；触发后进入
+// cooltime 冷却（描述为 60 秒）。这里只注册被动让技能树/加点完整。
 void Chakra() {
   GameSkill g_skill;
   g_skill.id = u"4210000";
-  g_skill.use = [](uint64_t, int ski_lv) {
-    auto& sf = CharacterGameInstance::self_;
-    const int x = std::max(1, SkillValue(u"4210000", ski_lv, u"x", 5));
-    const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
-    const int heal = std::max(1, hp_max * x / 100);
-    CharacterStatGameInstance::SetHp(std::min(
-        hp_max, CharacterStatGameInstance::GetHp() + heal));
-    CharacterLogicSystem::RunAction(sf, u"alert2");
-    auto ckt = SkillGameInstance::CreateSkillPayload(4210000, ski_lv);
-    ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
-    ClientRequest::SendToHost(ckt);
-  };
+  g_skill.passive = [](int) {};
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 

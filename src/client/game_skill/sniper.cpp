@@ -53,12 +53,16 @@ bool RollPercent(int percent) {
 void Blizzard() {
   GameSkill g_skill;
   g_skill.id = u"3211001";
-  g_skill.can_use = [](int) {
-    return IsCrossbow(CharacterGameInstance::self_);
+  g_skill.can_use = [](int lv) {
+    return IsCrossbow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3211001", lv);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsCrossbow(sf)) {
+      return;
+    }
+    if (!SkillGameInstance::ConsumeAmmo(u"3211001", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunAttackAction(sf, true);
@@ -101,12 +105,16 @@ void Blizzard() {
 void ArrowEruption() {
   GameSkill g_skill;
   g_skill.id = u"3211002";
-  g_skill.can_use = [](int) {
-    return IsCrossbow(CharacterGameInstance::self_);
+  g_skill.can_use = [](int lv) {
+    return IsCrossbow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3211002", lv);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsCrossbow(sf)) {
+      return;
+    }
+    if (!SkillGameInstance::ConsumeAmmo(u"3211002", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunSkillAction(sf, u"3211002", ski_lv, true);
@@ -137,12 +145,16 @@ void ArrowEruption() {
 void Strafe() {
   GameSkill g_skill;
   g_skill.id = u"3211003";
-  g_skill.can_use = [](int) {
-    return IsCrossbow(CharacterGameInstance::self_);
+  g_skill.can_use = [](int lv) {
+    return IsCrossbow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3211003", lv);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsCrossbow(sf)) {
+      return;
+    }
+    if (!SkillGameInstance::ConsumeAmmo(u"3211003", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunAttackAction(sf, true);

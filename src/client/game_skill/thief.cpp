@@ -46,6 +46,62 @@ bool IsClaw(const GameCharacter& c) {
          EquipGameInstance::WeaponType::kClaw;
 }
 
+// 4210000 Chakra：隐身术期间 HP < y% 时，time 秒内恢复 z% 最大 HP，
+// 触发后 60 秒冷却；隐身术结束即中断（描述见 4210000 h1）。
+uint64_t chakra_end_ = 0;
+uint64_t chakra_next_ = 0;
+uint64_t chakra_cooldown_ = 0;
+int chakra_per_tick_ = 0;
+
+void ResetChakraHeal() {
+  chakra_end_ = 0;
+  chakra_next_ = 0;
+  chakra_per_tick_ = 0;
+}
+
+void RunChakraTick() {
+  const int lv = JobSkillGameInstance::LoadSkiLevel(u"4210000");
+  if (lv <= 0) {
+    return;
+  }
+  const auto now = Window::dt_now_;
+  const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
+  if (chakra_end_ == 0) {
+    if (now < chakra_cooldown_) {
+      return;
+    }
+    const int threshold =
+        std::clamp(SkillInt(u"4210000", lv, u"y", 50), 1, 100);
+    if (CharacterStatGameInstance::GetHp() >= hp_max * threshold / 100) {
+      return;
+    }
+    const int heal_percent =
+        std::clamp(SkillInt(u"4210000", lv, u"z", 15), 1, 100);
+    const int time_s = std::max(1, SkillInt(u"4210000", lv, u"time", 3));
+    chakra_end_ = now + static_cast<uint64_t>(time_s) * 1000;
+    chakra_next_ = now;
+    // 0.5 秒一跳，共 time_s*2 跳。
+    chakra_per_tick_ =
+        std::max(1, hp_max * heal_percent / 100 / std::max(1, time_s * 2));
+    chakra_cooldown_ = now + 60000;
+    return;
+  }
+  if (now >= chakra_end_) {
+    ResetChakraHeal();
+    return;
+  }
+  if (now < chakra_next_) {
+    return;
+  }
+  chakra_next_ = now + 500;
+  const int hp = CharacterStatGameInstance::GetHp();
+  CharacterStatGameInstance::SetHp(
+      std::min(hp_max, hp + chakra_per_tick_));
+  if (CharacterStatGameInstance::GetHp() >= hp_max) {
+    ResetChakraHeal();
+  }
+}
+
 bool IsDagger(const GameCharacter& c) {
   if (!c.weapon.has_value()) {
     return false;
@@ -130,6 +186,7 @@ static void DarkSight() {
       CharacterGameInstance::self_.color = {255, 255, 255, 255};
       SendBuffState(4001001, 0);
     }
+    ResetChakraHeal();
   };
 
   g_skill.state = [](GameCharacter* c, int index) {
@@ -154,6 +211,8 @@ static void DarkSight() {
         break;
       }
     }
+    // 4210000 Chakra：隐身术期间 HP 低于阈值时缓慢回血。
+    RunChakraTick();
   };
 
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
