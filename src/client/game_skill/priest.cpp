@@ -305,18 +305,10 @@ void Doom() {
       const int time_s = std::max(1, SkillInt(u"2311004", lv, u"time", 15));
       const uint64_t duration = static_cast<uint64_t>(time_s) * 1000;
       // 攻击力 -50（服务端 nDisorder 是 flat 扣减）、移速 -50%
-      // （近似"变成蜗牛"后的弱化）。
+      // （近似"变成蜗牛"后的弱化；本地没有可用蜗牛模板做外观替换）。
       ApplyMobDebuff(GameDebuff::DebuffType::kDisorder, cm, delay, duration,
                      50);
       ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay, duration, 50);
-      // 外观：morph 成蓝色蜗牛（客户端渲染替换 id，逻辑仍按原怪物）。
-      for (auto& mob : cm.data) {
-        auto it = MobGameInstance::data_.find(mob.mob.index);
-        if (it != MobGameInstance::data_.end()) {
-          it->second.mob.morph_id = u"0100101";
-          it->second.mob.morph_end = Window::dt_time_ + duration;
-        }
-      }
     }
     SendSkill(2311004, lv, fbs::ClientCharacterAttackT{});
   };
