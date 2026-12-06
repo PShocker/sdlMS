@@ -219,9 +219,6 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
   }
 }
 
-// Meso Saver 生效时的金币消耗折扣（%）。
-int meso_saver_percent = 0;
-
 // 4110000 Claw Guard：被动增加防御（pddX 是百分比，这里按防御值近似）。
 void ClawGuard() {
   GameSkill g_skill;
@@ -233,27 +230,57 @@ void ClawGuard() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 4111000 Meso Saver：持续时间内使用金币类技能按 x% 折扣。
+// 4111000 Meso Saver：消耗"等级×30 楓币 + 魔法石 1 个"，10~20 分钟内
+// 抵挡一次致命伤害并恢复 5% 最大 HP（描述 h1）。不是金币折扣。
 void MesoSaver() {
   GameSkill g_skill;
   g_skill.id = u"4111000";
+  g_skill.can_use = [](int ski_lv) {
+    const uint64_t cost = static_cast<uint64_t>(
+        std::max(1, CharacterGameInstance::self_.level) * 30);
+    return PackageGameInstance::meso_ >= cost &&
+           PackageGameInstance::LoadItemNum(u"04006000") >= 1;
+  };
+  g_skill.hit = [](GameMob*, uint64_t damage) -> uint64_t {
+    const int hp = CharacterStatGameInstance::GetHp();
+    if (hp <= 0 || damage < static_cast<uint64_t>(hp)) {
+      return damage;
+    }
+    // 致命伤害：先恢复 5% 最大 HP，再把伤害压到"剩 1 HP"，然后结束 buff。
+    const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
+    CharacterStatGameInstance::SetHp(std::min(
+        hp_max, hp + std::max(1, hp_max * 5 / 100)));
+    std::erase_if(SkillGameInstance::ski_,
+                  [](const GameSkill& s) { return s.id == u"4111000"; });
+    PushBuffState(4111000, 0);
+    CharacterStatGameInstance::Update();
+    return static_cast<uint64_t>(std::max(0, hp - 1));
+  };
   g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     auto& ski = SkillGameInstance::ski_;
+    const uint64_t cost = static_cast<uint64_t>(
+        std::max(1, CharacterGameInstance::self_.level) * 30);
+    if (PackageGameInstance::meso_ < cost ||
+        PackageGameInstance::LoadItemNum(u"04006000") < 1) {
+      return;
+    }
+    PackageGameInstance::meso_ -= cost;
+    TakeItem(u"04006000", 1);
     std::erase_if(ski, [](const GameSkill& s) { return s.id == u"4111000"; });
     g_skill.lv = static_cast<uint8_t>(ski_lv);
     const int time_s = std::max(1, SkillValue(u"4111000", ski_lv, u"time", 600));
     g_skill.duration = static_cast<uint64_t>(time_s) * 1000;
     g_skill.destroy = Window::dt_now_ + g_skill.duration;
     g_skill.end = [] {
-      meso_saver_percent = 0;
       std::erase_if(SkillGameInstance::ski_,
                     [](const GameSkill& s) { return s.id == u"4111000"; });
       PushBuffState(4111000, 0);
+      CharacterStatGameInstance::Update();
     };
     ski.push_back(g_skill);
-    meso_saver_percent = std::max(0, SkillValue(u"4111000", ski_lv, u"x", 0));
     PushBuffState(4111000, 1);
     CharacterStatGameInstance::Update();
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -342,7 +369,7 @@ void ShadowMeso() {
     auto& sf = CharacterGameInstance::self_;
     const auto id = u"4111003";
     const int base_cost = std::max(1, SkillValue(id, ski_lv, u"moneyCon", 200));
-    int cost = std::max(1, base_cost * (100 - meso_saver_percent) / 100);
+    int cost = std::max(1, base_cost);
     // 按敏捷有 y% 概率把消耗减半。
     std::uniform_int_distribution<int> roll(0, 99);
     const int half_chance =
