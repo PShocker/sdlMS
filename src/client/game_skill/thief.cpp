@@ -158,6 +158,9 @@ static void DarkSight() {
 
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
+    // 4001001 在 WZ 里没有 cooltime，这里手动补 100ms，
+    // 避免按住/连点把开启和关闭在同一瞬间连续触发。
+    SkillGameInstance::Skis()[u"4001001"].cd = Window::dt_now_ + 100;
     if (IsBuffActive(u"4001001")) {
       g_skill.end();
       g_skill.state(&sf, 0);

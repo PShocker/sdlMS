@@ -296,20 +296,28 @@ void ArenaExit(std::any) {
     if (!area.has_value() || area->arena_map != map_id) {
       continue;
     }
-    // 试炼场 NPC 的 id：对话头像是它自己的（Npc.wz 里 link 到城里教官）。
-    const char16_t* arena_npc = u"0800003";
-    switch (map_id) {
-      case 80001100:
-        arena_npc = u"0800004";
-        break;
-      case 80001000:
-        arena_npc = u"0800005";
-        break;
-      case 80001200:
-        arena_npc = u"0800006";
-        break;
-      default:
-        break;
+    // 对话头像是玩家实际点击的试炼场 NPC（Npc.wz 里 link 到城里教官），
+    // 不能按职业硬编码，否则左边会显示成别的职业的教官。
+    std::u16string arena_npc = NpcDlgUiSystem::npc_id_;
+    if (arena_npc.empty()) {
+      // 兜底：按地图里实际放置的 NPC 填。
+      switch (map_id) {
+        case 80001300:
+          arena_npc = u"0800006";
+          break;
+        case 80001100:
+          arena_npc = u"0800004";
+          break;
+        case 80001000:
+          arena_npc = u"0800003";
+          break;
+        case 80001200:
+          arena_npc = u"0800005";
+          break;
+        default:
+          arena_npc = u"0800003";
+          break;
+      }
     }
     if (auto it = QuestGameInstance::progress_quests_.find(id);
         it != QuestGameInstance::progress_quests_.end()) {
@@ -324,8 +332,7 @@ void ArenaExit(std::any) {
                u"才能重新进入试炼场。要离开吗？";
       }
       NpcDlgUiSystem::Close();
-      NpcDlgUiSystem::npc_id_ = arena_npc;
-      NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+      NpcDlgUiSystem::npc_id_ = arena_npc;      NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
       NpcDlgUiSystem::index_ = 0;
       NpcDlgUiSystem::max_index_ = 0;
       NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;

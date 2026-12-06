@@ -336,6 +336,7 @@ void GrantAcceptActItems(const std::u16string& quest_id) {
   if (act == nullptr || act->get_children() == nullptr) {
     return;
   }
+  auto back_data = PackageGameInstance::data_;
   for (const auto& [k, v] : *act->get_children()) {
     if (v.empty() || v[0] == nullptr) {
       continue;
@@ -366,6 +367,8 @@ void GrantAcceptActItems(const std::u16string& quest_id) {
       item = EquipGameInstance::LoadItem(id);
     }
     if (!PackageGameInstance::AddNewItem(item)) {
+      // 背包放不下：回滚本次已发放的起始道具，避免只发一半。
+      PackageGameInstance::data_ = back_data;
       break;
     }
   }
@@ -685,41 +688,12 @@ std::flat_map<std::u16string, int> QuestGameInstance::LoadQuestActItem(
 
 std::flat_map<std::u16string, int> QuestGameInstance::LoadQuestStartItem(
     const std::u16string& id) {
-  std::flat_map<std::u16string, int> r;
-  auto quest_node = LoadQuestNode(id);
-  if (quest_node == nullptr) {
-    return r;
-  }
-  auto check = quest_node->find(u"Check/1/item");
-  auto act = quest_node->find(u"Act/0/item");
-  if (check == nullptr || act == nullptr) {
-    return r;
-  }
-
-  std::flat_set<std::u16string> required;
-  for (auto [k, v] : *check->get_children()) {
-    auto item_id =
-        static_cast<wz::Property<int>*>(v[0]->get_child(u"id"))->get();
-    auto tmp = std::format("{:08d}", item_id);
-    required.emplace(tmp.begin(), tmp.end());
-  }
-  for (auto [k, v] : *act->get_children()) {
-    auto item_id =
-        static_cast<wz::Property<int>*>(v[0]->get_child(u"id"))->get();
-    auto tmp = std::format("{:08d}", item_id);
-    std::u16string item_str{tmp.begin(), tmp.end()};
-    if (!required.contains(item_str)) {
-      continue;
-    }
-    int count = 1;
-    if (auto n = v[0]->get_child(u"count"); n != nullptr) {
-      count = static_cast<wz::Property<int>*>(n)->get();
-    }
-    if (count > 0) {
-      r[item_str] = count;
-    }
-  }
-  return r;
+  // 起始道具统一由 AcceptQuest -> GrantAcceptActItems 发放（Act/0/item）。
+  // 这里不能再返回同样的道具：NPC 对话框在接任务前还会调用旧逻辑发一次，
+  // 两处叠加会让玩家一次接到两份/反复领取（例如 20003 的资格证明）。
+  // 保留函数是为了不改 NPC 对话框里的调用，直接返回空表即可。
+  (void)id;
+  return {};
 }
 
 std::flat_map<std::u16string, int> QuestGameInstance::LoadQuestActRandomItem(

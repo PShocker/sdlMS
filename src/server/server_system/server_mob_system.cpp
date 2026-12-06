@@ -2001,6 +2001,13 @@ void ServerMobSystem::RunTryJump(ServerMob& mob) {
     return;
   }
   mob.vspeed = kJumpSpeed;
+  // 跳跃时保留并补足水平速度：落地可以不是当前 foothold（跳到相邻平台/
+  // 斜坡上）。方向优先取行走输入，其次取朝向；速度取当前水平速度与最大
+  // 速度的较大者，避免被墙/悬崖挡停后只剩原地起跳。
+  const int32_t dir = mob.input_x != 0 ? mob.input_x : (mob.flip ? 1 : -1);
+  const float base_speed = mob.hspeed_max > 0.0f ? mob.hspeed_max : 100.0f;
+  const float speed = std::max(std::fabs(mob.hspeed), base_speed * 0.6f);
+  mob.hspeed = static_cast<float>(dir) * speed;
   mob.fh = 0;
   mob.action = ServerMobInstance::LoadFineAction(mob.id, u"jump");
   mob.one_shot = false;
@@ -2043,8 +2050,15 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
     return false;
   }
   auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
-  border.x = static_cast<float>(std::min(mob.rx0, mob.rx1));
-  border.w = static_cast<float>(std::max(mob.rx0, mob.rx1));
+  // 跳跃/被击退时允许越过巡逻范围：跳跃的落点可以是相邻平台的 foothold。
+  // 走路仍然受 rx0/rx1 限制（见 RunWalk），只有空中这段放宽一点。
+  constexpr float kJumpMargin = 140.0f;
+  const int32_t rx_lo = std::min(mob.rx0, mob.rx1);
+  const int32_t rx_hi = std::max(mob.rx0, mob.rx1);
+  if (rx_hi > rx_lo) {
+    border.x = static_cast<float>(rx_lo) - kJumpMargin;
+    border.w = static_cast<float>(rx_hi) + kJumpMargin;
+  }
 
   // 重力：与人物一致的 2000 px/s^2
   mob.vspeed += static_cast<float>(delta_time_) * 2.0f;
@@ -2057,6 +2071,15 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
     // 落地
     mob.vspeed = 0;
     mob.hspeed = 0;
+    // 落在巡逻范围之外（跳到了相邻 foothold）：把巡逻范围扩到落点，
+    // 否则下一帧 RunWalk 会把怪夹回旧边缘、直接从新平台掉下去。
+    const int32_t lo = std::min(mob.rx0, mob.rx1);
+    const int32_t hi = std::max(mob.rx0, mob.rx1);
+    const int32_t nx = static_cast<int32_t>(mob.pos.x);
+    if (nx < lo || nx > hi) {
+      mob.rx0 = std::min(lo, nx);
+      mob.rx1 = std::max(hi, nx);
+    }
     // 死亡动作不能因为落地切回 stand，否则尸体会停在死亡帧；
     // 受击动作（hit1）也不能被落地打断，交给 RunHitCheck 按动画时长结束。
     if (!mob.dead && !mob.action.starts_with(u"hit")) {

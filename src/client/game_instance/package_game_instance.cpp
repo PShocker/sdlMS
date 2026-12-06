@@ -43,7 +43,7 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
   data_[(int)ItemEnum::kConsume][2] = std::polymorphic<GameItem>(i);
 
   i.num = 1000;
-  i.id = u"04010000";
+  i.id = u"04031023";
   data_[(int)ItemEnum::kEtc][0] = std::polymorphic<GameItem>(i);
 
   for (auto& pkg : cs.package) {

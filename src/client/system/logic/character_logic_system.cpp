@@ -1884,6 +1884,12 @@ void CharacterLogicSystem::RunStateMachine() {
       if (RunProne(g_character)) {
         break;
       }
+      // 跳跃要优先于移动判定：在斜坡/落脚点边缘，RunWalk 可能返回 false
+      // （WalkFh 判定"走出落脚点"），旧顺序会直接切到 jump 动作并吞掉这次
+      // 跳跃输入，表现为"在斜坡上移动时有时跳不起来"。
+      if (RunJump(g_character)) {
+        break;
+      }
       if (!RunWalk(g_character)) {
         RunAction(g_character, u"jump");
         break;
