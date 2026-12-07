@@ -483,11 +483,20 @@ void MinimapUiSystem::RenderCanvasLife() {
 
 void MinimapUiSystem::RenderMark() {
   auto info_node = MapInfoGameInstance::Load(SceneSystemInstance::map_id_);
-  auto mark_str = static_cast<wz::Property<std::u16string>*>(
-                      info_node->get_child(u"mapMark"))
-                      ->get();
+  auto* mark = info_node != nullptr ? info_node->get_child(u"mapMark")
+                                    : nullptr;
+  if (mark == nullptr || mark->type != wz::Type::String) {
+    return;  // 这张图没有地图标记（移植地图常见）：不画标记，别解空
+  }
+  auto mark_str = static_cast<wz::Property<std::u16string>*>(mark)->get();
   auto mark_node = WzResource::map_->find(u"MapHelper.img/mark/" + mark_str);
+  if (mark_node == nullptr) {
+    return;
+  }
   auto mark_texture = WzResource::LoadTexture(mark_node);
+  if (mark_texture == nullptr) {
+    return;
+  }
 
   SDL_FRect pos_rect{pos_.x + 6, pos_.y + 24,
                      static_cast<float>(mark_texture->w),
@@ -497,26 +506,50 @@ void MinimapUiSystem::RenderMark() {
 
 MinimapUiSystem::MapName MinimapUiSystem::LoadMapName(uint32_t map_id) {
   static std::flat_map<uint32_t, MapName> cache;
-  if (!cache.contains(map_id)) {
+  static bool built = false;
+  if (!built) {
+    built = true;
     auto node = WzResource::LoadStringNode(u"Map.img");
-    for (auto [k, v] : *node->get_children()) {
-      for (auto [k2, v2] : *v[0]->get_children()) {
-        auto id = std::stoi(std::string{k2.begin(), k2.end()});
-        MapName desc;
-        desc.street_name = static_cast<wz::Property<std::u16string>*>(
-                               v2[0]->get_child(u"streetName"))
-                               ->get();
-        desc.map_name = static_cast<wz::Property<std::u16string>*>(
-                            v2[0]->get_child(u"mapName"))
-                            ->get();
-        if (auto d = v2[0]->get_child(u"mapDesc")) {
-          desc.map_desc = TextGameInstance::LoadRstr(d);
+    if (node != nullptr) {
+      for (auto [k, v] : *node->get_children()) {
+        if (v.empty() || v[0] == nullptr) {
+          continue;
         }
-        cache[id] = desc;
+        for (auto [k2, v2] : *v[0]->get_children()) {
+          if (v2.empty() || v2[0] == nullptr) {
+            continue;
+          }
+          // 只认纯数字的 map id，避免某条数据不是数字时 stoi 抛异常。
+          const bool digits =
+              !k2.empty() && std::ranges::all_of(k2, [](char16_t c) {
+                return c >= u'0' && c <= u'9';
+              });
+          if (!digits) {
+            continue;
+          }
+          auto* street = v2[0]->get_child(u"streetName");
+          auto* name = v2[0]->get_child(u"mapName");
+          if (street == nullptr || name == nullptr) {
+            continue;
+          }
+          auto id = std::stoul(std::string{k2.begin(), k2.end()});
+          MapName desc;
+          desc.street_name =
+              static_cast<wz::Property<std::u16string>*>(street)->get();
+          desc.map_name =
+              static_cast<wz::Property<std::u16string>*>(name)->get();
+          if (auto d = v2[0]->get_child(u"mapDesc")) {
+            desc.map_desc = TextGameInstance::LoadRstr(d);
+          }
+          cache[static_cast<uint32_t>(id)] = desc;
+        }
       }
     }
   }
-  return cache.at(map_id);
+  // 移植地图的传送门可能指向本端不存在的目标图（例如 095 的 101000000）：
+  // 查不到名字就返回空名，不能用 flat_map::at 抛 out_of_range（会 terminate）。
+  auto it = cache.find(map_id);
+  return it != cache.end() ? it->second : MapName{};
 }
 
 void MinimapUiSystem::RenderName() {

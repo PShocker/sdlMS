@@ -267,9 +267,10 @@ void SubmitChatMessage() {
     return;
   }
   auto& self = CharacterGameInstance::self_;
+  // 和地图里一致：没戴气泡戒指用 0 号（默认）气泡。
   auto balloon_style =
-      EquipGameInstance::LoadRingStyle(self, u"chatBalloon", 1);
-  auto path_text = std::to_string(std::max(1, static_cast<int>(balloon_style)));
+      EquipGameInstance::LoadRingStyle(self, u"chatBalloon", 0);
+  auto path_text = std::to_string(std::max(0, static_cast<int>(balloon_style)));
   GameChatballoon balloon;
   balloon.w = 100;
   balloon.destroy = Window::dt_now_ + 5000;

@@ -11,7 +11,7 @@
 namespace sdlms {
 
 bool ObjRenderSystem::Render(GameObj& g_obj) {
-  auto* obj_node = WzResource::map_->find(g_obj.path);
+  auto* obj_node = WzResource::LoadMapAsset(g_obj.path);
   if (obj_node == nullptr) {
     return false;
   }

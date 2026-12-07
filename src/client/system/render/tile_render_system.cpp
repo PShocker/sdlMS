@@ -9,7 +9,10 @@
 namespace sdlms {
 
 bool TileRenderSystem::Render(GameTile& g_tile) {
-  auto tile_node = WzResource::map_->find(g_tile.path);
+  auto tile_node = WzResource::LoadMapAsset(g_tile.path);
+  if (tile_node == nullptr) {
+    return false;
+  }
   auto texture = WzResource::LoadTexture(tile_node);
   auto v =
       static_cast<wz::Property<wz::WzVec2D>*>(tile_node->get_child(u"origin"))

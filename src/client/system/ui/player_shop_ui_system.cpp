@@ -796,7 +796,8 @@ void PlayerShopUiSystem::EventButtonSellOk() {
   if (price > kMesoMax / num) {
     NoticeUiSystem::Close();
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"总金额超过了一次销售限度。";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"playerShopOverLimit");
     NoticeUiSystem::Open();
     return;
   }
@@ -834,7 +835,8 @@ void PlayerShopUiSystem::EventButtonBuy() {
   }
   const auto& g = goods_[active_goods_];
   if (g.num == 0) {
-    NoticeUiSystem::notice_text_ = u"商品已售完。";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"playerShopSoldOut");
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
     NoticeUiSystem::Open();
     return;
@@ -1140,9 +1142,10 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
           AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         }
       } else {
-        std::u16string text = (r.y == 0)   ? u"金币不足。"
-                              : (r.y == 2) ? u"背包空间不足。"
-                                           : u"商品已售完。";
+        std::u16string text =
+            (r.y == 0)   ? WzResource::LoadMSString(u"playerShopNoMeso")
+            : (r.y == 2) ? WzResource::LoadMSString(u"playerShopNoSpace")
+                         : WzResource::LoadMSString(u"playerShopSoldOut");
         NoticeUiSystem::notice_text_ = text;
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
         NoticeUiSystem::Open();
@@ -1153,7 +1156,8 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
     case 3: {
       if (mode_ == Mode::kSelling || mode_ == Mode::kBrowsing) {
         if (mode_ == Mode::kBrowsing) {
-          NoticeUiSystem::notice_text_ = u"商店已关闭。";
+          NoticeUiSystem::notice_text_ =
+              WzResource::LoadMSString(u"playerShopClosed");
           NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
           NoticeUiSystem::Open();
         }
@@ -1260,7 +1264,8 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
             std::min(PackageGameInstance::meso_ + r.meso, kMesoMax);
         auto s = std::to_string(r.meso);
         NoticeUiSystem::notice_text_ =
-            u"领取雇佣商店收入 +" + std::u16string{s.begin(), s.end()};
+            WzResource::LoadMSString(u"playerShopIncomePrefix") +
+            std::u16string{s.begin(), s.end()};
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
         NoticeUiSystem::Open();
       }
@@ -1283,9 +1288,11 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
             std::min(PackageGameInstance::meso_ + r.meso, kMesoMax);
         auto s = std::to_string(r.meso);
         NoticeUiSystem::notice_text_ =
-            u"领取雇佣商店收入 +" + std::u16string{s.begin(), s.end()};
+            WzResource::LoadMSString(u"playerShopIncomePrefix") +
+            std::u16string{s.begin(), s.end()};
       } else {
-        NoticeUiSystem::notice_text_ = u"没有可领取的收入。";
+        NoticeUiSystem::notice_text_ =
+          WzResource::LoadMSString(u"playerShopNoIncome");
       }
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
       NoticeUiSystem::Open();

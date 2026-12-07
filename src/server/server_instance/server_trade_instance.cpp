@@ -8,6 +8,7 @@
 #include "src/common/flatbuffers/server.h"
 #include "src/common/request/client_request.h"
 #include "src/common/response/server_response.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_client_instance.h"
 
@@ -271,7 +272,7 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       }
       NoticeUiSystem::Close();  // 先关掉可能还挂着的提示，保证这次能弹出来
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"\u5bf9\u65b9\u62d2\u7edd\u4e86\u4ea4\u6613\u3002";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeRejected");
       NoticeUiSystem::on_confirm_ = [] { TradeUiSystem::Close(); };
       NoticeUiSystem::Open();
       break;
@@ -294,10 +295,10 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       if (TradeUiSystem::other_id_ == 0) {
         // 交易栏还没开（邀请阶段被撤回）：只提示，没有窗口可关
         NoticeUiSystem::notice_text_ =
-            u"对方已取消交易，无法进入交易。";
+            WzResource::LoadMSString(u"tradeCanceledBeforeOpen");
         NoticeUiSystem::on_confirm_ = nullptr;
       } else {
-        NoticeUiSystem::notice_text_ = u"对方取消了交易。";
+        NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeCanceled");
         NoticeUiSystem::on_confirm_ = [] { TradeUiSystem::Close(); };
       }
       NoticeUiSystem::Open();

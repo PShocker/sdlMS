@@ -93,7 +93,8 @@ uint32_t SideMaxPage(int side, int tab) {
 // 输入数量超过可存取上限时的提示（复用 Notice 的通用文本弹窗）。
 void NoticeStorageExceed() {
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-  NoticeUiSystem::notice_text_ = u"输入的数量超过最大值！";
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"storageCountOverMax");
   NoticeUiSystem::Open();
 }
 
@@ -713,7 +714,8 @@ void StorageUiSystem::EventButtonGet() {
     // 可叠加道具：先问要取回多少件（和存入同样的数量框）。
     const int idx = static_cast<int>(index.value());
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
-    NoticeUiSystem::notice_text_ = u"请输入要取出的数量：";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"storageTakeCountPrompt");
     NoticeUiSystem::number_value_ = static_cast<uint64_t>(num);
     NoticeUiSystem::on_confirm_ = [idx]() {
       TakeOutItem(idx, NoticeUiSystem::LoadInputNumber());
@@ -782,7 +784,8 @@ void StorageUiSystem::EventButtonPut() {
   if (ItemGameInstance::IsTradeBlockItem(itm->id)) {
     NoticeUiSystem::Close();
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"该道具无法存入仓库。";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"storageCannotStore");
     NoticeUiSystem::Open();
     return;
   }
@@ -797,7 +800,8 @@ void StorageUiSystem::EventButtonPut() {
     const int tab = active_tab_;
     const int idx = static_cast<int>(index.value());
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
-    NoticeUiSystem::notice_text_ = u"请输入要存入的数量：";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"storageStoreCountPrompt");
     NoticeUiSystem::number_value_ = static_cast<uint64_t>(num);
     NoticeUiSystem::on_confirm_ = [tab, idx]() {
       PutItemCount(tab, idx, NoticeUiSystem::LoadInputNumber());
@@ -815,7 +819,8 @@ void StorageUiSystem::EventButtonInCoin() {
     return;
   }
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
-  NoticeUiSystem::notice_text_ = u"请输入要存入的金币数量：";
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"storageStoreMesoPrompt");
   NoticeUiSystem::number_value_ =
       std::min<uint64_t>(1000, PackageGameInstance::meso_);
   NoticeUiSystem::on_confirm_ = []() {
@@ -840,7 +845,8 @@ void StorageUiSystem::EventButtonOutCoin() {
     return;
   }
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
-  NoticeUiSystem::notice_text_ = u"请输入要取出的金币数量：";
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"storageTakeMesoPrompt");
   NoticeUiSystem::number_value_ = std::min<uint64_t>(1000, storage.meso);
   NoticeUiSystem::on_confirm_ = []() {
     auto& storage = StorageGameInstance::storage_;

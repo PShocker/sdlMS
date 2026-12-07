@@ -18,7 +18,13 @@ void ObjGameInstance::Load(wz::Node* image) {
   uint8_t map_layer = 0;
   for (auto i : {u"0", u"1", u"2", u"3", u"4", u"5", u"6", u"7"}) {
     auto layer_node = map_node->get_child(i);
-    for (auto [key, val] : *layer_node->get_child(u"obj")->get_children()) {
+    auto* obj_layer =
+        layer_node != nullptr ? layer_node->get_child(u"obj") : nullptr;
+    if (obj_layer == nullptr) {
+      map_layer++;
+      continue;  // 该层没有物件段
+    }
+    for (auto [key, val] : *obj_layer->get_children()) {
       GameObj g_obj;
       auto obj_node = val[0];
       auto os_node =
@@ -56,7 +62,12 @@ void ObjGameInstance::Load(wz::Node* image) {
 
       g_obj.z = z * 100000 + load_z * 10;
 
-      obj_node = WzResource::map_->find(g_obj.path);
+      obj_node = WzResource::LoadMapAsset(g_obj.path);
+      if (obj_node == nullptr) {
+        // sdlMS.wz 和 Map.wz 都没有这套 obj 资源：跳过该物件，
+        // 以前会直接解空指针闪退。
+        continue;
+      }
       uint8_t canvas_count = 0;
       for (auto [k, v] : *obj_node->get_children()) {
         if (v[0]->type == wz::Type::UOL) {

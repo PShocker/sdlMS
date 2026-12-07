@@ -17,6 +17,7 @@
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/request/client_request.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
 #include "src/server/server_main.h"
@@ -249,7 +250,7 @@ void MysticDoor() {
     const auto map_id = SceneSystemInstance::map_id_;
     if (MapInfoGameInstance::LoadIsTown(map_id)) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"这里已经是城镇了，不需要开传送门。";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"portalAlreadyTown");
       NoticeUiSystem::Open();
       return;
     }

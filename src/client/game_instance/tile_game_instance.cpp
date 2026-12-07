@@ -46,7 +46,11 @@ void TileGameInstance::Load(wz::Node* image) {
           static_cast<wz::Property<int>*>(tile_node->get_child(u"zM"))->get();
 
       auto load_z = std::stoi(std::string{key.begin(), key.end()});
-      auto frame_node = WzResource::map_->find(g_tile.path);
+      auto frame_node = WzResource::LoadMapAsset(g_tile.path);
+      if (frame_node == nullptr) {
+        // 本地没有这块地砖的帧（地图引用了本端不存在的 tS）：跳过。
+        continue;
+      }
       auto frame_z =
           static_cast<wz::Property<int>*>(frame_node->get_child(u"z"))->get();
 

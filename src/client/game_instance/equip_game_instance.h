@@ -91,6 +91,9 @@ class EquipGameInstance {
   static std::u16string LoadEquipDesc(const std::u16string& id);
   static std::flat_set<JobType> LoadEquipJob(const std::u16string& id);
   static std::u16string LoadEquipType(const std::u16string& id);
+  // 装备类型的显示名：武器先按 weapon/type/<4 位前缀> 细分，
+  // 其余类别按当前语言取 equipType<Type>，都缺失才回退英文标识符。
+  static std::u16string LoadEquipTypeName(const std::u16string& id);
   static uint8_t LoadEquipTuc(const std::u16string& id);
   // 095 GW_ItemSlotEquip::GetItemGrade（option & 3）：
   //   0=未强化（白名）1=卷轴成功（蓝名）2=诅咒卷成功（紫名）。

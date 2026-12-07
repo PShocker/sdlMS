@@ -70,7 +70,7 @@ void TrapGameInstance::Load(wz::Node* image) {
 
       // 095 CMapLoadable::MakeVectorAnimate：向量运动宏读的是 obj 资源
       // 首帧（canvas 0）上的 moveType/moveW/moveH/moveP/moveR/centerStart。
-      obj_node = WzResource::map_->find(g_obj.path);
+      obj_node = WzResource::LoadMapAsset(g_obj.path);
       if (obj_node == nullptr) {
         continue;
       }

@@ -932,6 +932,9 @@ uint64_t NoticeUiSystem::LoadInputNumber() {
 }
 
 void NoticeUiSystem::Close() {
+  // 点确定/取消（以及 X）关掉提示窗时，把光标上抓着的道具放掉：
+  // 否则确认/取消完，手里还挂着刚才拿起来的道具，要再点一次才恢复。
+  CursorGameInstance::cursor_hand_ = std::nullopt;
   // 交易拒绝提示关闭时同时关交易栏（OK / Cancel / X 三个入口都会走到这里）
   if (type_ == NoticeEnum::kShopNotice && TradeUiSystem::IsOpen()) {
     TradeUiSystem::Close();  // 交易拒绝提示关闭时同时关交易栏

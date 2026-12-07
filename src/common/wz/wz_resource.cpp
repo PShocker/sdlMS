@@ -104,14 +104,56 @@ wz::Node* WzResource::LoadMapNode(uint32_t map_id) {
   if (!map_node_cache_.contains(map_id)) {
     auto s = LoadMapPath(map_id);
 
-    std::string path =
+    auto dir = std::to_string(map_id / 100000000);
 
-        "Map/Map" + std::to_string(map_id / 100000000) + "/" + s + ".img";
+    // 优先用 sdlMS.wz 里的 Map.img（自定义或覆盖用的地图放在这里，
+    // 路径形如 Map.img/Map/Map0/010002003.img）；这张图没有时再回退到
+    // 原始的 Map.wz。
+    wz::Node* node = nullptr;
 
-    map_node_cache_[map_id] = map_->find(path);
+    if (ms_ != nullptr) {
+      std::u16string agg_path = u"Map.img/Map/Map";
+
+      agg_path += std::u16string(dir.begin(), dir.end());
+
+      agg_path += u"/" + std::u16string(s.begin(), s.end()) + u".img";
+
+      node = ms_->get_root()->find(agg_path);
+    }
+
+    if (node == nullptr && map_ != nullptr) {
+      node = map_->find("Map/Map" + dir + "/" + s + ".img");
+    }
+
+    map_node_cache_[map_id] = node;
   }
 
   return map_node_cache_.at(map_id);
+}
+
+
+wz::Node* WzResource::LoadMapAsset(const std::u16string& path) {
+  auto it = map_asset_cache_.find(path);
+
+  if (it != map_asset_cache_.end()) {
+    return it->second;
+  }
+
+  // 和地图本身一样：sdlMS.wz 的 Map.img 优先（自定义的 Obj/Back/Tile 资源
+  // 放在 Map.img/<path>），没有再回退原 Map.wz。
+  wz::Node* node = nullptr;
+
+  if (ms_ != nullptr) {
+    node = ms_->get_root()->find(u"Map.img/" + path);
+  }
+
+  if (node == nullptr && map_ != nullptr) {
+    node = map_->find(path);
+  }
+
+  map_asset_cache_[path] = node;
+
+  return node;
 }
 
 wz::Node* WzResource::LoadStringNode(const std::u16string& path) {

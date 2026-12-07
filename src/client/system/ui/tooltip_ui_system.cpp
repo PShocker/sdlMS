@@ -101,16 +101,8 @@ void TooltipUiSystem::RenderDecoBottom(GameDecoItem& deco, float x, float y) {
   Freetype::LoadSize(12);
   auto h = Freetype::LoadLh();
   //   type
-  auto equip_type = EquipGameInstance::LoadEquipType(id);
-  if (equip_type == u"Weapon") {
-    auto weapon_node = WzResource::LoadMSNode(u"weapon/type");
-    auto sub_id = id.substr(0, 4);
-    equip_type = static_cast<wz::Property<std::u16string>*>(
-                     weapon_node->get_child(sub_id))
-                     ->get();
-  }
-  auto str_node = WzResource::LoadMSNode(u"type");
-  auto type_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+  auto equip_type = EquipGameInstance::LoadEquipTypeName(id);
+  auto type_str = WzResource::LoadMSString(u"type");
   RenderEquipBottomInc(type_str, equip_type, x, y);
 
   auto w = LoadEquipWidth(deco.id);
@@ -141,39 +133,23 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   Freetype::LoadSize(12);
   auto h = Freetype::LoadLh();
   //   type
-  auto equip_type = EquipGameInstance::LoadEquipType(id);
-  if (equip_type == u"Weapon") {
-    auto weapon_node = WzResource::LoadMSNode(u"weapon/type");
-    auto sub_id = id.substr(0, 4);
-    equip_type = static_cast<wz::Property<std::u16string>*>(
-                     weapon_node->get_child(sub_id))
-                     ->get();
-  }
-  auto str_node = WzResource::LoadMSNode(u"type");
-  auto type_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+  auto equip_type = EquipGameInstance::LoadEquipTypeName(id);
+  auto type_str = WzResource::LoadMSString(u"type");
   RenderEquipBottomInc(type_str, equip_type, x, y);
   // weapon speed
   if (equip_inc.contains(EquipGameInstance::IncType::kWeaponSpeed)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"attackSpeed");
-    auto spd_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto spd_str = WzResource::LoadMSString(u"attackSpeed");
     std::u16string val_str;
     auto val = equip_inc.at(EquipGameInstance::IncType::kWeaponSpeed);
     if (val >= 6) {
       // slow
-      str_node = WzResource::LoadMSNode(
-          u"weapon/speed/slow");
-      val_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+      val_str = WzResource::LoadMSString(u"weapon/speed/slow");
     } else if (val > 4) {
       // Normal
-      str_node = WzResource::LoadMSNode(
-          u"weapon/speed/normal");
-      val_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+      val_str = WzResource::LoadMSString(u"weapon/speed/normal");
     } else {
       // Fast
-      str_node = WzResource::LoadMSNode(
-          u"weapon/speed/fast");
-      val_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+      val_str = WzResource::LoadMSString(u"weapon/speed/fast");
     }
     auto speed_val_str = std::to_string(val);
     auto speed_val_str2 =
@@ -185,9 +161,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   // weapon pad
   if (equip_inc.contains(EquipGameInstance::IncType::kWeaponPad) ||
       scroll_inc.contains(EquipGameInstance::IncType::kWeaponPad)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"weaponAttack");
-    auto pad_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto pad_str = WzResource::LoadMSString(u"weaponAttack");
     auto val = equip_inc[EquipGameInstance::IncType::kWeaponPad];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kWeaponPad)) {
@@ -203,8 +177,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   // weapon pdd
   if (equip_inc.contains(EquipGameInstance::IncType::kPdd) ||
       scroll_inc.contains(EquipGameInstance::IncType::kPdd)) {
-    str_node = WzResource::LoadMSNode(u"pdd");
-    auto pdd_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto pdd_str = WzResource::LoadMSString(u"pdd");
     auto val = equip_inc[EquipGameInstance::IncType::kPdd];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kPdd)) {
@@ -220,9 +193,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   // weapon mad
   if (equip_inc.contains(EquipGameInstance::IncType::kWeaponMad) ||
       scroll_inc.contains(EquipGameInstance::IncType::kWeaponMad)) {
-    str_node =
-        WzResource::LoadMSNode(u"weaponMagic");
-    auto mad_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto mad_str = WzResource::LoadMSString(u"weaponMagic");
     auto val = equip_inc[EquipGameInstance::IncType::kWeaponMad];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kWeaponMad)) {
@@ -238,8 +209,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   // acc
   if (equip_inc.contains(EquipGameInstance::IncType::kAcc) ||
       scroll_inc.contains(EquipGameInstance::IncType::kAcc)) {
-    str_node = WzResource::LoadMSNode(u"acc");
-    auto acc_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto acc_str = WzResource::LoadMSString(u"acc");
     auto val = equip_inc[EquipGameInstance::IncType::kAcc];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kAcc)) {
@@ -254,9 +224,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
 
   if (equip_inc.contains(EquipGameInstance::IncType::kStr) ||
       scroll_inc.contains(EquipGameInstance::IncType::kStr)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"str");
-    auto str_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto str_str = WzResource::LoadMSString(u"str");
     auto val = equip_inc[EquipGameInstance::IncType::kStr];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kStr)) {
@@ -271,9 +239,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
 
   if (equip_inc.contains(EquipGameInstance::IncType::kDex) ||
       scroll_inc.contains(EquipGameInstance::IncType::kDex)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"dex");
-    auto dex_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto dex_str = WzResource::LoadMSString(u"dex");
     auto val = equip_inc[EquipGameInstance::IncType::kDex];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kDex)) {
@@ -288,9 +254,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
 
   if (equip_inc.contains(EquipGameInstance::IncType::kInt) ||
       scroll_inc.contains(EquipGameInstance::IncType::kInt)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"int");
-    auto int_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto int_str = WzResource::LoadMSString(u"int");
     auto val = equip_inc[EquipGameInstance::IncType::kInt];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kInt)) {
@@ -305,9 +269,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
 
   if (equip_inc.contains(EquipGameInstance::IncType::kSpeed) ||
       scroll_inc.contains(EquipGameInstance::IncType::kSpeed)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"speed");
-    auto spd_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto spd_str = WzResource::LoadMSString(u"speed");
     auto val = equip_inc[EquipGameInstance::IncType::kSpeed];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kSpeed)) {
@@ -322,9 +284,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
 
   if (equip_inc.contains(EquipGameInstance::IncType::kJump) ||
       scroll_inc.contains(EquipGameInstance::IncType::kJump)) {
-    auto str_node =
-        WzResource::LoadMSNode(u"jump");
-    auto jump_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+    auto jump_str = WzResource::LoadMSString(u"jump");
     auto val = equip_inc[EquipGameInstance::IncType::kJump];
     std::string val_str = "+";
     if (scroll_inc.contains(EquipGameInstance::IncType::kJump)) {
@@ -337,8 +297,7 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
                          std::u16string{val_str.begin(), val_str.end()}, x, y);
   }
   // enh
-  str_node = WzResource::LoadMSNode(u"remainingEnhancements");
-  auto enh_str = static_cast<wz::Property<std::u16string>*>(str_node)->get();
+  auto enh_str = WzResource::LoadMSString(u"remainingEnhancements");
   auto val = EquipGameInstance::LoadEquipTuc(id) - equip.scroll.size();
   auto val_str = std::to_string(val);
   RenderEquipBottomInc(enh_str, std::u16string{val_str.begin(), val_str.end()},
@@ -791,9 +750,7 @@ void TooltipUiSystem::RenderSkillBottom(const std::u16string& id, uint8_t level,
   if (ski_level == 0) {
     Freetype::LoadSize(12);
     Freetype::LoadColor(255, 255, 255, 255);
-    auto next_node =
-        WzResource::LoadMSNode(u"nextLevel");
-    auto str = static_cast<wz::Property<std::u16string>*>(next_node)->get();
+    auto str = WzResource::LoadMSString(u"nextLevel");
 
     str = u"[" + str + u" " + next_level3 + u"]";
     Freetype::DrawLine(str, x, y);
@@ -804,9 +761,7 @@ void TooltipUiSystem::RenderSkillBottom(const std::u16string& id, uint8_t level,
   } else if (ski_level == ski_name.level.size()) {
     Freetype::LoadSize(12);
     Freetype::LoadColor(255, 255, 255, 255);
-    auto cur_node =
-        WzResource::LoadMSNode(u"currentLevel");
-    auto str = static_cast<wz::Property<std::u16string>*>(cur_node)->get();
+    auto str = WzResource::LoadMSString(u"currentLevel");
 
     str = u"[" + str + u" " + ski_level3 + u"]";
     Freetype::DrawLine(str, x, y);
@@ -817,9 +772,7 @@ void TooltipUiSystem::RenderSkillBottom(const std::u16string& id, uint8_t level,
   } else {
     Freetype::LoadSize(12);
     Freetype::LoadColor(255, 255, 255, 255);
-    auto cur_node =
-        WzResource::LoadMSNode(u"currentLevel");
-    auto str = static_cast<wz::Property<std::u16string>*>(cur_node)->get();
+    auto str = WzResource::LoadMSString(u"currentLevel");
 
     str = u"[" + str + u" " + ski_level3 + u"]";
     Freetype::DrawLine(str, x, y);
@@ -831,9 +784,7 @@ void TooltipUiSystem::RenderSkillBottom(const std::u16string& id, uint8_t level,
 
     y += lh;
 
-    auto next_node =
-        WzResource::LoadMSNode(u"nextLevel");
-    str = static_cast<wz::Property<std::u16string>*>(next_node)->get();
+    str = WzResource::LoadMSString(u"nextLevel");
 
     Freetype::LoadColor(255, 255, 255, 255);
     str = u"[" + str + u" " + next_level3 + u"]";

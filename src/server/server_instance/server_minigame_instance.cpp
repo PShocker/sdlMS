@@ -10,6 +10,7 @@
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/request/client_request.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/common/response/server_response.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_client_instance.h"
@@ -999,7 +1000,7 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         std::u16string name{r.player->character->name.begin(),
                             r.player->character->name.end()};
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameUndo;
-        NoticeUiSystem::notice_text_ = name + u" 请求悔棋，是否同意？";
+        NoticeUiSystem::notice_text_ = name + WzResource::LoadMSString(u"minigameUndoAskSuffix");
         NoticeUiSystem::Open();
       }
       return;
@@ -1031,12 +1032,14 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         M::undo_pending_ = false;
         // 悔棋结果用 NoticeUi 提示（095 CUINotice）。
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameNotice;
-        NoticeUiSystem::notice_text_ = u"悔棋成功。";
+        NoticeUiSystem::notice_text_ =
+            WzResource::LoadMSString(u"minigameUndoSuccess");
         NoticeUiSystem::Open();
       } else {
         M::undo_pending_ = false;
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameNotice;
-        NoticeUiSystem::notice_text_ = u"对方拒绝了你的悔棋请求。";
+        NoticeUiSystem::notice_text_ =
+            WzResource::LoadMSString(u"minigameUndoRejected");
         NoticeUiSystem::Open();
       }
       return;

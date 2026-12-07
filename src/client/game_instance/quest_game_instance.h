@@ -43,7 +43,10 @@ class QuestGameInstance {
   static void UpdateCheckItem(const std::u16string& quest_id);
   static void UpdateAcceptQuestTip(const std::u16string& quest_id);
 
-  static void AcceptQuest(GameQuest& q);
+  // grant_accept_items：接任务时是否补发 Act/0 的起始道具。读档恢复进行中
+  // 任务时必须传 false，否则每次登录都会把起始道具再发一次（如任务 1007 的
+  // 4031001，每登录 +1）。
+  static void AcceptQuest(GameQuest& q, bool grant_accept_items = true);
   static void CompleteQuest(GameQuest& q);
   static void DeclineQuest(GameQuest& q);
 

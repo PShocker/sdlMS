@@ -720,7 +720,7 @@ void ApplySkinSalon(const std::u16string& npc_id) {
   NpcDlgUiSystem::Close();
   if (static_cast<uint8_t>(select) == before_skin) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"你现在就是这个肤色了。";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"beautySameSkin");
     NoticeUiSystem::Open();
     return;
   }

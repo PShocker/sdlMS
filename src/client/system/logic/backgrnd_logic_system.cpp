@@ -15,7 +15,10 @@ namespace sdlms {
 
 void BackgrndLogicSystem::RunAnimate(GameBackgrnd& g_backgrnd) {
   if (g_backgrnd.ani == 1) {
-    auto texture_node = WzResource::map_->find(g_backgrnd.path);
+    auto texture_node = WzResource::LoadMapAsset(g_backgrnd.path);
+    if (texture_node == nullptr) {
+      return;
+    }
     auto ani_index = g_backgrnd.ani_index % texture_node->children_count();
     texture_node = texture_node->get_child(std::to_string(ani_index));
 

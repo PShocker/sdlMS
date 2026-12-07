@@ -505,7 +505,8 @@ void ShopUiSystem::SellItem(int index) {
   if (ItemGameInstance::IsTradeBlockItem((*itm)->id)) {
     NoticeUiSystem::Close();
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"已封印的道具无法贩卖。";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"shopSealedCannotSell");
     NoticeUiSystem::Open();
     return;
   }

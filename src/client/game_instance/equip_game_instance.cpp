@@ -309,6 +309,32 @@ std::u16string EquipGameInstance::LoadEquipType(const std::u16string& id) {
 }
 
 
+std::u16string EquipGameInstance::LoadEquipTypeName(const std::u16string& id) {
+  auto type = LoadEquipType(id);
+
+  // 武器再细分一次：weapon/type 的键是 4 位前缀（0130 → 单手剑）。
+  // 0148/0149/0160 这类本地数据里没有的武器前缀会取不到，交给下面的
+  // equipTypeWeapon 兜底成「武器」，不再空指针解引用。
+  if (type == u"Weapon") {
+    auto sub_id = id.substr(0, 4);
+    auto weapon_type = WzResource::LoadMSString(u"weapon/type/" + sub_id);
+    if (!weapon_type.empty()) {
+      return weapon_type;
+    }
+  }
+
+  // 其余类别走双语资源里的 equipType<Type>（帽子 / 上衣 / 套服 …）。
+  if (!type.empty()) {
+    auto type_name = WzResource::LoadMSString(u"equipType" + type);
+    if (!type_name.empty()) {
+      return type_name;
+    }
+  }
+
+  return type;
+}
+
+
 wz::Node* EquipGameInstance::LoadEquipInfo(const std::u16string& id) {
   static std::flat_map<std::u16string, wz::Node*> cache;
 
@@ -866,14 +892,15 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
   }
 
   if (!job_r) {
-    show(u"Your job cannot equip this item.");
+    show(WzResource::LoadMSString(u"equipJobLimit"));
     return false;
   }
 
   auto lv = character.level;
 
   if (lv < require_lv) {
-    show(u"Your level is too low. Required: Lv." + num(require_lv) + u".");
+    show(WzResource::LoadMSString(u"itemLevelTooLowPrefix") + num(require_lv) +
+         WzResource::LoadMSString(u"itemLevelTooLowSuffix"));
     return false;
   }
 
@@ -881,28 +908,32 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
   auto str_ap = CharacterStatGameInstance::GetStrPoint();
 
   if (static_cast<int>(str_ap) < require_str) {
-    show(u"Not enough STR. Required: " + num(require_str) + u".");
+    show(WzResource::LoadMSString(u"notEnoughStrPrefix") + num(require_str) +
+         WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
 
   auto dex_ap = CharacterStatGameInstance::GetDexPoint();
 
   if (static_cast<int>(dex_ap) < require_dex) {
-    show(u"Not enough DEX. Required: " + num(require_dex) + u".");
+    show(WzResource::LoadMSString(u"notEnoughDexPrefix") + num(require_dex) +
+         WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
 
   auto int_ap = CharacterStatGameInstance::GetIntPoint();
 
   if (static_cast<int>(int_ap) < require_int) {
-    show(u"Not enough INT. Required: " + num(require_int) + u".");
+    show(WzResource::LoadMSString(u"notEnoughIntPrefix") + num(require_int) +
+         WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
 
   auto luk_ap = CharacterStatGameInstance::GetLukPoint();
 
   if (static_cast<int>(luk_ap) < require_luk) {
-    show(u"Not enough LUK. Required: " + num(require_luk) + u".");
+    show(WzResource::LoadMSString(u"notEnoughLukPrefix") + num(require_luk) +
+         WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
 
@@ -916,7 +947,7 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
         WzResource::character_->find(u"PetEquip/" + equip.id + u".img");
     if (image == nullptr || pet_key.empty() ||
         image->get_child(pet_key) == nullptr) {
-      show(u"This pet cannot equip this item.");
+      show(WzResource::LoadMSString(u"equipPetLimit"));
       return false;
     }
   }
@@ -925,7 +956,7 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
   if (LoadEquipType(equip.id) == u"Ring" && slot == -1 &&
       character.ring0.has_value() && character.ring1.has_value() &&
       character.ring2.has_value() && character.ring3.has_value()) {
-    show(u"You cannot equip more rings.");
+    show(WzResource::LoadMSString(u"equipRingLimit"));
     return false;
   }
 
@@ -1001,20 +1032,20 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
 
   if (type == u"Weapon") {
     if (!character.weapon.has_value()) {
-      show(u"Equip a weapon first.");
+      show(WzResource::LoadMSString(u"equipWeaponFirst"));
       return false;
     }
 
     auto equip_info = LoadEquipInfo(deco.id);
     if (equip_info == nullptr) {
-      show(u"This cash weapon does not match your equipped weapon.");
+      show(WzResource::LoadMSString(u"equipCashWeaponMismatch"));
       return false;
     }
 
     std::u16string sub = character.weapon->id.substr(2, 2);
 
     if (!equip_info->find(u"../" + sub)) {
-      show(u"This cash weapon does not match your equipped weapon.");
+      show(WzResource::LoadMSString(u"equipCashWeaponMismatch"));
       return false;
     }
     return true;
@@ -1353,7 +1384,8 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
   }
   if (tuc == 0 || success_count >= tuc) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"This item cannot be upgraded further.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"equipUpgradeMax");
     NoticeUiSystem::Open();
     return false;
   }

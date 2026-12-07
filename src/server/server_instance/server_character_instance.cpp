@@ -412,10 +412,12 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
     //（SetAbilityEquip 维护的 m_nChatBalloonType），没有点装时为 0 号。
     // 私聊/组队/公会聊天不在头顶冒泡。
     if (r.payload->type == fbs::ChatEnum_MAP) {
+      // 没戴气泡戒指时是 0 号（默认）气泡；戒指的 info/chatBalloon 才是 1~N。
+      // 之前默认值和钳位都写成 1，导致不戴戒指也说成 1 号气泡。
       auto balloon_style =
-          EquipGameInstance::LoadRingStyle(*g_character, u"chatBalloon", 1);
+          EquipGameInstance::LoadRingStyle(*g_character, u"chatBalloon", 0);
       auto path_text =
-          std::to_string(std::max(1, static_cast<int>(balloon_style)));
+          std::to_string(std::max(0, static_cast<int>(balloon_style)));
       GameChatballoon c;
       c.w = 100;
       c.destroy = Window::dt_now_ + 5000;

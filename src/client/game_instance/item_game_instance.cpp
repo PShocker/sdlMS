@@ -857,6 +857,11 @@ bool ItemGameInstance::UseConsumeItem(const std::u16string& id) {
       r = true;
     }
   }
+  // 百分比药水（hpR/mpR）按 MaxHP/MaxMP 算，而这两个上限只在 Update() 里重算；
+  // 学 MaxHP/MP Increase 这类被动只改 ski_hp_rate_/ski_mp_rate_，上限要等下一次
+  // Update 才会更新。若用旧上限算，就正好“只回一半”（随后 SetHp 里的 Update 才把
+  // 上限翻倍，血条停在 50%）。这里先刷新一次属性，保证按当前上限计算。
+  CharacterStatGameInstance::Update();
   const int64_t hp_boost =
       100 + static_cast<int64_t>(CharacterStatGameInstance::GetHpRecoveryRate());
   const int64_t mp_boost =
@@ -869,12 +874,13 @@ bool ItemGameInstance::UseConsumeItem(const std::u16string& id) {
     r = true;
   }
   if (info->get_child(u"hpR")) {
-    auto hp_ratio =
-        static_cast<wz::Property<int>*>(info->get_child(u"hpR"))->get();
+    auto hp_ratio = std::clamp(
+        static_cast<wz::Property<int>*>(info->get_child(u"hpR"))->get(), 0, 100);
     auto sf_hp_max = CharacterStatGameInstance::GetHpMax();
     auto sf_hp = CharacterStatGameInstance::GetHp();
+    // 一次乘完再除，避免 max*ratio/100 与 /100 两次截断叠加误差。
     const int64_t heal =
-        static_cast<int64_t>(sf_hp_max) * hp_ratio / 100 * hp_boost / 100;
+        static_cast<int64_t>(sf_hp_max) * hp_ratio * hp_boost / 10000;
     CharacterStatGameInstance::SetHp(sf_hp + static_cast<int32_t>(heal));
     r = true;
   }
@@ -886,12 +892,12 @@ bool ItemGameInstance::UseConsumeItem(const std::u16string& id) {
     r = true;
   }
   if (info->get_child(u"mpR")) {
-    auto mp_ratio =
-        static_cast<wz::Property<int>*>(info->get_child(u"mpR"))->get();
+    auto mp_ratio = std::clamp(
+        static_cast<wz::Property<int>*>(info->get_child(u"mpR"))->get(), 0, 100);
     auto sf_mp_max = CharacterStatGameInstance::GetMpMax();
     auto sf_mp = CharacterStatGameInstance::GetMp();
     const int64_t gain =
-        static_cast<int64_t>(sf_mp_max) * mp_ratio / 100 * mp_boost / 100;
+        static_cast<int64_t>(sf_mp_max) * mp_ratio * mp_boost / 10000;
     CharacterStatGameInstance::SetMp(sf_mp + static_cast<int32_t>(gain));
     r = true;
   }

@@ -293,7 +293,9 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
           complete_quests_[q.quest_id] = q;
           break;
         }
-        AcceptQuest(q);
+        // 读档恢复进行中的任务：只重建状态，不再补发 Act/0 起始道具，
+        // 否则每次登录都会多发一次（任务 1007 的 4031001 就是这么 +1 的）。
+        AcceptQuest(q, false);
         // 读档后重新计算任务目标，恢复 mob_bool / item_bool。
         UpdateCheckMob(u"", 0);
         UpdateCheckItem(q.quest_id);
@@ -376,11 +378,11 @@ void GrantAcceptActItems(const std::u16string& quest_id) {
 
 }  // namespace
 
-void QuestGameInstance::AcceptQuest(GameQuest& q) {
+void QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
   const bool was_new = !progress_quests_.contains(q.quest_id) &&
                        !complete_quests_.contains(q.quest_id);
   auto grant = [&] {
-    if (was_new) {
+    if (was_new && grant_accept_items) {
       GrantAcceptActItems(q.quest_id);
     }
   };

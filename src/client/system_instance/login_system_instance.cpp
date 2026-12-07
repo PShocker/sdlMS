@@ -3,6 +3,7 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/backgrnd_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
+#include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/obj_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/tile_game_instance.h"
@@ -74,6 +75,11 @@ void LoginSystemInstance::EnterPrepare() {
 
 void LoginSystemInstance::Enter() {
   ServerHeartbeatInstance::client_started = false;
+  // 退回主菜单（登录页/选角页）时清掉手型光标：上一个场景抓在手里的道具、
+  // 以及没收到回包的网络拖拽（kDrop）都不应该残留到登录页，
+  // 否则登录页还会显示手型光标，且 cursor_hand_net_ 会一直挡住手型渲染。
+  CursorGameInstance::cursor_hand_ = std::nullopt;
+  CursorGameInstance::cursor_hand_net_ = std::nullopt;
   // 退出登录时清掉队伍数据，避免登录页/角色选择页残留队伍状态。
   PartyGameInstance::data_.reset();
   AudioGameInstance::LoadBackgrndAudio(u"BgmUI.img/TitleClassic");

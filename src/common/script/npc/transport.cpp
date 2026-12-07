@@ -35,6 +35,14 @@ inline constexpr uint32_t kOrbisTown = 20000000;
 // 艾尔纳斯（雪原城镇）：三转教官所在城镇。
 inline constexpr uint32_t kElNath = 20001000;
 
+// 废弃都市（Kerning City）地铁：售票亭 010003060 里 417 Jake 卖票、418 是
+// 检票闸门；票是 3 线工地 B1/B2/B3 的入场券，对应 010003100 / 010003103 /
+// 010003106，工地里的出口 NPC 是 419。
+inline constexpr uint32_t kSubwayBooth = 10003060;
+inline constexpr uint32_t kSubwayB1 = 10003100;
+inline constexpr uint32_t kSubwayB2 = 10003103;
+inline constexpr uint32_t kSubwayB3 = 10003106;
+
 // 船内地图（航行途中）与航行秒数。
 inline constexpr uint32_t kShipToOrbis = 20000022;
 inline constexpr uint32_t kShipToEllinia = 20000023;
@@ -165,22 +173,49 @@ void GoOutWaitingRoom(std::any) {
              CloseDialog);
 }
 
-// ---------- the_ticket_gate_418（检票闸门） ----------
+// ---------- the_ticket_gate_418（废弃都市地铁检票闸门） ----------
+// 418 站在 010003060「地铁售票亭」里，隔壁就是 417 Jake。他把 3 线工地的票
+// 插进这道闸门才能进去，所以这里按手上的票放进对应的工地：
+//   04031038 B3(40 级) → 010003106
+//   04031037 B2(30 级) → 010003103
+//   04031036 B1(20 级) → 010003100
+// 没票就提示先去找 417 买票。
 void TicketGate(std::any) {
   const std::u16string npc_id = u"0000418";
+  struct Gate {
+    const char16_t* item;
+    uint32_t map;
+    const char16_t* name;
+  };
+  static const Gate kGates[] = {
+      {u"04031038", kSubwayB3, u"B3"},
+      {u"04031037", kSubwayB2, u"B2"},
+      {u"04031036", kSubwayB1, u"B1"},
+  };
+  for (const auto& gate : kGates) {
+    if (PackageGameInstance::LoadItemNum(gate.item) == 0) {
+      continue;
+    }
+    ShowScript(npc_id,
+               u"确认到#b" + std::u16string(gate.name) +
+                   u" 施工工地#k的车票。\n闸门打开了，请通过。",
+               NpcDlgUiSystem::NpcDlgButton::kOk,
+               [map = gate.map] { WarpOrNotice(map, u"0000418"); });
+    return;
+  }
   ShowScript(npc_id,
-             u"请出示船票通过检票闸门。\n"
-             u"前往天空之城站台的旅客请通过。",
-             NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id] { WarpOrNotice(kOrbisStation, npc_id); });
+             u"没有车票是过不去的。\n"
+             u"先去右边的#b#p417##k那里买一张吧。",
+             NpcDlgUiSystem::NpcDlgButton::kOk);
 }
 
-// ---------- exit_419（出口） ----------
-void ExitOrbis(std::any) {
+// ---------- exit_419（工地出口） ----------
+// 419 在 3 线工地 B1/B2/B3（0100031xx）里，负责把人送回地铁售票亭。
+void ExitSubway(std::any) {
   const std::u16string npc_id = u"0000419";
-  ShowScript(npc_id, u"你已离开天空之城站。",
+  ShowScript(npc_id, u"要回到地铁售票亭吗？",
              NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id] { WarpOrNotice(kOrbisTown, npc_id); });
+             [npc_id] { WarpOrNotice(kSubwayBooth, npc_id); });
 }
 
 // ---------- getAboard_1001（站台引导） ----------
@@ -222,7 +257,7 @@ void GetAboard(std::any) {
   fns[u"get_ticket"] = GetTicket;
   fns[u"goOutWaitingRoom"] = GoOutWaitingRoom;
   fns[u"the_ticket_gate_418"] = TicketGate;
-  fns[u"exit_419"] = ExitOrbis;
+  fns[u"exit_419"] = ExitSubway;
   fns[u"getAboard_1001"] = GetAboard;
   return true;
 }();

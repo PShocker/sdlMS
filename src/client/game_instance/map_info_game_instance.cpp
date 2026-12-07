@@ -46,7 +46,25 @@ SDL_FRect MapInfoGameInstance::LoadMrBorder(uint32_t map_id) {
   static std::flat_map<uint32_t, SDL_FRect> cache;
   if (!cache.contains(map_id)) {
     auto map_info = Load(map_id);
-    if (!map_info->get_child(u"MRTop")) {
+    if (map_info->get_child(u"MRTop")) {
+      SDL_FRect r;
+      r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"MRLeft"))->get();
+      r.y = static_cast<wz::Property<int>*>(map_info->get_child(u"MRTop"))->get();
+      r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"MRRight"))->get();
+      r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"MRBottom"))->get();
+      cache[map_id] = r;
+    } else if (map_info->get_child(u"VRTop") && map_info->get_child(u"VRLeft") &&
+               map_info->get_child(u"VRBottom") && map_info->get_child(u"VRRight")) {
+      // 没有 MR 包围盒时优先用 VR（可视范围）。之前直接用落脚点范围，
+      // 边界底边就等于最低落脚点的 y，角色站上去就被判成"掉出地图"，
+      // 于是每帧被弹回出生点、反复播放跳跃动作（移植地图常见）。
+      SDL_FRect r;
+      r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"VRLeft"))->get();
+      r.y = static_cast<wz::Property<int>*>(map_info->get_child(u"VRTop"))->get();
+      r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"VRRight"))->get();
+      r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"VRBottom"))->get();
+      cache[map_id] = r;
+    } else {
       auto fhs = FootholdGameInstance::Load(map_id);
       if (fhs.empty()) {
         cache[map_id] = SDL_FRect{};
@@ -66,19 +84,9 @@ SDL_FRect MapInfoGameInstance::LoadMrBorder(uint32_t map_id) {
       rect.x = l;
       rect.y = t;
       rect.w = r;
-      rect.h = b;
+      // 向下留出余量，别让站在最低落脚点上的角色被判成掉出地图。
+      rect.h = b + 100.0f;
       cache[map_id] = rect;
-    } else {
-      SDL_FRect r;
-      r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"MRLeft"))
-                ->get();
-      r.y =
-          static_cast<wz::Property<int>*>(map_info->get_child(u"MRTop"))->get();
-      r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"MRRight"))
-                ->get();
-      r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"MRBottom"))
-                ->get();
-      cache[map_id] = r;
     }
   }
   return cache.at(map_id);

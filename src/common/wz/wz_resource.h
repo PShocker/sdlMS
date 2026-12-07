@@ -41,6 +41,9 @@ class WzResource {
   static void Init();
   static std::string LoadMapPath(uint32_t map_id);
   static wz::Node* LoadMapNode(uint32_t map_id);
+  // 地图用的资源（Obj/Back/Tile 等 img，如 "Obj/elliniaHD.img/..."）：
+  // 先查 sdlMS.wz 的 Map.img，没有再回退原 Map.wz；结果按路径缓存。
+  static wz::Node* LoadMapAsset(const std::u16string& path);
   // 名称文本默认读 sdlMS.wz/String.img，缺失时回退原 String 文件。
   static wz::Node* LoadStringNode(const std::u16string& path);
   // 任务默认读 sdlMS.wz/QuestData.img，其他任务资源回退原 Quest 文件。
@@ -68,6 +71,7 @@ class WzResource {
   static inline WzLanguage language_ = WzLanguage::kChinese;
   static inline std::flat_map<wz::Node*, SDL_Texture*> texture_cache_;
   static inline std::flat_map<uint32_t, wz::Node*> map_node_cache_;
+  static inline std::flat_map<std::u16string, wz::Node*> map_asset_cache_;
 };
 
 }  // namespace sdlms

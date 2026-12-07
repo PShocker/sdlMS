@@ -18,6 +18,9 @@ void BackgrndGameInstance::Load(wz::Node* image) {
 
   auto map_node = image;
   auto map_back_node = map_node->get_child(u"back");
+  if (map_back_node == nullptr) {
+    return;  // 这张图没有背景段
+  }
   for (auto [key, val] : *map_back_node->get_children()) {
     auto backgrnd_node = val[0];
     GameBackgrnd g_backgrnd;
@@ -122,7 +125,11 @@ void BackgrndGameInstance::Load(wz::Node* image) {
     }
 
     SDL_Texture* texture;
-    auto back_node = WzResource::map_->find(g_backgrnd.path);
+    auto back_node = WzResource::LoadMapAsset(g_backgrnd.path);
+    if (back_node == nullptr) {
+      // 两边都没有这张背景图：跳过，别让 LoadTexture 解空。
+      continue;
+    }
     if (g_backgrnd.ani) {
       auto index =
           std::to_string(g_backgrnd.ani_index % back_node->children_count());

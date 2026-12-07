@@ -21,7 +21,10 @@ bool BackgrndRenderSystem::Render(GameBackgrnd& g_backgrnd) {
   auto viewprot_h = CameraGameInstance::camera_.h;
 
   SDL_Texture* texture;
-  auto back_node = WzResource::map_->find(g_backgrnd.path);
+  auto back_node = WzResource::LoadMapAsset(g_backgrnd.path);
+  if (back_node == nullptr) {
+    return false;
+  }
   if (g_backgrnd.ani) {
     auto index =
         std::to_string(g_backgrnd.ani_index % back_node->children_count());
