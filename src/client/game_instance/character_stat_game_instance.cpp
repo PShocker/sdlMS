@@ -419,18 +419,7 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
 // ============================================================
 // update
 // ============================================================
-void CharacterStatGameInstance::Update() {
-  UpdateSfEquipStat();
-  UpdateSfSkillStat();
-  UpdateSfBuffStat();
-
-  // ---- 总属性（AP + 装备 + 道具/Buff + 技能被动）----
-  str_point_ = str_ap_ + equip_str_ + item_str_ + ski_str_;
-  dex_point_ = dex_ap_ + equip_dex_ + item_dex_ + ski_dex_;
-  int_point_ = int_ap_ + equip_int_ + item_int_ + ski_int_;
-  luk_point_ = luk_ap_ + equip_luk_ + item_luk_ + ski_luk_;
-
-  // ---- HP / MP 上限 ----
+void CharacterStatGameInstance::UpdateHpMpMax(bool clamp_current) {
   const int64_t base_hp = GetBaseHpMax();
   const int64_t hp_with_rate =
       base_hp * (100 + std::max<int64_t>(0, ski_hp_rate_ + buff_hp_rate_)) /
@@ -443,8 +432,25 @@ void CharacterStatGameInstance::Update() {
       100;
   mp_point_max_ = static_cast<int32_t>(std::clamp<int64_t>(
       mp_with_rate + equip_mp_ + item_mp_ + ski_mp_ + buff_mp_, 1, INT32_MAX));
-  hp_point_ = std::min<int32_t>(hp_point_, hp_point_max_);
-  mp_point_ = std::min<int32_t>(mp_point_, mp_point_max_);
+  if (clamp_current) {
+    hp_point_ = std::min<int32_t>(hp_point_, hp_point_max_);
+    mp_point_ = std::min<int32_t>(mp_point_, mp_point_max_);
+  }
+}
+
+void CharacterStatGameInstance::Update() {
+  UpdateSfEquipStat();
+  UpdateSfSkillStat();
+  UpdateSfBuffStat();
+
+  // ---- 总属性（AP + 装备 + 道具/Buff + 技能被动）----
+  str_point_ = str_ap_ + equip_str_ + item_str_ + ski_str_;
+  dex_point_ = dex_ap_ + equip_dex_ + item_dex_ + ski_dex_;
+  int_point_ = int_ap_ + equip_int_ + item_int_ + ski_int_;
+  luk_point_ = luk_ap_ + equip_luk_ + item_luk_ + ski_luk_;
+
+  // ---- HP / MP 上限 ----
+  UpdateHpMpMax();
 
   // ---- 主属性 / 副属性（按职业树推导）----
   const auto primary_ap = LoadPrimaryStat();
@@ -1134,9 +1140,15 @@ void CharacterStatGameInstance::SetSkiHp(int64_t n) {
 }
 void CharacterStatGameInstance::ApplyPassiveHpRate(int64_t n) {
   ski_hp_rate_ = std::max<int64_t>(0, n);
+  // MaxHP Increase 这类被动只改百分比上限：立刻刷新 hp_point_max_，
+  // 否则上限会停在旧值（百分比药水会按旧上限回，看起来只回了一半）。
+  // 这里不压当前 HP：UpdateSfSkillStat() 跑到一半时 ski_hp_/buff 还没算完。
+  UpdateHpMpMax(false);
 }
 void CharacterStatGameInstance::ApplyPassiveMpRate(int64_t n) {
   ski_mp_rate_ = std::max<int64_t>(0, n);
+  // 同上：MaxMP Increase 只改百分比上限，立即刷新 mp_point_max_。
+  UpdateHpMpMax(false);
 }
 void CharacterStatGameInstance::ApplyPassiveMpRecovery(uint32_t n) {
   ski_mp_recovery_ = std::max<uint32_t>(0, n);

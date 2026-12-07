@@ -183,6 +183,12 @@ class CharacterStatGameInstance {
   // 095 loseExp：死亡扣经验（下穿到 0 为止，不触发升级判断）。
   static void LoseExp(uint32_t num);
   static void Update();
+  // 只重算 HP/MP 上限（基础值 × 百分比 + 装备/道具/技能/buff 的固定值），
+  // 不重跑装备/技能/buff 的整轮计算 —— 所以可以安全地在技能被动里调用，
+  // 不会和 UpdateSfSkillStat() 形成递归。
+  // clamp_current=false 时不把当前 HP/MP 压到上限（Update() 中途状态是半成品，
+  // 直接压会把满血角色永久扣血），最终压血由 Update() 末尾那次负责。
+  static void UpdateHpMpMax(bool clamp_current = true);
   static void Load(const CharacterSaveData& cs);
 
   // ============================================================
