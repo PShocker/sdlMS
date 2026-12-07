@@ -937,6 +937,7 @@ void StatusbarUiSystem::EventChatSend() {
   // 095 私聊：/w 名字 内容
   // ===== 开发用指令（仅本地，不走网络）=====
   //   /job 110            切换职业（如 100/110/230/410...）
+  //   /lv 120             切换人物等级（1～200）
   //   /skill 1101004 20   学习/设置技能等级
   //   /cast 1101004       直接释放技能（等价于点技能）
   // 调试：/item 2000000 100  给自己发可堆叠物品（测试交易数量输入）
@@ -976,6 +977,23 @@ void StatusbarUiSystem::EventChatSend() {
                     [](char16_t c) { return c >= u'0' && c <= u'9'; })) {
       CharacterGameInstance::self_.job = arg;
       JobSkillGameInstance::RecalculateRemainSp();
+    }
+    Reset();
+    return;
+  }
+  if (chat_.text.starts_with(u"/lv ")) {
+    auto arg = chat_.text.substr(4);
+    if (!arg.empty() &&
+        std::all_of(arg.begin(), arg.end(),
+                    [](char16_t c) { return c >= u'0' && c <= u'9'; })) {
+      try {
+        const int level = std::clamp(
+            std::stoi(std::string(arg.begin(), arg.end())), 1, 200);
+        CharacterGameInstance::self_.level = level;
+        CharacterStatGameInstance::Update();
+        JobSkillGameInstance::RecalculateRemainSp();
+      } catch (...) {
+      }
     }
     Reset();
     return;
