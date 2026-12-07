@@ -91,7 +91,7 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     cmb.payload.push_back(std::move(md));
   }
   if (!cmb.payload.empty()) {
-    ServerMobInstance::HandleDebuff(0, cmb);
+    ClientRequest::SendToHost(cmb);
   }
 }
 
@@ -370,7 +370,7 @@ void ApplyAmazonJudgement(GameMob& mob, uint64_t delay) {
   md->payload->delay = delay;
   md->payload->time = delay + time_ms;
   cmb.payload.push_back(std::move(md));
-  ServerMobInstance::HandleDebuff(0, cmb);
+  ClientRequest::SendToHost(cmb);
 }
 
 void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {

@@ -114,7 +114,7 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     cmb.payload.push_back(std::move(md));
   }
   if (!cmb.payload.empty()) {
-    ServerMobInstance::HandleDebuff(0, cmb);
+    ClientRequest::SendToHost(cmb);
   }
 }
 
@@ -577,7 +577,7 @@ void Explosion() {
           md->payload->time = now;
           cmb.payload.push_back(std::move(md));
         }
-        ServerMobInstance::HandleDebuff(0, cmb);
+        ClientRequest::SendToHost(cmb);
       }
     }
     SendSkill(2111001, lv, cat);

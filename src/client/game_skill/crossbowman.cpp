@@ -335,7 +335,7 @@ void ApplyCrossbowAmazonJudgement(GameMob& mob, uint64_t delay) {
   md->payload->delay = delay;
   md->payload->time = delay + time_ms;
   cmb.payload.push_back(std::move(md));
-  ServerMobInstance::HandleDebuff(0, cmb);
+  ClientRequest::SendToHost(cmb);
 }
 
 void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {

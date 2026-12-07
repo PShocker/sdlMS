@@ -105,7 +105,7 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     cmb.payload.push_back(std::move(md));
   }
   if (!cmb.payload.empty()) {
-    ServerMobInstance::HandleDebuff(0, cmb);
+    ClientRequest::SendToHost(cmb);
   }
 }
 

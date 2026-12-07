@@ -257,7 +257,7 @@ void SkillGameInstance::ApplyDotFromPayload(
     cmb.payload.push_back(std::move(md));
   }
   if (!cmb.payload.empty()) {
-    ServerMobInstance::HandleDebuff(0, cmb);
+    ClientRequest::SendToHost(cmb);
   }
 }
 
@@ -800,7 +800,7 @@ void SkillGameInstance::ApplyFlatDot(CheckMobs& cm, uint64_t delay,
     cmb.payload.push_back(std::move(md));
   }
   if (!cmb.payload.empty()) {
-    ServerMobInstance::HandleDebuff(0, cmb);
+    ClientRequest::SendToHost(cmb);
   }
 }
 
@@ -825,7 +825,7 @@ void SkillGameInstance::ApplyMobDebuff(GameDebuff::DebuffType type,
     cmb.payload.push_back(std::move(md));
   }
   if (!cmb.payload.empty()) {
-    ServerMobInstance::HandleDebuff(0, cmb);
+    ClientRequest::SendToHost(cmb);
   }
 }
 

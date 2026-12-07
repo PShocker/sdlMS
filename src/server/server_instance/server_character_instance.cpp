@@ -443,12 +443,21 @@ void ServerCharacterInstance::HandleCharacterPet(uint64_t client_id,
   if (!ServerSceneInstance::scenes_.contains(r.map_id)) {
     return;
   }
-  const auto& clients = ServerSceneInstance::scenes_.at(r.map_id).clients;
+  // 广播给同地图其他玩家 + 补发其他玩家的宠物给本人。
+  SyncPetsToClient(client_id, r.map_id);
+}
+
+void ServerCharacterInstance::SyncPetsToClient(uint64_t client_id,
+                                                uint32_t map_id) {
+  if (!ServerSceneInstance::scenes_.contains(map_id)) {
+    return;
+  }
+  const auto& clients = ServerSceneInstance::scenes_.at(map_id).clients;
   // 1) 广播给同地图其他玩家。
-  {
+  if (pets_.contains(client_id)) {
     fbs::ServerCharacterPetT t;
     t.client_id = client_id;
-    t.pet = std::make_unique<fbs::PetSaveT>(*r.pet);
+    t.pet = std::make_unique<fbs::PetSaveT>(pets_.at(client_id));
     for (auto c : clients) {
       if (c == client_id) {
         continue;

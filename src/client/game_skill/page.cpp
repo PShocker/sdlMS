@@ -261,7 +261,7 @@ void Threaten() {
       cmb.payload.push_back(std::move(md));
     }
     if (!cmb.payload.empty()) {
-      ServerMobInstance::HandleDebuff(0, cmb);
+      ClientRequest::SendToHost(cmb);
     }
     SendSkill(1201004, ski_lv, fbs::ClientCharacterAttackT{});
   };

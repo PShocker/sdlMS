@@ -80,7 +80,7 @@ void StunMob(uint32_t mob_index, uint64_t delay, uint64_t duration) {
   md->payload->delay = delay;
   md->payload->time = delay + duration;
   cmb.payload.push_back(std::move(md));
-  ServerMobInstance::HandleDebuff(0, cmb);
+  ClientRequest::SendToHost(cmb);
 }
 
 // 095 Steal：偷取成功时从怪物掉落表中掉出一件物品。
@@ -212,7 +212,9 @@ void Haste() {
   };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsDagger(sf)) {
+    // client_id != 0 表示服务端回调“别人给我施加增益”：此时不能检查
+    // 本机武器（队友可能是法师/弓手），否则非飞侠队友永远收不到 Haste。
+    if (client_id == 0 && !IsDagger(sf)) {
       return;
     }
     CharacterLogicSystem::RunAction(sf, u"alert2");

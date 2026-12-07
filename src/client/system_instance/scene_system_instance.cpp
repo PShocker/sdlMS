@@ -426,7 +426,8 @@ void SceneSystemInstance::EnterFade() {
   ClientRequest::SendToHost(client_scene);
 
   // 进图后把自己的宠物状态同步给服务器（其他玩家才能看到）。
-  PetGameInstance::SendToServer();
+  // 用 prepare_map_id_ 而非 map_id_：此时 Enter() 尚未执行，map_id_ 还是旧值。
+  PetGameInstance::SendToServer(prepare_map_id_);
 }
 
 void SceneSystemInstance::EnterQuit() {

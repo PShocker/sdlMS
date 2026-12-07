@@ -292,7 +292,7 @@ static void Disorder() {
         md->payload->time =
             attack_delay + static_cast<uint64_t>(time_sec) * 1000;
         cmb.payload.push_back(std::move(md));
-        ServerMobInstance::HandleDebuff(0, cmb);
+        ClientRequest::SendToHost(cmb);
       }
     }
 

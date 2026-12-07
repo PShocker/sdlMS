@@ -32,7 +32,8 @@ class PetGameInstance {
   static inline std::flat_map<uint64_t, GamePet> others_;
 
   // 把自己的宠物状态上报服务器（进图/切换/喂食后），供其他玩家看到。
-  static void SendToServer();
+  // map_id 非 0 时直接使用（换图时 map_id_ 尚未更新），否则用当前地图。
+  static void SendToServer(uint32_t map_id = 0);
   // 095 CPet::DoAction 的 bSend 包：命令/喂食时把动作和气泡台词广播给同地图其他人。
   static void SendActionToServer(const std::u16string& action,
                                  const std::u16string& chat);

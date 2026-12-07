@@ -41,6 +41,11 @@ bool ChatballoonLogicSystem::Run() {
     expire(pet.chatballoon);
   }
 
+  // 远端宠物气泡（其他玩家的宠物命令/喂食台词）
+  for (auto& pet : PetGameInstance::others_ | std::views::values) {
+    expire(pet.chatballoon);
+  }
+
   return true;
 }
 

@@ -54,6 +54,10 @@ class ServerCharacterInstance {
                                   fbs::ServerCharacterPetMoveT& r);
   static inline std::flat_map<uint64_t, fbs::PetSaveT> pets_;
 
+  // 把已记录的宠物状态同步给指定客户端及其同地图其他玩家。
+  // 用于进图（HandleCharacterPet）和服务端直接传送（WarpClient）后补发宠物。
+  static void SyncPetsToClient(uint64_t client_id, uint32_t map_id);
+
   static void HandleServerAtk(uint64_t client_id,
                               fbs::ServerCharacterAttackT& r);
 

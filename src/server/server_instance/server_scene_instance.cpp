@@ -1,4 +1,5 @@
 #include "src/server/server_instance/server_scene_instance.h"
+#include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_minigame_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
 
@@ -234,6 +235,8 @@ void ServerSceneInstance::WarpClient(uint64_t client_id, uint32_t map_id) {
   // 3) 把新场景快照发给本人，并通知新场景其他人有人进场。
   SendSceneClients(client_id, scene);
   SendInScene(client_id, scene);
+  // 4) 补发宠物：已记录的宠物广播给同图其他人，其他人的宠物发给本人。
+  ServerCharacterInstance::SyncPetsToClient(client_id, map_id);
 }
 
 void ServerSceneInstance::HandleScene(uint64_t client_id,

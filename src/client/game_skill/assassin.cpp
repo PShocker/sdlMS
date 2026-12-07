@@ -192,7 +192,9 @@ static void Haste() {
   };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsClaw(sf)) {
+    // client_id != 0 表示服务端回调“别人给我施加增益”：此时不能检查
+    // 本机武器（队友可能是法师/弓手），否则非飞侠队友永远收不到 Haste。
+    if (client_id == 0 && !IsClaw(sf)) {
       return;
     }
     CharacterLogicSystem::RunAction(sf, u"alert2");

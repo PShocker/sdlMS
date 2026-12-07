@@ -179,7 +179,7 @@ void PetGameInstance::Clear() {
   others_.clear();
 }
 
-void PetGameInstance::SendToServer() {
+void PetGameInstance::SendToServer(uint32_t map_id) {
   SyncActiveState();
   // 宠物装备 id 从角色装备槽带上（穿上/脱下后随宠物消息同步，095 同款：
   // MiniRoom 之外的宠物外观并不走角色帧）。
@@ -195,7 +195,7 @@ void PetGameInstance::SendToServer() {
     }
   }
   fbs::ClientCharacterPetT packet;
-  packet.map_id = SceneSystemInstance::map_id_;
+  packet.map_id = map_id != 0 ? map_id : SceneSystemInstance::map_id_;
   packet.pet = std::make_unique<fbs::PetSaveT>();
   if (active_ && !pet_id_.empty()) {
     if (auto* state = ActivePet(); state != nullptr) {
@@ -646,14 +646,12 @@ void PetGameInstance::Refresh() {
            item->id == pet_id_;
   });
   if (!owned) {
-    // 道具被丢掉/卖掉：宠物消失，同时通知服务器让其他玩家也看不到。
-    if (active_) {
-      SendToServer();
-    }
+    // 道具被丢掉/卖掉：先标记 inactive 再上报，确保广播的是 active=false。
     active_ = false;
     if (!data_.empty()) {
       data_.clear();
     }
+    SendToServer();
     return;
   }
 
