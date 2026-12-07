@@ -23,6 +23,7 @@
 #include "src/client/system/render/pet_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/scroll.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system_instance/fade_system_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -921,11 +922,6 @@ struct CartLine {
 };
 std::vector<CartLine> g_cart;
 
-// 商城内部的短提示（加入 CART 超限、勾选太多等）：现金商城打开时
-// 场景的 NoticeUiSystem 不在渲染列表里，所以自己画一条。
-std::u16string g_cash_shop_notice;
-uint64_t g_cash_shop_notice_time = 0;
-
 int ReadIntChild(wz::Node* node, const char16_t* key, int def) {
   if (node == nullptr) {
     return def;
@@ -1224,8 +1220,9 @@ int CartIndexOf(int commodity_index) {
 }
 
 void ShowCashShopNotice(const std::u16string& text) {
-  g_cash_shop_notice = text;
-  g_cash_shop_notice_time = Window::dt_now_ + 2500;
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kMinigameNotice;
+  NoticeUiSystem::notice_text_ = text;
+  NoticeUiSystem::Open();
 }
 
 // 卡片右下角的购物车勾选框：点一下放进 CART，再点一下拿出来。
@@ -2208,29 +2205,24 @@ void RenderContextPanel() {
   if (g_active_tab == kCartTab) {
     RenderCartBar();
   }
-  if (!g_cash_shop_notice.empty() &&
-      Window::dt_now_ < g_cash_shop_notice_time) {
-    TextCenterAt(g_cash_shop_notice, g_cash_shop_pos.x + 818.0f,
-                 g_cash_shop_pos.y + 672.0f, kFontSize, kTextWhite);
-  }
 }
 
 
-// 真正放进背包：装备类进 Deco 页，其余进 Cash 页
-// （Item Inventory 的两个页签分别读 PackageGameInstance::data_[kCash/kDeco]）。
-void AddPurchasedItem(const LockerItem& locker_item) {
+// 真正放进背包：装备类进 Deco 页，其余进 Cash 页。
+// 返回 false 表示背包已满，道具未放入。
+bool AddPurchasedItem(const LockerItem& locker_item) {
   if (EquipGameInstance::LoadEquipType(locker_item.id).empty()) {
     GameCashItem cash;
     cash.id = locker_item.id;
     cash.expire = locker_item.expire;
     std::polymorphic<GameItem> item(cash);
-    PackageGameInstance::AddNewItem(item);
+    return PackageGameInstance::AddNewItem(item).has_value();
   } else {
     GameDecoItem deco;
     deco.id = locker_item.id;
     deco.expire = locker_item.expire;
     std::polymorphic<GameItem> item(deco);
-    PackageGameInstance::AddNewItem(item);
+    return PackageGameInstance::AddNewItem(item).has_value();
   }
 }
 
@@ -2242,7 +2234,10 @@ void MoveLockerItemToInventory(int idx) {
   }
   const LockerItem locker_item = g_locker_items[idx];
   const bool is_equip = !EquipGameInstance::LoadEquipType(locker_item.id).empty();
-  AddPurchasedItem(locker_item);
+  if (!AddPurchasedItem(locker_item)) {
+    ShowCashShopNotice(u"Your inventory is full.");
+    return;
+  }
   g_locker_items.erase(g_locker_items.begin() + idx);
   g_locker_selected = -1;
   g_item_inven_tab = is_equip ? 1 : 0;
@@ -2514,6 +2509,15 @@ bool HandleCashShopClick(float mx, float my) {
       // 售价固定为 0，不做结算（不扣 NX、不校验余额），直接把道具放进
       // Cash Inventory 暂存区。
       const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
+      // 先算总件数，暂存区 12 格放不下就拒绝并提示。
+      int total = static_cast<int>(g_locker_items.size());
+      for (const auto& entry : g_checkout_entries) {
+        total += std::max(1, entry.count);
+      }
+      if (total > kLockerSlotCount) {
+        ShowCashShopNotice(u"Your locker is full.");
+        return true;
+      }
       for (const auto& entry : g_checkout_entries) {
         if (entry.commodity_index < 0 ||
             entry.commodity_index >= static_cast<int>(g_commodities.size())) {
@@ -2856,8 +2860,6 @@ void OpenImmediate() {
   g_item_inven_tab = 0;
   g_locker_scroll = 0;
   g_item_inven_scroll = 0;
-  g_cash_shop_notice.clear();
-  g_cash_shop_notice_time = 0;
 
   g_cash_shop_visible = true;
   g_cash_shop_fading = false;
