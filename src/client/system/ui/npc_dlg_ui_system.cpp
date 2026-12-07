@@ -217,7 +217,7 @@ void NpcDlgUiSystem::RenderNpc() {
 
   w = Freetype::LoadW(npc_name);
 
-  Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y + 2);
+  Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y);
 
 }
 

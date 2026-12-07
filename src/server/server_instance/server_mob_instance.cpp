@@ -1239,6 +1239,11 @@ std::vector<ServerMobInstance::MobDrop> ServerMobInstance::LoadMobDrops(
     md.min_quantity = min_quantity_prop->get();
     md.max_quantity = max_quantity_prop->get();
     md.rate = chance_prop->get() / 1000000.0f;
+    // 掉落表里混着 095 遗留、CW 本地数据没有的道具（如 04031129、部分装备）：
+    // 这些 id 没有名字/图标，客户端拾取提示会解空指针闪退，这里直接跳过。
+    if (md.id != u"00000000" && !ItemGameInstance::HasItemData(md.id)) {
+      continue;
+    }
     drops.push_back(std::move(md));
   }
 

@@ -3,6 +3,7 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
@@ -98,13 +99,29 @@ std::u16string ItemGameInstance::LoadItemText(const std::u16string& id,
   // 小游戏桌（0408）的使用类型是 Ins，但名称在 String.wz/Etc.img 下。
   auto str_type = IsMinigameTable(id) ? u"Etc" : item_type;
   auto str_node = WzResource::LoadStringNode(str_type + u".img");
+  // 本地 WZ 里可能根本没有这条道具的文字条目（例如 sdlMS.wz 的掉落表里有
+  // 04031129，但 CW 的 Item/String 数据里都没有它）。以前这里会一路解空指针，
+  // 拾取提示一渲染就闪退；缺名字时返回空串，由调用方按无名道具处理。
+  if (str_node == nullptr) {
+    return u"";
+  }
   if (str_type == u"Etc") {
-    str_node = str_node->get_child("Etc");
+    str_node = str_node->get_child(u"Etc");
+    if (str_node == nullptr) {
+      return u"";
+    }
   }
   auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
   std::u16string result(view.begin(), view.end());
-  str_node = str_node->get_child(result)->get_child(val);
-  return TextGameInstance::LoadRstr(str_node);
+  auto* entry = str_node->get_child(result);
+  if (entry == nullptr) {
+    return u"";
+  }
+  auto* text = entry->get_child(val);
+  if (text == nullptr) {
+    return u"";
+  }
+  return TextGameInstance::LoadRstr(text);
 }
 
 std::u16string ItemGameInstance::LoadItemType(const std::u16string& id) {
@@ -210,6 +227,19 @@ wz::Node* ItemGameInstance::LoadItemInfo(const std::u16string& id,
     }
   }
   return node;
+}
+
+bool ItemGameInstance::HasItemData(const std::u16string& id) {
+  // 掉落表（sdlMS.wz/MobDrop.img）里混着 095 的道具 id，CW 本地数据可能没有：
+  // 这类道具没有 String 名字、也没有图标，旧版会在拾取提示里解空指针崩掉。
+  if (id == u"00000000") {
+    return true;  // 金币
+  }
+  if (!CheckItem(id)) {
+    // 装备/装饰：Character.wz 里有 <id>.img/info 才算存在。
+    return EquipGameInstance::LoadEquipInfo(id) != nullptr;
+  }
+  return LoadItemInfo(id, 0) != nullptr;
 }
 
 int ItemGameInstance::LoadItemFloatType(const std::u16string& id) {

@@ -20,8 +20,8 @@ namespace sdlms {
 inline constexpr uint64_t kNeverRevive = std::numeric_limits<uint64_t>::max();
 
 // 普通推进：命中落地（hit_time 到点）且上一次命中动画播完（hit_cd 到点）时，
-// 广播当前状态的 hit 动画并推进到下一状态。终态（无后继）不在这里处理，
-// 交给 RunScript 破碎。
+// 广播当前状态的 hit 动画并推进到下一状态；推进到没有 event 的终态时，
+// 这次命中同时就是破碎（掉落 + 复活计时）。
 void ServerReactorSystem::RunHit(ServerSceneState& scene,
                                  ServerReactorState& r) {
   if (r.hit_time == 0 || r.hit_time > Window::dt_time_ ||
@@ -42,14 +42,34 @@ void ServerReactorSystem::RunHit(ServerSceneState& scene,
     ServerResponse::SendToClient(c, srt);
   }
 
+  // 冷却按“正在播放的旧状态”的 hit 帧长算，再进入下一状态。
   r.hit_cd = ServerReactorInstance::LoadHitCd(r);
   r.state = next_state;
   r.hit_time = 0;
+
+  // 终态没有 event，客户端不会再上报命中，破碎只能在这里结算。
+  if (!ServerReactorInstance::HasEvent(r.id, r.state)) {
+    RunBroken(r);
+  }
 }
 
-// 破碎：终态反应堆再被打中一次时触发（有命中门槛，不会进图自碎）。
-// 执行 action 脚本（掉落等），随后按地图数据的 reactorTime 排复活，
-// <= 0 的不复活。
+// 破碎结算：执行 action 脚本（掉落等），随后按地图数据的 reactorTime 排复活，
+// <= 0 的不复活。进入终态和终态被脚本/道具推进时共用。
+void ServerReactorSystem::RunBroken(ServerReactorState& r) {
+  r.revive = r.respawn > 0 ? Window::dt_time_ + r.respawn : kNeverRevive;
+
+  auto script = ServerReactorInstance::LoadScript(r.id);
+  if (!script.empty()) {
+    const auto& fns = Script::fns();
+    // 数据里引用了尚未实现的反应堆脚本时直接跳过，避免 std::out_of_range。
+    if (auto it = fns.find(script); it != fns.end()) {
+      it->second(&r);
+    }
+  }
+}
+
+// 兜底：当前状态已无后继（如脚本把反应堆直接推到终态）时，命中落地即破碎。
+// 正常攻击链路在“推进到终态”的那一次命中的 RunHit 里就结算了。
 void ServerReactorSystem::RunScript(ServerSceneState& scene,
                                     ServerReactorState& r) {
   if (r.revive != 0) {
@@ -65,16 +85,7 @@ void ServerReactorSystem::RunScript(ServerSceneState& scene,
   }
 
   r.hit_time = 0;
-  r.revive = r.respawn > 0 ? Window::dt_time_ + r.respawn : kNeverRevive;
-
-  auto script = ServerReactorInstance::LoadScript(r.id);
-  if (!script.empty()) {
-    const auto& fns = Script::fns();
-    // 数据里引用了尚未实现的反应堆脚本时直接跳过，避免 std::out_of_range。
-    if (auto it = fns.find(script); it != fns.end()) {
-      it->second(&r);
-    }
-  }
+  RunBroken(r);
 }
 
 // 复活：到点后广播 state 0 让客户端渐显重生。

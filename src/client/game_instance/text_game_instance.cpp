@@ -124,6 +124,11 @@ std::u16string TextGameInstance::ReplaceR(std::u16string text) {
 }
 
 std::u16string TextGameInstance::LoadRstr(wz::Node* node) {
+  // 数据缺条目时调用方可能传空指针（例如没有 String 条目的道具名），
+  // 这里防御一下，避免直接解空。
+  if (node == nullptr || node->type != wz::Type::String) {
+    return u"";
+  }
   static std::flat_map<wz::Node*, std::u16string> cache;
   std::u16string r;
   if (!cache.contains(node)) {

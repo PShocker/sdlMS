@@ -16,6 +16,7 @@
 #include <wz/Property.h>
 #include <wz/Types.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -90,6 +91,15 @@ int ServerReactorInstance::LoadNextState(const std::u16string& id,
   return state;
 }
 
+bool ServerReactorInstance::HasEvent(const std::u16string& id, uint8_t state) {
+  auto node = WzResource::LoadLinkReactorNode(id);
+  if (node == nullptr) {
+    return false;
+  }
+  auto state_node = node->get_child(std::to_string(state));
+  return state_node != nullptr && state_node->get_child(u"event") != nullptr;
+}
+
 std::u16string ServerReactorInstance::LoadScript(const std::u16string& id) {
   // action 挂在摆放的反应堆自己的 img 上（link 型反应堆会覆盖基模板的值，
   // 如 0000002 的 sBoxItem1），这里不沿 link 链走。
@@ -116,6 +126,11 @@ uint64_t ServerReactorInstance::LoadHitCd(ServerReactorState& r) {
     return res;
   }
   auto hit = state_node->get_child(u"hit");
+  // 后续状态的 hit 是 UOL（如木箱 1~3 指向 ../0/hit），先解析再读帧延时；
+  // 否则这些状态的冷却加起来是 0，上一段命中动画没播完就能再次命中。
+  if (hit != nullptr && hit->type == wz::Type::UOL) {
+    hit = static_cast<wz::Property<wz::WzUOL>*>(hit)->get_uol();
+  }
   if (hit != nullptr) {
     for (auto [k, v] : *hit->get_children()) {
       if (v.empty() || v[0] == nullptr) {
@@ -156,9 +171,11 @@ void ServerReactorInstance::HandleReactor(uint64_t client_id,
   if (reactor.hit_time != 0 || Window::dt_time_ < reactor.hit_cd) {
     return;
   }
-  // 客户端上报的是“攻击经过多少毫秒后落地”（095 包里的 tDelay），
-  // 服务端换算成本地绝对时间再结算。
-  reactor.hit_time = Window::dt_time_ + r.payload->delay;
+  // 协议里的 delay 和攻击/技能包同一约定：是“命中落地”的绝对时间戳
+  // （客户端 AfterimageGameInstance::LoadBeatTime 返回 now + 出手帧延时）。
+  // 不能再加一次 Window::dt_time_，否则落地时间被推到约两倍运行时长之后，
+  // RunHit 永远等不到，木箱就完全没反应。
+  reactor.hit_time = std::max(Window::dt_time_, r.payload->delay);
   return;
 }
 

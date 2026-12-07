@@ -366,7 +366,9 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           ++i;
           break;
         case u'b':
-          LoadColor(0, 0, 255, 255);
+          // #b 用选项色（参考图取色），和 #L 选项文字同一颜色。
+          LoadColor(kOptionColor.r, kOptionColor.g, kOptionColor.b,
+                    kOptionColor.a);
           ++i;
           break;
         case u'k':

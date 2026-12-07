@@ -172,6 +172,12 @@ bool JobAllowed(wz::Node* list, int32_t job) {
   if (list->type == wz::Type::Int) {
     return static_cast<wz::Property<int32_t>*>(list)->get() == job;
   }
+  // 空容器 = 不限制。CW 数据里 1001 的 Check/0/job_GL 就是空的占位节点，
+  // 以前遍历不到任何职业就返回 false，被判成"职业不符"，完成 1000 后
+  // 接 1001 时对话框直接关掉（现象就是"接不到下一个任务"）。
+  if (list->children_count() == 0) {
+    return true;
+  }
   for (const auto& [key, values] : *list->get_children()) {
     (void)key;
     for (auto* value : values) {

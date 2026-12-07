@@ -37,6 +37,9 @@ class ItemGameInstance {
                                      const std::u16string& val);
   static std::u16string LoadItemType(const std::u16string& id);
   static wz::Node* LoadItemInfo(const std::u16string& id, uint32_t num);
+  // 本地数据里是否存在这条道具（掉落表过滤用）：金币恒为 true，
+  // 装备看 Character.wz 的 <id>.img/info，道具看 Item.wz 的 info。
+  static bool HasItemData(const std::u16string& id);
   // 天气道具（095 现金道具 slot 512 -> type 16）：info/floatType 选 FloatNotice
   // 底板，没有该字段返回 0。
   static int LoadItemFloatType(const std::u16string& id);

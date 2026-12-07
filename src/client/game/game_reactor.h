@@ -14,11 +14,11 @@ struct GameReactor {
   SDL_FPoint pos;
 
   uint8_t alpha = 255;
-  bool f;
+  bool f = false;
 
-  uint8_t state;
+  uint8_t state = 0;
   uint32_t ani_index = 0;
-  uint32_t ani_time;
+  uint32_t ani_time = 0;
   bool hit = false;
 };
 

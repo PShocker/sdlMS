@@ -14,8 +14,10 @@ struct ServerReactorState {
 
   SDL_FPoint pos;
 
-  uint8_t state;
-  uint64_t hit_cd;
+  uint8_t state = 0;
+  // 首次命中前 hit_cd 必须为 0：HandleReactor 用 "now < hit_cd" 丢掉冷却中的
+  // 命中，未初始化的值会让所有命中都被当成"冷却中"而永远不生效（木箱无反应）。
+  uint64_t hit_cd = 0;
   uint64_t hit_time = 0;
 
   uint64_t revive = 0;    // 破碎后的复活时间戳（UINT64_MAX = 永不复活）
