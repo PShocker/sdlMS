@@ -91,27 +91,27 @@ SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
   CharacterGameInstance::InitDefaultClothes();
   SDL_HideCursor();
 
-  CharacterGameInstance::LoadSelfCharacter();
-  CharacterGameInstance::self_.job = u"000";
-  CharacterGameInstance::self_.level = 120;
-  CharacterGameInstance::self_.name = u"进击的蓝蘑菇";
+  // CharacterGameInstance::LoadSelfCharacter();
+  // CharacterGameInstance::self_.job = u"000";
+  // CharacterGameInstance::self_.level = 120;
+  // CharacterGameInstance::self_.name = u"进击的蓝蘑菇";
   // CharacterGameInstance::self_.morph = u"0001";
-  CharacterSaveData cs;
-  PackageGameInstance::Load(cs);
-  PetGameInstance::Load(cs);
-  CraftGameInstance::Load(cs);
-  CharacterStatGameInstance::Load(cs);
+  // CharacterSaveData cs;
+  // PackageGameInstance::Load(cs);
+  // PetGameInstance::Load(cs);
+  // CraftGameInstance::Load(cs);
+  // CharacterStatGameInstance::Load(cs);
   // 开发便利：确保背包里有小游戏桌（五子棋 + 配对卡）与坐骑，用于进入房间/骑乘。
-  MinigameOmokUiSystem::EnsureTableItem();
-  MinigameCardUiSystem::EnsureItem();
-  ItemGameInstance::EnsureMountItem();
+  // MinigameOmokUiSystem::EnsureTableItem();
+  // MinigameCardUiSystem::EnsureItem();
+  // ItemGameInstance::EnsureMountItem();
   // QuestGameInstance::Load(cs);
 
-  uint32_t start_map = 10001000;
-  SceneSystemInstance::EnterPrepare(start_map, u"sp", 0);
+  // uint32_t start_map = 1;
+  // SceneSystemInstance::EnterPrepare(start_map, u"sp", 0);
   // SceneSystemInstance::prepare_pos = {600, -470};
   // CharacterCreateSystemInstance::Enter();
-  // LoginSystemInstance::Enter();
+  LoginSystemInstance::Enter();
 
   return SDL_APP_CONTINUE;
 }

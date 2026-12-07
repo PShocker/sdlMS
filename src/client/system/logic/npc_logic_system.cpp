@@ -15,6 +15,7 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include <random>
 #include <ranges>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace sdlms {
@@ -81,11 +83,27 @@ uint32_t FrameDelay(wz::Node* action, const std::u16string& key) {
       delay = real->get_child(u"delay");
     }
   }
-  if (delay == nullptr || delay->type != wz::Type::Int) {
+  if (delay == nullptr) {
     return 100;
   }
-  return static_cast<uint32_t>(
-      static_cast<wz::Property<int32_t>*>(delay)->get());
+  if (delay->type == wz::Type::Int) {
+    return static_cast<uint32_t>(
+        static_cast<wz::Property<int32_t>*>(delay)->get());
+  }
+  // 部分 095 NPC 帧把 delay 保存为十进制字符串，例如 0000001 的 smile。
+  if (delay->type == wz::Type::String) {
+    const auto& value =
+        static_cast<wz::Property<std::u16string>*>(delay)->get();
+    const std::string text{value.begin(), value.end()};
+    uint32_t result = 0;
+    const auto* first = text.data();
+    const auto* last = first + text.size();
+    if (auto [ptr, ec] = std::from_chars(first, last, result);
+        ec == std::errc{} && ptr == last) {
+      return result;
+    }
+  }
+  return 100;
 }
 
 uint32_t FrameCycleMs(wz::Node* action) {

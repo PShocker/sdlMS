@@ -44,7 +44,7 @@ void CharacterStatGameInstance::Load(const CharacterSaveData& cs) {
   remain_ap_ = cs.remain_ap;
 
 
-  JobSkillGameInstance::remain_point_ = {100, 100, 100, 100};
+  // JobSkillGameInstance::remain_point_ = {100, 100, 100, 100};
 
   Update();
   // MeowDB：总 AP = 25 + 5 × (level - 1)。

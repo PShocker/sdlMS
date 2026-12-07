@@ -29,22 +29,22 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
   data_[(int)ItemEnum::kCash].resize(96);
   data_[(int)ItemEnum::kDeco].resize(96);
 
-  GameConsumeItem i;
-  i.num = 1000;
-  i.id = u"02070000";
-  data_[(int)ItemEnum::kConsume][0] = std::polymorphic<GameItem>(i);
+  // GameConsumeItem i;
+  // i.num = 1000;
+  // i.id = u"02070000";
+  // data_[(int)ItemEnum::kConsume][0] = std::polymorphic<GameItem>(i);
 
-  i.num = 1000;
-  i.id = u"02060000";
-  data_[(int)ItemEnum::kConsume][1] = std::polymorphic<GameItem>(i);
+  // i.num = 1000;
+  // i.id = u"02060000";
+  // data_[(int)ItemEnum::kConsume][1] = std::polymorphic<GameItem>(i);
 
-  i.num = 1000;
-  i.id = u"02061000";
-  data_[(int)ItemEnum::kConsume][2] = std::polymorphic<GameItem>(i);
+  // i.num = 1000;
+  // i.id = u"02061000";
+  // data_[(int)ItemEnum::kConsume][2] = std::polymorphic<GameItem>(i);
 
-  i.num = 1000;
-  i.id = u"04031023";
-  data_[(int)ItemEnum::kEtc][0] = std::polymorphic<GameItem>(i);
+  // i.num = 1000;
+  // i.id = u"04031023";
+  // data_[(int)ItemEnum::kEtc][0] = std::polymorphic<GameItem>(i);
 
   for (auto& pkg : cs.package) {
     auto type = (int)pkg.val->type;
@@ -131,7 +131,7 @@ std::polymorphic<GameItem>* PackageGameInstance::LoadItem(
     r = &PackageGameInstance::data_[(int)ItemEnum::kConsume];
   } else if (type == u"Ins") {
     r = &PackageGameInstance::data_[(int)ItemEnum::kInstall];
-  } else if (type == u"Etc") {
+  } else {
     r = &PackageGameInstance::data_[(int)ItemEnum::kEtc];
   }
   for (auto& itm : *r) {

@@ -204,6 +204,11 @@ bool NpcRenderSystem::RenderNpc(GameNpc& g_npc) {
       .w = static_cast<float>(texture->w),
       .h = static_cast<float>(texture->h),
   };
+  // 水平翻转后 origin 也随之镜像；与 LoadRect 保持一致，避免动作切换时锚点跳动。
+  if (g_npc.flip) {
+    pos_rect.x =
+        g_npc.pos.x - (static_cast<float>(texture->w) - origin.x);
+  }
 
   auto& camera = CameraGameInstance::camera_;
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
