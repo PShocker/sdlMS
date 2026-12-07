@@ -253,6 +253,30 @@ void CharacterCreateUiSystem::RenderBanner() {
   Window::Render(t, nullptr, &pos_rect);
 }
 
+namespace {
+
+// Login.img/HairColorName 存的是英文颜色名，代码层翻译为中文。
+std::u16string TranslateHairColor(const std::u16string& en) {
+  static const std::flat_map<std::u16string, std::u16string> kMap = {
+      {u"Black", u"黑色"},     {u"Brown", u"棕色"},       {u"Blonde", u"金色"},
+      {u"Red", u"红色"},       {u"Orange", u"橙色"},       {u"Yellow", u"黄色"},
+      {u"Green", u"绿色"},     {u"Blue", u"蓝色"},         {u"Purple", u"紫色"},
+      {u"Pink", u"粉色"},      {u"White", u"白色"},         {u"Gray", u"灰色"},
+      {u"Dark Brown", u"深棕色"}, {u"Light Brown", u"浅棕色"}, {u"Dark Blonde", u"深金色"},
+      {u"Light Blonde", u"浅金色"}, {u"Dark Red", u"深红色"},   {u"Light Red", u"浅红色"},
+      {u"Dark Orange", u"深橙色"}, {u"Light Orange", u"浅橙色"}, {u"Dark Yellow", u"深黄色"},
+      {u"Light Yellow", u"浅黄色"}, {u"Dark Green", u"深绿色"},   {u"Light Green", u"浅绿色"},
+      {u"Dark Blue", u"深蓝色"},   {u"Light Blue", u"浅蓝色"},   {u"Dark Purple", u"深紫色"},
+      {u"Light Purple", u"浅紫色"}, {u"Dark Pink", u"深粉色"},   {u"Light Pink", u"浅粉色"},
+  };
+  if (auto it = kMap.find(en); it != kMap.end()) {
+    return it->second;
+  }
+  return en;
+}
+
+}  // namespace
+
 void CharacterCreateUiSystem::RenderCustomItem(float cx, float cy,
                                                ChooseType type) {
   std::u16string item_name;
@@ -308,7 +332,8 @@ void CharacterCreateUiSystem::RenderCustomItem(float cx, float cy,
           WzResource::ui_->find(u"Login.img/HairColorName");
       auto back = g_character_.hair.back();
       auto node = haircolor_node->get_child(std::u16string{back});
-      item_name = static_cast<wz::Property<std::u16string>*>(node)->get();
+      item_name = TranslateHairColor(
+          static_cast<wz::Property<std::u16string>*>(node)->get());
       if (choose_index_ == 3) {
         t = WzResource::LoadTexture(WzResource::ui_->find(
             "Login.img/NewChar/customize/canvas:haircolor_selected"));
@@ -469,7 +494,8 @@ std::vector<std::u16string> CharacterCreateUiSystem::LoadHaircolors() {
   std::vector<std::u16string> r;
   static auto haircolors = WzResource::ui_->find(u"Login.img/HairColorName");
   for (auto [k, v] : *haircolors->get_children()) {
-    r.push_back(static_cast<wz::Property<std::u16string>*>(v[0])->get());
+    r.push_back(TranslateHairColor(
+        static_cast<wz::Property<std::u16string>*>(v[0])->get()));
   }
   return r;
 }
