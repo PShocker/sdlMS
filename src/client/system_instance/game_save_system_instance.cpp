@@ -130,6 +130,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
       cs.return_map_id = c->return_map_id;
       // 房屋归属（0 = 没有，1 = 弓箭手村）。
       cs.house_town = c->house_town;
+      // 效果道具 id（0 = 无）。
+      cs.effect_item_id = c->effect_item_id;
 
       // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 /
       // 是否激活
@@ -315,6 +317,7 @@ bool GameSaveSystemInstance::SaveGame() {
 
     cs.meso = PackageGameInstance::meso_;
     cs.house_town = HousingGameInstance::house_town_;
+    cs.effect_item_id = ItemGameInstance::GetActiveEffectItem();
 
     cs.hp = CharacterStatGameInstance::GetHp();
     cs.mp = CharacterStatGameInstance::GetMp();
@@ -403,6 +406,7 @@ bool GameSaveSystemInstance::SaveGame() {
     cst.return_map_id = character_s.return_map_id;
     cst.meso = character_s.meso;
     cst.house_town = character_s.house_town;
+    cst.effect_item_id = character_s.effect_item_id;
 
     cst.hp = character_s.hp;
     cst.mp = character_s.mp;

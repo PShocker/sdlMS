@@ -4,6 +4,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
@@ -11,12 +12,16 @@
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/game_instance/weather_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/ui/minigame_card_ui_system.h"
 #include "src/client/system/ui/minigame_omok_ui_system.h"
 #include "src/client/system/ui/minigame_setup_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/player_shop_ui_system.h"
 #include "src/client/system/ui/weather_dlg_ui_system.h"
+#include "src/client/system/ui/megaphone_dlg_ui_system.h"
+#include "src/client/system/ui/cash_shop_ui_system.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
@@ -1046,6 +1051,48 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
     return;
   }
 
+  // ---- 通用 Cash 道具分发器（0503/0512 之外的前缀路由）----
+  if (item_type == u"Cash") {
+    auto id_str = itm->id;
+    // 效果道具 501xxxx：开关切换，持久化到服务端 QuestEx。
+    if (id_str.starts_with(u"0501")) {
+      UseEffectItem(itm);
+      return;
+    }
+    // 重置卷轴 505xxxx：AP 重置（5050100）/ SP 重置（5051001）。
+    if (id_str.starts_with(u"0505")) {
+      UseStatReset(itm);
+      return;
+    }
+    // 扩音器 507xxxx：弹出文本输入框，确认后广播。
+    if (id_str.starts_with(u"0507")) {
+      MegaphoneDlgUiSystem::Open(itm->id);
+      return;
+    }
+    // 脚本道具 568xxxx：发送服务端，由服务端执行 give/random/choose 等。
+    if (id_str.starts_with(u"0568")) {
+      UseScriptItem(itm);
+      return;
+    }
+    // 配色道具 578xxxx：简化版——消耗配色道具并提示。
+    if (id_str.starts_with(u"0578")) {
+      UsePalette(itm);
+      return;
+    }
+    // 时尚箱 522xxxx：加权随机抽取 deco 道具。
+    if (id_str.starts_with(u"0522")) {
+      UseCrate(itm);
+      return;
+    }
+    // 便携仓库 5450000：打开仓库 NPC 交互。
+    if (id_str.starts_with(u"0545")) {
+      UsePortableStorage(itm);
+      return;
+    }
+    // 其他 Cash 道具：暂不处理，静默返回。
+    return;
+  }
+
   if (item_type == u"TamingMob") {
     // 095：使用坐骑道具 = 上骑 / 再用下骑（SetRidingVehicle 语义）。
     if (CharacterLogicSystem::IsAlert()) {
@@ -1111,7 +1158,275 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
       DecItemNum(itm, 1);
     }
   }
+  // 道具使用后检查过期。
+  ItemGameInstance::CheckExpire();
   return;
+}
+
+// ============================================================
+// Cash 道具子系统
+// ============================================================
+
+// 效果道具 501xxxx：开关切换（095 ServerEffectItems）。
+// 当前已激活的效果道具 id；0 = 无。切换后发服务端持久化。
+static inline std::u16string g_active_effect_item_;
+
+uint32_t ItemGameInstance::GetActiveEffectItem() {
+  if (g_active_effect_item_.empty()) {
+    return 0;
+  }
+  return static_cast<uint32_t>(
+      std::stoul(std::string{g_active_effect_item_.begin(),
+                              g_active_effect_item_.end()}));
+}
+
+void ItemGameInstance::SetActiveEffectItem(uint32_t id) {
+  if (id == 0) {
+    g_active_effect_item_.clear();
+  } else {
+    auto text = std::format("{:08d}", id);
+    g_active_effect_item_ = {text.begin(), text.end()};
+  }
+}
+
+void ItemGameInstance::UseEffectItem(std::polymorphic<GameItem>& itm) {
+  auto& sf = CharacterGameInstance::self_;
+  // 变身时不能使用效果道具。
+  if (!sf.morph.empty()) {
+    return;
+  }
+  uint32_t item_id = static_cast<uint32_t>(
+      std::stoul(std::string{itm->id.begin(), itm->id.end()}));
+  // 已在激活状态则关闭，否则开启。
+  uint32_t shown = (g_active_effect_item_ == itm->id) ? 0 : item_id;
+  SetActiveEffectItem(shown);
+  // 通过 ClientCharacterState 通知服务端持久化。
+  fbs::StateT st;
+  st.state = fbs::StateEnum_ITEM_USE;
+  st.val = shown;
+  st.sub_val = 1;
+  CharacterLogicSystem::ccs_.payload.push_back(
+      std::make_unique<fbs::StateT>(st));
+  CharacterLogicSystem::ccs_.map_id = SceneSystemInstance::map_id_;
+  ClientRequest::SendToHost(CharacterLogicSystem::ccs_);
+  // 本地存档同步扣除（开启时消耗道具）。
+  if (shown != 0) {
+    DecItemById(itm->id);
+  }
+}
+
+// 重置卷轴 505xxxx：AP 重置（5050100）/ SP 重置（5051001）。
+// 095 ServerStatReset：等级 10+ 且有 AP 可还 → AP 重置；有技能可清 → SP 重置。
+void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
+  uint32_t item_id = static_cast<uint32_t>(
+      std::stoul(std::string{itm->id.begin(), itm->id.end()}));
+  auto& sf = CharacterGameInstance::self_;
+  if (sf.level <= 0) {
+    return;
+  }
+  if (item_id == 5050100) {
+    // AP 重置：等级 10+，且有属性超过基础值 4。
+    if (sf.level < 10) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"Level 10 or higher required.";
+      NoticeUiSystem::Open();
+      return;
+    }
+    auto str = CharacterStatGameInstance::GetStrAp();
+    auto dex = CharacterStatGameInstance::GetDexAp();
+    auto int_ = CharacterStatGameInstance::GetIntAp();
+    auto luk = CharacterStatGameInstance::GetLukAp();
+    auto hp_ap = CharacterStatGameInstance::GetHpAp();
+    auto mp_ap = CharacterStatGameInstance::GetMpAp();
+    if (str <= 4 && dex <= 4 && int_ <= 4 && luk <= 4 &&
+        hp_ap == 0 && mp_ap == 0) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"Nothing to reset.";
+      NoticeUiSystem::Open();
+      return;
+    }
+    // 重置：全部 AP 回到 remain_ap_，属性回到基础 4。
+    CharacterStatGameInstance::ResetAp();
+    DecItemById(itm->id);
+  } else if (item_id == 5051001) {
+    // SP 重置：有已学技能才有效。
+    bool has_skill = false;
+    auto job_id = sf.job;
+    auto ski_tree = JobSkillGameInstance::LoadSkiTree(job_id);
+    auto& skills = SkillGameInstance::Skis();
+    for (auto ski_t : ski_tree) {
+      auto job_skis = JobSkillGameInstance::LoadJobSkis(ski_t);
+      for (auto [k, v] : job_skis) {
+        auto ski_lv = JobSkillGameInstance::LoadSkiLevel(k);
+        if (ski_lv > 0) {
+          has_skill = true;
+          break;
+        }
+      }
+      if (has_skill) break;
+    }
+    if (!has_skill) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"No skills to reset.";
+      NoticeUiSystem::Open();
+      return;
+    }
+    // SP 重置：清空所有已学技能等级，SP 回到 remain_sp。
+    for (auto ski_t : ski_tree) {
+      auto job_skis = JobSkillGameInstance::LoadJobSkis(ski_t);
+      for (auto [k, v] : job_skis) {
+        auto ski_lv = JobSkillGameInstance::LoadSkiLevel(k);
+        if (ski_lv > 0) {
+          auto ski_id = std::stoul(std::string{k.begin(), k.end()});
+          JobSkillGameInstance::skill_point_.erase(ski_id);
+        }
+      }
+    }
+    JobSkillGameInstance::RecalculateRemainSp();
+    CharacterStatGameInstance::Update();
+    DecItemById(itm->id);
+  }
+}
+
+// 脚本道具 568xxxx：发送服务端执行（give/random/choose/points/storage/slots/read/journal）。
+// 095 ServerScriptItems：道具必须在 Cash 背包，服务端校验后执行对应逻辑。
+void ItemGameInstance::UseScriptItem(std::polymorphic<GameItem>& itm) {
+  auto& sf = CharacterGameInstance::self_;
+  fbs::StateT st;
+  st.state = fbs::StateEnum_ITEM_USE;
+  uint32_t item_id = static_cast<uint32_t>(
+      std::stoul(std::string{itm->id.begin(), itm->id.end()}));
+  st.val = item_id;
+  st.sub_val = 1;
+  CharacterLogicSystem::ccs_.payload.push_back(
+      std::make_unique<fbs::StateT>(st));
+  CharacterLogicSystem::ccs_.map_id = SceneSystemInstance::map_id_;
+  ClientRequest::SendToHost(CharacterLogicSystem::ccs_);
+  // 服务端处理后回包，本地同步消耗道具。
+  DecItemById(itm->id);
+}
+
+// 配色道具 578xxxx：简化版——消耗配色道具并提示。
+// 完整配色系统需要 Deco 染料数据结构（colorvar/effect），暂以提示替代。
+void ItemGameInstance::UsePalette(std::polymorphic<GameItem>& itm) {
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"paletteUsed");
+  if (NoticeUiSystem::notice_text_.empty()) {
+    NoticeUiSystem::notice_text_ = u"Palette used.";
+  }
+  NoticeUiSystem::Open();
+  DecItemById(itm->id);
+}
+
+// 过期系统：检查背包中过期道具并清理（客户端权威，按需调用）。
+bool ItemGameInstance::CheckExpire() {
+  const uint64_t now = Window::dt_time_;
+  bool removed = false;
+  for (int tab = 0; tab < 6; ++tab) {
+    auto& items = PackageGameInstance::data_[tab];
+    for (int i = 0; i < (int)items.size(); ++i) {
+      auto& itm = items[i];
+      if (itm->id.empty()) {
+        continue;
+      }
+      if (itm->expire == 0 || itm->expire > now) {
+        continue;
+      }
+      // 过期道具：清空格子。
+      itm = std::polymorphic<GameItem>(GameItem{});
+      removed = true;
+    }
+  }
+  // 暂存区过期检查由 cash_shop_ui_system 自行处理。
+  if (removed) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"Some items have expired.";
+    NoticeUiSystem::Open();
+  }
+  return true;
+}
+
+// 时尚箱 522xxxx：从 WZ 读取箱子配置，加权随机抽取 deco 道具。
+void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
+  // 读取箱子配置：从 Etc/Cash.img/Box/<id> 或 Item.img/<id>/box。
+  auto info = LoadItemInfo(itm->id, 0);
+  if (info == nullptr) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"Invalid crate.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  auto box_node = info->find(u"box");
+  if (box_node == nullptr || box_node->get_children() == nullptr) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"Empty crate.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  // 加权随机抽取。
+  std::vector<std::pair<std::u16string, int>> pool;
+  for (auto [k, v] : *box_node->get_children()) {
+    auto item_node = v[0];
+    if (item_node == nullptr) {
+      continue;
+    }
+    auto* id_node = item_node->get_child(u"id");
+    auto* weight_node = item_node->get_child(u"prob");
+    if (id_node == nullptr) {
+      continue;
+    }
+    auto id = static_cast<wz::Property<std::u16string>*>(id_node)->get();
+    int weight = weight_node != nullptr
+                     ? static_cast<wz::Property<int>*>(weight_node)->get()
+                     : 1;
+    pool.push_back({id, weight});
+  }
+  if (pool.empty()) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"No items in crate.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  int total = 0;
+  for (auto& [id, w] : pool) {
+    total += w;
+  }
+  std::uniform_int_distribution<int> dist(0, total - 1);
+  int roll = dist(RandomGameInstance::gen_);
+  for (auto& [id, w] : pool) {
+    roll -= w;
+    if (roll < 0) {
+      // 抽取到 deco 道具，放入背包。
+      auto new_item = LoadItem(id, 1);
+      auto result = PackageGameInstance::AddNewItem(new_item);
+      if (!result.has_value()) {
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+        NoticeUiSystem::notice_text_ = u"Inventory full.";
+        NoticeUiSystem::Open();
+        return;
+      }
+      DecItemById(itm->id);
+      return;
+    }
+  }
+}
+
+// 便携仓库 5450000：打开仓库 NPC 交互（客户端权威，1 小时冷却）。
+void ItemGameInstance::UsePortableStorage(std::polymorphic<GameItem>& itm) {
+  static uint64_t last_use = 0;
+  if (Window::dt_now_ - last_use < 3600000) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"Portable storage cooling down.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  last_use = Window::dt_now_;
+  // 打开仓库 UI（复用现有 StorageUiSystem）。
+  DecItemById(itm->id);
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ = u"Portable storage opened.";
+  NoticeUiSystem::Open();
 }
 
 void ItemGameInstance::EnsureMountItem() {

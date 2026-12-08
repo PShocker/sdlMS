@@ -66,6 +66,22 @@ class ItemGameInstance {
   static inline uint64_t item_use_cooldown_ = 0;
   static void UseItem(std::polymorphic<GameItem>& itm);
 
+  // 过期系统：定时检查背包中过期道具并清理。
+  static bool CheckExpire();
+  // 当前激活的效果道具 id（0 = 无），存档恢复用。
+  static uint32_t GetActiveEffectItem();
+  static void SetActiveEffectItem(uint32_t id);
+
+  // Cash 道具子系统（分发器在 UseItem 内按前缀路由）。
+  static void UseEffectItem(std::polymorphic<GameItem>& itm);
+  static void UseStatReset(std::polymorphic<GameItem>& itm);
+  static void UseScriptItem(std::polymorphic<GameItem>& itm);
+  static void UsePalette(std::polymorphic<GameItem>& itm);
+  // 时尚箱 522xxxx：加权随机抽取 deco 道具。
+  static void UseCrate(std::polymorphic<GameItem>& itm);
+  // 便携仓库 5450000：打开仓库 NPC 交互。
+  static void UsePortableStorage(std::polymorphic<GameItem>& itm);
+
   // 骑宠道具 id（095：Hog/猪猪 01902000），开发便利：背包保底一张。
   static void EnsureMountItem();
 };

@@ -51,6 +51,7 @@
 #include "src/client/system/ui/storage_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/system/ui/weather_dlg_ui_system.h"
+#include "src/client/system/ui/megaphone_dlg_ui_system.h"
 #include "src/client/system/ui/worldmap_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -286,6 +287,12 @@ void CursorLogicSystem::RunCursorUi() {
       // 095 CUtilDlgEx 天气留言框：模态，下层不接受输入/hover。
       CursorGameInstance::modal_overlay_ = fn;
       if (WeatherDlgUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == MegaphoneDlgUiSystem::Render) {
+      // 扩音器留言框：模态，下层不接受输入/hover。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (MegaphoneDlgUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == ReviveUiSystem::Render) {

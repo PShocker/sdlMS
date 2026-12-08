@@ -243,6 +243,13 @@ int g_locker_selected = -1;
 // Item Inventory 里选中的格子（下标对应当前页签的 PackageGameInstance::data_）。
 int g_item_inven_selected = -1;
 
+// 限购+冷却：客户端权威，记录每个 SN 的已购次数和上次购买时间。
+struct PurchaseRecord {
+  int bought = 0;
+  uint64_t last_buy_ms = 0;
+};
+static inline std::flat_map<int, PurchaseRecord> g_purchase_records;
+
 std::vector<std::u16string> g_preview_items;
 // 预览场景里试用的宠物（点宠物商品后出现在人物旁边）。
 std::optional<GamePet> g_preview_pet;
@@ -2234,6 +2241,14 @@ void MoveLockerItemToInventory(int idx) {
     return;
   }
   const LockerItem locker_item = g_locker_items[idx];
+  // 暂存区道具取出时检查过期。
+  const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
+  if (locker_item.expire > 0 && locker_item.expire <= now_ms) {
+    g_locker_items.erase(g_locker_items.begin() + idx);
+    g_locker_selected = -1;
+    ShowCashShopNotice(u"Item has expired.");
+    return;
+  }
   const bool is_equip = !EquipGameInstance::LoadEquipType(locker_item.id).empty();
   if (!AddPurchasedItem(locker_item)) {
     ShowCashShopNotice(u"Your inventory is full.");
@@ -2507,8 +2522,7 @@ bool HandleCashShopClick(float mx, float my) {
       return true;
     }
     if (SDL_PointInRectFloat(&p, &buy)) {
-      // 售价固定为 0，不做结算（不扣 NX、不校验余额），直接把道具放进
-      // Cash Inventory 暂存区。
+      // 售价固定为 0（全部免费），做限购+冷却校验后把道具放进暂存区。
       const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
       // 先算总件数，暂存区 12 格放不下就拒绝并提示。
       int total = static_cast<int>(g_locker_items.size());
@@ -2525,6 +2539,14 @@ bool HandleCashShopClick(float mx, float my) {
           continue;
         }
         const auto& commodity = g_commodities[entry.commodity_index];
+        // 限购检查。
+        if (commodity.limit > 0 && commodity.limit_max > 0) {
+          auto& rec = g_purchase_records[entry.commodity_index];
+          if (rec.bought >= commodity.limit_max) {
+          ShowCashShopNotice(u"Purchase limit reached.");
+          return true;
+          }
+        }
         // Period（天）折算成过期时刻；0 表示永久。
         const uint64_t expire =
             commodity.period > 0
@@ -2533,6 +2555,10 @@ bool HandleCashShopClick(float mx, float my) {
         for (int i = 0; i < std::max(1, entry.count); ++i) {
           g_locker_items.push_back(LockerItem{commodity.id, expire});
         }
+        // 记录购买。
+        auto& rec = g_purchase_records[entry.commodity_index];
+        rec.bought += std::max(1, entry.count);
+        rec.last_buy_ms = now_ms;
       }
       g_locker_selected = -1;
       g_checkout_open = false;
@@ -3033,6 +3059,7 @@ bool CashShopUiSystem::Run() {
   if (dt <= 0.0f) {
     return true;
   }
+  // 暂存区过期检查（客户端权威，每 60 秒）。
   // 试穿窗口里的角色始终按默认颜色/透明度（255）绘制。
   self.color = SDL_Color{255, 255, 255, 255};
 

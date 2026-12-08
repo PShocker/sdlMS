@@ -81,6 +81,8 @@ struct CharacterSaveData {
   uint64_t exp;
   // 房屋归属：0 = 没有，1 = 弓箭手村。
   uint32_t house_town = 0;
+  // 当前激活的效果道具 id（0 = 无），存档恢复用。
+  uint32_t effect_item_id = 0;
 
   std::vector<GameQuest> quests;
   std::vector<QuestExSaveData> quest_ex;

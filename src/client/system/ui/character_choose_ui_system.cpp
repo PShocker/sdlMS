@@ -6,6 +6,7 @@
 #include "src/client/game_instance/craft_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/housing_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
@@ -270,6 +271,7 @@ void CharacterChooseUiSystem::EventButtonSelect() {
       CharacterStatGameInstance::Load(cs);
       JobSkillGameInstance::Load(cs);
       HousingGameInstance::house_town_ = cs.house_town;
+      ItemGameInstance::SetActiveEffectItem(cs.effect_item_id);
       KeyboardGameInstance::Load(cs);
       QuestGameInstance::Load(cs);
 
@@ -294,6 +296,8 @@ void CharacterChooseUiSystem::EventButtonSelect() {
 
   // Option 配置在角色正式进入游戏时才应用，不能在角色选择页提前生效。
   OptionUiSystem::Load();
+  // 登录后检查过期道具。
+  ItemGameInstance::CheckExpire();
   SceneSystemInstance::EnterPrepare(map_id, u"sp", portal_id);
   // notice login
   auto NoticeType = LoginNoticeSystemInstance::NoticeType::kLogining;
