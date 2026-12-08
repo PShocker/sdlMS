@@ -45,7 +45,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
   std::string path = "./Save/" + login + ".bin";
   void* data = SDL_LoadFile(path.c_str(), &file_size);
   if (data != nullptr) {
-    flatbuffers::Verifier verifier(static_cast<const uint8_t*>(data), file_size);
+    flatbuffers::Verifier verifier(static_cast<const uint8_t*>(data),
+                                   file_size);
     if (!verifier.VerifyBuffer<fbs::GameSave>()) {
       SDL_free(data);
       return false;
@@ -72,17 +73,27 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         switch (item->data.type) {
           case fbs::ItemUnion_Equip: {
             auto eqp = item->data.AsEquip();
-            GameEquipItem g_equip;
             auto tmp = std::format("{:08d}", eqp->equip_id);
-            g_equip.id = {tmp.begin(), tmp.end()};
-            for (const auto& scroll : eqp->scroll) {
-              tmp = std::format("{:08d}", scroll->scroll_id);
-              std::u16string scroll_id{tmp.begin(), tmp.end()};
-              g_equip.scroll.push_back({scroll_id, scroll->success});
+            std::u16string equip_id{tmp.begin(), tmp.end()};
+            // deco 道具存的是 EquipT，读回时需区分真实装备和 deco。
+            auto item_type = ItemGameInstance::LoadItemType(equip_id);
+            if (item_type == u"Deco") {
+              GameDecoItem g_deco;
+              g_deco.id = equip_id;
+              cs.package.emplace_back(item->index,
+                                      std::polymorphic<GameItem>(g_deco));
+            } else {
+              GameEquipItem g_equip;
+              g_equip.id = equip_id;
+              for (const auto& scroll : eqp->scroll) {
+                tmp = std::format("{:08d}", scroll->scroll_id);
+                std::u16string scroll_id{tmp.begin(), tmp.end()};
+                g_equip.scroll.push_back({scroll_id, scroll->success});
+              }
+              cs.package.emplace_back(
+                  item->index, std::polymorphic<GameItem>(
+                                   std::in_place_type<GameEquipItem>, g_equip));
             }
-            auto g_item = std::polymorphic<GameItem>(
-                std::in_place_type<GameEquipItem>, g_equip);
-            cs.package.emplace_back(item->index, g_item);
             break;
           }
           case fbs::ItemUnion_Item: {
@@ -165,8 +176,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         GameQuest g_quest;
         g_quest.quest_id = {quest->id.begin(), quest->id.end()};
         g_quest.index = quest->index;
-        g_quest.type = static_cast<QuestEnum>(
-            std::clamp<uint8_t>(quest->type, 0, 2));
+        g_quest.type =
+            static_cast<QuestEnum>(std::clamp<uint8_t>(quest->type, 0, 2));
         g_quest.complete_time = quest->time;
         for (const auto& v : quest->mob) {
           QuestMob q_mob;
@@ -259,6 +270,9 @@ bool GameSaveSystemInstance::SaveGame() {
   if (CharacterChooseUiSystem::characters_.empty()) {
     return false;
   }
+  // 备份旧角色数据，写盘失败时回滚，避免内存/磁盘不一致。
+  std::optional<CharacterSaveData> backup;
+  bool was_replacing = false;
   // save
   auto character = CharacterGameInstance::self_;
   if (!character.name.empty()) {
@@ -343,15 +357,22 @@ bool GameSaveSystemInstance::SaveGame() {
     // 宠物状态（名字/等级/饱食度/是否激活）
     PetGameInstance::Save(cs);
 
-    bool replaced = false;
+    // 备份旧角色数据，写盘失败时回滚，避免内存/磁盘不一致。
     for (auto& save_character : save_.characters) {
       if (save_character.character.name == character.name) {
-        save_character = std::move(cs);
-        replaced = true;
+        backup = save_character;  // 拷贝旧数据
+        was_replacing = true;
         break;
       }
     }
-    if (!replaced) {
+    if (was_replacing) {
+      for (auto& save_character : save_.characters) {
+        if (save_character.character.name == character.name) {
+          save_character = std::move(cs);
+          break;
+        }
+      }
+    } else {
       save_.characters.push_back(std::move(cs));
     }
   }
@@ -577,7 +598,23 @@ bool GameSaveSystemInstance::SaveGame() {
   }
   const size_t written = SDL_WriteIO(io, pointer, size);
   SDL_CloseIO(io);
-  return written == size;
+  if (written != size) {
+    // 写盘失败：回滚 save_ 到旧状态（仅在确实修改过 save_ 时）。
+    if (!character.name.empty()) {
+      if (was_replacing && backup.has_value()) {
+        for (auto& save_character : save_.characters) {
+          if (save_character.character.name == character.name) {
+            save_character = std::move(backup.value());
+            break;
+          }
+        }
+      } else if (!was_replacing) {
+        save_.characters.pop_back();
+      }
+    }
+    return false;
+  }
+  return true;
 }
 
 }  // namespace sdlms
