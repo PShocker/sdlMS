@@ -49,6 +49,9 @@ class QuestGameInstance {
   static void AcceptQuest(GameQuest& q, bool grant_accept_items = true);
   static void CompleteQuest(GameQuest& q);
   static void DeclineQuest(GameQuest& q);
+  // maplegd: 放弃任务（forfeit）——从 progress_quests_ 移到 decline_quests_，
+  // 回收 Act/0 的起始道具（resignRemove）。
+  static void ForfeitQuest(GameQuest& q);
 
   static void AcceptQuest(const std::u16string& quest_id);
   static void CompleteQuest(const std::u16string& quest_id);

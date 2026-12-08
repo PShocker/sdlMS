@@ -69,6 +69,14 @@ class PetGameInstance {
   // 使用宠物道具：切换该宠物的激活状态（095：宠物道具激活后才会跟着主人）。
   static void Toggle(const std::u16string& item_id);
 
+  // maplegd pets.gd：
+  // 5170000 命名牌 → 改名当前激活宠物。
+  static void UseNameTag(std::polymorphic<GameItem>& itm);
+  // 5180000 生命之水 → 复活死亡宠物（饱食度恢复 100）。
+  static void UseLifeWater(std::polymorphic<GameItem>& itm);
+  // 519xxxx 宠物技能道具 → 给当前宠物加能力标志。
+  static void UsePetSkillItem(std::polymorphic<GameItem>& itm);
+
   // 095 CPet::OnValidateStat：更新当前宠物的饱食度。
   static void SetFullness(uint8_t fullness);
 

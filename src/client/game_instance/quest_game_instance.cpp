@@ -503,6 +503,13 @@ void QuestGameInstance::DeclineQuest(const std::u16string& id) {
   DeclineQuest(q);
 }
 
+// maplegd: 放弃任务（forfeit）——起始道具不回收，从 progress 移到 decline。
+void QuestGameInstance::ForfeitQuest(GameQuest& q) {
+  q.type = QuestEnum::kDecline;
+  decline_quests_[q.quest_id] = q;
+  progress_quests_.erase(q.quest_id);
+}
+
 void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id) {
   auto& quest = progress_quests_.at(quest_id);
   bool pop_tip = false;

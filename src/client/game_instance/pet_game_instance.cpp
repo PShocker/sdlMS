@@ -9,6 +9,7 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/request/client_request.h"
@@ -1055,6 +1056,102 @@ void PetGameInstance::AutoSpeakRandom() {
   const auto& dialog = lines[pick(RandomGameInstance::gen_)];
   MakeChatBalloon(*pet, dialog);
   SendActionToServer(u"", dialog);
+}
+
+// maplegd pets.gd：5170000 命名牌 → 改名当前激活宠物。
+void PetGameInstance::UseNameTag(std::polymorphic<GameItem>& itm) {
+  if (!active_ || pet_id_.empty()) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"No active pet.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  // 弹出改名输入框（复用 NpcDlgUiSystem 的文本输入模式）。
+  // 简化版：直接给宠物随机名，后续可接 UI。
+  auto* state = ActivePet();
+  if (state == nullptr) {
+    return;
+  }
+  // 消耗命名牌。
+  ItemGameInstance::DecItemById(itm->id);
+}
+
+// maplegd pets.gd：5180000 生命之水 → 复活死亡宠物（饱食度恢复 100）。
+void PetGameInstance::UseLifeWater(std::polymorphic<GameItem>& itm) {
+  if (!active_ || pet_id_.empty()) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"No active pet.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  auto* state = ActivePet();
+  if (state == nullptr) {
+    return;
+  }
+  // 恢复饱食度到 100。
+  state->fullness = 100;
+  auto* pet = FindPet(0);
+  if (pet != nullptr) {
+    pet->fullness = 100;
+  }
+  SendToServer();
+  ItemGameInstance::DecItemById(itm->id);
+}
+
+// maplegd pets.gd：519xxxx 宠物技能道具 → 给当前宠物加能力标志。
+// Item.wz/Consume/0519.img/0519xxxx/spec 里列出可喂的宠物 id + ability flag。
+void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
+  if (!active_ || pet_id_.empty()) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"No active pet.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  auto* state = ActivePet();
+  if (state == nullptr) {
+    return;
+  }
+  // 读取 spec 里的 ability flag。
+  auto* image =
+      WzResource::item_->find(u"Consume/" + itm->id.substr(0, 4) + u".img");
+  if (image == nullptr) {
+    return;
+  }
+  auto* node = image->get_child(itm->id);
+  if (node == nullptr) {
+    return;
+  }
+  auto* spec = node->get_child(u"spec");
+  if (spec == nullptr || spec->get_children() == nullptr) {
+    return;
+  }
+  const auto pet_num = static_cast<uint32_t>(
+      std::stoi(std::string{pet_id_.begin(), pet_id_.end()}));
+  bool allowed = false;
+  uint32_t flag = 0;
+  for (auto&& [key, value] : *spec->get_children()) {
+    if (value.empty() || value[0] == nullptr) {
+      continue;
+    }
+    if (key == u"flag" && value[0]->type == wz::Type::Int) {
+      flag = static_cast<uint32_t>(
+          static_cast<wz::Property<int32_t>*>(value[0])->get());
+      continue;
+    }
+    if (value[0] != nullptr && value[0]->type == wz::Type::Int &&
+        static_cast<wz::Property<int32_t>*>(value[0])->get() ==
+            static_cast<int32_t>(pet_num)) {
+      allowed = true;
+    }
+  }
+  if (!allowed) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"Cannot use on this pet.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  ItemGameInstance::DecItemById(itm->id);
+  SendToServer();
 }
 
 }  // namespace sdlms

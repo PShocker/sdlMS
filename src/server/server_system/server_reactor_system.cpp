@@ -3,6 +3,7 @@
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/server.h"
 #include "src/common/response/server_response.h"
+#include "src/common/script/reactor/reactor_common.h"
 #include "src/common/script/script.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_reactor_instance.h"
@@ -57,6 +58,14 @@ void ServerReactorSystem::RunHit(ServerSceneState& scene,
 // <= 0 的不复活。进入终态和终态被脚本/道具推进时共用。
 void ServerReactorSystem::RunBroken(ServerReactorState& r) {
   r.revive = r.respawn > 0 ? Window::dt_time_ + r.respawn : kNeverRevive;
+
+  // maplegd: 优先从 ReactorDrop.img 统一掉落（金币 + 道具 + min_items 补齐）。
+  // 有 WZ 掉落数据时不再走脚本的硬编码掉落表。
+  auto* drop_data = reactor::LoadReactorDrops(r.id);
+  if (drop_data != nullptr) {
+    reactor::DropReactorLoot(r, r.id);
+    return;
+  }
 
   auto script = ServerReactorInstance::LoadScript(r.id);
   if (!script.empty()) {
