@@ -1069,6 +1069,14 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
             Window::dt_now_ + static_cast<uint64_t>(cooldown);
         used_skill.cd = std::max(used_skill.cd, until);
       }
+      // maplegd reuse 间隔（SkillData.get_reuse_delay）：非 cooltime 技能也有一层
+      // 最短连发间隔（默认 300ms、buff 600ms、短间隔 120ms、长/突进 1000/1700），
+      // 间隔内再按直接忽略。和 cooltime 一起取较大值写进 ski.cd。
+      const uint64_t reuse = SkillGameInstance::LoadSkiReuseDelay(id, ski_lv);
+      if (reuse > 0) {
+        auto& used_skill = SkillGameInstance::Skis()[id];
+        used_skill.cd = std::max(used_skill.cd, Window::dt_now_ + reuse);
+      }
       CharacterLogicSystem::LoadSfx(g_character);
     }
   }

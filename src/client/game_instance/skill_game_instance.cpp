@@ -623,6 +623,62 @@ int SkillGameInstance::LoadSkiCooldown(const std::u16string& id,
   return std::max(0, seconds) * 1000;
 }
 
+std::vector<int> SkillGameInstance::LoadSkiProcessTypes(
+    const std::u16string& id) {
+  std::vector<int> r;
+  auto* node = LoadSkiNode(id);
+  if (node == nullptr) {
+    return r;
+  }
+  // maplegd SkillData.get_process_types：properties["processtype"] 加上
+  // additional_process 里的所有值（都在 skill/<id>/ 这一层）。
+  if (auto* pt = node->get_child(u"processtype");
+      pt != nullptr && pt->type == wz::Type::Int) {
+    r.push_back(static_cast<wz::Property<int32_t>*>(pt)->get());
+  }
+  if (auto* ap = node->get_child(u"additional_process");
+      ap != nullptr && ap->get_children() != nullptr) {
+    for (const auto& [k, v] : *ap->get_children()) {
+      if (!v.empty() && v[0] != nullptr && v[0]->type == wz::Type::Int) {
+        r.push_back(static_cast<wz::Property<int32_t>*>(v[0])->get());
+      }
+    }
+  }
+  return r;
+}
+
+uint64_t SkillGameInstance::LoadSkiReuseDelay(const std::u16string& id,
+                                              int level) {
+  // maplegd SkillData.get_reuse_delay（CW get_skill_reuse_delay 0x140990B90）。
+  if (id == u"2301001") {
+    // Heal 没有 reuse 间隔。
+    return 0;
+  }
+  const int cooltime = LoadSkiCooldown(
+      id, static_cast<uint8_t>(std::clamp(level, 0, 255)));
+  if (cooltime > 0) {
+    return static_cast<uint64_t>(std::max(cooltime - 300, 120));
+  }
+  if (id == u"1111005" || id == u"1211005" || id == u"4001001") {
+    return 1000;
+  }
+  if (id == u"1101005" || id == u"1201005" || id == u"1301005") {
+    return 1700;
+  }
+  const auto processes = LoadSkiProcessTypes(id);
+  for (const int process : processes) {
+    if (process == 6 || process == 17 || process == 113) {
+      return 600;
+    }
+  }
+  for (const int process : processes) {
+    if (process == 27) {
+      return 120;
+    }
+  }
+  return 300;
+}
+
 bool SkillGameInstance::IsKeydownSkill(const std::u16string& id, uint8_t lv) {
   // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 消耗为 0。
   // Skill.wz level/<lv>/keydown 存在且非零即为咏唱技能。

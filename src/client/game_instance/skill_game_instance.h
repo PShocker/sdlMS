@@ -91,6 +91,17 @@ class SkillGameInstance {
   static int LoadSkiMpCost(const std::u16string& id, uint8_t lv);
   // 主动技能冷却（毫秒；Skill.wz level/<lv>/cooltimeMS，缺省 1000×cooltime）。
   static int LoadSkiCooldown(const std::u16string& id, uint8_t lv);
+  // maplegd SkillData.get_reuse_delay：同一技能的"最短再使用间隔"（毫秒），
+  // 与 cooltime 不同——它是最小连发间隔。规则：
+  //   2301001 Heal → 0；
+  //   有 cooltime → max(cooltimeMS − 300, 120)；
+  //   1111005 / 1211005 / 4001001 → 1000；
+  //   1101005 / 1201005 / 1301005（rush）→ 1700；
+  //   process 含 6/17/113（buff、toggle、组队 buff）→ 600；
+  //   process 含 27 → 120；其余 300。
+  static uint64_t LoadSkiReuseDelay(const std::u16string& id, int level);
+  // Skill.wz 的 processtype（单值）+ additional_process（多个）合并结果。
+  static std::vector<int> LoadSkiProcessTypes(const std::u16string& id);
   // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 免费。
   static bool IsKeydownSkill(const std::u16string& id, uint8_t lv);
   // 095 CheckConsumeForActiveSkill：Infinity buff 激活时 MP 消耗为 0。

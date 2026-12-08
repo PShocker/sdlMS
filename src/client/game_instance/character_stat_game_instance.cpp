@@ -894,6 +894,9 @@ int32_t ReadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
   return static_cast<wz::Property<int32_t>*>(child)->get();
 }
 
+// maplegd damage_formulas.gd MAX_DAMAGE：单行伤害上限 99999。
+constexpr uint32_t kMaxDamage = 99999;
+
 // MeowDB post-raw 修正（防御 → 元素 → 等级差；元素在本地数据中无
 // elemAttr 字段，按中性 1.0 跳过）。返回修正后的伤害。
 double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
@@ -1001,8 +1004,9 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   if (critical != nullptr) {
     *critical = is_critical;
   }
-  return static_cast<uint32_t>(
-      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))));
+  return static_cast<uint32_t>(std::clamp<int64_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))), 1,
+      static_cast<int64_t>(kMaxDamage)));
 }
 
 uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
@@ -1050,8 +1054,9 @@ uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
   if (critical != nullptr) {
     *critical = is_critical;
   }
-  return static_cast<uint32_t>(
-      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))));
+  return static_cast<uint32_t>(std::clamp<int64_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))), 1,
+      static_cast<int64_t>(kMaxDamage)));
 }
 
 uint32_t CharacterStatGameInstance::CalcHitChance(uint32_t mob_eva,
