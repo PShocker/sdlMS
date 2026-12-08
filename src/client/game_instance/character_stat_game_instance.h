@@ -75,6 +75,8 @@ class CharacterStatGameInstance {
   static inline int64_t ski_int_ = 0;
   static inline int64_t ski_luk_ = 0;
   static inline int64_t ski_pro_ = 0;  // 熟练度
+  // 1200001 Blunt Weapon Mastery：攻击时无视怪物物理防御力的概率（%）。
+  static inline uint32_t ski_ignore_def_ = 0;
 
   static inline uint32_t ski_accuracy_ = 0;  // 命中
   static inline uint32_t ski_avoid_ = 0;     // 回避
@@ -294,6 +296,9 @@ class CharacterStatGameInstance {
   static void ApplyPassiveThrowRange(uint32_t n);
   static void ApplyPassiveAcc(uint32_t n);
   static void ApplyPassiveAvoid(uint32_t n);
+  // 1200001 Blunt Weapon Mastery：无视物理防御的概率（%），只增不减。
+  static void ApplyPassiveIgnoreDef(uint32_t n);
+  static uint32_t GetIgnoreDefChance();
   static void ApplyPassiveHpRecovery(uint32_t n);
   static uint32_t GetHpRecoveryRate();
   static uint32_t GetAttackRangeBonus();

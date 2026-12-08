@@ -446,28 +446,9 @@ void AxeMastery() {
     }
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"1100001", lv, u"mastery", 0));
-    if (it != ski.end()) {
-      return;
-    }
-    GameSkill bleed;
-    bleed.id = u"1100001";
-    bleed.action = [](GameSkill*, std::u16string skill_id) {
-      if (!skill_id.empty()) {
-        return;
-      }
-      const int lv = JobSkillGameInstance::LoadSkiLevel(u"1100001");
-      if (lv <= 0) {
-        return;
-      }
-      const int prop = SkillInt(u"1100001", lv, u"prop", 0);
-      std::uniform_int_distribution<int> roll(0, 99);
-      if (roll(RandomGameInstance::gen_) >= prop) {
-        return;
-      }
-      ExtraHit(CharacterGameInstance::self_,
-               SkillInt(u"1100001", lv, u"dot", 0), 1);
-    };
-    ski.push_back(bleed);
+    // 斧精通附带的流血已改到 CreateAttackPayload 统一处理（每次攻击按 WZ 的
+    // prop% 概率挂 DoT，dot% 总伤害、dotTime 秒内每 dotInterval 秒跳一次），
+    // 这里不再注册 ExtraHit 的瞬发额外一击。
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }

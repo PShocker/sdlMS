@@ -241,6 +241,7 @@ void CharacterStatGameInstance::UpdateSfSkillStat() {
   ski_int_ = 0;
   ski_luk_ = 0;
   ski_pro_ = 0;  // 熟练度
+  ski_ignore_def_ = 0;  // 无视物理防御概率（1200001）
 
   ski_accuracy_ = 0;  // 命中
   ski_avoid_ = 0;     // 回避
@@ -917,11 +918,23 @@ double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
   //    三转破甲（1111004）把怪物物理防御视为 0；元素崩溃只动元素抗性。
   const bool armor_crash =
       mob.debuffs.contains(GameDebuff::DebuffType::kArmorCrash);
-  const int32_t def =
+  int32_t def =
       armor_crash
           ? 0
           : std::max(
                 0, ReadMobInfoInt(info, magic ? u"MDDamage" : u"PDDamage", 0));
+  // 1200001 Blunt Weapon Mastery：物理攻击按 prop% 概率无视怪物物理防御
+  // （数据 prop 1→20，h1：「1%概率无视敌人物理防御力」）。
+  if (!magic && def > 0) {
+    const uint32_t ignore_chance =
+        CharacterStatGameInstance::GetIgnoreDefChance();
+    if (ignore_chance > 0) {
+      std::uniform_int_distribution<uint32_t> roll(0, 99);
+      if (roll(RandomGameInstance::gen_) < ignore_chance) {
+        def = 0;
+      }
+    }
+  }
   damage = damage * 100.0 / (static_cast<double>(def) + 100.0);
 
   // 2) 等级差：Gap = MobLevel - PlayerLevel（DoT 共用同一规则，
@@ -1205,6 +1218,12 @@ void CharacterStatGameInstance::ApplyPassiveAvoid(uint32_t n) {
 }
 void CharacterStatGameInstance::ApplyPassiveHpRecovery(uint32_t n) {
   ski_hp_recovery_ = std::max<uint32_t>(0, n);
+}
+void CharacterStatGameInstance::ApplyPassiveIgnoreDef(uint32_t n) {
+  ski_ignore_def_ = std::clamp<uint32_t>(n, 0, 100);
+}
+uint32_t CharacterStatGameInstance::GetIgnoreDefChance() {
+  return ski_ignore_def_;
 }
 uint32_t CharacterStatGameInstance::GetHpRecoveryRate() {
   return ski_hp_recovery_;

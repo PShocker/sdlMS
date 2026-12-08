@@ -7,6 +7,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
+#include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
@@ -1042,6 +1043,34 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       g.hp_percent_now = g.hp_percent;
       g.last_hit = Window::dt_now_;
       mb.gauge = g;
+    }
+  }
+  // 1100001 Axe Mastery：装备斧且学会时，攻击有 prop% 概率让被击中的敌人流血
+  //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 5→25、
+  // dot 40、dotTime 3、dotInterval 1）。和 Coma/蓄力走同一个 DoT 通道。
+  {
+    const uint8_t axe_lv = JobSkillGameInstance::LoadSkiLevel(u"1100001");
+    EquipGameInstance::WeaponEnum weapon_enum =
+        EquipGameInstance::WeaponEnum::kNone;
+    if (CharacterGameInstance::self_.weapon.has_value()) {
+      weapon_enum = EquipGameInstance::LoadWeaponEnum(
+          CharacterGameInstance::self_.weapon->id);
+    }
+    const bool axe = weapon_enum == EquipGameInstance::WeaponEnum::kAxe1H ||
+                     weapon_enum == EquipGameInstance::WeaponEnum::kAxe2H;
+    if (axe && axe_lv > 0) {
+      const int prop =
+          std::clamp(LoadSkiLevelInt(u"1100001", axe_lv, u"prop", 0), 0, 100);
+      std::uniform_int_distribution<int> roll(0, 99);
+      if (prop > 0 && roll(RandomGameInstance::gen_) < prop) {
+        ApplyDotFromPayload(
+            cm, attack_payload, delay,
+            std::max(0, LoadSkiLevelInt(u"1100001", axe_lv, u"dot", 40)),
+            std::max(1, LoadSkiLevelInt(u"1100001", axe_lv, u"dotTime", 3)) *
+                1000,
+            std::max(1, LoadSkiLevelInt(u"1100001", axe_lv, u"dotInterval", 1)) *
+                1000);
+      }
     }
   }
   // 1211001-1211003 蓄力：命中时按 prop% 追加点燃/冰冻/触电。

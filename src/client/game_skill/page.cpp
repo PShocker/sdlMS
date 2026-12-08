@@ -155,6 +155,12 @@ void Mastery(uint32_t id, bool sword) {
     if (sword) {
       CharacterStatGameInstance::SetSkiDef(
           SkillInt(U16(id), lv, u"x", 0));
+    } else {
+      // 1200001 Blunt Weapon Mastery：prop% 概率无视怪物物理防御
+      //（h1：「1%概率无视敌人物理防御力」，数据 prop 1→20）。
+      CharacterStatGameInstance::ApplyPassiveIgnoreDef(
+          static_cast<uint32_t>(std::max(
+              0, SkillInt(U16(id), lv, u"prop", 0))));
     }
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
