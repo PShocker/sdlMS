@@ -31,15 +31,23 @@ GameShopItem ShopGameInstance::LoadShopItem(const std::u16string& id) {
   GameShopItem gst;
   if (item->type == ItemEnum::kEquip) {
     auto info = EquipGameInstance::LoadEquipInfo(item->id);
-    gst.price =
-        static_cast<wz::Property<int>*>(info->get_child(u"price"))->get();
+    if (info == nullptr) {
+      gst.price = 1;
+    } else {
+      auto* price_node = info->get_child(u"price");
+      gst.price = price_node != nullptr
+                      ? static_cast<wz::Property<int>*>(price_node)->get()
+                      : 1;
+    }
   } else {
     auto info = ItemGameInstance::LoadItemInfo(item->id, 0);
-    if (info->get_child(u"price")) {
-      gst.price =
-          static_cast<wz::Property<int>*>(info->get_child(u"price"))->get();
-    } else {
+    if (info == nullptr) {
       gst.price = 1;
+    } else {
+      auto* price_node = info->get_child(u"price");
+      gst.price = price_node != nullptr
+                      ? static_cast<wz::Property<int>*>(price_node)->get()
+                      : 1;
     }
   }
   gst.item = item;
@@ -50,13 +58,22 @@ GameShop ShopGameInstance::LoadShop(const std::u16string& shop_id) {
   GameShop shop;
   auto node =
       WzResource::ms_->get_root()->find(u"Shop.img/ShopItem/" + shop_id);
+  if (node == nullptr || node->get_children() == nullptr) {
+    return shop;
+  }
   for (auto [k, v] : *node->get_children()) {
     auto node = v[0];
-    auto price =
-        static_cast<wz::Property<int>*>(node->get_child(u"price"))->get();
-    auto id =
-        static_cast<wz::Property<std::u16string>*>(node->get_child(u"itemid"))
-            ->get();
+    if (node == nullptr) {
+      continue;
+    }
+    auto* price_node = node->get_child(u"price");
+    auto price = price_node != nullptr
+                     ? static_cast<wz::Property<int>*>(price_node)->get()
+                     : 1;
+    auto* id_node = node->get_child(u"itemid");
+    auto id = id_node != nullptr
+                  ? static_cast<wz::Property<std::u16string>*>(id_node)->get()
+                  : std::u16string{};
     GameShopItem item;
     item.price = price;
     item.item = LoadItem(id);

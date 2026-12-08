@@ -444,10 +444,10 @@ void CharacterStatGameInstance::Update() {
   UpdateSfBuffStat();
 
   // ---- 总属性（AP + 装备 + 道具/Buff + 技能被动）----
-  str_point_ = str_ap_ + equip_str_ + item_str_ + ski_str_;
-  dex_point_ = dex_ap_ + equip_dex_ + item_dex_ + ski_dex_;
-  int_point_ = int_ap_ + equip_int_ + item_int_ + ski_int_;
-  luk_point_ = luk_ap_ + equip_luk_ + item_luk_ + ski_luk_;
+  str_point_ = static_cast<int64_t>(str_ap_) + equip_str_ + item_str_ + ski_str_;
+  dex_point_ = static_cast<int64_t>(dex_ap_) + equip_dex_ + item_dex_ + ski_dex_;
+  int_point_ = static_cast<int64_t>(int_ap_) + equip_int_ + item_int_ + ski_int_;
+  luk_point_ = static_cast<int64_t>(luk_ap_) + equip_luk_ + item_luk_ + ski_luk_;
 
   // ---- HP / MP 上限 ----
   UpdateHpMpMax();
@@ -458,9 +458,11 @@ void CharacterStatGameInstance::Update() {
 
   // ---- 攻击力 ----
   // AttackPower：参与最终乘法的攻击力（装备 pad + 道具/Buff pad）
-  const uint32_t atk_power = equip_attack_ + item_attack_ + buff_pad_;
+  const int64_t atk_power = static_cast<int64_t>(equip_attack_) +
+                             item_attack_ + buff_pad_;
   // 魔法攻击力（法师公式的 MagicTotal 组成项）
-  const uint32_t mad_power = equip_magic_ + item_magic_ + buff_mad_;
+  const int64_t mad_power = static_cast<int64_t>(equip_magic_) +
+                            item_magic_ + buff_mad_;
 
   // ---- 武器动作倍率 W（MeowDB：面板取所有普通动作的 MIN 最低 / MAX 最高；
   //      近战 = swing/stab 包络，远程 = 近身 1.0 ~ 射击 2.5）----
@@ -665,6 +667,8 @@ bool CharacterStatGameInstance::Upgrade() {
     mp_point_ = mp_point_max_;
     // 095 CWvsContext::OnStatChanged：升级时宠物说话祝贺（golevelup）。
     PetGameInstance::AutoSpeakEvent(0);
+    // 刷新经验上限，下次 AddExp 时用新阈值比较。
+    GetExpMax();
     return true;
   }
   return false;
@@ -747,6 +751,9 @@ uint64_t CharacterStatGameInstance::GetExpMax() {
   auto& sf = CharacterGameInstance::self_;
   if (!cache.contains(sf.level)) {
     auto exp_node = WzResource::ms_->get_root()->find(u"LevelExp.img");
+    if (exp_node == nullptr) {
+      return UINT64_MAX;
+    }
     exp_node = exp_node->get_child(std::to_string(sf.level));
     if (exp_node == nullptr) {
       return UINT64_MAX;
@@ -1018,8 +1025,10 @@ uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
 
   // 技能威力 S/100 与 095 伤害百分比道具（spec/damage）。
   damage *= static_cast<double>(skill_percent) / 100.0;
-  if (item_damage_ != 0) {
-    damage *= (100.0 + static_cast<double>(item_damage_)) / 100.0;
+  // 技能 buff 的伤害百分比（元素增幅）与道具 damage% 同层相加。
+  const int32_t damage_rate = item_damage_ + buff_damage_rate_;
+  if (damage_rate != 0) {
+    damage *= (100.0 + static_cast<double>(damage_rate)) / 100.0;
   }
 
   // 暴击 + 最终下限 1（不设上限）。
@@ -1139,14 +1148,14 @@ void CharacterStatGameInstance::SetSkiHp(int64_t n) {
   Update();
 }
 void CharacterStatGameInstance::ApplyPassiveHpRate(int64_t n) {
-  ski_hp_rate_ = std::max<int64_t>(0, n);
+  ski_hp_rate_ += std::max<int64_t>(0, n);
   // MaxHP Increase 这类被动只改百分比上限：立刻刷新 hp_point_max_，
   // 否则上限会停在旧值（百分比药水会按旧上限回，看起来只回了一半）。
   // 这里不压当前 HP：UpdateSfSkillStat() 跑到一半时 ski_hp_/buff 还没算完。
   UpdateHpMpMax(false);
 }
 void CharacterStatGameInstance::ApplyPassiveMpRate(int64_t n) {
-  ski_mp_rate_ = std::max<int64_t>(0, n);
+  ski_mp_rate_ += std::max<int64_t>(0, n);
   // 同上：MaxMP Increase 只改百分比上限，立即刷新 mp_point_max_。
   UpdateHpMpMax(false);
 }
@@ -1213,11 +1222,11 @@ void CharacterStatGameInstance::SetSkiPro(int64_t n) {
   ski_pro_ = n;
 }
 void CharacterStatGameInstance::SetSkiAcc(uint32_t n) {
-  ski_accuracy_ = n;
+  ski_accuracy_ += n;
   Update();
 }
 void CharacterStatGameInstance::SetSkiAvd(uint32_t n) {
-  ski_avoid_ = n;
+  ski_avoid_ += n;
   // 被动技能在 Update() 内部调用本函数，不能再递归 Update()。
 }
 void CharacterStatGameInstance::SetSkiDef(int32_t n) {

@@ -38,14 +38,18 @@ namespace sdlms {
 bool GameSaveSystemInstance::LoadSave(const std::string& login) {
   save_ = {};
   save_.username = login;
-  if (!SDL_CreateDirectory("./Save")) {
-    assert(0);
-    std::abort();
-  }
+  // 目录已存在时 SDL_CreateDirectory 可能返回 false，不算致命错误；
+  // 后续 SDL_LoadFile/SDL_IOFromFile 会处理文件不存在的情况。
+  SDL_CreateDirectory("./Save");
   size_t file_size = 0;
   std::string path = "./Save/" + login + ".bin";
   void* data = SDL_LoadFile(path.c_str(), &file_size);
   if (data != nullptr) {
+    flatbuffers::Verifier verifier(static_cast<const uint8_t*>(data), file_size);
+    if (!verifier.VerifyBuffer<fbs::GameSave>()) {
+      SDL_free(data);
+      return false;
+    }
     auto root = flatbuffers::GetRoot<fbs::GameSave>(data);
     fbs::GameSaveT gst;
     root->UnPackTo(&gst);
@@ -87,6 +91,7 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
             std::u16string item_id{tmp.begin(), tmp.end()};
             uint32_t num = itm->item_num;
             auto item2 = ItemGameInstance::LoadItem(item_id, num);
+            item2->expire = item->expire;
             cs.package.emplace_back(item->index, std::move(item2));
             break;
           }
@@ -144,11 +149,24 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         cs.pets.push_back(std::move(state));
       }
 
+      // 打造进度
+      for (const auto& cr : c->craft) {
+        if (cr == nullptr) {
+          continue;
+        }
+        CraftSave cs_craft;
+        cs_craft.type = cr->type;
+        cs_craft.level = cr->level;
+        cs_craft.exp = cr->exp;
+        cs.craft.push_back(std::move(cs_craft));
+      }
+
       for (const auto& quest : c->quest) {
         GameQuest g_quest;
         g_quest.quest_id = {quest->id.begin(), quest->id.end()};
         g_quest.index = quest->index;
-        g_quest.type = (QuestEnum)quest->type;
+        g_quest.type = static_cast<QuestEnum>(
+            std::clamp<uint8_t>(quest->type, 0, 2));
         g_quest.complete_time = quest->time;
         for (const auto& v : quest->mob) {
           QuestMob q_mob;
@@ -189,7 +207,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
       }
 
       for (auto& i : c->sp) {
-        cs.sp.ski_sp[i->id] = i->val;
+        cs.sp.ski_sp[i->id] =
+            static_cast<uint8_t>(std::min<uint32_t>(i->val, 255));
       }
       save_.characters.push_back(std::move(cs));
     }
@@ -429,6 +448,14 @@ bool GameSaveSystemInstance::SaveGame() {
           .val = v,
       };
       cst.sp.push_back(std::make_unique<fbs::SPSaveT>(spt));
+    }
+    // 打造进度
+    for (const auto& cr : character_s.craft) {
+      fbs::CraftSaveT cst_craft;
+      cst_craft.type = cr.type;
+      cst_craft.level = cr.level;
+      cst_craft.exp = cr.exp;
+      cst.craft.push_back(std::make_unique<fbs::CraftSaveT>(cst_craft));
     }
     for (auto& pkg : character_s.package) {
       fbs::PackageSaveT pst;

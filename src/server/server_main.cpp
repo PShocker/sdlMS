@@ -35,7 +35,7 @@ void ServerMain::OnRecv(uv_udp_t* handle, ssize_t nread, const uv_buf_t* buf,
                         const struct sockaddr* addr, unsigned flags) {
   if (nread < 0) {
     fprintf(stderr, "Read error: %s\n", uv_err_name(nread));
-    uv_close((uv_handle_t*)handle, NULL);
+    // UDP 读错误通常是瞬时的，不关闭 handle，否则服务端永久停止接收。
     free(buf->base);
     return;
   }
@@ -131,6 +131,7 @@ bool ServerMain::ServerSend(const uint8_t* data, size_t len,
                   });
   if (r < 0) {
     fprintf(stderr, "uv_udp_send error: %s\n", uv_strerror(r));
+    free(buffer);  // send 回调不会触发，手动释放 buffer
     free(send_req);
     return false;
   }

@@ -1110,23 +1110,14 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
     }
 
   } else if (type == u"Ring") {
-    if (!character.ring0.has_value())
-
-      return r;
-
-    if (!character.ring1.has_value())
-
-      return r;
-
-    if (!character.ring2.has_value())
-
-      return r;
-
-    if (!character.ring3.has_value())
-
-      return r;
-
-    r.push_back(character.ring0.value());
+    if (character.ring0.has_value())
+      r.push_back(character.ring0.value());
+    if (character.ring1.has_value())
+      r.push_back(character.ring1.value());
+    if (character.ring2.has_value())
+      r.push_back(character.ring2.value());
+    if (character.ring3.has_value())
+      r.push_back(character.ring3.value());
 
     return r;
 
@@ -1466,7 +1457,7 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
 
   CharacterStatGameInstance::Update();
 
-  return false;
+  return 1;
 }
 
 

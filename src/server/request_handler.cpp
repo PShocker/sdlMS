@@ -357,7 +357,10 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCharacterInT r;
       payload->UnPackTo(&r);
       // 用户加入，需要把action设置默认jump
-      r.player->character->state->action = "jump";
+      if (r.player != nullptr && r.player->character != nullptr &&
+          r.player->character->state != nullptr) {
+        r.player->character->state->action = "jump";
+      }
       ServerCharacterInstance::HandleServerPlayert(r.player);
       break;
     }

@@ -420,7 +420,7 @@ void ItemGameInstance::DecItemNum(std::polymorphic<GameItem>& item, int num) {
     }
     case ItemEnum::kEtc: {
       auto& etc = static_cast<GameEtcItem&>(*item);
-      etc.num = etc.num - num;
+      etc.num = std::max(0, static_cast<int>(etc.num) - static_cast<int>(num));
       if (etc.num == 0) {
         item = std::polymorphic<GameItem>(GameEtcItem{});
       }
@@ -808,8 +808,15 @@ bool ItemGameInstance::UseMobItem(std::polymorphic<GameItem>& itm) {
   {
     auto& g_character = CharacterGameInstance::self_;
     for (auto [k, v] : *info->get_children()) {
+      if (v[0] == nullptr) {
+        continue;
+      }
+      auto* id_node = v[0]->get_child(u"id");
+      if (id_node == nullptr) {
+        continue;
+      }
       auto mob_id =
-          static_cast<wz::Property<int>*>(v[0]->get_child(u"id"))->get();
+          static_cast<wz::Property<int>*>(id_node)->get();
       auto mob_num = 1;
       if (auto* count = v[0]->get_child(u"count");
           count != nullptr && count->type == wz::Type::Int) {

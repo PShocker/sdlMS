@@ -51,10 +51,18 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
     auto item = pkg.val;
     // 背包 ID 统一成 8 位，后续商店、堆叠、快捷栏都按统一格式比较。
     if (!item->id.empty()) {
-      const int value =
-          std::stoi(std::string(item->id.begin(), item->id.end()));
+      int value = 0;
+      try {
+        value = std::stoi(std::string(item->id.begin(), item->id.end()));
+      } catch (...) {
+        continue;  // 非数字 id，跳过避免崩溃
+      }
       auto text = std::format("{:08d}", value);
       item->id = {text.begin(), text.end()};
+    }
+    if (type < 0 || type >= 6 ||
+        pkg.index >= (int)data_[type].size()) {
+      continue;  // 越界数据跳过，避免数组越界写
     }
     data_[type][pkg.index] = std::move(item);
   }
@@ -273,11 +281,15 @@ std::optional<int> PackageGameInstance::AddItem(
   switch (type) {
     case ItemEnum::kConsume:
     case ItemEnum::kEtc: {
-      // 逐个尝试放入空槽，直到成功一个即可
+      // 逐个尝试放入空槽，直到所有物品都放完或没有空槽。
       for (const int idx : empty_slots) {
-        if (AddItemSlot(item, idx)) {
+        auto added = AddItemSlot(item, idx);
+        if (added > 0) {
           result = idx;
-          break;  // 成功即止，避免重复添加
+          // 仍有剩余物品，继续找下一个空槽。
+          if (ItemGameInstance::LoadItemNum(item) <= 0) {
+            break;
+          }
         }
       }
       break;

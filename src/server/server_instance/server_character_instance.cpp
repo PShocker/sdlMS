@@ -54,8 +54,10 @@ void ServerCharacterInstance::HandleMv(uint64_t client_id,
   character->state->page = m.payload->page;
 
   const auto client_map_id = m.map_id;
+  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
+    return;
+  }
   auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
-  // 移除当前客户端，只发给其他客户端
   clients.erase(client_id);
   fbs::ServerCharacterMvT t;
   t.client_id = client_id;
@@ -73,10 +75,16 @@ void ServerCharacterInstance::HandleFlip(uint64_t client_id,
   }
   auto& client = ServerClientInstance::clients_.at(client_id);
   auto& character = client.player_t.character;
+  if (m.payload == nullptr) {
+    return;
+  }
 
   character->state->flip = m.payload->flip;
 
   const auto client_map_id = m.map_id;
+  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
+    return;
+  }
   auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
   clients.erase(client_id);
   fbs::ServerCharacterFlipT t;
@@ -88,25 +96,25 @@ void ServerCharacterInstance::HandleFlip(uint64_t client_id,
   }
 }
 
-void ServerCharacterInstance::HandleAction(uint64_t client_id,
-                                           fbs::ClientCharacterActionT& m) {
+void ServerCharacterInstance::HandleAction(
+    uint64_t client_id, fbs::ClientCharacterActionT& m) {
   if (!ServerClientInstance::clients_.contains(client_id)) {
     return;
   }
   auto& client = ServerClientInstance::clients_.at(client_id);
   auto& character = client.player_t.character;
 
-  // 客户端动作直接保存：095 CUser::SetAction 会更新服务端持有的动作状态，
-  // 新进图玩家用它初始化远程角色。之前只保存 stand/walk/jump 等 10 个动作，
-  // 导致坐着/游泳/飞行/受击时别人进图看到的动作是错的。
-  const auto& a = m.payload;
-  if (!a->action.empty()) {
-    character->state->action = a->action;
-    character->state->action_index = a->action_index;
-    character->state->action_animate = a->action_animate;
+  if (m.payload != nullptr) {
+    character->state->action = std::string{m.payload->action.begin(),
+                                            m.payload->action.end()};
+    character->state->action_index = m.payload->action_index;
+    character->state->action_animate = m.payload->action_animate;
   }
 
   const auto client_map_id = m.map_id;
+  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
+    return;
+  }
   auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
   clients.erase(client_id);
   fbs::ServerCharacterActionT t;
@@ -125,14 +133,20 @@ void ServerCharacterInstance::HandleDie(uint64_t client_id,
   }
   auto& client = ServerClientInstance::clients_.at(client_id);
   auto& character = client.player_t.character;
+  if (m.payload == nullptr) {
+    return;
+  }
 
   character->state->x = m.payload->x;
   character->state->y = m.payload->y;
   character->state->action = "dead";
-  character->state->action_index = 0;
   character->state->action_animate = true;
+  character->state->action_index = 0;
 
   const auto client_map_id = m.map_id;
+  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
+    return;
+  }
   auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
   clients.erase(client_id);
   fbs::ServerCharacterDieT t;
@@ -151,10 +165,16 @@ void ServerCharacterInstance::HandleFc(uint64_t client_id,
   }
   auto& client = ServerClientInstance::clients_.at(client_id);
   auto& character = client.player_t.character;
+  if (m.payload == nullptr) {
+    return;
+  }
 
   character->face->face_action = m.payload->face_action;
 
   const auto client_map_id = m.map_id;
+  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
+    return;
+  }
   auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
   clients.erase(client_id);
   fbs::ServerCharacterFcT t;
@@ -181,6 +201,9 @@ void ServerCharacterInstance::HandleServerFlip(uint64_t client_id,
     return;
   }
   auto& c = CharacterGameInstance::others_[m.client_id].g_character;
+  if (m.payload == nullptr) {
+    return;
+  }
   c.flip = m.payload->flip;
 }
 
@@ -190,6 +213,9 @@ void ServerCharacterInstance::HandleServerAction(
     return;
   }
   auto& c = CharacterGameInstance::others_[m.client_id].g_character;
+  if (m.payload == nullptr) {
+    return;
+  }
   const auto& a = m.payload;
   c.action = std::u16string{a->action.begin(), a->action.end()};
   c.action_index = a->action_index;
@@ -223,6 +249,9 @@ void ServerCharacterInstance::HandleServerDie(uint64_t client_id,
     return;
   }
   auto& c = CharacterGameInstance::others_[m.client_id].g_character;
+  if (m.payload == nullptr) {
+    return;
+  }
   const auto& d = m.payload;
   c.pos.x = d->x;
   c.pos.y = d->y;
@@ -242,7 +271,8 @@ void ServerCharacterInstance::HandleServerDie(uint64_t client_id,
 
 void ServerCharacterInstance::HandleServerFc(uint64_t client_id,
                                              fbs::ServerCharacterFcT& m) {
-  if (!CharacterGameInstance::others_.contains(m.client_id)) {
+  if (!CharacterGameInstance::others_.contains(m.client_id) ||
+      m.payload == nullptr) {
     return;
   }
   const auto& f = m.payload;
@@ -261,6 +291,9 @@ void ServerCharacterInstance::HandleSkill(uint64_t client_id,
                                           fbs::ClientCharacterSkillT& r) {
   if (ServerClientInstance::clients_.contains(client_id)) {
     auto map_id = ServerClientInstance::clients_.at(client_id).map_id;
+    if (!ServerSceneInstance::scenes_.contains(map_id)) {
+      return;
+    }
     auto scenes = ServerSceneInstance::scenes_[map_id].clients;
     scenes.erase(client_id);
     fbs::ServerCharacterSkillT t;
@@ -283,6 +316,9 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
     return;
   }
   auto map_id = ServerClientInstance::clients_.at(client_id).map_id;
+  if (!ServerSceneInstance::scenes_.contains(map_id)) {
+    return;
+  }
   auto& Mobs = ServerSceneInstance::scenes_.at(map_id).mobs;
   for (const auto& a : r.payload) {
     // 客户端权威架构：数值校验在客户端，服务端只做归属转发；
@@ -345,6 +381,11 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
 void ServerCharacterInstance::HandleChat(uint64_t client_id,
                                          fbs::ClientCharacterChatT& r) {
   // 转发
+  if (!ServerClientInstance::clients_.contains(client_id) ||
+      ServerClientInstance::clients_.at(client_id).player_t.character ==
+          nullptr) {
+    return;
+  }
   auto client_name =
       ServerClientInstance::clients_.at(client_id).player_t.character->name;
 
@@ -407,11 +448,8 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
   } else if (CharacterGameInstance::others_.contains(r.client_id)) {
     g_character = &CharacterGameInstance::others_[r.client_id].g_character;
   }
-  if (g_character) {
-    // 095 CUser::OnChat：气泡样式 = 佩戴戒指的 info/chatBalloon
-    //（SetAbilityEquip 维护的 m_nChatBalloonType），没有点装时为 0 号。
-    // 私聊/组队/公会聊天不在头顶冒泡。
-    if (r.payload->type == fbs::ChatEnum_MAP) {
+  if (g_character && r.payload != nullptr &&
+      r.payload->type == fbs::ChatEnum_MAP) {
       // 没戴气泡戒指时是 0 号（默认）气泡；戒指的 info/chatBalloon 才是 1~N。
       // 之前默认值和钳位都写成 1，导致不戴戒指也说成 1 号气泡。
       auto balloon_style =
@@ -425,14 +463,15 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
       c.size = 13;
       c.path = {path_text.begin(), path_text.end()};
       g_character->chatballoon = c;
-    }
   }
 
-  ChatGameInstance::chats_.push_back({
-      .type = (GameChatEnum)r.payload->type,
-      .owner = {r.name.begin(), r.name.end()},
-      .text = {r.payload->payload.begin(), r.payload->payload.end()},
-  });
+  if (r.payload != nullptr) {
+    ChatGameInstance::chats_.push_back({
+        .type = (GameChatEnum)r.payload->type,
+        .owner = {r.name.begin(), r.name.end()},
+        .text = {r.payload->payload.begin(), r.payload->payload.end()},
+    });
+  }
 }
 
 void ServerCharacterInstance::HandleCharacterPet(uint64_t client_id,
@@ -620,6 +659,9 @@ void ServerCharacterInstance::HandleCharacter(uint64_t client_id,
                                               fbs::ClientCharacterT& r) {
   if (ServerClientInstance::clients_.contains(client_id)) {
     auto map_id = r.map_id;
+    if (!ServerSceneInstance::scenes_.contains(map_id)) {
+      return;
+    }
     auto scenes = ServerSceneInstance::scenes_[map_id].clients;
     scenes.erase(client_id);
     fbs::ServerCharacterT t;
@@ -641,6 +683,9 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
   auto& v = r.payload;
   for (uint32_t i = 0; i < v.size(); i++) {
     auto& ct = v[i];
+    if (!Mobs.contains(ct->mob_index)) {
+      continue;
+    }
     auto& mob = Mobs[ct->mob_index].mob;
     if (!ct->effect.empty()) {
       std::u16string effect_id{ct->effect.begin(), ct->effect.end()};
@@ -734,7 +779,8 @@ void ServerCharacterInstance::HandleSki(
   g_character->skill = ski_id3;
   auto skills = SkillGameInstance::Skis();
 
-  if (skills.at(ski_id3).effect) {
+  auto ski_it = skills.find(ski_id3);
+  if (ski_it != skills.end() && ski_it->second.effect) {
     GameEffect e = {
         .id = ski_id3,
         .index = 0,
@@ -879,6 +925,10 @@ void ServerCharacterInstance::HandleServerSki(uint64_t client_id,
 
 void ServerCharacterInstance::LoadGCharacter(
     GameCharacter& g_character, const std::unique_ptr<fbs::CharacterT>& c) {
+  if (c == nullptr || c->appearance == nullptr || c->state == nullptr ||
+      c->face == nullptr) {
+    return;
+  }
   const auto& appearance = c->appearance;
 
   std::string tmp = std::format("{:08d}", appearance->body);
@@ -1053,6 +1103,7 @@ fbs::CharacterT ServerCharacterInstance::LoadCharactert(
   c.appearance->ear = std::string{g.ear.begin(), g.ear.end()};
 
   c.state->action = std::string{g.action.begin(), g.action.end()};
+  c.state->action_index = g.action_index;
   c.state->x = g.pos.x;
   c.state->y = g.pos.y;
   c.state->page = g.page;
@@ -1110,6 +1161,9 @@ void ServerCharacterInstance::HandleState(uint64_t client_id,
           st->state == fbs::StateEnum_MAX_HP) {
         hp_changed = true;
       }
+    }
+    if (!ServerSceneInstance::scenes_.contains(r.map_id)) {
+      return;
     }
     auto scenes = ServerSceneInstance::scenes_[r.map_id].clients;
     scenes.erase(client_id);
@@ -1241,6 +1295,9 @@ void ServerCharacterInstance::HandleCharacterWeather(
   t.duration = 20000;
   t.message = r.message;
   // 同图广播（095 BlowWeather 对场内所有用户生效）。
+  if (!ServerSceneInstance::scenes_.contains(r.map_id)) {
+    return;
+  }
   for (auto c : ServerSceneInstance::scenes_[r.map_id].clients) {
     ServerResponse::SendToClient(c, t);
   }
@@ -1365,6 +1422,9 @@ void ServerCharacterInstance::HandleServerState(uint64_t client_id,
   }
   if (CharacterGameInstance::others_.contains(r.client_id)) {
     auto& c = CharacterGameInstance::others_.at(r.client_id).player_t.character;
+    if (c == nullptr) {
+      return;
+    }
     for (const auto& st : r.payload) {
       HandleSaveState(*st, *c);
     }
@@ -1434,6 +1494,9 @@ void ServerCharacterInstance::HandleLvUp(uint64_t client_id,
                                          fbs::ClientCharacterLvUpT& r) {
   if (ServerClientInstance::clients_.contains(client_id)) {
     auto map_id = r.map_id;
+    if (!ServerSceneInstance::scenes_.contains(map_id)) {
+      return;
+    }
     auto scenes = ServerSceneInstance::scenes_[map_id].clients;
     scenes.erase(client_id);
     fbs::ServerCharacterLvUpT t;
