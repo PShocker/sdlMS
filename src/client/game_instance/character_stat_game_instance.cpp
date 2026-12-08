@@ -677,6 +677,13 @@ bool CharacterStatGameInstance::Upgrade() {
 void CharacterStatGameInstance::AddExp(uint32_t num) {
   if (num == 0)
     return;
+  // maplegd gain_exp：level >= get_max_level() 时不再获得经验（表里没有该等级的
+  // 行 → GetExpMax() 返回 UINT64_MAX = 满级），经验清零。
+  if (GetExpMax() == UINT64_MAX) {
+    exp_point_ = 0;
+    Update();
+    return;
+  }
   // 技能经验加成（Holy Symbol 的 buff + 被动 exp）。
   const int64_t exp_rate = std::max<int64_t>(0, ski_exp_ + buff_exp_rate_);
   if (exp_rate > 0) {
@@ -684,6 +691,8 @@ void CharacterStatGameInstance::AddExp(uint32_t num) {
                                 100);
   }
   exp_point_ += num;
+  // 每次获得经验最多只升一级：多出来的经验保留在 exp_point_ 里，等下一条经验
+  // 再判断（Upgrade() 末尾已按新等级刷新 exp_point_max_，比较的是新阈值）。
   Upgrade();
   Update();
   // 095 CWvsContext::OnStatChanged：EXP 达 90% 后宠物催升级（goprelevelup），

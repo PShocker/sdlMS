@@ -260,6 +260,35 @@ wz::Node* QuestGameInstance::LoadQuestNode(const std::u16string& id) {
   return node;
 }
 
+// 旧存档修复：制作入门任务奖励的副职业技能（9200xxxx）在 Skill.wz 里只有
+// common/invisible，没有 level 表，旧代码会把奖励等级按 maxLevel=0 夹成 0，
+// 交完任务副职业一直没解锁。已完成对应任务但技能还缺的存档这里补 1 级。
+// 只补 1 级、只补缺失的，幂等。
+void QuestGameInstance::RepairCraftProfessionSkills() {
+  struct CraftQuestSkill {
+    const char16_t* quest_id;
+    uint32_t skill_id;
+  };
+  static const CraftQuestSkill kCraftQuests[] = {
+      {u"80008", 92000000u},  // Smithing
+      {u"80011", 92010000u},  // Weaponcrafting
+      {u"80014", 92020000u},  // Tailoring
+      {u"80017", 92030000u},  // Woodcrafting
+      {u"80020", 92040000u},  // Leatherworking
+      {u"80023", 92050000u},  // Arcforge
+  };
+  for (const auto& [quest_id, skill_id] : kCraftQuests) {
+    if (!complete_quests_.contains(quest_id)) {
+      continue;
+    }
+    auto tmp = std::to_string(skill_id);
+    std::u16string ski_str{tmp.begin(), tmp.end()};
+    if (JobSkillGameInstance::LoadSkiLevel(ski_str) == 0) {
+      JobSkillGameInstance::skill_point_[skill_id] = 1;
+    }
+  }
+}
+
 void QuestGameInstance::Load(CharacterSaveData& cs) {
   progress_quests_.clear();
   complete_quests_.clear();
@@ -312,6 +341,9 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
       }
     }
   }
+
+  // 读档末尾补发旧存档漏掉的副职业技能（制作入门任务）。
+  RepairCraftProfessionSkills();
 
   QuestUiSystem::detail_ = true;
   QuestUiSystem::active_tab_ = 0;

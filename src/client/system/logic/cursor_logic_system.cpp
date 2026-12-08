@@ -867,6 +867,17 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
     return true;
   }
 
+  // 制作台 NPC（0800010–0800015）：点它直接打开 craftUI 对应职业页签，
+  // 不说台词（maplegd crafting_client.gd::open_tool）。
+  if (npc_id.size() == 7 && npc_id.starts_with(u"080001")) {
+    const uint8_t tab = static_cast<uint8_t>(npc_id.back() - u'0');
+    if (tab < 6) {
+      CraftUiSystem::selected_tab_ = tab;
+      CraftUiSystem::Open();
+      return true;
+    }
+  }
+
   auto NpcType = NpcGameInstance::LoadNpcType(npc_id);
   switch (NpcType) {
     case NpcGameInstance::NpcType::kShop: {

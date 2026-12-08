@@ -554,7 +554,11 @@ void NoticeUiSystem::RenderText() {
     }
 
     case NoticeEnum::kCraftState: {
-      text = WzResource::LoadMSString(u"cannotCraftNotStanding");
+      // 制作失败的具体原因（材料/金币/背包空间/技能等级）由 craft_ui_system
+      // 填进 notice_text_；没填时回退到 095 的"制作时不能移动"提示。
+      text = notice_text_.empty()
+                 ? WzResource::LoadMSString(u"cannotCraftNotStanding")
+                 : notice_text_;
       p = {20, 20};
       break;
     }
@@ -688,7 +692,14 @@ void NoticeUiSystem::RenderText() {
 
     Freetype::LoadColor(255, 255, 255, 255);
 
-    Freetype::DrawStr(text, pos_.x + p.x, pos_.y + p.y, 240, 1.3);
+    // 文字宽度按弹窗实际宽度算（右边留 24px）：以前写死 240，加上 x=20 的
+    // 起点会压到蓝色底板右侧（如 "Crafting is only available near crafting
+    // tools." 会顶出边框）。
+    auto [dw, dh] = LoadWh();
+
+    const float text_w = std::max(60.0f, static_cast<float>(dw) - p.x - 24.0f);
+
+    Freetype::DrawStr(text, pos_.x + p.x, pos_.y + p.y, text_w, 1.3);
   }
 }
 
@@ -1416,7 +1427,15 @@ void NoticeUiSystem::EventButtonThrowMul() {
 
     };
 
+    // Close() 会清掉光标手持物，但扣背包道具要等服务器回包时按手持槽位来算
+    // （ServerDropInstance::HandleServerDrop 用 cursor_hand_ 定位
+    //  data_[val][sub_val]，找不到就当成金币丢弃处理），所以这里把手持物留到
+    // 回包，由 HandleServerDrop 自己清。
+    const auto hand = CursorGameInstance::cursor_hand_;
+
     Close();
+
+    CursorGameInstance::cursor_hand_ = hand;
   }
 }
 

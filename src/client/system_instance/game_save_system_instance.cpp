@@ -5,6 +5,7 @@
 #include "src/client/game/game_save.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/craft_game_instance.h"
 #include "src/client/game_instance/housing_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
@@ -294,6 +295,18 @@ bool GameSaveSystemInstance::SaveGame() {
     cs.sp = {JobSkillGameInstance::skill_point_};
     cs.remain_ap = CharacterStatGameInstance::GetRemainAp();
     cs.remain_sp = JobSkillGameInstance::remain_point_;
+
+    // 打造（副职业）等级与经验：制作时只更新 CraftGameInstance::datas_，
+    // 旧代码保存时没写这一段，读档后副职业等级/经验永远回到 1/0。
+    for (uint8_t i = 0;
+         i < static_cast<uint8_t>(CraftGameInstance::CraftType::kLength); ++i) {
+      const auto& craft = CraftGameInstance::datas_[i];
+      cs.craft.push_back({
+          .type = i,
+          .level = craft.level,
+          .exp = craft.exp,
+      });
+    }
 
     cs.map_id = SceneSystemInstance::map_id_;
 

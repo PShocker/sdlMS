@@ -86,6 +86,27 @@ SDL_FRect FadeYesCancelRect(SDL_FPoint p) {
   return {p.x + 136, p.y + 20, 12, 12};
 }
 
+// 气泡（FadeYesNo 173x44）里的文字按像素宽度截断，超出部分用 "..." 代替。
+// 以前任务名按字符数截断（>17 才截），13 个汉字在 12px 下已经 ~156px，
+// 加上 x+28 的起点就超出 173 宽的气泡，所以必须按实际字宽算。
+constexpr float kBubbleTextW = 139.0f;  // 173 - 28(文字起点) - 6(右边距)
+constexpr float kBubbleBtnTextW = 120.0f;  // 有 O/X 按钮：173-14-2-136
+
+std::u16string FitText(std::u16string s, float max_w) {
+  Freetype::LoadSize(12);
+  if (max_w <= 0.0f) {
+    return s;
+  }
+  if (static_cast<float>(Freetype::LoadW(s)) <= max_w) {
+    return s;
+  }
+  while (!s.empty() &&
+         static_cast<float>(Freetype::LoadW(s + u"...")) > max_w) {
+    s.pop_back();
+  }
+  return s.empty() ? std::u16string(u"...") : s + u"...";
+}
+
 }  // namespace
 
 
@@ -240,9 +261,13 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
 
       auto name = static_cast<wz::Property<std::u16string>*>(node)->get();
 
-      if (name.size() > 17) {
-        name = name.substr(0, 17) + u"...";
-      }
+      static auto bubble = WzResource::LoadTexture(
+          WzResource::ui_->find(u"FadeYesNo.img/FadeYesNo/backgrnd3"));
+      // 文字从 x+28 开始，右侧留 6px（173-28-6 = 139），按像素宽度截断。
+      const float text_w =
+          (bubble != nullptr ? static_cast<float>(bubble->w) : 173.0f) - 34.0f;
+
+      name = FitText(std::move(name), text_w);
 
       Freetype::LoadSize(12);
 
@@ -252,7 +277,9 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
       Freetype::DrawLine(name, x + 28, y + 3);
 
 
-      name = WzResource::LoadMSString(u"questComplete", u"Quest Complete!");
+      name = FitText(WzResource::LoadMSString(u"questComplete",
+                                              u"Quest Complete!"),
+                     text_w);
 
       Freetype::DrawLine(name, x + 28, y + 16);
 
@@ -269,7 +296,8 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::DrawLine(WzResource::LoadMSString(u"popupTradeRequestFrom"),
                            p.x + 28.0f, p.y + 1.0f);
-        Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
+        Freetype::DrawLine(FitText(name + u".", kBubbleTextW), p.x + 28.0f,
+                           p.y + 15.0f);
       }
       break;
     }
@@ -285,10 +313,11 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         // 否则长名字会压到按钮上。
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
-        Freetype::DrawLine(name, p.x + 14, p.y + 7);
+        Freetype::DrawLine(FitText(name, kBubbleBtnTextW), p.x + 14, p.y + 7);
         const auto request_text = WzResource::LoadMSString(
             req->kind == 6 ? u"popupMinigameUndo" : u"popupMinigameDraw");
-        Freetype::DrawLine(request_text, p.x + 14, p.y + 21);
+        Freetype::DrawLine(FitText(request_text, kBubbleBtnTextW), p.x + 14,
+                           p.y + 21);
       }
       break;
     }
@@ -303,7 +332,8 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::DrawLine(WzResource::LoadMSString(u"popupPartyInviteFrom"),
                            p.x + 28.0f, p.y + 1.0f);
-        Freetype::DrawLine(name + u".", p.x + 28.0f, p.y + 15.0f);
+        Freetype::DrawLine(FitText(name + u".", kBubbleTextW), p.x + 28.0f,
+                           p.y + 15.0f);
       }
       break;
     }
@@ -317,8 +347,9 @@ void PopupTipUiSystem::RenderText(GamePopupTip& t) {
         Freetype::LoadSize(12);
         Freetype::LoadColor(255, 255, 255, t.alpha);
         Freetype::DrawLine(
-            name + WzResource::LoadMSString(u"popupChatInviteSuffix"), p.x + 14,
-            p.y + 16);
+            FitText(name + WzResource::LoadMSString(u"popupChatInviteSuffix"),
+                    kBubbleBtnTextW),
+            p.x + 14, p.y + 16);
       }
       break;
     }

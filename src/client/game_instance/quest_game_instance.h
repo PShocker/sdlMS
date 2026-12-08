@@ -17,6 +17,11 @@ class QuestGameInstance {
  private:
   static std::vector<GameQuest> LoadNpc(const std::u16string& id);
 
+  // 旧存档修复：制作入门任务（80008/80011/80014/80017/80020/80023）奖励的
+  // 副职业技能在 Skill.wz 里没有 level 表，旧代码会把奖励等级夹成 0，
+  // 交完任务副职业没解锁。读档时给已完成任务但缺技能的存档补 1 级。
+  static void RepairCraftProfessionSkills();
+
   // 二转试炼：凑齐试炼道具后自动把玩家送回教官所在的城镇。
   static void CheckJobTestReturn();
 

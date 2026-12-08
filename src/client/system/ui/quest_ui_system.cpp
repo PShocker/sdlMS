@@ -322,6 +322,21 @@ void QuestUiSystem::RenderAreaName(int i, int y, int count) {
 static std::u16string quest_name;
 static std::u16string checkbox_quest_name;
 
+// 当前页签（0 可接 / 1 进行中 / 2 已完成）的任务列表，按分组返回。
+static std::flat_map<int8_t, std::vector<GameQuest>> LoadTabQuests(uint8_t tab) {
+  switch (tab) {
+    case 1: {
+      return QuestGameInstance::LoadUiProgressQuest();
+    }
+    case 2: {
+      return QuestGameInstance::LoadUiCompleteQuest();
+    }
+    default: {
+      return QuestGameInstance::LoadUiAvaliableQuest();
+    }
+  }
+}
+
 void QuestUiSystem::RenderQuest(GameQuest& q, int y) {
   const SDL_FPoint lt{10, 50};
   int px = pos_.x + lt.x;
@@ -781,8 +796,24 @@ void QuestUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     detail_ = true;
 
-    // 进入角色后第一次打开 QuestUI：可接任务存在时默认选中第一个。
-    if (detail_quest_.empty() && active_tab_ == 0) {
+    // 进入角色后第一次打开 QuestUI：没有选中任务、或者选中的任务不在当前页签
+    // 的列表里（读档时会把 detail_quest_ 预置成某个进行中的任务，但当前页签
+    // 可能显示的是"可接任务"），且列表里有任务时，默认选中第一个。
+    bool selected_in_tab = false;
+    if (!detail_quest_.empty()) {
+      for (const auto& [k, v] : LoadTabQuests(active_tab_)) {
+        for (const auto& q : v) {
+          if (q.quest_id == detail_quest_) {
+            selected_in_tab = true;
+            break;
+          }
+        }
+        if (selected_in_tab) {
+          break;
+        }
+      }
+    }
+    if (!selected_in_tab) {
       TrySelectTopQuest();
       pages_[1] = 0;
     }
@@ -920,22 +951,7 @@ void QuestUiSystem::EventQuest() {
 
   // 当前 tab 没有任何任务时，在列表区域显示对应提示图。
 void QuestUiSystem::TrySelectTopQuest() {
-  std::flat_map<int8_t, std::vector<GameQuest>> quests;
-  switch (active_tab_) {
-    case 0:
-      quests = QuestGameInstance::LoadUiAvaliableQuest();
-      break;
-    case 1:
-      quests = QuestGameInstance::LoadUiProgressQuest();
-      break;
-    case 2:
-      quests = QuestGameInstance::LoadUiCompleteQuest();
-      break;
-    default: {
-      break;
-    }
-  }
-  for (const auto& [k, v] : quests) {
+  for (const auto& [k, v] : LoadTabQuests(active_tab_)) {
     if (!v.empty()) {
       detail_quest_ = v.front().quest_id;
       return;

@@ -18,6 +18,10 @@ void CraftGameInstance::Load(const CharacterSaveData& cs) {
     datas_[i].exp = 0;
   }
   for (auto& c : cs.craft) {
+    // 存档里可能有脏数据：超出 6 个职业的下标直接忽略，避免越界写。
+    if (c.type >= static_cast<uint8_t>(CraftType::kLength)) {
+      continue;
+    }
     CraftData d;
     d.exp = c.exp;
     d.level = c.level;

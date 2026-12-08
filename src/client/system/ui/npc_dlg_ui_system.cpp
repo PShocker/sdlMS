@@ -1104,7 +1104,11 @@ bool NpcDlgUiSystem::SettleAct() {
       auto tmp = std::to_string(ski_id);
       std::u16string ski_str{tmp.begin(), tmp.end()};
       const int max_lv = SkillGameInstance::LoadSkiMaxLvl(ski_str);
-      const int target = std::min<int>(lv, std::max(0, max_lv));
+      // 副职业技能（Skill.wz/9200.img/skill/9200xxxx，例如 80008 奖励的
+      // 92000000 锻造）只有 common/invisible，没有 level 表，LoadSkiMaxLvl
+      // 返回 0。以前用 std::min(lv, max_lv) 夹成 0，导致制作任务交完后技能
+      // 永远授不出去（副职业打不开）。没有 level 表时直接按奖励等级授予。
+      const int target = max_lv > 0 ? std::min<int>(lv, max_lv) : lv;
       if (target > JobSkillGameInstance::LoadSkiLevel(ski_str)) {
         JobSkillGameInstance::skill_point_[ski_id] =
             static_cast<uint8_t>(target);

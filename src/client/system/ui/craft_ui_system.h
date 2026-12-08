@@ -62,12 +62,29 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static std::vector<CraftGameInstance::CraftRecipe> LoadRecipes();
   static bool LoadRecipeItem(uint32_t item_id, SDL_Texture*& texture,
                              std::u16string& name, uint32_t& have);
-  static bool CanCraft(const CraftGameInstance::CraftRecipe& recipe, uint32_t count);
+  // maplegd crafting_client.gd::_check 的结果，判定顺序与客户端一致：
+  // 材料 → 追加材料 → 金币 → 背包空间 → 技能等级 →（最后）工具距离。
+  enum class CraftCheck {
+    kOk,
+    kMaterials,
+    kMeso,
+    kRoom,
+    kSkill,
+    kNotNear,
+  };
+  static CraftCheck CheckCraft(const CraftGameInstance::CraftRecipe& recipe,
+                               uint32_t count);
+  // maplegd Crafting.get_max_count：材料/追加材料/金币夹出的最多可制作数量。
+  static uint32_t MaxCraftCount(const CraftGameInstance::CraftRecipe& recipe);
+  // maplegd _has_room：结果道具所在 tab 有空槽，或已有同类堆未满。
+  static bool HasRoomForResult(const std::u16string& item_id);
   static bool IsNearCraftTool(uint8_t profession);
 
   static inline std::optional<SDL_FPoint> drag_;
   static inline uint32_t craft_count_ = 1;
   static inline bool additive_checked_ = false;
+  // maplegd REQUEST_GAP_MS：两次制作请求至少间隔 500ms。
+  static inline uint64_t last_request_time_ = 0;
   static inline int drag_scroll_ = -1;
   static inline std::optional<size_t> hover_recipe_;
   static inline std::optional<uint32_t> hover_ingredient_;
@@ -76,7 +93,8 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static UIComponents& GetComponent();
   static inline SDL_FPoint pos_;
 
-  static inline uint8_t selected_tab_ = 5;
+  // 第一次打开 craftUI 默认落在第一个页签（Smithing）。
+  static inline uint8_t selected_tab_ = 0;
   static inline uint32_t selected_recipe_ = 0;
   static inline uint32_t recipe_scroll_ = 0;
 

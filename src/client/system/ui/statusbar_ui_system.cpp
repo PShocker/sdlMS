@@ -1073,6 +1073,76 @@ void StatusbarUiSystem::EventChatSend() {
     return;
   }
 
+  // /give <道具 id>：给自己发道具。装备给 1 件；非装备给一个满堆（info/slotMax）。
+  if (chat_.text.starts_with(u"/give ")) {
+    std::u16string arg = chat_.text.substr(6);
+    while (!arg.empty() && (arg.front() == u' ' || arg.front() == u'\u3000')) {
+      arg.erase(arg.begin());
+    }
+    while (!arg.empty() && (arg.back() == u' ' || arg.back() == u'\u3000')) {
+      arg.pop_back();
+    }
+    auto say = [](const std::u16string& s) {
+      ChatGameInstance::chats_.push_back({
+          .type = GameChatEnum::kSystem,
+          .owner = u"",
+          .text = s,
+      });
+    };
+    if (arg.empty() || arg.size() > 8 ||
+        !std::all_of(arg.begin(), arg.end(),
+                     [](char16_t c) { return c >= u'0' && c <= u'9'; })) {
+      say(u"- 用法：/give <道具ID>（8 位以内数字）");
+      Reset();
+      return;
+    }
+    std::u16string id = arg;
+    if (id.size() < 8) {
+      id.insert(0, 8 - id.size(), u'0');
+    }
+    if (id == u"00000000") {
+      say(u"- /give 不能给金币。");
+      Reset();
+      return;
+    }
+    if (!ItemGameInstance::HasItemData(id)) {
+      say(u"- 没有这个道具：" + id);
+      Reset();
+      return;
+    }
+    auto give = [&id, &say](std::polymorphic<GameItem> item) {
+      auto name = ItemGameInstance::CheckItem(id)
+                      ? ItemGameInstance::LoadItemText(id, u"name")
+                      : EquipGameInstance::LoadEquipName(id);
+      if (name.empty()) {
+        name = id;
+      }
+      if (!PackageGameInstance::AddNewItem(item).has_value()) {
+        say(u"- 背包已满，放不下 " + name + u"。");
+        return;
+      }
+      // 可堆叠道具（消耗/其他）数量就是 slotMax；装备、现金、安装物一槽 1 个。
+      int count = ItemGameInstance::LoadItemNum(item);
+      if (count <= 0) {
+        count = 1;
+      }
+      auto num_str = std::to_string(count);
+      say(u"- 已获得 " + name + u" x" +
+          std::u16string{num_str.begin(), num_str.end()});
+    };
+    if (EquipGameInstance::CheckEquip(id)) {
+      // 装备只给 1 件（属性由装备实例自己按 WZ 生成）。
+      give(EquipGameInstance::LoadItem(id));
+    } else {
+      // 非装备给一个满堆：info/slotMax（没有该字段时 LoadSlotMax 默认 200）。
+      give(ItemGameInstance::LoadItem(
+          id,
+          static_cast<uint32_t>(std::max(1, ItemGameInstance::LoadSlotMax(id)))));
+    }
+    Reset();
+    return;
+  }
+
   // 095
   // CPet::ParseCommand：聊天框里输入宠物命令时由宠物响应，不再当作聊天发出。
   if (PetGameInstance::RunCommand(chat_.text)) {
