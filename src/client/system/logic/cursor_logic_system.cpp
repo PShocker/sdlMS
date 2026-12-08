@@ -840,6 +840,21 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
   bool r = false;
   auto npc_id = npc.id;
 
+  // 打造工具 NPC（800010-800015）：双击直接打开对应职业的打造 UI，不触发对话。
+  // maplegd: open_tool(npc_id) → 检查 NPC ID → open(profession)。
+  static const std::array<std::u16string, 6> station_ids = {
+      u"800010", u"800011", u"800012", u"800013", u"800014", u"800015"};
+  for (uint8_t i = 0; i < 6; ++i) {
+    if (npc_id == station_ids[i]) {
+      CraftUiSystem::Close();
+      CraftUiSystem::selected_tab_ = i;
+      CraftUiSystem::selected_recipe_ = 0;
+      CraftUiSystem::recipe_scroll_ = 0;
+      CraftUiSystem::Open();
+      return true;
+    }
+  }
+
   // 美发 / 整容 NPC：参考图里的沙龙选择页（普通券 / 皇家券），
   // 选完检查并消耗背包里的券，再随机换造型并弹出 Before/After 结果框。
   const auto beauty = NpcGameInstance::LoadBeautyType(npc_id);

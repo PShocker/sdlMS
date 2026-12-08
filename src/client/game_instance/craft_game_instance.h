@@ -56,8 +56,19 @@ class CraftGameInstance {
     CraftSkillCheck conditions;
     std::vector<CraftInredient> ingredients;
     CraftResult result;
+    // Additive/催化剂：maplegd 配方可选附加材料，勾选后扣催化剂并随机化装备属性。
+    uint32_t additive = 0;
+    uint32_t additiveCount = 0;
   };
   static inline std::vector<CraftRecipe> recipes_;
+
+  // maplegd: MAX_LEVEL=9，EXP_TABLE 按等级递增，人物等级需 ≥ 5×新等级。
+  static constexpr uint8_t kMaxCraftLevel = 9;
+  static constexpr std::array<uint32_t, 8> kExpTable = {
+      50, 166, 319, 521, 787, 1138, 1602, 2214};
+  static uint32_t GetExpNeeded(uint8_t level);
+  static bool CanLevelUp(uint8_t current_level, uint32_t exp,
+                         int32_t char_level);
 
   static void InitRecipe();
   static std::vector<CraftRecipe> LoadSkillRecipes(uint32_t skillID);

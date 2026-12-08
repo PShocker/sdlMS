@@ -20,6 +20,7 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static void RenderLevel();
   static void RenderCategory();
   static void RenderRecipes();
+  static void RenderApprenticePage();
   static void RenderDetail();
   static void RenderBottom();
   static void RenderTooltip();
@@ -45,12 +46,16 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
     uint32_t process_time = 5000;
     uint32_t meso = 0;
     uint8_t tab = 0;
+    uint32_t additive = 0;
+    uint32_t additive_count = 0;
     std::vector<std::pair<uint32_t, uint32_t>> ingredients;
   };
   static inline std::optional<PendingCraft> pending_craft_;
   static inline uint64_t craft_finish_time_ = 0;
   static inline uint64_t craft_next_time_ = 0;
   static inline uint64_t craft_success_time_ = 0;
+  // 冷却记录：recipe index → 冷却到期时间（Unix 毫秒）。
+  static inline std::flat_map<uint32_t, uint64_t> craft_cooldowns_;
 
   static SDL_FPoint LoadWh();
 
@@ -58,10 +63,9 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static bool LoadRecipeItem(uint32_t item_id, SDL_Texture*& texture,
                              std::u16string& name, uint32_t& have);
   static bool CanCraft(const CraftGameInstance::CraftRecipe& recipe, uint32_t count);
+  static bool IsNearCraftTool(uint8_t profession);
 
   static inline std::optional<SDL_FPoint> drag_;
-  static inline uint32_t selected_recipe_ = 0;
-  static inline uint32_t recipe_scroll_ = 0;
   static inline uint32_t craft_count_ = 1;
   static inline bool additive_checked_ = false;
   static inline int drag_scroll_ = -1;
@@ -73,6 +77,8 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static inline SDL_FPoint pos_;
 
   static inline uint8_t selected_tab_ = 5;
+  static inline uint32_t selected_recipe_ = 0;
+  static inline uint32_t recipe_scroll_ = 0;
 
   static bool Crafting();
   static float CraftProgress();

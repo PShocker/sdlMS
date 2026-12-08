@@ -8,6 +8,8 @@
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/npc_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
@@ -302,7 +304,63 @@ void CraftUiSystem::RenderCategory() {
   Text(CraftHint(selected_tab_), pos_.x + 15, pos_.y + 88, 12, 64, 64, 64);
 }
 
+void CraftUiSystem::RenderApprenticePage() {
+  // maplegd: 未学习该职业时，配方列表区显示 Notice/0 封面 + 师傅 NPC 立绘 + 招募文案。
+  static auto notice_cover = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Crafting.img/Notice/0"));
+  // 师傅 NPC ID：Smithing→504, Weaponcrafting→503, Tailoring→303,
+  // Woodcrafting→208, Leatherworking→401, Arcforge→602。
+  static const std::array<std::u16string, 6> master_ids = {
+      u"504", u"503", u"303", u"208", u"401", u"602"};
+  if (selected_tab_ >= 6) {
+    return;
+  }
+  const auto& master_id = master_ids[selected_tab_];
+
+  // 配方列表区域。
+  const float lx = pos_.x + kRecipeX;
+  const float ly = pos_.y + kRecipeY;
+  const float lw = kRecipeW;
+  const float lh = kRecipeScroll;
+
+  // Notice/0 封面遮罩。
+  if (notice_cover != nullptr) {
+    SDL_FRect cover{lx, ly, static_cast<float>(notice_cover->w),
+                    static_cast<float>(notice_cover->h)};
+    Window::Render(notice_cover, nullptr, &cover);
+  }
+
+  // 师傅 NPC 站立动画。
+  auto* npc_node = WzResource::npc_->find(master_id + u".img");
+  if (npc_node != nullptr) {
+    auto* stand_node = npc_node->get_child(u"stand");
+    if (stand_node != nullptr) {
+      auto* frame0 = stand_node->get_child(u"0");
+      if (frame0 != nullptr) {
+        auto* texture = WzResource::LoadTexture(frame0);
+        if (texture != nullptr) {
+          // 居中绘制在封面上方。
+          const float nx = lx + (lw - texture->w) / 2.0f;
+          const float ny = ly + 20.0f;
+          SDL_FRect npc_rect{nx, ny, static_cast<float>(texture->w),
+                              static_cast<float>(texture->h)};
+          Window::Render(texture, nullptr, &npc_rect);
+        }
+      }
+    }
+  }
+
+  // 招募文案（SP 6034）。
+  Text(u"Looking for an apprentice...", lx + 10, ly + 200, 12, 64, 64, 64);
+}
+
 void CraftUiSystem::RenderRecipes() {
+  // 未学习该职业时显示学徒封面，不显示配方列表。
+  const uint32_t skill_id = 92000000u + selected_tab_;
+  if (!JobSkillGameInstance::skill_point_.contains(skill_id)) {
+    RenderApprenticePage();
+    return;
+  }
   const auto recipes = LoadRecipes();
   const auto start = std::min<uint32_t>(recipe_scroll_, recipes.size());
   const auto rows = static_cast<uint32_t>(kRecipeRows);
@@ -567,6 +625,18 @@ bool CraftUiSystem::CanCraft(const CraftGameInstance::CraftRecipe& recipe,
   if (craft_level < recipe.level) {
     return false;
   }
+  // 技能前置检查（095 ServerCrafting：技能等级达标才能制作）。
+  if (recipe.conditions.skillID != 0) {
+    auto it = JobSkillGameInstance::skill_point_.find(recipe.conditions.skillID);
+    if (it == JobSkillGameInstance::skill_point_.end() ||
+        it->second < recipe.conditions.reqLevel) {
+      return false;
+    }
+  }
+  // NPC proximity 检查（095：需在对应工具 NPC 旁边，矩形 90×50）。
+  if (!IsNearCraftTool(selected_tab_)) {
+    return false;
+  }
   if (PackageGameInstance::meso_ < static_cast<uint64_t>(recipe.meso) * count) {
     return false;
   }
@@ -577,6 +647,29 @@ bool CraftUiSystem::CanCraft(const CraftGameInstance::CraftRecipe& recipe,
     }
   }
   return true;
+}
+
+// 检查角色是否在对应职业的工具 NPC 旁边（095：矩形 90×50px）。
+// 工具 NPC ID：800010-800015 对应 Smithing→Arcforge。
+bool CraftUiSystem::IsNearCraftTool(uint8_t profession) {
+  static const std::array<std::u16string, 6> station_ids = {
+      u"800010", u"800011", u"800012", u"800013", u"800014", u"800015"};
+  if (profession >= 6) {
+    return false;
+  }
+  const auto& self = CharacterGameInstance::self_;
+  for (const auto& page : NpcGameInstance::data_) {
+    for (const auto& npc : page) {
+      if (npc.id == station_ids[profession]) {
+        const float dx = std::abs(self.pos.x - npc.pos.x);
+        const float dy = std::abs(self.pos.y - npc.pos.y);
+        if (dx <= 90.0f && dy <= 50.0f) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 void CraftUiSystem::CancelCraft() {
@@ -611,7 +704,27 @@ void CraftUiSystem::EventCraft(bool all) {
   }
   const auto& recipe = recipes[selected_recipe_];
   uint32_t count = all ? 999 : craft_count_;
-  while (count > 0 && !CanCraft(recipe, count)) {
+  if (!CanCraft(recipe, 1)) {
+    // 区分失败原因给出提示。
+    if (recipe.conditions.skillID != 0) {
+      auto it = JobSkillGameInstance::skill_point_.find(recipe.conditions.skillID);
+      if (it == JobSkillGameInstance::skill_point_.end() ||
+          it->second < recipe.conditions.reqLevel) {
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+        NoticeUiSystem::notice_text_ = u"Skill level not enough.";
+        NoticeUiSystem::Open();
+        return;
+      }
+    }
+    if (!IsNearCraftTool(selected_tab_)) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+      NoticeUiSystem::notice_text_ = u"Move near the crafting tool.";
+      NoticeUiSystem::Open();
+      return;
+    }
+    return;
+  }
+  while (count > 1 && !CanCraft(recipe, count)) {
     --count;
   }
   if (count == 0) {
@@ -636,6 +749,8 @@ void CraftUiSystem::EventCraft(bool all) {
       recipe.processTimeMS > 0 ? recipe.processTimeMS : 5000;
   pending.meso = recipe.meso;
   pending.tab = selected_tab_;
+  pending.additive = recipe.additive;
+  pending.additive_count = recipe.additiveCount;
   for (const auto& ing : recipe.ingredients) {
     pending.ingredients.emplace_back(ing.item, ing.count);
   }
@@ -644,6 +759,15 @@ void CraftUiSystem::EventCraft(bool all) {
       Window::dt_now_ +
       static_cast<uint64_t>(pending.process_time) * count;
   craft_next_time_ = Window::dt_now_ + pending.process_time;
+
+  // 制作开始音效（maplegd：职业循环音效，这里播一次开始）。
+  static const std::array<const char16_t*, 6> craft_sounds = {
+      u"Game.img/CraftingSmithing", u"Game.img/CraftingWeaponcrafting",
+      u"Game.img/CraftingTailoring", u"Game.img/CraftingWoodcrafting",
+      u"Game.img/CraftingLeatherworking", u"Game.img/CraftingArcforge"};
+  if (selected_tab_ < 6) {
+    AudioGameInstance::PlayNow(craft_sounds[selected_tab_]);
+  }
 
   auto& self = CharacterGameInstance::self_;
   self.action = (CharacterGameInstance::bone_data_.contains(u"craft") ||
@@ -690,6 +814,16 @@ bool CraftUiSystem::Run() {
         ItemGameInstance::DecItemNum(*item, static_cast<int>(ingredient_count));
       }
     }
+    // Additive/催化剂扣除（maplegd：勾选后扣催化剂）。
+    if (pending.additive != 0) {
+      auto sid = ItemId(pending.additive);
+      if (auto* item = PackageGameInstance::LoadItem(sid); item != nullptr) {
+        ItemGameInstance::DecItemNum(*item, static_cast<int>(pending.additive_count));
+      }
+    }
+
+    // 制作音效（maplegd：每个物品完成播 Game/CraftingCompleted）。
+    AudioGameInstance::PlayNow(u"Game.img/CraftingCompleted");
 
     const auto result_id = ItemId(pending.item_id);
     if (ItemGameInstance::CheckItem(result_id)) {
@@ -699,9 +833,20 @@ bool CraftUiSystem::Run() {
 
     auto& craft = CraftGameInstance::datas_[pending.tab];
     craft.exp += pending.exp;
-    while (craft.exp >= 100) {
-      craft.exp -= 100;
-      craft.level = static_cast<uint8_t>(std::min<int>(craft.level + 1, 100));
+    // maplegd: EXP_TABLE + MAX_LEVEL=9 + 人物等级检查。
+    while (CraftGameInstance::CanLevelUp(craft.level, craft.exp,
+                                          CharacterGameInstance::self_.level)) {
+      craft.exp -= CraftGameInstance::GetExpNeeded(craft.level);
+      craft.level = static_cast<uint8_t>(std::min<int>(
+          craft.level + 1, CraftGameInstance::kMaxCraftLevel));
+      // 升级音效。
+      AudioGameInstance::PlayNow(u"Game.img/CraftingLevelUp");
+    }
+    // 经验钳位到当前等级所需值。
+    if (craft.level >= CraftGameInstance::kMaxCraftLevel) {
+      craft.exp = 0;
+    } else {
+      craft.exp = std::min(craft.exp, CraftGameInstance::GetExpNeeded(craft.level));
     }
 
     if (pending.remaining > 0) {
@@ -710,6 +855,14 @@ bool CraftUiSystem::Run() {
     if (pending.remaining == 0) {
       pending_craft_ = std::nullopt;
       craft_success_time_ = Window::dt_now_ + 100;
+      // 冷却写入（maplegd：完成后记录冷却时间）。
+      const auto recipes = LoadRecipes();
+      if (selected_recipe_ < recipes.size() &&
+          recipes[selected_recipe_].coolTimeSec > 0) {
+        craft_cooldowns_[selected_recipe_] =
+            static_cast<uint64_t>(std::time(nullptr)) * 1000 +
+            recipes[selected_recipe_].coolTimeSec * 1000;
+      }
       auto& self = CharacterGameInstance::self_;
       self.action = u"stand1";
       self.action_index = 0;
@@ -838,6 +991,11 @@ bool CraftUiSystem::EventUI(SDL_Event* event) {
 
   SDL_FRect list{pos_.x + kRecipeX, pos_.y + kRecipeY, kRecipeW, kRecipeScroll};
   if (SDL_PointInRectFloat(&mouse, &list)) {
+    // 未学习该职业时配方列表区是学徒封面，点击无效。
+    const uint32_t skill_id = 92000000u + selected_tab_;
+    if (!JobSkillGameInstance::skill_point_.contains(skill_id)) {
+      return true;
+    }
     const int rel = static_cast<int>(mouse.y - list.y);
     for (int r = 0; r < 7; ++r) {
       const int top = r * 235 / 6;
@@ -870,7 +1028,11 @@ bool CraftUiSystem::Render() {
   RenderLevel();
   RenderCategory();
   RenderRecipes();
-  RenderDetail();
+  // 未学习该职业时不显示详情面板（已被 Notice/0 封面覆盖）。
+  const uint32_t skill_id = 92000000u + selected_tab_;
+  if (JobSkillGameInstance::skill_point_.contains(skill_id)) {
+    RenderDetail();
+  }
   RenderBottom();
   RenderUI();
   return true;
