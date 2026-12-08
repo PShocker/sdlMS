@@ -1,5 +1,6 @@
 #include "src/client/system/ui/craft_ui_system.h"
 
+#include "src/client/game/game_effect.h"
 #include "src/client/game/game_item.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
@@ -186,6 +187,26 @@ float ButtonH(wz::Node* node) {
   return texture == nullptr ? 18.0f : static_cast<float>(texture->h);
 }
 
+// 制作循环音效（maplegd SOUNDS：Crafting<Profession>，Arcforge 在资源里
+// 拼作 CraftingArchforge）。
+constexpr std::array<const char16_t*, 6> kCraftSounds = {
+    u"Game.img/CraftingSmithing", u"Game.img/CraftingWeaponcrafting",
+    u"Game.img/CraftingTailoring", u"Game.img/CraftingWoodcrafting",
+    u"Game.img/CraftingLeatherworking", u"Game.img/CraftingArchforge"};
+
+// 音效时长（毫秒）：maplegd 用音频长度决定制作音效的重播间隔，
+// 拿不到长度时返回 0（调用方按 500ms 下限处理）。
+uint64_t SoundLengthMs(const std::u16string& path) {
+  const auto& cache = AudioGameInstance::LoadCache(path);
+  const int sample_bytes = SDL_AUDIO_BITSIZE(cache.spec.format) / 8;
+  const int frame_bytes = sample_bytes * std::max(1, cache.spec.channels);
+  if (cache.data.empty() || cache.spec.freq <= 0 || frame_bytes <= 0) {
+    return 0;
+  }
+  const uint64_t frames = cache.data.size() / static_cast<size_t>(frame_bytes);
+  return frames * 1000 / static_cast<uint64_t>(cache.spec.freq);
+}
+
 }  // namespace
 
 SDL_FPoint CraftUiSystem::LoadWh() {
@@ -230,8 +251,16 @@ bool CraftUiSystem::LoadRecipeItem(uint32_t item_id, SDL_Texture*& texture,
 void CraftUiSystem::RenderLevel() {
   auto& craft = CraftGameInstance::datas_[selected_tab_];
   const int level = std::max(1, static_cast<int>(craft.level));
+  // maplegd get_progress：进度 = 经验 / 该等级升下一级所需经验；满级(9) 没有
+  // 下一级(needed=0)时按 100%。以前这里除以固定 100，1 级需要 50 经验时会显示
+  // 50% 而不是 100%。
+  const uint32_t needed =
+      CraftGameInstance::GetExpNeeded(static_cast<uint8_t>(level));
   const float ratio =
-      std::clamp(static_cast<float>(craft.exp) / 100.0f, 0.0f, 1.0f);
+      needed > 0 ? std::clamp(static_cast<float>(craft.exp) /
+                                  static_cast<float>(needed),
+                              0.0f, 1.0f)
+                 : 1.0f;
 
   static auto gauge0 = WzResource::LoadTexture(
       WzResource::ui_->find(u"Crafting.img/gaugeBar:skill/0"));
@@ -451,8 +480,16 @@ void CraftUiSystem::RenderRecipes() {
                    static_cast<float>(unlock->h)};
       Window::Render(unlock, nullptr, &lr);
     }
-    if (name.size() > 18) {
-      name = name.substr(0, 17) + u"...";
+    // maplegd：配方名按像素宽度裁剪（ENTRY_SIZE.x - name_x - 4 = 114），
+    // 超出用 "..." 代替；按字符数截断在中文/长名时会顶出格子。
+    Freetype::LoadSize(12);
+    constexpr float kRecipeNameW = 114.0f;
+    if (static_cast<float>(Freetype::LoadW(name)) > kRecipeNameW) {
+      while (!name.empty() && static_cast<float>(Freetype::LoadW(name + u"...")) >
+                                  kRecipeNameW) {
+        name.pop_back();
+      }
+      name += u"...";
     }
     Text(name, static_cast<float>(static_cast<int>(x) + 42),
          static_cast<float>(static_cast<int>(y) + 1), 12);
@@ -603,7 +640,10 @@ void CraftUiSystem::RenderDetail() {
 }
 void CraftUiSystem::RenderBottom() {
   SDL_FPoint count_box{pos_.x + 369, pos_.y + 378};
-  Text(Num(craft_count_), count_box.x, count_box.y, 12);
+  // maplegd：制作中数量框显示"还剩几件"（总数 − 已完成），结束后回到输入值。
+  const uint32_t shown =
+      pending_craft_.has_value() ? pending_craft_->remaining : craft_count_;
+  Text(Num(shown), count_box.x, count_box.y, 12);
 
   static auto check_unchecked =
       WzResource::LoadTexture(WzResource::ui_->find(u"Basic.img/CheckBox/0/0"));
@@ -622,6 +662,36 @@ void CraftUiSystem::RenderTooltip() {
       static_cast<float>(static_cast<int>(Window::mouse_pos_.x));
   const float mouse_y =
       static_cast<float>(static_cast<int>(Window::mouse_pos_.y));
+  // maplegd crafting_window.gd::_update_tool_tip：
+  //   1) 悬停等级条（未满级）→ 提示升级所需人物等级；
+  //   2) 悬停未解锁配方 → 提示该配方要求的职业等级。
+  // 这两条命中时不再显示物品 tooltip。
+  if (selected_tab_ < 6) {
+    const int level = std::max(
+        1, static_cast<int>(CraftGameInstance::datas_[selected_tab_].level));
+    const SDL_FRect gauge_rect{pos_.x + 107.0f, pos_.y + 60.0f, 422.0f, 12.0f};
+    if (level >= 1 && level < CraftGameInstance::kMaxCraftLevel &&
+        SDL_PointInRectFloat(&Window::mouse_pos_, &gauge_rect)) {
+      const auto text =
+          u"To level up " + CraftCategoryName(selected_tab_) +
+          u" further, your character must be level " +
+          Num(static_cast<uint32_t>(5 * (level + 1))) + u".";
+      TooltipUiSystem::RenderStr(text, mouse_x + 15, mouse_y + 15);
+      return;
+    }
+    if (hover_recipe_.has_value()) {
+      const auto recipes = LoadRecipes();
+      if (*hover_recipe_ < recipes.size() &&
+          recipes[*hover_recipe_].level > level) {
+        const auto text =
+            CraftCategoryName(selected_tab_) + u" Level " +
+            Num(recipes[*hover_recipe_].level) +
+            u" or higher is required to craft.";
+        TooltipUiSystem::RenderStr(text, mouse_x + 15, mouse_y + 15);
+        return;
+      }
+    }
+  }
   if (hover_ingredient_.has_value()) {
     const auto item_id = ItemId(*hover_ingredient_);
     if (ItemGameInstance::CheckItem(item_id)) {
@@ -764,6 +834,26 @@ bool CraftUiSystem::IsNearCraftTool(uint8_t profession) {
   return false;
 }
 
+// 制作相关的一次性特效（maplegd crafting_client.gd::play_basic_effect）。
+// 特效挂在角色身上，由角色渲染系统按帧播放一次。
+void CraftUiSystem::PlayCraftEffect(const char16_t* effect,
+                                    const char16_t* sound) {
+  GameEffect e = {
+      .id = effect,
+      .index = 0,
+      .time = 0,
+      .delay = 0,
+      .lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect),
+      .type = GameEffect::EffectType::kEffect,
+      .pos = SDL_FPoint{0, 0},
+      .z = false,
+  };
+  CharacterGameInstance::self_.effect.emplace_back(e);
+  if (sound != nullptr) {
+    AudioGameInstance::PlayNow(sound);
+  }
+}
+
 void CraftUiSystem::CancelCraft() {
   if (!pending_craft_.has_value()) {
     return;
@@ -797,9 +887,6 @@ void CraftUiSystem::EventCraft(bool all) {
     return;
   }
   const auto& recipe = recipes[selected_recipe_];
-  // "全部制作"的数量 = maplegd get_max_count（材料/追加材料/金币能支持的最多份）。
-  const uint32_t count =
-      all ? MaxCraftCount(recipe) : std::max<uint32_t>(craft_count_, 1);
   last_request_time_ = Window::dt_now_;
   // 检查顺序与提示文案对齐 maplegd：材料/追加材料、金币、背包空间、技能等级
   // 弹提示框；工具距离只走聊天栏系统提示（不弹窗）。
@@ -808,6 +895,25 @@ void CraftUiSystem::EventCraft(bool all) {
     NoticeUiSystem::notice_text_ = text;
     NoticeUiSystem::Open();
   };
+  // 冷却（maplegd server_crafting.gd::_start：未到冷却时间回 TRY_AGAIN，
+  // 客户端按 SP 文本提示）。
+  if (auto it = craft_cooldowns_.find(selected_recipe_);
+      it != craft_cooldowns_.end()) {
+    const uint64_t now_ms =
+        static_cast<uint64_t>(std::time(nullptr)) * 1000;
+    if (now_ms < it->second) {
+      show_notice(u"An error occurred. Please try again.");
+      return;
+    }
+    craft_cooldowns_.erase(it);
+  }
+  // "全部制作"的数量 = maplegd get_max_count（材料/追加材料/金币能支持的最多份）；
+  // 配方带冷却时一轮只做一件（maplegd FINISH 后 stop）。
+  uint32_t count =
+      all ? MaxCraftCount(recipe) : std::max<uint32_t>(craft_count_, 1);
+  if (recipe.coolTimeSec > 0) {
+    count = 1;
+  }
   switch (CheckCraft(recipe, count)) {
     case CraftCheck::kOk: {
       break;
@@ -858,13 +964,13 @@ void CraftUiSystem::EventCraft(bool all) {
       static_cast<uint64_t>(pending.process_time) * count;
   craft_next_time_ = Window::dt_now_ + pending.process_time;
 
-  // 制作开始音效（maplegd：职业循环音效，这里播一次开始）。
-  static const std::array<const char16_t*, 6> craft_sounds = {
-      u"Game.img/CraftingSmithing", u"Game.img/CraftingWeaponcrafting",
-      u"Game.img/CraftingTailoring", u"Game.img/CraftingWoodcrafting",
-      u"Game.img/CraftingLeatherworking", u"Game.img/CraftingArcforge"};
+  // 制作音效：maplegd 在整轮制作期间按音频长度循环播放职业音效，
+  // 每做完一件再播一次 Game/CraftingCompleted（见 Run()）。
   if (selected_tab_ < 6) {
-    AudioGameInstance::PlayNow(craft_sounds[selected_tab_]);
+    AudioGameInstance::PlayNow(kCraftSounds[selected_tab_]);
+    craft_sound_time_ =
+        Window::dt_now_ +
+        std::max<uint64_t>(500, SoundLengthMs(kCraftSounds[selected_tab_]));
   }
 
   auto& self = CharacterGameInstance::self_;
@@ -901,8 +1007,60 @@ bool CraftUiSystem::Run() {
       self.skill = std::nullopt;
     }
   }
+  // maplegd：整轮制作期间按音频长度循环播放职业音效（第二件起在 Run 里补）。
+  if (pending_craft_.has_value() && pending_craft_->tab < 6 &&
+      Window::dt_now_ >= craft_sound_time_) {
+    AudioGameInstance::PlayNow(kCraftSounds[pending_craft_->tab]);
+    craft_sound_time_ =
+        Window::dt_now_ +
+        std::max<uint64_t>(500, SoundLengthMs(kCraftSounds[pending_craft_->tab]));
+  }
   while (pending_craft_.has_value() && Window::dt_now_ >= craft_next_time_) {
     auto& pending = *pending_craft_;
+
+    // maplegd server_crafting.gd::_finish：先给成品，放不下 → INVENTORY 错误并
+    // 整轮停止，此时不扣材料。
+    const auto result_id = ItemId(pending.item_id);
+    if (!HasRoomForResult(result_id)) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+      NoticeUiSystem::notice_text_ =
+          u"You do not have enough inventory space to craft this item.";
+      NoticeUiSystem::Open();
+      CancelCraft();
+      return true;
+    }
+
+    // maplegd server_crafting.gd::_finish 每件都会重新 _check：材料/追加材料/
+    // 金币中途不够 → 回错误码并整轮 stop（这里对应弹框 + CancelCraft）。
+    if (PackageGameInstance::meso_ < pending.meso) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+      NoticeUiSystem::notice_text_ =
+          u"You do not have enough mesos to craft this item.";
+      NoticeUiSystem::Open();
+      CancelCraft();
+      return true;
+    }
+    bool lacking_materials = false;
+    for (const auto& [ingredient_id, ingredient_count] : pending.ingredients) {
+      if (PackageGameInstance::LoadItemNum(ItemId(ingredient_id)) <
+          ingredient_count) {
+        lacking_materials = true;
+        break;
+      }
+    }
+    if (!lacking_materials && pending.additive != 0 &&
+        PackageGameInstance::LoadItemNum(ItemId(pending.additive)) <
+            pending.additive_count) {
+      lacking_materials = true;
+    }
+    if (lacking_materials) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+      NoticeUiSystem::notice_text_ =
+          u"You do not have enough materials to craft this item.";
+      NoticeUiSystem::Open();
+      CancelCraft();
+      return true;
+    }
 
     // 每完成一个 5 秒血条，消耗一次材料并制作一个物品。
     PackageGameInstance::meso_ -= pending.meso;
@@ -923,13 +1081,21 @@ bool CraftUiSystem::Run() {
     // 制作音效（maplegd：每个物品完成播 Game/CraftingCompleted）。
     AudioGameInstance::PlayNow(u"Game.img/CraftingCompleted");
 
-    const auto result_id = ItemId(pending.item_id);
     // 装备类结果（锻造防具等）走装备实例，非装备按堆叠数量发放。
     std::polymorphic<GameItem> item =
         ItemGameInstance::CheckItem(result_id)
             ? ItemGameInstance::LoadItem(result_id, pending.result_count)
             : EquipGameInstance::LoadItem(result_id);
-    PackageGameInstance::AddNewItem(item);
+    if (!PackageGameInstance::AddNewItem(item).has_value()) {
+      // 理论上 HasRoomForResult 已经拦住，这里兜底：材料已经扣了，至少要让
+      // 玩家知道并停止整轮，避免继续白扣。
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+      NoticeUiSystem::notice_text_ =
+          u"You do not have enough inventory space to craft this item.";
+      NoticeUiSystem::Open();
+      CancelCraft();
+      return true;
+    }
 
     auto& craft = CraftGameInstance::datas_[pending.tab];
     craft.exp += pending.exp;
@@ -939,8 +1105,9 @@ bool CraftUiSystem::Run() {
       craft.exp -= CraftGameInstance::GetExpNeeded(craft.level);
       craft.level = static_cast<uint8_t>(std::min<int>(
           craft.level + 1, CraftGameInstance::kMaxCraftLevel));
-      // 升级音效。
-      AudioGameInstance::PlayNow(u"Game.img/CraftingLevelUp");
+      // 升级特效 + 音效（maplegd：play_basic_effect("CraftingLevelUp", …)）。
+      PlayCraftEffect(u"BasicEff.img/CraftingLevelUp",
+                      u"Game.img/CraftingLevelUp");
     }
     // 经验钳位到当前等级所需值。
     if (craft.level >= CraftGameInstance::kMaxCraftLevel) {

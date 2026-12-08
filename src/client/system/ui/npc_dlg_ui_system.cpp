@@ -23,6 +23,7 @@
 #include "src/client/system/render/npc_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/client/system/ui/craft_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
@@ -1109,9 +1110,17 @@ bool NpcDlgUiSystem::SettleAct() {
       // 返回 0。以前用 std::min(lv, max_lv) 夹成 0，导致制作任务交完后技能
       // 永远授不出去（副职业打不开）。没有 level 表时直接按奖励等级授予。
       const int target = max_lv > 0 ? std::min<int>(lv, max_lv) : lv;
+      const bool was_learned = JobSkillGameInstance::LoadSkiLevel(ski_str) > 0;
       if (target > JobSkillGameInstance::LoadSkiLevel(ski_str)) {
         JobSkillGameInstance::skill_point_[ski_id] =
             static_cast<uint8_t>(target);
+      }
+      // 副职业技能第一次授予：播解锁特效 + 音效（maplegd crafting_client.gd
+      // on_skills_changed：play_basic_effect(CraftingUnlock, CraftingUnlock)）。
+      if (!was_learned && ski_id >= 92000000 && ski_id <= 92050000 &&
+          JobSkillGameInstance::LoadSkiLevel(ski_str) > 0) {
+        CraftUiSystem::PlayCraftEffect(u"BasicEff.img/CraftingUnlock",
+                                       u"Game.img/CraftingUnlock");
       }
     }
     // 被动技能等级变化后重算属性。

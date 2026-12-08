@@ -66,6 +66,7 @@
 #include "src/client/system/render/tile_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/buff_ui_system.h"
+#include "src/client/system/ui/craft_ui_system.h"
 #include "src/client/system/ui/gain_log_ui_system.h"
 #include "src/client/system/ui/minimap_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
@@ -258,6 +259,9 @@ void SceneSystemInstance::EnterPrepare() {
 
 void SceneSystemInstance::Enter(uint32_t map_id) {
   EnterPrepare();
+  // maplegd crafting_client.gd::on_map_left：切图时结束正在进行的制作
+  //（服务端那边也已经停了，这里只是清理本地状态和角色动作）。
+  CraftUiSystem::CancelCraft();
   SceneSystemInstance::map_id_ = map_id;
   // 进入游戏后重新开始心跳，避免沿用上一次登录的超时时间。
   ServerHeartbeatInstance::host_heartbeat = 0;

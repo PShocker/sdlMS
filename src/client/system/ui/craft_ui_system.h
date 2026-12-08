@@ -33,7 +33,6 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static void EventDragMove(SDL_Event* event);
 
   static void EventCraft(bool all);
-  static void CancelCraft();
   static void EventCountDelta(int delta);
   static bool Run();
 
@@ -85,6 +84,8 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   static inline bool additive_checked_ = false;
   // maplegd REQUEST_GAP_MS：两次制作请求至少间隔 500ms。
   static inline uint64_t last_request_time_ = 0;
+  // 制作循环音效的下次播放时间（maplegd：按音频长度循环）。
+  static inline uint64_t craft_sound_time_ = 0;
   static inline int drag_scroll_ = -1;
   static inline std::optional<size_t> hover_recipe_;
   static inline std::optional<uint32_t> hover_ingredient_;
@@ -92,6 +93,13 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
  public:
   static UIComponents& GetComponent();
   static inline SDL_FPoint pos_;
+
+  // 结束正在进行的制作（Cancel 按钮 / 切图 / 背包满等）。maplegd 对应
+  // crafting_client.gd::cancel 与 on_map_left。
+  static void CancelCraft();
+  // 制作相关的一次性特效（maplegd play_basic_effect）：学习职业时
+  // BasicEff.img/CraftingUnlock，职业升级时 BasicEff.img/CraftingLevelUp。
+  static void PlayCraftEffect(const char16_t* effect, const char16_t* sound);
 
   // 第一次打开 craftUI 默认落在第一个页签（Smithing）。
   static inline uint8_t selected_tab_ = 0;
