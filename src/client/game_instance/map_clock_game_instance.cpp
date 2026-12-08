@@ -195,8 +195,7 @@ bool MapClockGameInstance::Render() {
   }
 
   auto now = std::time(nullptr);
-  std::tm local{};
-  localtime_s(&local, &now);
+  std::tm local = *std::localtime(&now);
 
   // 095 CClock 为非倒计时模式时显示 12 小时制当前时间，冒号每秒闪烁。
   auto hour = local.tm_hour % 12;

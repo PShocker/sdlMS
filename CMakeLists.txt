@@ -91,9 +91,6 @@ else()
     -Wno-missing-field-initializers
     -Wno-sign-compare
     -Wno-unused-function)
-  # MinGW 调试构建（-g）下大文件会撞 COFF 节数量上限（too many sections），
-  # 给汇编器开 big-obj 支持。
-  target_compile_options(main PRIVATE -Wa,-mbig-obj)
 endif()
 
 if(SDLMS_WARNINGS_AS_ERRORS)
@@ -109,6 +106,9 @@ endif()
 # main.exe.debug next to it. GDB finds it through .gnu_debuglink.
 # ------------------------------------------------------------------------------
 if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+  # MinGW 调试构建（-g）下大文件会撞 COFF 节数量上限（too many sections），
+  # 给汇编器开 big-obj 支持。
+  target_compile_options(main PRIVATE -Wa,-mbig-obj)
   find_program(SDLMS_OBJCOPY_EXECUTABLE NAMES objcopy)
   if(SDLMS_OBJCOPY_EXECUTABLE)
     add_custom_command(TARGET main POST_BUILD
