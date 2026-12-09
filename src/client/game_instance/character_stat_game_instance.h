@@ -267,6 +267,10 @@ class CharacterStatGameInstance {
                                   bool* critical = nullptr);
   // v95 calc_accr：返回 0..100 的命中率。
   static uint32_t CalcHitChance(uint32_t mob_eva, uint32_t mob_level);
+  // maplegd DamageFormulas._roll_avoid（CalcDamage::MobAttackHitResult）：
+  // 怪物攻击/触碰人物的命中判定。mob_acc / mob_level 由调用方从
+  // Mob.wz/<id>.img/info 读。返回 true = 命中，false = 回避（人物头顶 MISS）。
+  static bool RollMobHitTaken(int32_t mob_acc, int32_t mob_level);
   static uint32_t GetCritRate();
   static uint32_t GetCritDamage();
   static uint32_t GetAcc();

@@ -210,6 +210,10 @@ class CharacterLogicSystem {
   static inline uint64_t self_recovery_time_;
   static inline uint64_t self_mp_recovery_time_;
   static inline uint64_t self_invincible_cooldown_;
+  // 回避后的无敌窗口（maplegd BodyAttack：命中写正计时 +1500ms、回避写负计时
+  // −1500ms；两者都不受"触碰伤害"检测，但只有命中会挡"怪物主动攻击"）。
+  // 这里用绝对时间表示：只在 mob_logic_system 的触碰判定里被检查。
+  static inline uint64_t self_miss_invincible_cooldown_;
   static inline uint64_t self_two_jump_cooldown_;
   // 跳跃键上一帧是否按住：二段跳必须"重新按一次"（095 的按键边沿语义）。
   static inline bool self_jump_input_down_ = false;

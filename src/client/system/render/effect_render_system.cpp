@@ -199,11 +199,19 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
   };
   auto& camera = CameraGameInstance::camera_;
   auto d_data = std::any_cast<DamageData>(g_effect.data);
-  if (d_data.type == DamageData::DamageColor::kMiss) {
-    if (red == nullptr) {
+  if (d_data.type == DamageData::DamageColor::kMiss ||
+      d_data.type == DamageData::DamageColor::kMissViolet) {
+    // 玩家打怪 miss 用红色（NoRed0），人物被回避用紫色（NoViolet0），
+    // 和伤害数字的颜色规则保持一致。
+    auto* palette = red;
+    if (d_data.type == DamageData::DamageColor::kMissViolet &&
+        viole != nullptr) {
+      palette = viole;
+    }
+    if (palette == nullptr) {
       return;
     }
-    auto* miss_node = red->get_child(u"Miss");
+    auto* miss_node = palette->get_child(u"Miss");
     if (miss_node == nullptr) {
       return;
     }

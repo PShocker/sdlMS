@@ -2412,6 +2412,7 @@ void CharacterLogicSystem::RunDieAction(GameCharacter& g_character) {
   g_character.tomb = t;
 
   self_invincible_cooldown_ = 0;
+  self_miss_invincible_cooldown_ = 0;
   self_vspeed_ = 0;
   self_hspeed_ = 0;
   self_alert_cooldown_ = 0;
@@ -2824,7 +2825,9 @@ void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
   }
   CharacterLogicSystem::self_fh_ = 0;
   CharacterLogicSystem::self_lr_ = 0;
-  CharacterLogicSystem::self_invincible_cooldown_ = Window::dt_now_ + 2000;
+  // 命中后的无敌 1500ms（maplegd BodyAttack.INVULNERABLE_MS，CWvsContext
+  // +0x33B8 的默认值）。
+  CharacterLogicSystem::self_invincible_cooldown_ = Window::dt_now_ + 1500;
   CharacterLogicSystem::self_alert_cooldown_ = Window::dt_now_ + 5000;
 
   // Stance（免疫击退）：1301004 Iron Will buff 生效期间的 prop，或 4200000

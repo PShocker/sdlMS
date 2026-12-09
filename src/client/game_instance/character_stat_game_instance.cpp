@@ -1134,6 +1134,35 @@ uint32_t CharacterStatGameInstance::CalcHitChance(uint32_t mob_eva,
   return static_cast<uint32_t>(std::clamp<int32_t>(
       static_cast<int32_t>(std::lround(chance * 100.0)), 0, 100));
 }
+
+bool CharacterStatGameInstance::RollMobHitTaken(int32_t mob_acc,
+                                                int32_t mob_level) {
+  // maplegd DamageFormulas._roll_avoid（CalcDamage::MobAttackHitResult
+  // 0x1402AF400）。draws 依次是 [0]=伤害 u、[1]=命中 roll、[2]=保底判定、
+  // [3]=8% 救助、[4]=盾挡（本工程无盾，跳过）。
+  const double player_level = static_cast<double>(
+      std::max<uint32_t>(1, CharacterGameInstance::self_.level));
+  const double level = static_cast<double>(std::max<int32_t>(1, mob_level));
+  const double gap = std::max(0.0, player_level - level);
+  const double accuracy =
+      100.0 * static_cast<double>(std::max<int32_t>(0, mob_acc)) /
+      (5.0 * (gap + 51.0));
+  const double avd_raw = static_cast<double>(GetAvd());
+  const double avoid =
+      avd_raw / (1.0 + avd_raw / 80.0) / (1.0 + gap / 40.0);
+  const double spread = 0.15 + 0.2 / (1.0 + std::exp((accuracy - avoid) / 12.0));
+  std::uniform_real_distribution<double> roll_dist(1.0 - spread, 1.0 + spread);
+  bool hits = roll_dist(RandomGameInstance::gen_) * accuracy >= avoid;
+  if (!hits) {
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    const double floor_chance =
+        std::clamp(std::exp((accuracy - avoid) / 18.0) * 0.03, 0.02, 0.03);
+    hits = (avoid > accuracy * (1.0 + spread) &&
+            floor_chance > u01(RandomGameInstance::gen_)) ||
+           u01(RandomGameInstance::gen_) < 0.08;
+  }
+  return hits;
+}
 uint32_t CharacterStatGameInstance::GetCritRate() {
   return crit_rate_;
 }

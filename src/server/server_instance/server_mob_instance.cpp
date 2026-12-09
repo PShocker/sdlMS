@@ -983,54 +983,28 @@ void ServerMobInstance::HandleServerAttackPlayer(
   SDL_FPoint target_pos = CharacterGameInstance::self_.pos;
   const bool magic = (m.flags & 8) != 0;
 
-  // MeowDB「Incoming hits」：物理攻击先做命中/回避判定（魔法攻击不走这条）。
-  //   G = max(0, PlayerLevel − MobLevel)；A = MobACC×100/(5(G+51))；
-  //   E = EVA/(1+EVA/80)/(1+G/40)；D = A−E；f = 0.15+0.2/(1+exp(D/12))。
-  //   候选命中率 P(A×R ≥ E)，E > A(1+f) 时换成 clamp(exp((A−E)/18)×0.03,
-  //   0.02, 0.03)；未命中再叠加 8% 保底命中救援。
-  //   格挡（Shield/Claw Guard）本地二转无对应技能数据，跳过。
-  if (!magic && !cannot_evade) {
-    const double player_level = static_cast<double>(
-        std::max<uint32_t>(1, CharacterGameInstance::self_.level));
-    const double mob_level = static_cast<double>(std::max<int32_t>(
-        1, LoadMobInfoInt(g_mob.id, u"level", 1)));
-    const double mob_acc = static_cast<double>(
-        std::max<int32_t>(0, LoadMobInfoInt(g_mob.id, u"acc", 0)));
-    const double g = std::max(0.0, player_level - mob_level);
-    const double a = mob_acc * 100.0 / (5.0 * (g + 51.0));
-    const double eva = static_cast<double>(
-        CharacterStatGameInstance::GetAvd());
-    const double e = eva / (1.0 + eva / 80.0) / (1.0 + g / 40.0);
-    const double d = a - e;
-    const double f = 0.15 + 0.20 / (1.0 + std::exp(d / 12.0));
-    double candidate = 0.0;
-    if (a > 0.0) {
-      const double q = e / a;
-      if (q <= 1.0 - f) {
-        candidate = 1.0;
-      } else if (q >= 1.0 + f) {
-        candidate = 0.0;
-      } else {
-        candidate = (1.0 + f - q) / (2.0 * f);
-      }
-    }
-    if (e > a * (1.0 + f)) {
-      candidate = std::clamp(std::exp((a - e) / 18.0) * 0.03, 0.02, 0.03);
-    }
-    const double final_chance = candidate + (1.0 - candidate) * 0.08;
-    std::uniform_real_distribution<double> hit_roll(0.0, 1.0);
-    if (hit_roll(RandomGameInstance::gen_) >= final_chance) {
-      // 回避：本次攻击无伤害，只在人物头顶飘一个 MISS。
-      fbs::AttackT miss_at{
-          .delay = Window::dt_time_,
-          .num = 0,
-          .x = target_pos.x,
-          .y = target_pos.y - 30,
-          .type = static_cast<uint8_t>(DamageData::DamageColor::kMiss),
-      };
-      HandleSAttack(0, miss_at);
-      return;
-    }
+  // maplegd DamageFormulas._roll_avoid（CalcDamage::MobAttackHitResult）：
+  // 物理攻击先做命中/回避判定，魔法攻击必定命中；和触碰伤害共用
+  // CharacterStatGameInstance::RollMobHitTaken（同一套 roll + 保底 + 8% 救助）。
+  if (!magic && !cannot_evade &&
+      !CharacterStatGameInstance::RollMobHitTaken(
+          LoadMobInfoInt(g_mob.id, u"acc", 0),
+          LoadMobInfoInt(g_mob.id, u"level", 1))) {
+    // 回避：本次攻击无伤害，只在人物头顶飘一个紫色 MISS
+    //（BasicEff.img/NoViolet0/Miss，和人物受伤数字同色）。
+    fbs::AttackT miss_at{
+        .delay = Window::dt_time_,
+        .num = 0,
+        .x = target_pos.x,
+        .y = target_pos.y - 30,
+        .type = static_cast<uint8_t>(DamageData::DamageColor::kMissViolet),
+    };
+    HandleSAttack(0, miss_at);
+    // 回避给 1500ms 的触碰无敌（maplegd BodyAttack 的负计时器语义：
+    // 挡触碰，但不挡"怪物主动攻击"）。
+    CharacterLogicSystem::self_miss_invincible_cooldown_ =
+        Window::dt_now_ + 1500;
+    return;
   }
 
   // MeowDB「Damage taken」：attack × 1.2~1.4，再按 WDEF（魔法用 MDEF）/

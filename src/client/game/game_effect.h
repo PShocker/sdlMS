@@ -21,6 +21,9 @@ struct DamageData {
     kFinalAttack,
     kMiss,
     kPurple,
+    // 人物被闪避：紫色 MISS（BasicEff.img/NoViolet0/Miss）。
+    // kMiss 是玩家打怪 miss 用的红色 MISS（NoRed0）。
+    kMissViolet,
   };
   DamageColor type;
 };

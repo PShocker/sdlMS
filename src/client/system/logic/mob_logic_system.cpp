@@ -254,7 +254,11 @@ std::optional<SDL_FPoint> MobLogicSystem::LoadHead(const GameMob& g_mob) {
 }
 
 void MobLogicSystem::RunCollision() {
-  if (CharacterLogicSystem::self_invincible_cooldown_ >= Window::dt_now_) {
+  // 触碰伤害的无敌窗口：命中无敌（self_invincible_cooldown_）或回避无敌
+  //（self_miss_invincible_cooldown_，maplegd 用负计时器实现，两者都 1500ms，
+  // 区别是回避的无敌不挡"怪物主动攻击"）。
+  if (CharacterLogicSystem::self_invincible_cooldown_ >= Window::dt_now_ ||
+      CharacterLogicSystem::self_miss_invincible_cooldown_ >= Window::dt_now_) {
     return;
   }
   auto& self = CharacterGameInstance::self_;
@@ -305,45 +309,25 @@ void MobLogicSystem::RunCollision() {
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
     auto& self = CharacterGameInstance::self_;
     // maplegd DamageFormulas._roll_avoid（CalcDamage::MobAttackHitResult）：
-    //   命中 = 100 × 怪物 acc / (5 × (gap + 51))
-    //   回避 = avoid / (1 + avoid / 80) / (1 + gap / 40)
-    //   spread = 0.15 + 0.2 / (1 + exp((命中 - 回避) / 12))
-    //   roll ∈ U(1 - spread, 1 + spread)，roll × 命中 >= 回避 才算命中；
-    //   不中时还有保底：floor = clamp(exp((命中 - 回避) / 18) × 0.03, 0.02, 0.03)
-    //   命中 = (回避 > 命中 × (1 + spread) && floor > u1) || u2 < 0.08。
-    // gap 是"玩家等级 - 怪物等级"（玩家越高 gap 越大）。
+    // 触碰伤害的命中/回避判定，统一走 CharacterStatGameInstance::
+    // RollMobHitTaken（roll + 保底 + 8% 救助，和怪物主动攻击同一套）。
     const int32_t mob_acc = LoadInt(info, u"acc", 0);
     const int32_t mob_level = LoadInt(info, u"level", 0);
-    const double gap = std::max(0.0, static_cast<double>(self.level) -
-                                         static_cast<double>(mob_level));
-    const double acc =
-        100.0 * static_cast<double>(mob_acc) / (5.0 * (gap + 51.0));
-    const double avd_raw =
-        static_cast<double>(CharacterStatGameInstance::GetAvd());
-    const double avd = avd_raw / (1.0 + avd_raw / 80.0) / (1.0 + gap / 40.0);
-    const double spread = 0.15 + 0.2 / (1.0 + std::exp((acc - avd) / 12.0));
-    std::uniform_real_distribution<double> hit_roll(1.0 - spread, 1.0 + spread);
-    bool hits = hit_roll(RandomGameInstance::gen_) * acc >= avd;
-    if (!hits) {
-      std::uniform_real_distribution<double> u01(0.0, 1.0);
-      const double floor_chance =
-          std::clamp(std::exp((acc - avd) / 18.0) * 0.03, 0.02, 0.03);
-      const bool floor_hit =
-          avd > acc * (1.0 + spread) &&
-          floor_chance > u01(RandomGameInstance::gen_);
-      hits = floor_hit || u01(RandomGameInstance::gen_) < 0.08;
-    }
-    if (!hits) {
+    if (!CharacterStatGameInstance::RollMobHitTaken(mob_acc, mob_level)) {
       // 回避成功：不结算伤害、不击退、不播放受击动作，只在头顶飘一个
-      // MISS（和玩家打怪 miss 同一套 BasicEff.img/NoRed0/Miss）。
+      // 紫色 MISS（BasicEff.img/NoViolet0/Miss，和人物受伤数字同色）。
       fbs::AttackT miss_at{
           .delay = Window::dt_time_,
           .num = 0,
           .x = self.pos.x,
           .y = self.pos.y - 30,
-          .type = static_cast<uint8_t>(DamageData::DamageColor::kMiss),
+          .type = static_cast<uint8_t>(DamageData::DamageColor::kMissViolet),
       };
       ServerMobInstance::HandleSAttack(0, miss_at);
+      // 回避也会给 1500ms 的触碰无敌（maplegd BodyAttack 的负计时器语义：
+      // 挡触碰，但不挡"怪物主动攻击"）。
+      CharacterLogicSystem::self_miss_invincible_cooldown_ =
+          Window::dt_now_ + 1500;
       // 4200001 灵巧恢复（侠客）：闪避成功时按 prop% 概率回 x% HP / y% MP。
       ApplyNimbleRecovery();
       return;

@@ -318,6 +318,7 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   CharacterLogicSystem::self_portal_cooldown_ = 0;
   CharacterLogicSystem::self_flip_cooldown_ = 0;
   CharacterLogicSystem::self_invincible_cooldown_ = 0;
+  CharacterLogicSystem::self_miss_invincible_cooldown_ = 0;
   CharacterLogicSystem::self_two_jump_cooldown_ = 0;
   CharacterLogicSystem::self_climb_animate_cooldown_ = 0;
   CharacterLogicSystem::self_mp_recovery_time_ = 0;
