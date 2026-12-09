@@ -13,6 +13,7 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
@@ -249,6 +250,44 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   if (!choose_.has_value()) {
     return;
   }
+  // 退回主菜单再选其他角色进入游戏时，清空上一角色残留的跨角色运行时状态。
+  // 这些状态不被存档也不会在进图时重置，否则会泄漏到新角色身上。
+  SkillGameInstance::ski_.clear();          // 主动 buff 列表
+  SkillGameInstance::Skis().clear();       // 已学技能 flat_map（含 cd 等运行时状态）
+  SkillGameInstance::combo_count_ = 0;
+  SkillGameInstance::combo_max_ = 0;
+  SkillGameInstance::claw_guard_chance_ = 0;
+  ItemGameInstance::buff_.clear();          // 活跃道具 buff 列表
+  CharacterLogicSystem::self_fh_ = 0;
+  CharacterLogicSystem::self_lr_ = 0;
+  CharacterLogicSystem::self_hspeed_ = 0;
+  CharacterLogicSystem::self_vspeed_ = 0;
+  CharacterLogicSystem::self_hforce_ = 0.0f;
+  CharacterLogicSystem::self_vforce_ = 0.0f;
+  CharacterLogicSystem::self_fall_fh_ = 0;
+  CharacterLogicSystem::self_fall_min_ = 0.0f;
+  CharacterLogicSystem::self_swim_ = false;
+  CharacterLogicSystem::self_fly_ = false;
+  CharacterLogicSystem::self_seat_.reset();
+  CharacterLogicSystem::self_recovery_pos_ = {-1.0f, -1.0f};
+  CharacterLogicSystem::self_recovery_time_ = 0;
+  CharacterLogicSystem::self_attack_cooldown_ = 0;
+  CharacterLogicSystem::self_alert_cooldown_ = 0;
+  CharacterLogicSystem::self_portal_cooldown_ = 0;
+  CharacterLogicSystem::self_flip_cooldown_ = 0;
+  CharacterLogicSystem::self_invincible_cooldown_ = 0;
+  CharacterLogicSystem::self_two_jump_cooldown_ = 0;
+  CharacterLogicSystem::self_climb_animate_cooldown_ = 0;
+  CharacterLogicSystem::self_mp_recovery_time_ = 0;
+  CharacterLogicSystem::self_foothold_cooldown_ = 0;
+  CharacterLogicSystem::self_sit_cooldown_ = 0;
+  CharacterLogicSystem::self_face_cooldown_ = 0;
+  CharacterLogicSystem::self_ladderrope_cooldown_ = 0;
+  CharacterLogicSystem::self_jump_input_down_ = false;
+  CharacterLogicSystem::character_action_input_.clear();
+  CharacterLogicSystem::character_skill_input_.clear();
+  CharacterLogicSystem::character_face_input_.clear();
+  CharacterLogicSystem::character_item_input_.clear();
   AudioGameInstance::PlayNow(u"Game.img/GameIn");
 
   auto cse = choose_.value();

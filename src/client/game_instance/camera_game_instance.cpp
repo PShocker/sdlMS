@@ -15,6 +15,8 @@ void CameraGameInstance::Reset() {
   const auto& self = CharacterGameInstance::self_;
   camera_.x = self.pos.x - camera_.w / 2;
   camera_.y = self.pos.y - camera_.h / 2;
+  shake_power_ = 0.0f;
+  shake_end_ = 0;
 }
 
 void CameraGameInstance::Load(float x, float y, float w, float h) {

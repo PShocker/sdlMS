@@ -33,6 +33,26 @@ namespace sdlms {
 // load
 // ============================================================
 void CharacterStatGameInstance::Load(const CharacterSaveData& cs) {
+  // 道具临时加成（item_*）不被存档，进游戏时必须清零，否则上一角色
+  // 未过期的药水 buff 会残留到新角色属性上。
+  item_hp_ = 0;
+  item_mp_ = 0;
+  item_str_ = 0;
+  item_dex_ = 0;
+  item_int_ = 0;
+  item_luk_ = 0;
+  item_pro_ = 0;
+  item_accuracy_ = 0;
+  item_avoid_ = 0;
+  item_attack_ = 0;
+  item_magic_ = 0;
+  item_exp_ = 0;
+  item_attack_def_ = 0;
+  item_magic_def_ = 0;
+  item_speed_ = 0;
+  item_jump_ = 0;
+  item_damage_ = 0;
+
   hp_ap_ = cs.ap.hp_ap;
   mp_ap_ = cs.ap.mp_ap;
   str_ap_ = cs.ap.str_ap;
