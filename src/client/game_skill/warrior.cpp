@@ -86,7 +86,8 @@ static void PowerStrike() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1001002 Slash Blast：消耗 HP+MP，最多 6 个目标，70% -> 130%。
+// 1001002 Slash Blast：消耗 HP+MP，先用 afterimage 判定是否打中怪物，
+// 命中后再用 LoadSkiR 的 range 判定溅射范围（最多 4 个目标）。
 static void SlashBlast() {
   GameSkill g_skill;
   g_skill.id = u"1001002";
@@ -105,20 +106,43 @@ static void SlashBlast() {
     CharacterStatGameInstance::SetHp(CharacterStatGameInstance::GetHp() -
                                      hp_con);
 
+    // Phase 1: 用 afterimage 判定是否打中怪物（1 个目标）。
+    auto g_r_opt = AfterimageGameInstance::LoadRect(sf);
+    if (!g_r_opt.has_value()) {
+      auto ckt = SkillGameInstance::CreateSkillPayload(
+          fbs::ClientCharacterAttackT{}, 1001002, ski_lv);
+      ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+      ClientRequest::SendToHost(ckt);
+      return;
+    }
+    constexpr int kFirstTarget = 1;
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r_opt.value(),
+                                                   kFirstTarget);
+    if (cm.data.empty()) {
+      // afterimage 没有命中任何怪物，不造成伤害。
+      auto ckt = SkillGameInstance::CreateSkillPayload(
+          fbs::ClientCharacterAttackT{}, 1001002, ski_lv);
+      ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
+      ClientRequest::SendToHost(ckt);
+      return;
+    }
+
+    // Phase 2: 用 LoadSkiR 的 range 盒子判定溅射范围（最多 4 个目标）。
     auto g_r = SkillGameInstance::LoadSkiR(u"1001002");
-    // WZ common/mobCount = 4：Slash Blast 最多攻击 4 个目标。
     constexpr int kMobCount = 4;
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, kMobCount);
+    auto area = CharacterLogicSystem::RunAttackCheck(sf, g_r, kMobCount);
 
     const int32_t damage =
         std::max<int32_t>(0, LoadDamage(u"1001002", ski_lv));
     fbs::ClientCharacterAttackT cat;
-    if (!cm.data.empty()) {
-      for (auto& mob : cm.data) {
-        mob.hits = {damage};
+    if (!area.data.empty()) {
+      for (int i = 0; i < static_cast<int>(area.data.size()); i++) {
+        area.data[i].hits = {damage};
+        // 从第二个目标开始，每个目标的伤害和打击特效延迟 120ms。
+        area.data[i].delay = static_cast<uint64_t>(i) * 120;
       }
       auto delay = SkillGameInstance::LoadSkiTime(sf);
-      cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
+      cat = SkillGameInstance::CreateAttackPayload(area, sf.pos, delay);
       ClientRequest::SendToHost(cat);
       RegisterFinalAttack(sf, delay);
       RegisterPageFinalAttack(sf, delay);
