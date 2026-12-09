@@ -175,8 +175,24 @@ void Heal() {
           Window::dt_now_ + 700;
     }
 
+    // maplegd DamageFormulas.get_heal_pool：治疗量 =
+    //   ((INT×r + LUK) / 1000 + 2.5) × MagicTotal × (x/100) × ((t-1)×0.5 + 1) / t
+    // 其中 r ~ U(0.1, 1.2)、x 是 WZ 的治愈率（40→100）、t 是被治疗人数。
+    // 以前这里是 x + 魔法力/2 的本地近似，和 095 的公式不一致。
     const int heal_base = std::max(1, SkillInt(u"2301001", ski_lv, u"x", 40));
-    const int heal = heal_base + CharacterStatGameInstance::GetMagic() / 2;
+    std::uniform_real_distribution<double> heal_roll(0.1, 1.2);
+    const int healed = 1;  // 单机只治疗自己（组队治疗暂未实现）
+    const double heal_pool =
+        ((static_cast<double>(CharacterStatGameInstance::GetIntPoint()) *
+              heal_roll(RandomGameInstance::gen_) +
+          static_cast<double>(CharacterStatGameInstance::GetLukPoint())) /
+             1000.0 +
+         2.5) *
+        static_cast<double>(CharacterStatGameInstance::GetMagicTotal()) *
+        (static_cast<double>(heal_base) / 100.0) *
+        ((static_cast<double>(healed) - 1.0) * 0.5 + 1.0);
+    const int heal =
+        static_cast<int>(std::max(1.0, std::trunc(heal_pool / healed)));
     CharacterStatGameInstance::SetHp(
         std::min(CharacterStatGameInstance::GetHpMax(),
                  CharacterStatGameInstance::GetHp() + heal));
@@ -243,6 +259,32 @@ void Invincible() {
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     // 095 nInvincible：x% 直接削减最终物理伤害（不是加防）。
     stat.damage_reduce += SkillInt(u"2301002", lv, u"x", 0);
+  };
+  // h1：「受到的物理伤害-10%，以基础攻击力10造成无属性魔法伤害，持续100秒」
+  // → 被击时按 WZ 的 dot% 用魔法公式反弹一次无属性伤害（和 Power Guard
+  // 1111005 同一套回包方式）。以前只做了减伤，dot 部分没实现。
+  g_skill.hit = [](GameMob* mob, uint64_t damage) -> uint64_t {
+    const uint8_t lv = JobSkillGameInstance::LoadSkiLevel(u"2301002");
+    if (lv == 0 || mob == nullptr) {
+      return damage;
+    }
+    const int dot = std::max(0, SkillInt(u"2301002", lv, u"dot", 0));
+    if (dot <= 0) {
+      return damage;
+    }
+    const uint32_t reflect = CharacterStatGameInstance::RollMagicDamage(
+        static_cast<uint32_t>(dot), 1, *mob, nullptr);
+    fbs::ClientCharacterAttackT cat;
+    fbs::CharacterAttackT ct;
+    ct.mob_index = mob->index;
+    ct.attack = std::make_unique<fbs::AttackT>();
+    ct.attack->num = std::max<uint64_t>(1, reflect);
+    ct.attack->delay = 0;
+    ct.left = CharacterGameInstance::self_.pos.x < mob->pos.x;
+    cat.payload.push_back(
+        std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+    ClientRequest::SendToHost(cat);
+    return damage;
   };
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,

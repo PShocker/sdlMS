@@ -228,6 +228,13 @@ static void MagicGuard() {
 static void MagicArmor() {
   GameSkill g_skill;
   g_skill.id = u"2001001";
+  // WZ 2001001/level/<n>：indiePdd / indieMdd（Long 类型，值 40→?），
+  // time 300→600 秒。以前只写了持续时间和特效，没把防御加成挂到 buff_stat，
+  // 所以魔法铠甲实际不加防御。
+  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
+    stat.pdd += SkillInt(u"2001001", lv, u"indiePdd", 0);
+    stat.mdd += SkillInt(u"2001001", lv, u"indieMdd", 0);
+  };
   g_skill.can_use = [](int) {
     return IsMagicWeapon(CharacterGameInstance::self_);
   };

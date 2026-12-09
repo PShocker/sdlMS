@@ -2827,28 +2827,64 @@ void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
   CharacterLogicSystem::self_invincible_cooldown_ = Window::dt_now_ + 2000;
   CharacterLogicSystem::self_alert_cooldown_ = Window::dt_now_ + 5000;
 
-  const auto speed = 270.0f;
-  if (sf.pos.x > x) {
-    if (CharacterLogicSystem::self_hspeed_ > 0 &&
-        CharacterLogicSystem::self_hspeed_ <= speed) {
-      CharacterLogicSystem::self_hspeed_ = speed;
-    } else {
-      CharacterLogicSystem::self_hspeed_ += speed;
+  // Stance（免疫击退）：1301004 Iron Will buff 生效期间的 prop，或 4200000
+  // Dagger Mastery 装备短刀时的 prop（WZ，单位 %）。命中时只取消位移，
+  // 伤害和受击动作照常。
+  bool knockback_immune = false;
+  {
+    int chance = 0;
+    for (const auto& s : SkillGameInstance::ski_) {
+      if (s.id == u"1301004" && s.lv > 0) {
+        chance = std::max(
+            chance, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+                        u"1301004", s.lv, u"prop", 0)));
+        break;
+      }
     }
-  } else {
-    if (CharacterLogicSystem::self_hspeed_ <= 0 &&
-        CharacterLogicSystem::self_hspeed_ > -speed) {
-      CharacterLogicSystem::self_hspeed_ = -speed;
-    } else {
-      CharacterLogicSystem::self_hspeed_ -= speed;
+    const auto& sf_job = CharacterGameInstance::self_;
+    if (JobSkillGameInstance::IsSameJobLine(sf_job.job, u"420") &&
+        sf_job.weapon.has_value() &&
+        EquipGameInstance::LoadWeaponEnum(sf_job.weapon->id) ==
+            EquipGameInstance::WeaponEnum::kDagger) {
+      const int mastery_lv = JobSkillGameInstance::LoadSkiLevel(u"4200000");
+      if (mastery_lv > 0) {
+        chance = std::max(
+            chance, static_cast<int>(SkillGameInstance::LoadSkiLevelInt(
+                        u"4200000",
+                        static_cast<uint8_t>(std::clamp(mastery_lv, 1, 20)),
+                        u"prop", 0)));
+      }
+    }
+    if (chance > 0) {
+      std::uniform_int_distribution<int> stance_roll(0, 99);
+      knockback_immune =
+          stance_roll(RandomGameInstance::gen_) < std::clamp(chance, 0, 100);
     }
   }
-  if (CharacterLogicSystem::self_vspeed_ < 0) {
-    if (CharacterLogicSystem::self_vspeed_ > -speed) {
-      CharacterLogicSystem::self_vspeed_ = -speed;
+  if (!knockback_immune) {
+    const auto speed = 270.0f;
+    if (sf.pos.x > x) {
+      if (CharacterLogicSystem::self_hspeed_ > 0 &&
+          CharacterLogicSystem::self_hspeed_ <= speed) {
+        CharacterLogicSystem::self_hspeed_ = speed;
+      } else {
+        CharacterLogicSystem::self_hspeed_ += speed;
+      }
+    } else {
+      if (CharacterLogicSystem::self_hspeed_ <= 0 &&
+          CharacterLogicSystem::self_hspeed_ > -speed) {
+        CharacterLogicSystem::self_hspeed_ = -speed;
+      } else {
+        CharacterLogicSystem::self_hspeed_ -= speed;
+      }
     }
-  } else {
-    CharacterLogicSystem::self_vspeed_ -= speed;
+    if (CharacterLogicSystem::self_vspeed_ < 0) {
+      if (CharacterLogicSystem::self_vspeed_ > -speed) {
+        CharacterLogicSystem::self_vspeed_ = -speed;
+      }
+    } else {
+      CharacterLogicSystem::self_vspeed_ -= speed;
+    }
   }
   auto sf_hp = CharacterStatGameInstance::GetHp();
   sf_hp -= num;

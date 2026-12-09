@@ -184,6 +184,20 @@ void SkillGameInstance::ApplySkillElement(const std::u16string& id,
   }
 }
 
+// Skis() 是各技能文件静态初始化时写入的定义表（use/passive 回调都在里面），
+// 不是"当前角色已学技能"列表：进图前只能重置运行时状态，不能 clear，
+// 否则整张表被清空，RunSkill 找不到任何 id，所有技能按键都会静默失效。
+void SkillGameInstance::ResetRuntime() {
+  // std::flat_map 的迭代器解引用是 pair<const Key&, T&>，只能绑到 auto&&。
+  for (auto&& [id, ski] : Skis()) {
+    ski.cd = 0;
+    ski.start = 0;
+    ski.duration = 0;
+    ski.destroy = 0;
+    ski.lv = 0;
+  }
+}
+
 std::u16string SkillGameInstance::LoadSubSkillId(const std::u16string& id) {
   auto* node = LoadSkiNode(id);
   if (node == nullptr) {
@@ -563,6 +577,13 @@ bool SkillGameInstance::ConsumeAmmo(const std::u16string& id, int lv) {
   auto ball = PackageGameInstance::LoadActiveBall();
   if (ball == nullptr) {
     return false;
+  }
+  // 3101003/3201003 无形箭：buff 期间攻击不消耗箭矢
+  //（h1：「60秒内攻击不消耗箭矢」，data prop=100 / time 60→300）。
+  if (std::ranges::any_of(ski_, [](const GameSkill& s) {
+        return s.id == u"3101003" || s.id == u"3201003";
+      })) {
+    return true;
   }
   int count =
       LoadSkiBulletConsume(id, static_cast<uint8_t>(std::max(1, lv)));

@@ -115,10 +115,12 @@ void DaggerMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"4200000", lv, u"mastery", 0));
-    // 095：精通的暴击率是 level/prop（1~20）；本地 WZ 的 x 与 prop 数值
-    // 巧合相同，但语义以 095 为准读 prop。
+    // CW 文案（h1）：「短刀熟练度等级1，暴击率+1%，1%概率免疫击退」
+    // → x（1~20）是暴击率（maplegd Passives.MASTERIES 把 4200000 的 x 映射到
+    //   critical_rate），prop（1~20）是免疫击退概率（Stance；本工程还没有
+    //   玩家被击退的机制，暂未消费）。
     CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
-        std::max(0, SkillInt(u"4200000", lv, u"prop", 0))));
+        std::max(0, SkillInt(u"4200000", lv, u"x", 0))));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -413,5 +415,44 @@ void SavageBlow() {
   SavageBlow();
   return true;
 }();
+
+// 4200001 灵巧恢复（被动）：闪避成功时按 WZ prop%（20→100）概率回复
+// x% HP / y% MP，cooltime 30 秒冷却（maplegd server_passives.on_avoid 的
+// _recover 语义）。由 mob_logic_system 的回避判定成功后调用。
+void ApplyNimbleRecovery() {
+  const auto& sf = CharacterGameInstance::self_;
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"420")) {
+    return;
+  }
+  const int lv = JobSkillGameInstance::LoadSkiLevel(u"4200001");
+  if (lv <= 0) {
+    return;
+  }
+  static uint64_t next_recovery = 0;
+  if (Window::dt_now_ < next_recovery) {
+    return;
+  }
+  const int prop =
+      std::clamp(SkillInt(u"4200001", lv, u"prop", 0), 0, 100);
+  std::uniform_int_distribution<int> roll(0, 99);
+  if (roll(RandomGameInstance::gen_) >= prop) {
+    return;
+  }
+  const int cool_sec =
+      std::max(1, SkillInt(u"4200001", lv, u"cooltime", 30));
+  next_recovery = Window::dt_now_ + static_cast<uint64_t>(cool_sec) * 1000;
+  const int hp_rate = std::max(0, SkillInt(u"4200001", lv, u"x", 1));
+  const int mp_rate = std::max(0, SkillInt(u"4200001", lv, u"y", 1));
+  const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
+  const int mp_max = std::max(1, CharacterStatGameInstance::GetMpMax());
+  if (hp_rate > 0) {
+    CharacterStatGameInstance::SetHp(std::min(
+        hp_max, CharacterStatGameInstance::GetHp() + hp_max * hp_rate / 100));
+  }
+  if (mp_rate > 0) {
+    CharacterStatGameInstance::SetMp(std::min(
+        mp_max, CharacterStatGameInstance::GetMp() + mp_max * mp_rate / 100));
+  }
+}
 
 }  // namespace sdlms

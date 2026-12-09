@@ -33,8 +33,9 @@ namespace sdlms {
 // load
 // ============================================================
 void CharacterStatGameInstance::Load(const CharacterSaveData& cs) {
-  // 道具临时加成（item_*）不被存档，进游戏时必须清零，否则上一角色
-  // 未过期的药水 buff 会残留到新角色属性上。
+  // 道具临时加成（item_*）不被存档。正常换角色时已由 ItemGameInstance 逐个
+  // UnuseBuffItem 还原；这里再归零一次兜底（WZ 数据缺失等异常路径），
+  // 避免上一角色未过期的药水 buff 残留到新角色属性上。
   item_hp_ = 0;
   item_mp_ = 0;
   item_str_ = 0;
@@ -262,6 +263,7 @@ void CharacterStatGameInstance::UpdateSfSkillStat() {
   ski_luk_ = 0;
   ski_pro_ = 0;  // 熟练度
   ski_ignore_def_ = 0;  // 无视物理防御概率（1200001）
+  ski_pad_ = 0;         // 攻击力加成（4100000）
 
   ski_accuracy_ = 0;  // 命中
   ski_avoid_ = 0;     // 回避
@@ -480,7 +482,7 @@ void CharacterStatGameInstance::Update() {
   // ---- 攻击力 ----
   // AttackPower：参与最终乘法的攻击力（装备 pad + 道具/Buff pad）
   const int64_t atk_power = static_cast<int64_t>(equip_attack_) +
-                             item_attack_ + buff_pad_;
+                             item_attack_ + buff_pad_ + ski_pad_;
   // 魔法攻击力（法师公式的 MagicTotal 组成项）
   const int64_t mad_power = static_cast<int64_t>(equip_magic_) +
                             item_magic_ + buff_mad_;
@@ -513,7 +515,8 @@ void CharacterStatGameInstance::Update() {
   constexpr float stat_div = 100.0f;
   constexpr float ap_div = 50.0f;
   const float total_watk = static_cast<float>(equip_attack_);
-  const float attack_power = static_cast<float>(item_attack_ + buff_pad_);
+  const float attack_power =
+      static_cast<float>(item_attack_ + buff_pad_ + ski_pad_);
   const float phys_max =
       total_watk * (1.0f +
                     (static_cast<float>(primary_ap) * weapon_mult_max +
@@ -980,7 +983,8 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   if (total_watk <= 0.0) {
     return 1;
   }
-  const double attack_power = static_cast<double>(item_attack_ + buff_pad_);
+  const double attack_power =
+      static_cast<double>(item_attack_ + buff_pad_ + ski_pad_);
   const double primary = static_cast<double>(LoadPrimaryStat());
   const double secondary = static_cast<double>(LoadSecondaryStat());
 
@@ -1241,6 +1245,9 @@ void CharacterStatGameInstance::ApplyPassiveHpRecovery(uint32_t n) {
 }
 void CharacterStatGameInstance::ApplyPassiveIgnoreDef(uint32_t n) {
   ski_ignore_def_ = std::clamp<uint32_t>(n, 0, 100);
+}
+void CharacterStatGameInstance::ApplyPassivePad(int32_t n) {
+  ski_pad_ = std::max(0, n);
 }
 uint32_t CharacterStatGameInstance::GetIgnoreDefChance() {
   return ski_ignore_def_;

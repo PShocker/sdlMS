@@ -1020,7 +1020,16 @@ void ServerMobInstance::HandleServerAttackPlayer(
     const double final_chance = candidate + (1.0 - candidate) * 0.08;
     std::uniform_real_distribution<double> hit_roll(0.0, 1.0);
     if (hit_roll(RandomGameInstance::gen_) >= final_chance) {
-      return;  // 回避：本次攻击无伤害数字
+      // 回避：本次攻击无伤害，只在人物头顶飘一个 MISS。
+      fbs::AttackT miss_at{
+          .delay = Window::dt_time_,
+          .num = 0,
+          .x = target_pos.x,
+          .y = target_pos.y - 30,
+          .type = static_cast<uint8_t>(DamageData::DamageColor::kMiss),
+      };
+      HandleSAttack(0, miss_at);
+      return;
     }
   }
 

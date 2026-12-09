@@ -41,6 +41,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -49,6 +50,42 @@
 #include "wz/Property.h"
 
 namespace sdlms {
+
+namespace {
+
+// 主动技能 buff 的收尾：逐个调用 end() 再清列表（和 RunDieAction 同套路）。
+// 直接 clear 会跳过 end 里的还原（booster 攻速、Chakra 冷却、morph 等），
+// 这些状态不随角色切换自动复位。
+void ClearActiveSkillBuffs() {
+  auto& buffs = SkillGameInstance::ski_;
+  std::vector<std::function<void()>> ends;
+  ends.reserve(buffs.size());
+  for (const auto& ski : buffs) {
+    if (ski.end) {
+      ends.push_back(ski.end);
+    }
+  }
+  for (auto& fn : ends) {
+    fn();
+  }
+  buffs.clear();
+}
+
+// 道具 buff 的收尾：逐个走 UnuseBuffItem（还原 morph/暴击/属性），
+// 最后再清一次列表，兜住找不到 WZ 数据时残留的条目。
+void ClearActiveItemBuffs() {
+  std::vector<std::u16string> ids;
+  ids.reserve(ItemGameInstance::buff_.size());
+  for (const auto& buff : ItemGameInstance::buff_) {
+    ids.push_back(buff.id);
+  }
+  for (const auto& id : ids) {
+    ItemGameInstance::UnuseBuffItem(id);
+  }
+  ItemGameInstance::buff_.clear();
+}
+
+}  // namespace
 
 SDL_FPoint CharacterChooseUiSystem::LoadPos() {
   SDL_FPoint pos;
@@ -252,25 +289,30 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   }
   // 退回主菜单再选其他角色进入游戏时，清空上一角色残留的跨角色运行时状态。
   // 这些状态不被存档也不会在进图时重置，否则会泄漏到新角色身上。
-  SkillGameInstance::ski_.clear();          // 主动 buff 列表
-  SkillGameInstance::Skis().clear();       // 已学技能 flat_map（含 cd 等运行时状态）
+  ClearActiveSkillBuffs();
+  ClearActiveItemBuffs();
+  // Skis() 是静态初始化时建立的技能定义表，不能 clear（否则登录后所有技能
+  // 都找不到定义、按键静默失效），这里只清冷却等运行时状态。
+  SkillGameInstance::ResetRuntime();
   SkillGameInstance::combo_count_ = 0;
   SkillGameInstance::combo_max_ = 0;
   SkillGameInstance::claw_guard_chance_ = 0;
-  ItemGameInstance::buff_.clear();          // 活跃道具 buff 列表
-  CharacterLogicSystem::self_fh_ = 0;
-  CharacterLogicSystem::self_lr_ = 0;
-  CharacterLogicSystem::self_hspeed_ = 0;
-  CharacterLogicSystem::self_vspeed_ = 0;
+  // 收尾可能把旧角色的 buff 结束包排进网络队列；旧角色已离场，这些包不能
+  // 带着新角色的 map_id 发出去，直接丢弃。
+  CharacterLogicSystem::ccs_.map_id = 0;
+  CharacterLogicSystem::ccs_.payload.clear();
+  CharacterLogicSystem::ccp_.map_id = 0;
+  CharacterLogicSystem::ccp_.random_id = 0;
+  CharacterLogicSystem::ccp_.pet_index = 0;
+  CharacterLogicSystem::ccp_time_ = 0;
+  CharacterLogicSystem::cct_.map_id = 0;
+  CharacterLogicSystem::cct_.payload.reset();
+  // 下面这些是 SceneSystemInstance::EnterPrepare() 不重置的运行时状态；
+  // fh/lr/速度/泳态/座位/recovery 已由 EnterPrepare 统一复位，这里不重复。
   CharacterLogicSystem::self_hforce_ = 0.0f;
   CharacterLogicSystem::self_vforce_ = 0.0f;
   CharacterLogicSystem::self_fall_fh_ = 0;
   CharacterLogicSystem::self_fall_min_ = 0.0f;
-  CharacterLogicSystem::self_swim_ = false;
-  CharacterLogicSystem::self_fly_ = false;
-  CharacterLogicSystem::self_seat_.reset();
-  CharacterLogicSystem::self_recovery_pos_ = {-1.0f, -1.0f};
-  CharacterLogicSystem::self_recovery_time_ = 0;
   CharacterLogicSystem::self_attack_cooldown_ = 0;
   CharacterLogicSystem::self_alert_cooldown_ = 0;
   CharacterLogicSystem::self_portal_cooldown_ = 0;

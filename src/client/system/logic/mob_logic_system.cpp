@@ -34,6 +34,9 @@
 
 namespace sdlms {
 
+// 4200001 灵巧恢复（bandit.cpp）：闪避成功时按 WZ prop% 概率回 x% HP / y% MP。
+void ApplyNimbleRecovery();
+
 namespace {
 
 constexpr uint64_t kReviveFadeMs = 1000;
@@ -300,15 +303,68 @@ void MobLogicSystem::RunCollision() {
     auto& mob = Mobs.begin()->second;
 
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
+    auto& self = CharacterGameInstance::self_;
+    // maplegd DamageFormulas._roll_avoid（CalcDamage::MobAttackHitResult）：
+    //   命中 = 100 × 怪物 acc / (5 × (gap + 51))
+    //   回避 = avoid / (1 + avoid / 80) / (1 + gap / 40)
+    //   spread = 0.15 + 0.2 / (1 + exp((命中 - 回避) / 12))
+    //   roll ∈ U(1 - spread, 1 + spread)，roll × 命中 >= 回避 才算命中；
+    //   不中时还有保底：floor = clamp(exp((命中 - 回避) / 18) × 0.03, 0.02, 0.03)
+    //   命中 = (回避 > 命中 × (1 + spread) && floor > u1) || u2 < 0.08。
+    // gap 是"玩家等级 - 怪物等级"（玩家越高 gap 越大）。
+    const int32_t mob_acc = LoadInt(info, u"acc", 0);
+    const int32_t mob_level = LoadInt(info, u"level", 0);
+    const double gap = std::max(0.0, static_cast<double>(self.level) -
+                                         static_cast<double>(mob_level));
+    const double acc =
+        100.0 * static_cast<double>(mob_acc) / (5.0 * (gap + 51.0));
+    const double avd_raw =
+        static_cast<double>(CharacterStatGameInstance::GetAvd());
+    const double avd = avd_raw / (1.0 + avd_raw / 80.0) / (1.0 + gap / 40.0);
+    const double spread = 0.15 + 0.2 / (1.0 + std::exp((acc - avd) / 12.0));
+    std::uniform_real_distribution<double> hit_roll(1.0 - spread, 1.0 + spread);
+    bool hits = hit_roll(RandomGameInstance::gen_) * acc >= avd;
+    if (!hits) {
+      std::uniform_real_distribution<double> u01(0.0, 1.0);
+      const double floor_chance =
+          std::clamp(std::exp((acc - avd) / 18.0) * 0.03, 0.02, 0.03);
+      const bool floor_hit =
+          avd > acc * (1.0 + spread) &&
+          floor_chance > u01(RandomGameInstance::gen_);
+      hits = floor_hit || u01(RandomGameInstance::gen_) < 0.08;
+    }
+    if (!hits) {
+      // 回避成功：不结算伤害、不击退、不播放受击动作，只在头顶飘一个
+      // MISS（和玩家打怪 miss 同一套 BasicEff.img/NoRed0/Miss）。
+      fbs::AttackT miss_at{
+          .delay = Window::dt_time_,
+          .num = 0,
+          .x = self.pos.x,
+          .y = self.pos.y - 30,
+          .type = static_cast<uint8_t>(DamageData::DamageColor::kMiss),
+      };
+      ServerMobInstance::HandleSAttack(0, miss_at);
+      // 4200001 灵巧恢复（侠客）：闪避成功时按 prop% 概率回 x% HP / y% MP。
+      ApplyNimbleRecovery();
+      return;
+    }
+
     int32_t pad = LoadInt(info, u"PADamage", 0);
     if (pad <= 0) {
       pad = 1;
     }
     std::uniform_real_distribution<double> dist(1.2, 1.4);
-    auto& self = CharacterGameInstance::self_;
     uint64_t hit_num = static_cast<uint64_t>(AdjustMobDamageByDefense(
         static_cast<double>(pad) * dist(RandomGameInstance::gen_),
         CharacterStatGameInstance::GetDef(), self.level));
+    // 2301002 神之保护：接触伤害按 x% 直接削减（maplegd 只对 attack == null
+    // 的 touch 伤害乘 invincible_rate）。
+    const int32_t reduce = CharacterStatGameInstance::GetBuffDamageReduce();
+    if (reduce > 0) {
+      hit_num = std::max<uint64_t>(
+          1, hit_num * static_cast<uint64_t>(100 - std::min(100, reduce)) /
+                 100);
+    }
     auto& buff = SkillGameInstance::ski_;
     for (auto& buf : buff) {
       if (buf.hit) {

@@ -36,6 +36,10 @@ class SkillGameInstance {
     static std::flat_map<std::u16string, GameSkill> instance;
     return instance;
   }
+  // 清掉所有技能的运行时状态（冷却/动画），但保留技能定义本身。
+  // Skis() 是各 game_skill/*.cpp 在静态初始化时写入的技能表（use/passive
+  // 回调都在里面），不是"当前角色已学技能"列表，因此不能 clear。
+  static void ResetRuntime();
 
   static wz::Node* LoadSkiNode(uint32_t id);
   static wz::Node* LoadSkiNode(const std::string& id);

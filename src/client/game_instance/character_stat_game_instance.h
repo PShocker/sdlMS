@@ -75,6 +75,9 @@ class CharacterStatGameInstance {
   static inline int64_t ski_int_ = 0;
   static inline int64_t ski_luk_ = 0;
   static inline int64_t ski_pro_ = 0;  // 熟练度
+  // 4100000 精准拳套的 x：攻击力加成（maplegd Passives MASTERIES 的
+  // attack_power；本地 h1「拳套熟练度等级1，攻击力+1」）。
+  static inline int32_t ski_pad_ = 0;
   // 1200001 Blunt Weapon Mastery：攻击时无视怪物物理防御力的概率（%）。
   static inline uint32_t ski_ignore_def_ = 0;
 
@@ -299,6 +302,8 @@ class CharacterStatGameInstance {
   // 1200001 Blunt Weapon Mastery：无视物理防御的概率（%），只增不减。
   static void ApplyPassiveIgnoreDef(uint32_t n);
   static uint32_t GetIgnoreDefChance();
+  // 4100000 精准拳套：攻击力加成（WZ x）。
+  static void ApplyPassivePad(int32_t n);
   static void ApplyPassiveHpRecovery(uint32_t n);
   static uint32_t GetHpRecoveryRate();
   static uint32_t GetAttackRangeBonus();

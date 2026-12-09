@@ -526,16 +526,29 @@ void ItemGameInstance::UnuseMorphItem(const std::u16string& id,
 }
 
 void ItemGameInstance::UnuseBuffItem(const std::u16string& id) {
+  // 统一做“减法 + 夹到合法范围”：item_* 里有 uint32 字段（attack/magic/
+  // acc/avd/exp），buff_ 与 item_* 万一不同步时 0 - n 会下溢成 ~42 亿。
+  const auto sub_i64 = [](int64_t base, int64_t delta) {
+    return std::max<int64_t>(0, base - delta);
+  };
+  const auto sub_u32 = [](uint32_t base, int32_t delta) {
+    return static_cast<uint32_t>(
+        std::clamp<int64_t>(static_cast<int64_t>(base) - delta, 0, UINT32_MAX));
+  };
+  const auto sub_i32 = [](int32_t base, int32_t delta) {
+    return static_cast<int32_t>(std::clamp<int64_t>(
+        static_cast<int64_t>(base) - delta, INT32_MIN, INT32_MAX));
+  };
   for (auto& gib : buff_) {
     if (gib.id == id) {
       // 百分比属性按使用时的快照扣除，不依赖 item 数据能否解析。
       if (gib.mhp_bonus != 0) {
         CharacterStatGameInstance::SetItemHp(
-            CharacterStatGameInstance::GetItemHp() - gib.mhp_bonus);
+            sub_i64(CharacterStatGameInstance::GetItemHp(), gib.mhp_bonus));
       }
       if (gib.mmp_bonus != 0) {
         CharacterStatGameInstance::SetItemMp(
-            CharacterStatGameInstance::GetItemMp() - gib.mmp_bonus);
+            sub_i64(CharacterStatGameInstance::GetItemMp(), gib.mmp_bonus));
       }
       auto info = ItemGameInstance::LoadItemInfo(id, 0);
       if (info != nullptr) {
@@ -547,80 +560,80 @@ void ItemGameInstance::UnuseBuffItem(const std::u16string& id) {
       if (info->get_child(u"pad")) {
         auto pad =
             static_cast<wz::Property<int>*>(info->get_child(u"pad"))->get();
-        auto itm_atk = CharacterStatGameInstance::GetItemAttack();
-        CharacterStatGameInstance::SetItemAttack(itm_atk - pad);
+        CharacterStatGameInstance::SetItemAttack(
+            sub_u32(CharacterStatGameInstance::GetItemAttack(), pad));
       }
       if (info->get_child(u"mad")) {
         auto mad =
             static_cast<wz::Property<int>*>(info->get_child(u"mad"))->get();
-        auto itm_magic = CharacterStatGameInstance::GetItemMagic();
-        CharacterStatGameInstance::SetItemMagic(itm_magic - mad);
+        CharacterStatGameInstance::SetItemMagic(
+            sub_u32(CharacterStatGameInstance::GetItemMagic(), mad));
       }
       if (info->get_child(u"acc")) {
         auto acc =
             static_cast<wz::Property<int>*>(info->get_child(u"acc"))->get();
-        auto itm_acc = CharacterStatGameInstance::GetItemAcc();
-        CharacterStatGameInstance::SetItemAcc(itm_acc - acc);
+        CharacterStatGameInstance::SetItemAcc(
+            sub_u32(CharacterStatGameInstance::GetItemAcc(), acc));
       }
       if (info->get_child(u"eva")) {
         auto eva =
             static_cast<wz::Property<int>*>(info->get_child(u"eva"))->get();
-        auto itm_avd = CharacterStatGameInstance::GetItemAvd();
-        CharacterStatGameInstance::SetItemAvd(itm_avd - eva);
+        CharacterStatGameInstance::SetItemAvd(
+            sub_u32(CharacterStatGameInstance::GetItemAvd(), eva));
       }
       if (info->get_child(u"speed")) {
         auto speed =
             static_cast<wz::Property<int>*>(info->get_child(u"speed"))->get();
         CharacterStatGameInstance::SetItemSpeed(
-            CharacterStatGameInstance::GetItemSpeed() - speed);
+            sub_i32(CharacterStatGameInstance::GetItemSpeed(), speed));
       }
       if (info->get_child(u"jump")) {
         auto jump =
             static_cast<wz::Property<int>*>(info->get_child(u"jump"))->get();
         CharacterStatGameInstance::SetItemJump(
-            CharacterStatGameInstance::GetItemJump() - jump);
+            sub_i32(CharacterStatGameInstance::GetItemJump(), jump));
       }
       if (info->get_child(u"pdd")) {
         auto pdd =
             static_cast<wz::Property<int>*>(info->get_child(u"pdd"))->get();
         CharacterStatGameInstance::SetItemDef(
-            CharacterStatGameInstance::GetItemDef() - pdd);
+            sub_i32(CharacterStatGameInstance::GetItemDef(), pdd));
       }
       if (info->get_child(u"mdd")) {
         auto mdd =
             static_cast<wz::Property<int>*>(info->get_child(u"mdd"))->get();
         CharacterStatGameInstance::SetItemMdef(
-            CharacterStatGameInstance::GetItemMdef() - mdd);
+            sub_i32(CharacterStatGameInstance::GetItemMdef(), mdd));
       }
       if (info->get_child(u"mhp")) {
         auto mhp =
             static_cast<wz::Property<int>*>(info->get_child(u"mhp"))->get();
         CharacterStatGameInstance::SetItemHp(
-            CharacterStatGameInstance::GetItemHp() - mhp);
+            sub_i64(CharacterStatGameInstance::GetItemHp(), mhp));
       }
       if (info->get_child(u"mmp")) {
         auto mmp =
             static_cast<wz::Property<int>*>(info->get_child(u"mmp"))->get();
         CharacterStatGameInstance::SetItemMp(
-            CharacterStatGameInstance::GetItemMp() - mmp);
+            sub_i64(CharacterStatGameInstance::GetItemMp(), mmp));
       }
       if (info->get_child(u"crt")) {
         auto crt =
             static_cast<wz::Property<int>*>(info->get_child(u"crt"))->get();
-        auto sf_crt = CharacterStatGameInstance::GetCritDamage();
-        CharacterStatGameInstance::SetCritDamage(sf_crt - crt);
+        CharacterStatGameInstance::SetCritDamage(
+            sub_u32(CharacterStatGameInstance::GetCritDamage(), crt));
       }
       if (info->get_child(u"damage")) {
         auto damage =
             static_cast<wz::Property<int>*>(info->get_child(u"damage"))->get();
         CharacterStatGameInstance::SetItemDamage(
-            CharacterStatGameInstance::GetItemDamage() - damage);
+            sub_i32(CharacterStatGameInstance::GetItemDamage(), damage));
       }
       if (info->get_child(u"expBuff")) {
         auto exp_buff =
             static_cast<wz::Property<int>*>(info->get_child(u"expBuff"))->get();
-        auto itm_exp = CharacterStatGameInstance::GetItemExp();
-        CharacterStatGameInstance::SetItemExp(itm_exp - exp_buff);
+        CharacterStatGameInstance::SetItemExp(
+            sub_u32(CharacterStatGameInstance::GetItemExp(), exp_buff));
       }
       if (info->get_child(u"morph")) {
         auto& sf = CharacterGameInstance::self_;

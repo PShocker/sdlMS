@@ -77,10 +77,12 @@ static void ClawMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"4100000", lv, u"mastery", 0));
-    // 095：精通的暴击率是 level/prop（5~25），本地 WZ 另有平行字段 x
-    //（1~20，非 095 语义），不消费。
-    CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
-        std::max(0, SkillInt(u"4100000", lv, u"prop", 0))));
+    // CW 文案（h1）：「拳套熟练度等级1，攻击力+1，5%概率回收已使用的飞镖」
+    // → x（1~20）是攻击力加成（maplegd Passives.MASTERIES 把 4100000 的 x
+    //   映射到 attack_power），prop（5~25）是回收飞镖概率
+    //   （由 TryClawStarRecovery 消费）。
+    CharacterStatGameInstance::ApplyPassivePad(
+        std::max(0, SkillInt(u"4100000", lv, u"x", 0)));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -268,20 +270,25 @@ static void Drain() {
           cm, sf.pos, impact, 0, "410.img/skill/4101002/effect/0", "");
       ClientRequest::SendToHost(cat);
 
-      // 095：吸血 = 本次实际造成的伤害 × x%（与攻击同一次结算，
-      // 不再独立 roll；095 无 25% 上限，仅 clamp 到最大 HP）。
-      int64_t actual = 0;
-      for (const auto& p : cat.payload) {
-        if (p->attack != nullptr) {
-          actual += static_cast<int64_t>(p->attack->num);
+      // h1：「伤害180%；2%概率将造成伤害的5%转化为HP」——prop（2→12）是
+      // 触发概率，x（5→15）是转化比例。以前无条件转化，漏了概率判定。
+      const int absorb_prop =
+          std::clamp(SkillInt(u"4101002", ski_lv, u"prop", 0), 0, 100);
+      std::uniform_int_distribution<int> absorb_roll(0, 99);
+      if (absorb_roll(RandomGameInstance::gen_) < absorb_prop) {
+        int64_t actual = 0;
+        for (const auto& p : cat.payload) {
+          if (p->attack != nullptr) {
+            actual += static_cast<int64_t>(p->attack->num);
+          }
         }
-      }
-      const int max_hp = std::max(1, CharacterStatGameInstance::GetHpMax());
-      const int heal =
-          std::clamp<int64_t>(actual * absorb_rate / 100, 0, max_hp);
-      if (heal > 0) {
-        CharacterStatGameInstance::SetHp(
-            std::min(max_hp, CharacterStatGameInstance::GetHp() + heal));
+        const int max_hp = std::max(1, CharacterStatGameInstance::GetHpMax());
+        const int heal =
+            std::clamp<int64_t>(actual * absorb_rate / 100, 0, max_hp);
+        if (heal > 0) {
+          CharacterStatGameInstance::SetHp(
+              std::min(max_hp, CharacterStatGameInstance::GetHp() + heal));
+        }
       }
     }
     ItemGameInstance::DecItemNum(*ball, 1);

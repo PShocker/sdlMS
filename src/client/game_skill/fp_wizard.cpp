@@ -439,6 +439,13 @@ void Slow() {
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay,
                    static_cast<uint64_t>(time_sec) * 1000, speed);
+    // h1：「敌人移动速度-10、回避值-1」——x 是回避降低值，以前只处理了 speed。
+    const int avoid_down =
+        std::max(0, SkillInt(u"2101002", ski_lv, u"x", 0));
+    if (avoid_down > 0) {
+      ApplyMobDebuff(GameDebuff::DebuffType::kAvoidDown, cm, delay,
+                     static_cast<uint64_t>(time_sec) * 1000, avoid_down);
+    }
     SendSkill(2101002, ski_lv, fbs::ClientCharacterAttackT{});
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;

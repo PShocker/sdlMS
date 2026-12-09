@@ -89,6 +89,10 @@ void CrossbowMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"3200000", lv, u"mastery", 0));
+    // h1：「弩熟练度等级1，1%概率无视敌人物理防御力」——prop 1→20 是被动
+    // 无视物防的概率（和 1200001 钝器精通同一条通道）。
+    CharacterStatGameInstance::ApplyPassiveIgnoreDef(static_cast<uint32_t>(
+        std::max(0, SkillInt(u"3200000", lv, u"prop", 0))));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
