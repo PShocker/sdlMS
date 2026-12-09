@@ -266,11 +266,11 @@ void PackageUiSystem::RenderItems() {
 
     Window::Render(icon, nullptr, &pos_rect);
 
-    // 现金道具标记：Cash / Deco 页签都贴一个 UI.img/CashItem 到格子右下角。
+    // 现金道具标记：Cash / Deco 页签都贴一个 Etc.img/CashItem 到格子右下角。
     if (active_tab_ == (int)ItemEnum::kCash ||
         active_tab_ == (int)ItemEnum::kDeco) {
       auto* mark = WzResource::LoadTexture(
-          WzResource::ms_->get_root()->find(u"UI.img/CashItem"));
+          WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
       if (mark != nullptr) {
         pos_rect.x = std::floor(pos_.x + slot_pos.x +
                                 col * (slot_size + slot_space_x) + cell_w -
@@ -419,6 +419,7 @@ SDL_FPoint PackageUiSystem::LoadWh() {
 }
 
 void PackageUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -433,16 +434,23 @@ void PackageUiSystem::Open() {
     System::event_systems_.insert(System::event_systems_.begin(), Event);
 
     EventMotion(nullptr);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void PackageUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderItemsInfo);
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
   new_itm_ = std::nullopt;
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void PackageUiSystem::EventTop() {
@@ -720,7 +728,6 @@ bool PackageUiSystem::EventUI(SDL_Event* event) {
   for (auto& component : components) {
     if (auto* tab = std::get_if<Tab>(&component)) {
       if (auto i = tab->Click()) {
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         if (active_tab_ != *i) {
           if (new_itm_.has_value() && (int)new_itm_->type == active_tab_) {
             new_itm_ = std::nullopt;
@@ -792,7 +799,6 @@ bool PackageUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           Toggle();
           return false;
           break;

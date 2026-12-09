@@ -99,7 +99,7 @@ void ApplyThirdJob(const std::u16string& npc_id, const ThirdJob& job) {
   SkillUiSystem::SelectSecondJobTab();
   // 下一帧把新职业同步给服务器和同地图玩家。
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-  AudioGameInstance::PlayNow(u"Game.img/LevelUp");
+  AudioGameInstance::PlayNow(u"Game.img/JobChanged");
   ShowText(npc_id, u"很好，你已经是一名合格的#r" + std::u16string(job.name) +
                        u"#k了。\n新的技能已经可以学习，去开辟属于你的道路吧。"
                        u"\n（技能窗第 4 页可以查看三转技能）");

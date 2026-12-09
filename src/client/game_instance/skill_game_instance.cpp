@@ -557,6 +557,14 @@ int SkillGameInstance::LoadSkiBulletConsume(const std::u16string& id,
 }
 
 bool SkillGameInstance::HasAmmo(const std::u16string& id, int lv) {
+  // 3101003/3201003 无形箭：不消耗箭矢，也不需要装备箭矢
+  //（h1「Attack without using up any arrows」；maplegd find_bullet 在 Soul
+  // Arrow 下直接返回空弹药，用技能自己的 ball 当替身）。
+  if (std::ranges::any_of(ski_, [](const GameSkill& s) {
+        return s.id == u"3101003" || s.id == u"3201003";
+      })) {
+    return true;
+  }
   auto ball = PackageGameInstance::LoadActiveBall();
   if (ball == nullptr) {
     return false;
@@ -574,16 +582,15 @@ bool SkillGameInstance::HasAmmo(const std::u16string& id, int lv) {
 }
 
 bool SkillGameInstance::ConsumeAmmo(const std::u16string& id, int lv) {
-  auto ball = PackageGameInstance::LoadActiveBall();
-  if (ball == nullptr) {
-    return false;
-  }
-  // 3101003/3201003 无形箭：buff 期间攻击不消耗箭矢
-  //（h1：「60秒内攻击不消耗箭矢」，data prop=100 / time 60→300）。
+  // 无形箭的判定必须在“有没有装备箭矢”之前：无箭时也要能放技能。
   if (std::ranges::any_of(ski_, [](const GameSkill& s) {
         return s.id == u"3101003" || s.id == u"3201003";
       })) {
     return true;
+  }
+  auto ball = PackageGameInstance::LoadActiveBall();
+  if (ball == nullptr) {
+    return false;
   }
   int count =
       LoadSkiBulletConsume(id, static_cast<uint8_t>(std::max(1, lv)));

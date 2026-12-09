@@ -285,13 +285,18 @@ void PartyHpUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
 }
 
 void PartyHpUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   drag_ = std::nullopt;
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void PartyHpUiSystem::Toggle() {

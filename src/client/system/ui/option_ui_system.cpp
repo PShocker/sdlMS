@@ -50,6 +50,14 @@ constexpr float kComboItemH = 16.0f;
 constexpr float kComboListBottomPad = 4.0f;
 // 滑块的取值范�?
 constexpr int32_t kSliderMax = 100;
+// 声音滑块的取值范围：maplegd/095 的音量是 0..19（master 默认 19，
+// 其余通道默认 15），不是百分比。
+constexpr int32_t kVolumeMax = 19;
+
+bool IsVolumeName(const std::u16string& name) {
+  return name == u"volMV" || name == u"volBG" || name == u"volSE" ||
+         name == u"volMSE" || name == u"volSSE";
+}
 
 // Options.img 里的 combo:resolution 没有 contents（真实客户端把分辨率列表放在代码里），
 // 这里补上本客户端支持的分辨率；第一项 1366x768 是默认值。切换时窗口和画面
@@ -423,6 +431,12 @@ std::u16string OptionUiSystem::LoadText(const std::u16string& sid) {
 
 int32_t OptionUiSystem::DefaultValue(const Element& element) {
   if (element.kind == u"slider") {
+    if (element.name == u"volMV") {
+      return 19;
+    }
+    if (IsVolumeName(element.name)) {
+      return 15;
+    }
     // 透明度类默认全不透明，其余通道默认 50
     if (element.name == u"alphaMine" || element.name == u"alphaOther") {
       return 100;
@@ -448,6 +462,10 @@ int32_t OptionUiSystem::DefaultValue(const Element& element) {
     }
   }
   if (element.kind == u"check") {
+    // 失焦静音默认开（maplegd GameOptions.MUTE_UNFOCUSED）。
+    if (element.name == u"muteUnfocused") {
+      return 1;
+    }
     // 自动截图默认开�?
 if (element.name == u"auto") {
       return 1;
@@ -479,6 +497,12 @@ void OptionUiSystem::Load(bool apply) {
       auto it = saved.find(key);
       if (it != saved.end()) {
         values[key] = it->second;
+        // 旧存档把音量存成 0..100；换成 0..19 的原始值，避免打开选项时
+        // 被夹到 19 而突然变最大声。
+        if (tab == static_cast<uint8_t>(TabEnum::kSound) &&
+            IsVolumeName(element.name) && values[key] > kVolumeMax) {
+          values[key] = (values[key] * kVolumeMax + 50) / 100;
+        }
       } else {
         values.try_emplace(key, DefaultValue(element));
       }
@@ -494,12 +518,11 @@ void OptionUiSystem::Load(bool apply) {
 // 打开窗口时以音频系统的当前音量为�?(音效/音乐可能被别处改�?
 void OptionUiSystem::LoadVolumes() {
   const auto sound = static_cast<uint8_t>(TabEnum::kSound);
-  const auto to_slider = [](float volume) {
-    return static_cast<int32_t>(std::lround(volume * kSliderMax));
-  };
-  SetValue(sound, u"volMV", to_slider(AudioGameInstance::master_volume_));
-  SetValue(sound, u"volBG", to_slider(AudioGameInstance::bgm_volume_));
-  SetValue(sound, u"volSE", to_slider(AudioGameInstance::sfx_volume_));
+  SetValue(sound, u"volMV", AudioGameInstance::MasterVolume());
+  SetValue(sound, u"volBG", AudioGameInstance::BgmVolume());
+  SetValue(sound, u"volSE", AudioGameInstance::GeneralVolume());
+  SetValue(sound, u"volMSE", AudioGameInstance::MobVolume());
+  SetValue(sound, u"volSSE", AudioGameInstance::SkillVolume());
 }
 
 void OptionUiSystem::Save() {
@@ -555,21 +578,18 @@ void OptionUiSystem::Apply() {
 
   const auto sound = static_cast<uint8_t>(TabEnum::kSound);
 
-  auto master = AppliedValue(sound, u"volMV");
-  if (AppliedValue(sound, u"muteMV") != 0) {
-    master = 0;
-  }
-  auto bgm = AppliedValue(sound, u"volBG");
-  if (AppliedValue(sound, u"muteBG") != 0) {
-    bgm = 0;
-  }
-  auto sfx = AppliedValue(sound, u"volSE");
-  if (AppliedValue(sound, u"muteSE") != 0) {
-    sfx = 0;
-  }
-  AudioGameInstance::SetVolume(static_cast<float>(master) / kSliderMax,
-                               static_cast<float>(bgm) / kSliderMax,
-                               static_cast<float>(sfx) / kSliderMax);
+  const auto volume = [sound](const std::u16string& name) {
+    return std::clamp(AppliedValue(sound, name), 0, kVolumeMax);
+  };
+  AudioGameInstance::SetVolumes(
+      volume(u"volMV"), volume(u"volBG"), volume(u"volSE"), volume(u"volMSE"),
+      volume(u"volSSE"));
+  AudioGameInstance::SetMutes(AppliedValue(sound, u"muteMV") != 0,
+                             AppliedValue(sound, u"muteBG") != 0,
+                             AppliedValue(sound, u"muteSE") != 0,
+                             AppliedValue(sound, u"muteMSE") != 0,
+                             AppliedValue(sound, u"muteSSE") != 0,
+                             AppliedValue(sound, u"muteUnfocused") != 0);
 
   ChatLogUiSystem::chat_font_size_ = ChatFontSize();
 }
@@ -749,9 +769,11 @@ UIComponents& OptionUiSystem::GetComponent() {
                    .checked = Value(active_tab_, element.name) != 0};
       components_.push_back(box);
     } else if (element.kind == u"slider") {
+      const int32_t max =
+          IsVolumeName(element.name) ? kVolumeMax : kSliderMax;
       Slider slider(static_cast<uint32_t>(std::clamp(
-                        Value(active_tab_, element.name), 0, kSliderMax)),
-                    kSliderMax, element.width);
+                        Value(active_tab_, element.name), 0, max)),
+                    static_cast<uint32_t>(max), element.width);
       slider.pos = {static_cast<int>(std::lround(rect.x)),
                     static_cast<int>(std::lround(rect.y))};
       components_.push_back(slider);
@@ -817,7 +839,6 @@ bool OptionUiSystem::EventUI(SDL_Event* event) {
       if (*i != active_tab_) {
         active_tab_ = *i;
         open_combo_ = std::nullopt;
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
       }
       return true;
     }
@@ -929,14 +950,17 @@ void OptionUiSystem::EventSlider(SDL_Event* event) {
     if (down) {
       dragging_slider_ = true;
       dragging_slider_name_ = element.name;
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
     }
     // 与 Slider 的 thumb 纹理行程一致：左侧内缩 2px，右侧留 5px
     const float track_x = rect.x + 2.0f;
     const float track_w = std::max(1.0f, rect.w - 7.0f);
     auto percent =
         std::clamp((mouse.x - track_x) / track_w, 0.0f, 1.0f);
+    const int32_t max =
+        IsVolumeName(element.name) ? kVolumeMax : kSliderMax;
     const int32_t value =
-        static_cast<int32_t>(std::round(percent * kSliderMax));
+        static_cast<int32_t>(std::round(percent * max));
     SetValue(active_tab_, element.name, value);
     return;
   }
@@ -947,6 +971,7 @@ SDL_FPoint OptionUiSystem::LoadWh() {
 }
 
 void OptionUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it == System::render_systems_.end()) {
@@ -967,9 +992,13 @@ void OptionUiSystem::Open() {
 
   System::render_systems_.insert(it, Render);
   System::event_systems_.insert(System::event_systems_.begin(), Event);
+  if (!was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void OptionUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   open_combo_ = std::nullopt;
@@ -977,6 +1006,9 @@ void OptionUiSystem::Close() {
   dragging_slider_name_ = std::nullopt;
   // 未按 OK 的改动不生效；下次打开时重新从存档载入
   loaded_ = false;
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void OptionUiSystem::EventTop() {
@@ -1043,7 +1075,6 @@ bool OptionUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
       if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         Close();
         return false;
       }

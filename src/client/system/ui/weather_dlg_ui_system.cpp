@@ -1,5 +1,6 @@
 #include "src/client/system/ui/weather_dlg_ui_system.h"
 
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
@@ -114,6 +115,7 @@ void WeatherDlgUiSystem::EventButtonOk() {
         item_id_.begin(), item_id_.end()}));
     m.message = {input_.text.begin(), input_.text.end()};
     ClientRequest::SendToHost(m);
+    AudioGameInstance::PlayNow(u"Game.img/UseShopItem");
     // 现金道具使用即消耗（095 服务端 CP 消耗后回包；本地存档同步扣除）。
     ItemGameInstance::DecItemById(item_id_);
   }

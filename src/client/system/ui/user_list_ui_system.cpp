@@ -2,6 +2,7 @@
 #include "src/client/system/ui/user_list_ui_system.h"
 #include "src/server/server_main.h"
 
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
@@ -713,15 +714,20 @@ void UserListUiSystem::Open() {
     pos_ = {(cam.w - ww) / 2.0f, (cam.h - hh) / 2.0f};
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
 }
 
 void UserListUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   // 点 X 后窗口立刻销毁，收不到鼠标松开事件，这里复位按下态
   close_pressed_ = false;
   pressed_ = nullptr;
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void UserListUiSystem::EventTop() {

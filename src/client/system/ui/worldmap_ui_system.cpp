@@ -354,15 +354,21 @@ void WorldmapUiSystem::Open() {
     System::event_systems_.insert(System::event_systems_.begin(), Event);
 
     EventMotion(nullptr);
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
 }
 
 void WorldmapUiSystem::Close() {
+  const bool was_open =
+      std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderSpotInfo);
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void WorldmapUiSystem::EventClose() {
@@ -403,7 +409,6 @@ bool WorldmapUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           EventClose();
           return false;
           break;

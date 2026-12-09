@@ -218,15 +218,20 @@ bool TradeUiSystem::CursorIn() {
 }
 
 void TradeUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   other_id_ = 0;
   // 交易期间 InputSystem::HandleActionInput 会直接丢弃按键事件，残留的方向键
   // 收不到 key-up；关闭时清空，避免人物一直朝某个方向走。
   KeyboardInputSystem::Reset();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void TradeUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -282,6 +287,9 @@ void TradeUiSystem::Open() {
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 

@@ -322,11 +322,13 @@ void ServerDropInstance::HandleServerDrop(uint64_t client_id,
       CursorGameInstance::cursor_hand_ = std::nullopt;
     }
   }
-  // 余额不足时不创建地面掉落。
+  // 余额不足时不创建地面掉落，也不播掉落音效。
   if (!skip_drop) {
     HandleServerDt(*r.payload);
+    AudioGameInstance::PlayNow(
+        u"Game.img/DropItem",
+        SDL_FPoint{r.payload->x1, r.payload->y1});
   }
-  AudioGameInstance::PlayNow(u"Game.img/DropItem");
 }
 
 std::vector<std::unique_ptr<fbs::DropT>> ServerDropInstance::CreateDts(
@@ -444,10 +446,18 @@ void ServerDropInstance::HandleClientCreateDrop(uint64_t client_id,
 
 void ServerDropInstance::HandleServerCreateDrop(uint64_t client_id,
                                                 fbs::ServerCreateDropT& r) {
+  bool has_position = false;
+  SDL_FPoint at{};
   for (const auto& dt : r.payload) {
     ServerDropInstance::HandleServerDt(*dt);
+    if (!has_position && dt != nullptr) {
+      at = SDL_FPoint{dt->x1, dt->y1};
+      has_position = true;
+    }
   }
-  AudioGameInstance::PlayNow(u"Game.img/DropItem");
+  if (has_position) {
+    AudioGameInstance::PlayNow(u"Game.img/DropItem", at);
+  }
 }
 
 }  // namespace sdlms

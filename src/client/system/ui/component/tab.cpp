@@ -1,5 +1,6 @@
 #include "src/client/system/ui/component/tab.h"
 
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
@@ -32,6 +33,8 @@ void Tab::Render() const {
 std::optional<uint8_t> Tab::Click(SDL_FPoint mouse) const {
   for (size_t i = 0; i < rects.size(); ++i) {
     if (SDL_PointInRectFloat(&mouse, &rects[i])) {
+      // maplegd UiTab：页签只有自己的 UI/Tab 音效，没有 hover / 普通按钮声。
+      AudioGameInstance::PlayNow(u"UI.img/Tab");
       return static_cast<uint8_t>(i);
     }
   }

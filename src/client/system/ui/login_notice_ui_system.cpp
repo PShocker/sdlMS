@@ -33,36 +33,40 @@ void LoginNoticeUiSystem::RenderBackgrnd() {
   SDL_Texture* text;
   SDL_FPoint text_pos;
   static auto notice_node = WzResource::ui_->find(u"Login.img/Notice");
+  // sdlMS.wz/UI.img 覆盖的 Notice 没有 backgrnd；这里按完整路径查，缺失时
+  // 回退到原 UI.wz（在覆盖节点上 find 子节点不会回退）。
+  static SDL_Texture* backgrnd_texture = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Login.img/Notice/backgrnd/0"));
   auto [bx, by] = LoadPos();
   switch (type_) {
     case LoginNoticeSystemInstance::NoticeType::kCharacternameError: {
-      backgrnd = WzResource::LoadTexture(notice_node->find(u"backgrnd/0"));
+      backgrnd = backgrnd_texture;
       text =
           WzResource::LoadTexture(notice_node->find(u"text/cannotUseThisName"));
       text_pos = {17, 13};
       break;
     }
     case LoginNoticeSystemInstance::NoticeType::kCharacternameUsed: {
-      backgrnd = WzResource::LoadTexture(notice_node->find(u"backgrnd/0"));
+      backgrnd = backgrnd_texture;
       text = WzResource::LoadTexture(notice_node->find(u"text/8"));
       text_pos = {17, 13};
       break;
     }
     case LoginNoticeSystemInstance::NoticeType::kCharacterDelete: {
-      backgrnd = WzResource::LoadTexture(notice_node->find(u"backgrnd/0"));
+      backgrnd = backgrnd_texture;
       text = WzResource::LoadTexture(notice_node->find(u"text/58"));
       text_pos = {17, 13};
       break;
     }
     case LoginNoticeSystemInstance::NoticeType::kCharacterFull: {
-      backgrnd = WzResource::LoadTexture(notice_node->find(u"backgrnd/0"));
+      backgrnd = backgrnd_texture;
       text = WzResource::LoadTexture(
           notice_node->find(u"text/cannotCreateAccountMore"));
       text_pos = {17, 13};
       break;
     }
     case LoginNoticeSystemInstance::NoticeType::kCharacterUseAp: {
-      backgrnd = WzResource::LoadTexture(notice_node->find(u"backgrnd/0"));
+      backgrnd = backgrnd_texture;
       text = WzResource::LoadTexture(notice_node->find(u"text/useAllAP"));
       text_pos = {17, 13};
       break;
@@ -81,7 +85,7 @@ void LoginNoticeUiSystem::RenderBackgrnd() {
       break;
     }
     case LoginNoticeSystemInstance::NoticeType::kUnableToConnectToGameSvr: {
-      backgrnd = WzResource::LoadTexture(notice_node->find(u"backgrnd/0"));
+      backgrnd = backgrnd_texture;
       text = WzResource::LoadTexture(
           notice_node->find(u"text/unableToConnectToGameSvr"));
       text_pos = {17, 13};

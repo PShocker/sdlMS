@@ -204,21 +204,6 @@ void SoulArrowBow() {
                   [](const GameSkill& s) { return s.id == u"3101003"; });
     CharacterStatGameInstance::Update();
   };
-  g_skill.action = [](GameSkill* s, std::u16string ski_id) {
-    auto b = PackageGameInstance::LoadActiveBall();
-    if (b == nullptr) {
-      return;
-    }
-    if (ski_id.empty()) {
-      if (CharacterGameInstance::self_.action == u"shoot1") {
-        ItemGameInstance::AddItemNum(*b, 1);
-      }
-    } else {
-      auto lv = JobSkillGameInstance::LoadSkiLevel(ski_id);
-      ItemGameInstance::AddItemNum(
-          *b, SkillGameInstance::LoadSkiBallNum(ski_id, lv));
-    }
-  };
   g_skill.frame = []() { return; };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;

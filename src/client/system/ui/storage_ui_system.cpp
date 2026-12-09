@@ -1,6 +1,7 @@
 #include "src/client/system/ui/storage_ui_system.h"
 
 #include "src/client/game/game_storage.h"
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
@@ -468,6 +469,7 @@ void StorageUiSystem::Toggle() {
 }
 
 void StorageUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -490,16 +492,23 @@ void StorageUiSystem::Open() {
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void StorageUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   active_item_ = {};
   drag_scroll_ = -1;
   // 关闭时同样清空按键，避免模态期间残留的方向键让角色继续移动。
   KeyboardInputSystem::Reset();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void StorageUiSystem::EventClose() {

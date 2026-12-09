@@ -210,6 +210,7 @@ void MapleChatUiSystem::Open() {
 
   System::render_systems_.insert(it, Render);
   System::event_systems_.insert(System::event_systems_.begin(), Event);
+  AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
 }
 
 void MapleChatUiSystem::DetachWindow() {
@@ -226,9 +227,13 @@ void MapleChatUiSystem::DetachWindow() {
 }
 
 void MapleChatUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   // 095 OnDestroy：关窗即离开房间（CP 143 step2）。
   LeaveRoom();
   DetachWindow();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void MapleChatUiSystem::LeaveRoom() {

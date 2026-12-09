@@ -155,17 +155,17 @@ static void Focus() {
 static void ArrowBlow() {
   GameSkill g_skill;
   g_skill.id = u"3001001";
-  g_skill.can_use = [](int) {
+  g_skill.can_use = [](int lv) {
     auto& sf = CharacterGameInstance::self_;
-    return IsBowWeapon(sf) && PackageGameInstance::LoadActiveBall() != nullptr;
+    // 无形箭下 HasAmmo 为 true：不消耗箭矢，无箭也能射。
+    return IsBowWeapon(sf) && SkillGameInstance::HasAmmo(u"3001001", lv);
   };
   g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsBowWeapon(sf)) {
       return;
     }
-    auto ball = PackageGameInstance::LoadActiveBall();
-    if (ball == nullptr) {
+    if (!SkillGameInstance::ConsumeAmmo(u"3001001", ski_lv)) {
       return;
     }
 
@@ -199,7 +199,6 @@ static void ArrowBlow() {
       ClientRequest::SendToHost(cat);
       TriggerBowFinalAttack(cm, d);
     }
-    ItemGameInstance::DecItemNum(*ball, 1);
 
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3001001, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -212,17 +211,16 @@ static void ArrowBlow() {
 static void DoubleShot() {
   GameSkill g_skill;
   g_skill.id = u"3001002";
-  g_skill.can_use = [](int) {
+  g_skill.can_use = [](int lv) {
     auto& sf = CharacterGameInstance::self_;
-    return IsBowWeapon(sf) && PackageGameInstance::LoadActiveBall() != nullptr;
+    return IsBowWeapon(sf) && SkillGameInstance::HasAmmo(u"3001002", lv);
   };
   g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsBowWeapon(sf)) {
       return;
     }
-    auto ball = PackageGameInstance::LoadActiveBall();
-    if (ball == nullptr) {
+    if (!SkillGameInstance::ConsumeAmmo(u"3001002", ski_lv)) {
       return;
     }
 
@@ -239,7 +237,10 @@ static void DoubleShot() {
     auto page = sf.page;
     SDL_FPoint goal = pos;
     goal.x += sf.flip ? range : -range;
-    auto arrow_path = BallGameInstance::LoadBallPath((*ball)->id);
+    auto ball = PackageGameInstance::LoadActiveBall();
+    // 无形箭下没有箭矢：LoadBallPath 返回技能自己的 ball。
+    auto arrow_path = BallGameInstance::LoadBallPath(
+        ball != nullptr ? (*ball)->id : std::u16string{});
 
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
@@ -265,7 +266,6 @@ static void DoubleShot() {
       ClientRequest::SendToHost(cct);
       ServerBallInstance::HandleServerB(cct.payload);
     }
-    ItemGameInstance::DecItemNum(*ball, 2);
 
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3001002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);

@@ -791,6 +791,7 @@ SDL_FPoint QuestUiSystem::LoadWh() {
 }
 
 void QuestUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -827,15 +828,22 @@ void QuestUiSystem::Open() {
     System::event_systems_.insert(System::event_systems_.begin(), Event);
 
     EventMotion(nullptr);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void QuestUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderInfo);
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void QuestUiSystem::Reset() {
@@ -1033,7 +1041,6 @@ bool QuestUiSystem::EventUI(SDL_Event* event) {
   for (auto& component : components) {
     if (auto* tab = std::get_if<Tab>(&component)) {
       if (auto i = tab->Click()) {
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         if (active_tab_ != *i) {
           disable_fold_ = {};
           pages_[0] = 0;
@@ -1136,7 +1143,6 @@ bool QuestUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           Close();
           return false;
           break;

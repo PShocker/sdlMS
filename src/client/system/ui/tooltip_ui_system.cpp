@@ -432,7 +432,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   Window::Render(eqp_texture, nullptr, &pos_rect);
 
   auto cash_icon = WzResource::LoadTexture(
-      WzResource::ms_->get_root()->find(u"UI.img/CashItem"));
+      WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
   pos_rect = {
       x + base.x + 4 + 46,
       y + base.y + 4 + 46,

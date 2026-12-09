@@ -1400,10 +1400,10 @@ void RenderSceneBackdrop() {
   SDL_SetRenderClipRect(Window::renderer_, nullptr);
 }
 
-// 在格子右下角叠一个 UI.img/CashItem（现金道具标记），和背包里一致。
+// 在格子右下角叠一个 Etc.img/CashItem（现金道具标记），和背包里一致。
 // cell_x/cell_y 是格子左上角，cell_w/cell_h 是格子尺寸。
 void RenderCashMark(float cell_x, float cell_y, float cell_w, float cell_h) {
-  auto* node = WzResource::ms_->get_root()->find(u"UI.img/CashItem");
+  auto* node = WzResource::ms_->get_root()->find(u"Etc.img/CashItem");
   if (node == nullptr) {
     return;
   }

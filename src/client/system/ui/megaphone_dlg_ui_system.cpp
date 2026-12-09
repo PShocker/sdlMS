@@ -1,5 +1,6 @@
 #include "src/client/system/ui/megaphone_dlg_ui_system.h"
 
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
@@ -124,6 +125,7 @@ void MegaphoneDlgUiSystem::EventButtonOk() {
     auto combined = prefix + input_.text;
     cct.payload->payload = {combined.begin(), combined.end()};
     ClientRequest::SendToHost(cct);
+    AudioGameInstance::PlayNow(u"Game.img/UseShopItem");
     ItemGameInstance::DecItemById(item_id_);
   }
   Close();

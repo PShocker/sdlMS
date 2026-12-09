@@ -33,19 +33,23 @@
 #include <wz/Property.h>
 
 #include <algorithm>
-#include <cstdio>
-#include <string>
 #include <cmath>
-#include <memory>
-#include <vector>
 #include <cstdint>
+#include <cstdio>
+#include <cwctype>
 #include <flat_map>
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace sdlms {
+
+// bandit.cpp：4200001 灵巧恢复（闪避时按 prop% 回复 x% HP / y% MP）。
+// 触碰闪避在 mob_logic_system 里触发；怪物主动攻击的闪避也必须触发
+//（maplegd 的 on_avoid 对 USER_HIT 的任意 MISS 生效）。
+void ApplyNimbleRecovery();
 
 namespace {
 
@@ -787,13 +791,20 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
   switch (MobType) {
     case MobLogicSystem::ActionEnum::kDie: {
       mob.debuffs = {};
-      AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Die");
+      AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Die", mob.pos);
       break;
     }
     case MobLogicSystem::ActionEnum::kAttack: {
-      // 095 DoAttack 收尾 play_mob_sound(attack)：攻击动作起手播音效。
-      // skillN 动作不算 attack（技能有各自的 effect 音效）。
-      AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Attack");
+      // maplegd mob.gd：动作开始时播 Mob/<id>/<动作名>，attack1..8 和
+      // skill1..16 各自有独立音效；不能再统一成不存在的 "Attack"。
+      std::u16string sound = mob.action;
+      if (!sound.empty()) {
+        sound[0] = static_cast<char16_t>(std::towupper(sound[0]));
+        for (size_t i = 1; i < sound.size(); ++i) {
+          sound[i] = static_cast<char16_t>(std::towlower(sound[i]));
+        }
+      }
+      AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/" + sound, mob.pos);
       break;
     }
     default: {
@@ -856,7 +867,13 @@ void ServerMobInstance::HandleServerDrop(const fbs::ServerMobDropT& m) {
   for (const auto& dt : m.drop) {
     ServerDropInstance::HandleServerDt(*dt);
   }
-  AudioGameInstance::PlayNow(u"Game.img/DropItem");
+  if (!m.drop.empty() && m.drop.front() != nullptr) {
+    const auto& drop = *m.drop.front();
+    AudioGameInstance::PlayNow(u"Game.img/DropItem",
+                               SDL_FPoint{drop.x1, drop.y1});
+  } else {
+    AudioGameInstance::PlayNow(u"Game.img/DropItem");
+  }
   return;
 }
 
@@ -1004,6 +1021,8 @@ void ServerMobInstance::HandleServerAttackPlayer(
     // 挡触碰，但不挡"怪物主动攻击"）。
     CharacterLogicSystem::self_miss_invincible_cooldown_ =
         Window::dt_now_ + 1500;
+    // 4200001 灵巧恢复：任意一次闪避成功都要掷 prob%（和触碰闪避同一入口）。
+    ApplyNimbleRecovery();
     return;
   }
 
@@ -1057,6 +1076,21 @@ void ServerMobInstance::HandleServerAttackPlayer(
       .type = static_cast<uint8_t>(DamageData::DamageColor::kPurple),
   };
   HandleSAttack(0, at);
+
+  // maplegd player_hits.gd：怪物打中本地角色时播 Mob/<id>/CharDam<攻击序号+1>。
+  // 本项目的攻击序号只能从当前动作名（attack1..8）里取。
+  int attack_no = 1;
+  if (!g_mob.action.empty()) {
+    const char16_t last = g_mob.action.back();
+    if (last >= u'1' && last <= u'9') {
+      attack_no = last - u'0';
+    }
+  }
+  auto attack_no_text = std::to_string(attack_no);
+  AudioGameInstance::PlayNow(
+      u"Mob.img/" + g_mob.id + u"/CharDam" +
+          std::u16string{attack_no_text.begin(), attack_no_text.end()},
+      g_mob.pos);
 
   CharacterLogicSystem::RunBeingHit(g_mob.pos.x,
                                     static_cast<uint64_t>(final_damage));

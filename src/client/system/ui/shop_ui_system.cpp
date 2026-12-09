@@ -384,6 +384,7 @@ bool ShopUiSystem::Render() {
 }
 
 void ShopUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -399,6 +400,9 @@ void ShopUiSystem::Open() {
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
@@ -447,8 +451,12 @@ bool ShopUiSystem::EventUI(SDL_Event* event) {
 }
 
 void ShopUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 bool ShopUiSystem::CursorIn() {
@@ -646,7 +654,6 @@ bool ShopUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           EventClose();
           break;
         }

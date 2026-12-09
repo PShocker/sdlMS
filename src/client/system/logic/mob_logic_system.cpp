@@ -355,6 +355,20 @@ void MobLogicSystem::RunCollision() {
         hit_num = buf.hit(&mob, hit_num);
       }
     }
+    // maplegd player_hits.gd：触碰伤害也播 Mob/<id>/CharDam<序号>。
+    int attack_no = 1;
+    if (!mob.action.empty()) {
+      const char16_t last = mob.action.back();
+      if (last >= u'1' && last <= u'9') {
+        attack_no = last - u'0';
+      }
+    }
+    auto attack_no_text = std::to_string(attack_no);
+    AudioGameInstance::PlayNow(
+        u"Mob.img/" + mob.id + u"/CharDam" +
+            std::u16string{attack_no_text.begin(), attack_no_text.end()},
+        mob.pos);
+
     CharacterLogicSystem::RunBeingHit(mob.pos.x, hit_num);
     fbs::AttackT at{
         .delay = Window::dt_time_,

@@ -1178,6 +1178,13 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
   uint64_t delay;
   auto WeaponType = EquipGameInstance::LoadWeaponType(g_character);
   bool shoot_weapon = shoot_weapons.contains(WeaponType);
+  // 无形箭（3101003/3201003）：弓/弩攻击不消耗箭矢，没有箭矢也能射。
+  const bool soul_arrow =
+      (WeaponType == EquipGameInstance::WeaponType::kBow ||
+       WeaponType == EquipGameInstance::WeaponType::kCrossbow) &&
+      std::ranges::any_of(SkillGameInstance::ski_, [](const GameSkill& s) {
+        return s.id == u"3101003" || s.id == u"3201003";
+      });
   int shoot_range = 350;
   if (WeaponType == EquipGameInstance::WeaponType::kBow ||
       WeaponType == EquipGameInstance::WeaponType::kCrossbow) {
@@ -1220,7 +1227,7 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
       if (!rt.data.empty()) {
         shoot_weapon = false;
       }
-      if (ball == nullptr) {
+      if (ball == nullptr && !soul_arrow) {
         shoot_weapon = false;
       }
       actions = &weapon_attack_action.at(WeaponType);
@@ -1273,11 +1280,16 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
     if (!cash_ball.empty()) {
       path = BallGameInstance::LoadCashBallPath(cash_ball);
       effect = BallGameInstance::LoadCashBallEffect(cash_ball);
-    } else if (ball != nullptr) {
-      path = BallGameInstance::LoadBallPath((*ball)->id);
+    } else {
+      // 无形箭下没有箭矢也能射：LoadBallPath 会返回技能自己的 ball。
+      path = BallGameInstance::LoadBallPath(
+          ball != nullptr ? (*ball)->id : std::u16string{});
       effect = u"Afterimage/hit.img/maceF";
     }
-    ItemGameInstance::DecItemNum(*ball, 1);
+    // 无形箭：有箭/无箭都不消耗。
+    if (ball != nullptr && !soul_arrow) {
+      ItemGameInstance::DecItemNum(*ball, 1);
+    }
 
     auto page = g_character.page;
     SDL_FPoint pos = g_character.pos;
@@ -2211,6 +2223,8 @@ void CharacterLogicSystem::RunColor() {
 
 // 人物状态机
 bool CharacterLogicSystem::Run() {
+  // 音效距离衰减以本地角色为听点（maplegd Sfx.get_listener）。
+  AudioGameInstance::SetListener(CharacterGameInstance::self_.pos);
   RunOthers();
   RunStateMachine();
   RunRecovery(CharacterGameInstance::self_);
@@ -2466,11 +2480,12 @@ void CharacterLogicSystem::LoadSfx(GameCharacter& g_character) {
       return;
     }
   }
-  AudioGameInstance::Play(u"Weapon.img/" + sfx, delay);
+  AudioGameInstance::Play(u"Weapon.img/" + sfx, delay, g_character.pos);
   if (g_character.skill.has_value()) {
     // hard code
     if (g_character.skill == u"4001003") {
-      AudioGameInstance::Play(u"Weapon.img/" + sfx, delay + 120);
+      AudioGameInstance::Play(u"Weapon.img/" + sfx, delay + 120,
+                              g_character.pos);
     }
   }
 }
@@ -2798,6 +2813,8 @@ void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
           CharacterStatGameInstance::GetHp() +
               static_cast<int32_t>(std::min<uint64_t>(
                   num, static_cast<uint64_t>(INT32_MAX)))));
+      // maplegd player_hits.gd：格挡成功播 Game/Guard。
+      AudioGameInstance::PlayNow(u"Game.img/Guard", sf.pos);
       return;
     }
   }

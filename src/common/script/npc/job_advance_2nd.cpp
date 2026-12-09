@@ -169,7 +169,7 @@ void ApplySecondJob(const SecondJob& job) {
   SkillUiSystem::SelectSecondJobTab();
   // 下一帧把新职业同步给服务器和同地图玩家。
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-  AudioGameInstance::PlayNow(u"Game.img/LevelUp");
+  AudioGameInstance::PlayNow(u"Game.img/JobChanged");
 }
 
 void ConfirmSecondJob(const JobChain& chain, const SecondJob& job) {

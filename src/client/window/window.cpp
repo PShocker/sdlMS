@@ -168,6 +168,7 @@ void Window::Tick() {
   dt_last_ = dt_now_;
   dt_now_ = SDL_GetTicks();
   delta_time_ = dt_now_ - dt_last_;
+  focused_ = (SDL_GetWindowFlags(win_) & SDL_WINDOW_INPUT_FOCUS) != 0;
   if (ServerMain::host_) {
     dt_time_ = std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::system_clock::now().time_since_epoch())

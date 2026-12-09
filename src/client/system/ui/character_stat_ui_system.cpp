@@ -325,6 +325,7 @@ bool CharacterStatUiSystem::Render() {
 }
 
 void CharacterStatUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -337,14 +338,21 @@ void CharacterStatUiSystem::Open() {
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void CharacterStatUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void CharacterStatUiSystem::Toggle() {
@@ -453,7 +461,6 @@ bool CharacterStatUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           Close();
           return false;
           break;

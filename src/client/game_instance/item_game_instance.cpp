@@ -1088,9 +1088,20 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
       return;
     }
     if (UseConsumeItem(itm)) {
+      // maplegd Sfx.play_item_use：先找 Item/<id>/Use，没有就用
+      // Item/<id/10000*10000>/Use（药水等共用 10000 段根音效）。
       std::u16string path = u"Item.img/" + itm->id + u"/Use";
-      auto audio_node = WzResource::sound_->find(path);
-      if (audio_node) {
+      if (!AudioGameInstance::HasSound(path)) {
+        const auto id_text = std::string{itm->id.begin(), itm->id.end()};
+        const int base_id = std::stoi(id_text) / 10000 * 10000;
+        auto base_text = std::to_string(base_id);
+        if (base_text.size() < 8) {
+          base_text.insert(0, 8 - base_text.size(), '0');
+        }
+        path = u"Item.img/" +
+               std::u16string{base_text.begin(), base_text.end()} + u"/Use";
+      }
+      if (AudioGameInstance::HasSound(path)) {
         AudioGameInstance::PlayNow(path);
       }
       DecItemNum(itm, 1);
@@ -1100,6 +1111,93 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   ItemGameInstance::CheckExpire();
   return;
 }
+
+namespace {
+
+// 普通消耗品的即时效果都在 info 的兄弟节点 spec 下（HP/MP 回复、moveTo、
+// exp）；buff 药水与召唤怪分别由 UseBuffItem / UseMobItem 处理。
+bool ApplyConsumeSpec(std::polymorphic<GameItem>& itm) {
+  auto* info = ItemGameInstance::LoadItemInfo(itm->id, 0);
+  if (info == nullptr) {
+    return false;
+  }
+  auto* spec = info->find(u"../spec");
+  // 旧数据里有把字段直接放在 info 下的道具，spec 缺失时退回 info。
+  auto* fields = spec != nullptr ? spec : info;
+  bool r = false;
+  // 宠物食品（095：spec 里列出可喂的宠物 id + incRepleteness/incTameness）。
+  {
+    auto food_id = itm->id;
+    if (food_id.size() < 8) {
+      food_id.insert(0, 8 - food_id.size(), u'0');
+    }
+    if (PetGameInstance::Feed(food_id)) {
+      r = true;
+    }
+  }
+  // 百分比药水（hpR/mpR）按 MaxHP/MaxMP 算，而这两个上限只在 Update() 里重算；
+  // 学 MaxHP/MP Increase 这类被动只改 ski_*_rate_，上限要等下一次 Update 才会
+  // 更新。若用旧上限算，就正好“只回一半”（随后 SetHp 里的 Update 才把上限翻倍，
+  // 血条停在 50%）。这里先刷新一次属性，保证按当前上限计算。
+  CharacterStatGameInstance::Update();
+  const int64_t hp_boost =
+      100 + static_cast<int64_t>(CharacterStatGameInstance::GetHpRecoveryRate());
+  const int64_t mp_boost =
+      100 + static_cast<int64_t>(CharacterStatGameInstance::GetMpRecoveryRate());
+  if (fields->get_child(u"hp")) {
+    auto hp =
+        static_cast<wz::Property<int>*>(fields->get_child(u"hp"))->get();
+    auto sf_hp = CharacterStatGameInstance::GetHp();
+    CharacterStatGameInstance::SetHp(
+        sf_hp + static_cast<int32_t>(hp * hp_boost / 100));
+    r = true;
+  }
+  if (fields->get_child(u"hpR")) {
+    auto hp_ratio = std::clamp(
+        static_cast<wz::Property<int>*>(fields->get_child(u"hpR"))->get(), 0,
+        100);
+    auto sf_hp_max = CharacterStatGameInstance::GetHpMax();
+    auto sf_hp = CharacterStatGameInstance::GetHp();
+    const int64_t heal =
+        static_cast<int64_t>(sf_hp_max) * hp_ratio * hp_boost / 10000;
+    CharacterStatGameInstance::SetHp(sf_hp + static_cast<int32_t>(heal));
+    r = true;
+  }
+  if (fields->get_child(u"mp")) {
+    auto mp =
+        static_cast<wz::Property<int>*>(fields->get_child(u"mp"))->get();
+    auto sf_mp = CharacterStatGameInstance::GetMp();
+    CharacterStatGameInstance::SetMp(
+        sf_mp + static_cast<int32_t>(mp * mp_boost / 100));
+    r = true;
+  }
+  if (fields->get_child(u"mpR")) {
+    auto mp_ratio = std::clamp(
+        static_cast<wz::Property<int>*>(fields->get_child(u"mpR"))->get(), 0,
+        100);
+    auto sf_mp_max = CharacterStatGameInstance::GetMpMax();
+    auto sf_mp = CharacterStatGameInstance::GetMp();
+    const int64_t gain =
+        static_cast<int64_t>(sf_mp_max) * mp_ratio * mp_boost / 10000;
+    CharacterStatGameInstance::SetMp(sf_mp + static_cast<int32_t>(gain));
+    r = true;
+  }
+  if (fields->get_child(u"moveTo")) {
+    auto move_to =
+        static_cast<wz::Property<int>*>(fields->get_child(u"moveTo"))->get();
+    SceneSystemInstance::EnterPrepare(move_to, u"sp", 0);
+    r = true;
+  }
+  if (fields->get_child(u"exp")) {
+    auto exp =
+        static_cast<wz::Property<int>*>(fields->get_child(u"exp"))->get();
+    CharacterStatGameInstance::AddExp(exp);
+    r = true;
+  }
+  return r;
+}
+
+}  // namespace
 
 bool ItemGameInstance::UseConsumeItem(const std::u16string& id) {
   auto itm = LoadItem(id, 1);
@@ -1111,58 +1209,13 @@ bool ItemGameInstance::UseConsumeItem(const std::u16string& id) {
 
 bool ItemGameInstance::UseConsumeItem(std::polymorphic<GameItem>& itm) {
   bool r = false;
-  auto info = LoadItemInfo(itm->id, 0);
-  if (info == nullptr) {
-    return false;
-  }
-  CharacterStatGameInstance::Update();
-  const int64_t hp_boost =
-      100 + static_cast<int64_t>(CharacterStatGameInstance::GetHpRecoveryRate());
-  const int64_t mp_boost =
-      100 + static_cast<int64_t>(CharacterStatGameInstance::GetMpRecoveryRate());
-  if (info->get_child(u"hp")) {
-    auto hp = static_cast<wz::Property<int>*>(info->get_child(u"hp"))->get();
-    auto sf_hp = CharacterStatGameInstance::GetHp();
-    CharacterStatGameInstance::SetHp(
-        sf_hp + static_cast<int32_t>(hp * hp_boost / 100));
+  if (UseBuffItem(itm)) {
     r = true;
   }
-  if (info->get_child(u"hpR")) {
-    auto hp_ratio = std::clamp(
-        static_cast<wz::Property<int>*>(info->get_child(u"hpR"))->get(), 0, 100);
-    auto sf_hp_max = CharacterStatGameInstance::GetHpMax();
-    auto sf_hp = CharacterStatGameInstance::GetHp();
-    const int64_t heal =
-        static_cast<int64_t>(sf_hp_max) * hp_ratio * hp_boost / 10000;
-    CharacterStatGameInstance::SetHp(sf_hp + static_cast<int32_t>(heal));
+  if (ApplyConsumeSpec(itm)) {
     r = true;
   }
-  if (info->get_child(u"mp")) {
-    auto mp = static_cast<wz::Property<int>*>(info->get_child(u"mp"))->get();
-    auto sf_mp = CharacterStatGameInstance::GetMp();
-    CharacterStatGameInstance::SetMp(
-        sf_mp + static_cast<int32_t>(mp * mp_boost / 100));
-    r = true;
-  }
-  if (info->get_child(u"mpR")) {
-    auto mp_ratio = std::clamp(
-        static_cast<wz::Property<int>*>(info->get_child(u"mpR"))->get(), 0, 100);
-    auto sf_mp_max = CharacterStatGameInstance::GetMpMax();
-    auto sf_mp = CharacterStatGameInstance::GetMp();
-    const int64_t gain =
-        static_cast<int64_t>(sf_mp_max) * mp_ratio * mp_boost / 10000;
-    CharacterStatGameInstance::SetMp(sf_mp + static_cast<int32_t>(gain));
-    r = true;
-  }
-  if (info->get_child(u"moveTo")) {
-    auto move_to =
-        static_cast<wz::Property<int>*>(info->get_child(u"moveTo"))->get();
-    SceneSystemInstance::EnterPrepare(move_to, u"sp", 0);
-    r = true;
-  }
-  if (info->get_child(u"exp")) {
-    auto exp = static_cast<wz::Property<int>*>(info->get_child(u"exp"))->get();
-    CharacterStatGameInstance::AddExp(exp);
+  if (UseMobItem(itm)) {
     r = true;
   }
   return r;
@@ -1394,8 +1447,10 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
     return;
   }
   int total = 0;
+  int min_weight = INT32_MAX;
   for (auto& [id, w] : pool) {
     total += w;
+    min_weight = std::min(min_weight, w);
   }
   std::uniform_int_distribution<int> dist(0, total - 1);
   int roll = dist(RandomGameInstance::gen_);
@@ -1412,6 +1467,10 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
         return;
       }
       DecItemById(itm->id);
+      // maplegd crate_result_window：最低概率档为 advanced，播 MFC_advanced；
+      // 其余播 MFC_common。
+      AudioGameInstance::PlayNow(w <= min_weight ? u"UI.img/MFC_advanced"
+                                                 : u"UI.img/MFC_common");
       return;
     }
   }

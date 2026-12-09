@@ -454,6 +454,7 @@ bool KeybindingUiSystem::Render() {
 }
 
 void KeybindingUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -470,15 +471,22 @@ void KeybindingUiSystem::Open() {
         std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
     System::render_systems_.insert(it, RenderInfo);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void KeybindingUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderInfo);
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void KeybindingUiSystem::EventButtonClose() {
@@ -607,7 +615,6 @@ bool KeybindingUiSystem::EventUI(SDL_Event* event) {
     if (auto i = tab->Click(mouse)) {
       if (active_tab_ != *i) {
         active_tab_ = *i;
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
       }
       return true;
     }
@@ -625,7 +632,6 @@ bool KeybindingUiSystem::Event(SDL_Event* event) {
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
           EventButtonClose();
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           return false;
           break;
         }

@@ -1330,6 +1330,7 @@ bool CraftUiSystem::RenderInfo() {
 }
 
 void CraftUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -1341,13 +1342,20 @@ void CraftUiSystem::Open() {
     // 工具提示始终绘制在最后，避免被后打开的 UI 遮挡。
     System::render_systems_.push_back(RenderInfo);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void CraftUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderInfo);
   std::erase(System::event_systems_, Event);
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void CraftUiSystem::EventTop() {
@@ -1406,7 +1414,6 @@ bool CraftUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
       if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         Close();
         return false;
       }

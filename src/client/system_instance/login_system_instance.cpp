@@ -82,6 +82,7 @@ void LoginSystemInstance::Enter() {
   CursorGameInstance::cursor_hand_net_ = std::nullopt;
   // 退出登录时清掉队伍数据，避免登录页/角色选择页残留队伍状态。
   PartyGameInstance::data_.reset();
+  AudioGameInstance::ClearListener();
   AudioGameInstance::LoadBackgrndAudio(u"BgmUI.img/TitleClassic");
 
   EnterPrepare();

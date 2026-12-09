@@ -40,6 +40,10 @@ void Button::Render() {
     disabled_fallback = true;
   }
   if (texture_node == nullptr) {
+    // 覆盖用的 UI 素材可能缺某个状态（如 mouseOver），退回 normal。
+    texture_node = node->find(u"normal/0");
+  }
+  if (texture_node == nullptr) {
     return;
   }
   SDL_Texture* texture = WzResource::LoadTexture(texture_node);

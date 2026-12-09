@@ -19,6 +19,19 @@ enum class WzLanguage : uint8_t {
 
 class WzResource {
  public:
+  // UI 资源查找器：先查 sdlMS.wz 的 UI.img，这条资源不存在时回退到原始的
+  // Data/UI/UI*.wz。调用点保持 WzResource::ui_->find(...) 的写法即可。
+  class UiFiles {
+   public:
+    explicit UiFiles(wz::Files* fallback);
+
+    wz::Node* find(const std::u16string& path) const;
+    wz::Node* find(const std::string& path) const;
+
+   private:
+    wz::Files* fallback_;
+  };
+
   static inline wz::Files* character_;
   static inline wz::Files* effect_;
   static inline wz::Files* etc_;
@@ -33,7 +46,9 @@ class WzResource {
   static inline wz::Files* sound_;
   static inline wz::Files* string_;
   static inline wz::Files* taming_mob_;
-  static inline wz::Files* ui_;
+  // UI 优先读 sdlMS.wz 的 UI.img，缺失时回退 Data/UI/UI*.wz（查找规则见
+  // UiFiles::find）。
+  static inline UiFiles* ui_;
 
   // patch
   static inline wz::File* ms_;

@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <flat_map>
 #include <string>
+#include <vector>
 
 
 namespace sdlms {
@@ -53,7 +54,7 @@ void WzResource::InitFiles() {
 
   map_ = new wz::Files("Data/", "Map/Map");
 
-  ui_ = new wz::Files("Data/", "UI/UI");
+  ui_ = new UiFiles(new wz::Files("Data/", "UI/UI"));
 
   mob_ = new wz::Files("Data/", "Mob/Mob");
 
@@ -86,6 +87,29 @@ void WzResource::Init() {
   InitKey();
 
   InitFiles();
+}
+
+
+WzResource::UiFiles::UiFiles(wz::Files* fallback) : fallback_(fallback) {}
+
+
+wz::Node* WzResource::UiFiles::find(const std::u16string& path) const {
+  // UI 优先用 sdlMS.wz 的 UI.img（自定义或覆盖用的 UI 素材放在这里，
+  // 路径形如 UI.img/Basic.img/BtClose）；这张图没有这条资源时再回退到
+  // 原始的 Data/UI/UI*.wz。
+  if (ms_ != nullptr) {
+    if (auto* node = ms_->get_root()->find(u"UI.img/" + path);
+        node != nullptr) {
+      return node;
+    }
+  }
+
+  return fallback_ != nullptr ? fallback_->find(path) : nullptr;
+}
+
+
+wz::Node* WzResource::UiFiles::find(const std::string& path) const {
+  return find(std::u16string{path.begin(), path.end()});
 }
 
 
@@ -331,8 +355,6 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
 
         {u"TamingMob", taming_mob_},
 
-        {u"UI", ui_},
-
     };
 
     size_t pos = outlink2.find_first_of(u'/');
@@ -345,7 +367,12 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
 
     auto second = outlink2.substr(pos + 1);
 
-    node = root_map.at(first)->find(second);
+    if (first == u"UI") {
+      // UI 的 outlink 也按 UI.img 优先、原 UI.wz 兜底的规则解析。
+      node = ui_ != nullptr ? ui_->find(second) : nullptr;
+    } else {
+      node = root_map.at(first)->find(second);
+    }
   }
 
   return node;

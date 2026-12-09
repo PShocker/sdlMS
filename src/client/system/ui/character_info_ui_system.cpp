@@ -634,7 +634,7 @@ void CharacterInfoUiSystem::RenderItems() {
 
       auto cash_icon = WzResource::LoadTexture(
 
-          WzResource::ms_->get_root()->find(u"UI.img/CashItem"));
+          WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
 
       SDL_FRect rect = {
 

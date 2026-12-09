@@ -186,18 +186,21 @@ uint64_t BallGameInstance::LoadBallTime(fbs::ClientCharacterBallT& cct) {
 }
 
 std::u16string BallGameInstance::LoadBallPath(const std::u16string& id) {
-  std::u16string path;
-  // 硬编码判断无影箭
+  // 3101003/3201003 无形箭：用技能自己的 ball 当箭矢替身（maplegd
+  // items.md "Ammo" 6）。这时不需要装备箭矢，id 可能为空。
   auto& ski = SkillGameInstance::ski_;
-  auto it = std::ranges::find_if(
-      ski, [](const GameSkill& s) { return s.id == u"3101003"; });
-  if (it != ski.end()) {
-    path = u"310.img/skill/3101003/ball";
-  } else {
-    auto sub_id = id.substr(0, 4) + u".img";
-    path = u"Consume/" + sub_id + u"/" + id + u"/bullet";
+  if (std::ranges::any_of(ski, [](const GameSkill& s) {
+        return s.id == u"3101003";
+      })) {
+    return u"310.img/skill/3101003/ball";
   }
-  return path;
+  if (std::ranges::any_of(ski, [](const GameSkill& s) {
+        return s.id == u"3201003";
+      })) {
+    return u"320.img/skill/3201003/ball";
+  }
+  auto sub_id = id.substr(0, 4) + u".img";
+  return u"Consume/" + sub_id + u"/" + id + u"/bullet";
 }
 
 std::u16string BallGameInstance::LoadCashBallPath(const std::u16string& id) {

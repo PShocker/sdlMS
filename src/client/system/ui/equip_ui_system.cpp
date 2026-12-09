@@ -137,7 +137,7 @@ void EquipUiSystem::RenderDecoTexture(std::optional<GameDecoItem>& deco,
   };
   Window::Render(icon, nullptr, &pos_rect);
   icon = WzResource::LoadTexture(
-      WzResource::ms_->get_root()->find(u"UI.img/CashItem"));
+      WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
   pos_rect.x = (int)pos_.x + slot.x + lt.x + 19;
   pos_rect.y = (int)pos_.y + slot.y + lt.y + 19;
   pos_rect.w = icon->w;
@@ -386,6 +386,7 @@ bool EquipUiSystem::EventClickEquip(SDL_Event* event) {
 }
 
 void EquipUiSystem::Open() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
@@ -398,15 +399,22 @@ void EquipUiSystem::Open() {
     System::event_systems_.insert(System::event_systems_.begin(), Event);
 
     EventMotion(nullptr);
+    if (!was_open) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
   }
 }
 
 void EquipUiSystem::Close() {
+  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderInfo);
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  if (was_open) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
 }
 
 void EquipUiSystem::Toggle() {
@@ -505,7 +513,6 @@ bool EquipUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           EventClose();
           return false;
           break;

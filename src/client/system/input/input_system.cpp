@@ -20,6 +20,7 @@
 #include "src/client/system/ui/worldmap_ui_system.h"
 
 #include <flat_map>
+#include <flat_set>
 #include <string>
 
 namespace sdlms {
@@ -49,8 +50,15 @@ void InputSystem::HandleUiInput(GameInput& g_input) {
       {"mapleChat", MapleChatUiSystem::Toggle},
   };
   if (fns.contains(g_input.val)) {
-    // 键盘打开 UI 与鼠标点击按钮保持同一种提示音。
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    // 有自己打开音效的窗口（统一 BtMouseClick）不再叠一个通用点击声；
+    // 关闭音效由各窗口的 Close() 统一播放。
+    static const std::flat_set<std::string> kOwnWindowSound = {
+        "worldMap", "menu",   "package", "characterStat", "keyBind",
+        "skill",    "equip",  "craft",   "quest",         "option",
+        "buddy",    "toBuddy", "party",  "toParty",       "mapleChat"};
+    if (!kOwnWindowSound.contains(g_input.val)) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    }
     fns.at(g_input.val)();
   }
 }

@@ -238,9 +238,10 @@ void StatusbarMenuUiSystem::Toggle() {
   auto fn = &Render;
   if (std::ranges::contains(System::render_systems_, fn)) {
     Close();
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   } else {
     Open();
-    AudioGameInstance::PlayNow(u"UI.img/DlgNotice");
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
 }
 

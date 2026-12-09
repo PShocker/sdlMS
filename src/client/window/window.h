@@ -24,6 +24,9 @@ class Window {
   static inline SDL_MouseButtonFlags mouse_state_;
   static inline const bool* keyboard_state_ = SDL_GetKeyboardState(nullptr);
 
+  // 窗口是否获得键盘焦点；失焦静音（Options 的 Sound 页）读取它。
+  static inline bool focused_ = true;
+
   static inline uint64_t dt_now_ = 0;
   static inline uint64_t dt_last_ = 0;
   static inline int32_t delta_time_ = 0;

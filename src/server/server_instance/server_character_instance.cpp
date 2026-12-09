@@ -713,10 +713,14 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
       }
       mob.effect.push_back(e);
     }
-    // 声音
+    // 声音：技能自己的 Hit 音效优先；没有时退回怪物 Damage
+    //（maplegd mob.gd 的 _show_hit_effect，二者只播一个）。
     if (!ct->sound.empty()) {
       std::u16string tmp{ct->sound.begin(), ct->sound.end()};
-      AudioGameInstance::Play(tmp, ct->attack->delay);
+      AudioGameInstance::Play(tmp, ct->attack->delay, mob.pos);
+    } else {
+      std::u16string path = u"Mob.img/" + mob.id + u"/Damage";
+      AudioGameInstance::Play(path, ct->attack->delay, mob.pos);
     }
     // 伤害数字
     DamageData data = {
@@ -734,8 +738,6 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
         .flip = false,
         .data = data,
     };
-    std::u16string path = u"Mob.img/" + mob.id + u"/Damage";
-    AudioGameInstance::Play(path, ct->attack->delay);
     MobHit.insert(mob.index);
     EffectGameInstance::data_[7].emplace_back(d);
   }
@@ -860,10 +862,17 @@ void ServerCharacterInstance::HandleSki(
     }
   }
 
-  auto sound_path = u"Skill.img/" + ski_id3 + u"/Use";
-  auto audio_node = WzResource::sound_->find(sound_path);
-  if (audio_node) {
-    AudioGameInstance::PlayNow(sound_path);
+  // maplegd character_view.gd：优先播 skillLevel/<等级>/Use，没有才退回
+  // 技能自己的 Use。旧代码只看 /Use，很多按等级分音效的技能会播错/静音。
+  auto base_sound = u"Skill.img/" + ski_id3 + u"/Use";
+  auto level_text = std::to_string(ski_lv);
+  auto level_sound =
+      u"Skill.img/" + ski_id3 + u"/skillLevel/" +
+      std::u16string{level_text.begin(), level_text.end()} + u"/Use";
+  auto sound_path =
+      AudioGameInstance::HasSound(level_sound) ? level_sound : base_sound;
+  if (AudioGameInstance::HasSound(sound_path)) {
+    AudioGameInstance::PlayNow(sound_path, g_character->pos);
   }
 
   auto& mob = MobGameInstance::data_;
@@ -1247,6 +1256,8 @@ void ServerCharacterInstance::HandleMorphUse(GameCharacter& g_character,
       .z = false,
   };
   g_character.effect.emplace_back(e);
+  // maplegd character_view.gd：变身/解除变身时播 Game/Transform。
+  AudioGameInstance::PlayNow(u"Game.img/Transform", g_character.pos);
 }
 
 void ServerCharacterInstance::HandleItemUse(GameCharacter& g_character,
