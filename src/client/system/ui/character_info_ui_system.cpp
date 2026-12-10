@@ -1,79 +1,48 @@
 #include "src/client/system/ui/character_info_ui_system.h"
 
-
-
 #include "src/client/game/game_item.h"
-
 #include "src/client/game_instance/audio_game_instance.h"
-
 #include "src/client/game_instance/camera_game_instance.h"
-
-#include "src/client/game_instance/cursor_game_instance.h"
-
-#include "src/client/system/ui/trade_ui_system.h"
-#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/game_instance/character_game_instance.h"
-
+#include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
-
 #include "src/client/game_instance/job_skill_game_instance.h"
-
+#include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
-
 #include "src/client/system/logic/character_logic_system.h"
-
 #include "src/client/system/render/character_render_system.h"
-
 #include "src/client/system/render/cursor_render_system.h"
-
 #include "src/client/system/system.h"
-
-#include "src/client/system/ui/component/ui_component.h"
-
 #include "src/client/system/ui/component/scroll.h"
-
+#include "src/client/system/ui/component/ui_component.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
-
+#include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/window/window.h"
-
 #include "src/common/freetype/freetype.h"
-
 #include "src/common/request/client_request.h"
-
 #include "src/common/wz/wz_resource.h"
 
-
-
 #include <SDL3/SDL_rect.h>
-
 #include <wz/Node.h>
-
 #include <wz/Property.h>
 
-
-
 #include <algorithm>
-
 #include <cstdint>
-
 #include <ranges>
-
 #include <string>
-
 #include <vector>
 
 
-
 namespace sdlms {
-
 
 
 // 宠物页（CharacterInfo.img/PetInfo）的全部坐标都从 WZ 读：整层偏移
 // vector:wndOffset，面板 backgrnd_detail 的 origin，四行 vector:*，
 // 以及 labelOffset；下面的结构体只在第一次用到时查一次。
 struct PetInfoLayout {
-  SDL_FPoint layer{0, 155};   // vector:wndOffset
-  SDL_FPoint panel{8, 7};      // -origin(backgrnd_detail)
+  SDL_FPoint layer{0, 155};  // vector:wndOffset
+  SDL_FPoint panel{8, 7};    // -origin(backgrnd_detail)
   SDL_FPoint panel_size{302, 113};
   SDL_FPoint type{208, 8};
   SDL_FPoint level{208, 27};
@@ -82,8 +51,15 @@ struct PetInfoLayout {
   SDL_FPoint pet{67, 90};
   SDL_FPoint name{67, 100};
   SDL_FPoint equip{129, 85};
-  SDL_FPoint hide{245, 133};   // -origin(button:hide/normal/0)
-  int label_offset = -45;      // PetInfo/labelOffset
+  SDL_FPoint hide{245, 133};  // -origin(button:hide/normal/0)
+  int label_offset = -45;     // PetInfo/labelOffset
+
+  // PetInfo/Equip/*：装备格内部的行定位，语义与 ItemListEntry 的 pos* 相同
+  // （图标给的是「中心 x / 底边 y」，其余是文字左上角，均相对 vector:equip）。
+  SDL_FPoint equip_icon{18, 33};         // Equip/posIcon
+  SDL_FPoint equip_name{43, 1};          // Equip/posName
+  SDL_FPoint equip_level_label{43, 19};  // Equip/posLevelLabel
+  SDL_FPoint equip_level{79, 19};        // Equip/posLevel
 };
 
 const PetInfoLayout& LoadPetInfoLayout() {
@@ -108,6 +84,14 @@ const PetInfoLayout& LoadPetInfoLayout() {
     l.pet = vec(u"CharacterInfo.img/PetInfo/vector:pet", l.pet);
     l.name = vec(u"CharacterInfo.img/PetInfo/vector:name", l.name);
     l.equip = vec(u"CharacterInfo.img/PetInfo/vector:equip", l.equip);
+    l.equip_icon =
+        vec(u"CharacterInfo.img/PetInfo/Equip/posIcon", l.equip_icon);
+    l.equip_name =
+        vec(u"CharacterInfo.img/PetInfo/Equip/posName", l.equip_name);
+    l.equip_level_label = vec(u"CharacterInfo.img/PetInfo/Equip/posLevelLabel",
+                              l.equip_level_label);
+    l.equip_level =
+        vec(u"CharacterInfo.img/PetInfo/Equip/posLevel", l.equip_level);
 
     if (auto* panel = WzResource::LoadTexture(
             node(u"CharacterInfo.img/PetInfo/backgrnd_detail"))) {
@@ -136,33 +120,61 @@ const PetInfoLayout& LoadPetInfoLayout() {
   return layout;
 }
 
-// 宠物页窗口高度：宠物层偏移 + max(面板底, hide 按钮底) + 窗口底栏 28。
+// 宠物页窗口高度：原版展开宠物面板时换用加高的背景
+// CharacterInfo.img/RemoteInfo/backgrnd_max（320x311），高度直接取它的画布高。
+// 缺图时才退回「宠物层偏移 + max(面板底, hide 按钮底) + 7」的估算 —— 7 是
+// backgrnd_max 底边比宠物层内容多出来的那段（311 - (155 + 149)）。
 float PetPageHeight() {
   static const float height = [] {
+    if (auto* texture = WzResource::LoadTexture(WzResource::ui_->find(
+            u"CharacterInfo.img/RemoteInfo/backgrnd_max"));
+        texture != nullptr && texture->h > 0) {
+      return static_cast<float>(texture->h);
+    }
     const auto& l = LoadPetInfoLayout();
     const float panel_bottom = l.panel.y + l.panel_size.y;
     const float hide_bottom = l.hide.y + 16.0f;
-    return l.layer.y + std::max(panel_bottom, hide_bottom) + 28.0f;
+    return l.layer.y + std::max(panel_bottom, hide_bottom) + 7.0f;
   }();
   return height;
 }
 
-SDL_FPoint CharacterInfoUiSystem::LoadWh() {
+namespace {
 
-  // 打开宠物页时窗口整体加高（信息页 183 + 宠物层）。
-  return SDL_FPoint{320, pet_ ? PetPageHeight() : 183};
+// maplegd 的 NAME_WIDTH：角色名和宠物名都画在窄铭牌上，超过 84px 就截断。
+// 截断时用 "..." 收尾（本项目其余列表的写法；maplegd 原版是直接切掉留空）。
+constexpr float kNameWidth = 84.0f;
 
+// 装备/宠物装备条目里图标的半宽：posIcon 给的是「中心 x」，减去它就得到左边。
+constexpr float kEntryIconHalfWidth = 16.0f;
+
+// 把 str 截到不超过 max_w 像素；真的被截断时以 "..." 收尾，保证连省略号
+// 一起仍不超过 max_w。调用前需先 Freetype::LoadSize。
+std::u16string CutToWidth(const std::u16string& str, float max_w) {
+  if (Freetype::LoadW(str) <= max_w) {
+    return str;
+  }
+  const std::u16string ellipsis = u"...";
+  const float ellipsis_w = Freetype::LoadW(ellipsis);
+  std::u16string out = str;
+  while (!out.empty() && Freetype::LoadW(out) + ellipsis_w > max_w) {
+    out.pop_back();
+  }
+  return out + ellipsis;
 }
 
+}  // namespace
+
+SDL_FPoint CharacterInfoUiSystem::LoadWh() {
+  // 打开宠物页时窗口整体加高（信息页 183 + 宠物层）。
+  return SDL_FPoint{320, pet_ ? PetPageHeight() : 183};
+}
 
 
 const static SDL_FPoint item_lt{316, 0};
 
 
-
-
 void CharacterInfoUiSystem::RenderBackgrnd() {
-
   static auto backgrnd = WzResource::LoadTexture(
 
       WzResource::ui_->find(u"CharacterInfo.img/RemoteInfo/backgrnd"));
@@ -185,24 +197,17 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
   if (!pet_) {
     Window::Render(backgrnd, nullptr, &pos_rect);
   } else {
-    // 宠物页窗口加高：标题栏(0..49) + 中间拉伸的白色内容区 + 底栏(155..183)。
-    // 内容区在竖直方向是纯色，用 50..150 这段平铺即可无缝。
-    constexpr float kHeadH = 49.0f;
-    constexpr float kFootH = 28.0f;
-    const float wh = PetPageHeight();
-    SDL_FRect src_head{0, 0, static_cast<float>(backgrnd->w), kHeadH};
-    SDL_FRect dst_head{bg_x, bg_y, static_cast<float>(backgrnd->w), kHeadH};
-    Window::Render(backgrnd, &src_head, &dst_head);
-
-    SDL_FRect src_body{0, 50, static_cast<float>(backgrnd->w), 100};
-    SDL_FRect dst_body{bg_x, bg_y + kHeadH, static_cast<float>(backgrnd->w),
-                       wh - kHeadH - kFootH};
-    Window::RenderTiled(backgrnd, &src_body, 1, &dst_body);
-
-    SDL_FRect src_foot{0, 155, static_cast<float>(backgrnd->w), kFootH};
-    SDL_FRect dst_foot{bg_x, bg_y + wh - kFootH,
-                       static_cast<float>(backgrnd->w), kFootH};
-    Window::Render(backgrnd, &src_foot, &dst_foot);
+    // 宠物页：原版换用加高的 RemoteInfo/backgrnd_max（320x311）整张贴出，
+    // 不做拉伸/平铺拼接。缺图时退回普通背景。
+    static auto backgrnd_max = WzResource::LoadTexture(
+        WzResource::ui_->find(u"CharacterInfo.img/RemoteInfo/backgrnd_max"));
+    if (backgrnd_max != nullptr) {
+      SDL_FRect rect{bg_x, bg_y, static_cast<float>(backgrnd_max->w),
+                     static_cast<float>(backgrnd_max->h)};
+      Window::Render(backgrnd_max, nullptr, &rect);
+    } else {
+      Window::Render(backgrnd, nullptr, &pos_rect);
+    }
   }
 
   static auto backgrnd_detail = WzResource::LoadTexture(
@@ -224,9 +229,7 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
   Window::Render(backgrnd_detail, nullptr, &pos_rect);
 
 
-
   if (item_) {
-
     static auto backgrnd_item = WzResource::LoadTexture(
 
         WzResource::ui_->find(u"CharacterInfo.img/ItemList/backgrnd"));
@@ -244,11 +247,8 @@ void CharacterInfoUiSystem::RenderBackgrnd() {
     };
 
     Window::Render(backgrnd_item, nullptr, &pos_rect);
-
   }
-
 }
-
 
 
 // 被查看的角色有没有宠物（自己看在场宠物，别人看同步过来的宠物）。
@@ -270,7 +270,6 @@ static bool HasViewedPet() {
 }
 
 UIComponents& CharacterInfoUiSystem::GetComponent() {
-
   components_.clear();
 
   auto wh = LoadWh();
@@ -301,19 +300,19 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
 
   std::vector<SDL_FRect> buttons_rect = {
 
-      SDL_FRect{130, 133, 89, 16},      //
+      SDL_FRect{130, 133, 89, 16},  //
 
-      SDL_FRect{223, 133, 89, 16},      //
+      SDL_FRect{223, 133, 89, 16},  //
 
-      SDL_FRect{214, 26, 80, 16},       //
+      SDL_FRect{214, 26, 80, 16},  //
 
-      SDL_FRect{130, 26, 80, 16},       //
+      SDL_FRect{130, 26, 80, 16},  //
 
-      SDL_FRect{285, 94, 12, 12},       //
+      SDL_FRect{285, 94, 12, 12},  //
 
-      SDL_FRect{298, 94, 12, 12},       //
+      SDL_FRect{298, 94, 12, 12},  //
 
-      SDL_FRect{245, 160, 67, 16},      //
+      SDL_FRect{245, 160, 67, 16},  //
 
       SDL_FRect{wh.x - 20, 7, 12, 12},  //
 
@@ -329,8 +328,36 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
 
   };
 
-  if (item_) {
+  // 按钮可用态（对齐 maplegd：用 disabled 态表达，而不是只在回调里
+  // early-return）。
+  //   PARTY / TRADE / 名声上下的目标都是「正在查看的那个玩家」，看自己的卡时
+  //   没有意义；PARTY 还要满足「自己没队伍、或自己就是队长」。
+  const bool other = client_id_ != 0 && client_id_ != ServerMain::local_addr_;
+  const bool can_invite =
+      !PartyGameInstance::data_.has_value() ||
+      PartyGameInstance::data_->captain_id == ServerMain::local_addr_;
 
+  std::vector<bool> buttons_enable = {
+
+      other && can_invite,  // party
+
+      other,  // trade
+
+      true,  // toggleItemlist
+
+      true,  // showCitizenship（面板尚未实现，保留可点）
+
+      other,  // upPop
+
+      other,  // downPop
+
+      HasViewedPet(),  // showPet
+
+      true,  // BtClose
+
+  };
+
+  if (item_) {
     buttons_nodes.push_back(
 
         WzResource::ui_->find(u"CharacterInfo.img/ItemList/button:hide"));
@@ -339,17 +366,19 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
 
     callbacks.push_back(EventButtonToggleitemHide);
 
+    buttons_enable.push_back(true);
   }
 
   if (pet_) {
-
     // 宠物页里 showPet 会被底下的宠物面板盖住，由 PetInfo/button:hide 取代。
-    // 它固定在第 6 个（party/trade/toggleItemlist/citizenship/upPop/downPop 之后）。
+    // 它固定在第 6 个（party/trade/toggleItemlist/citizenship/upPop/downPop
+    // 之后）。
     constexpr size_t kShowPetIndex = 6;
     if (buttons_nodes.size() > kShowPetIndex) {
       buttons_nodes.erase(buttons_nodes.begin() + kShowPetIndex);
       buttons_rect.erase(buttons_rect.begin() + kShowPetIndex);
       callbacks.erase(callbacks.begin() + kShowPetIndex);
+      buttons_enable.erase(buttons_enable.begin() + kShowPetIndex);
     }
 
     // 宠物层里的 hide 按钮：位置取 button:hide/normal/0 的 origin。
@@ -359,18 +388,11 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
     buttons_rect.push_back(SDL_FRect{layout.layer.x + layout.hide.x,
                                      layout.layer.y + layout.hide.y, 67, 16});
     callbacks.push_back(EventButtonHidePet);
-
+    buttons_enable.push_back(true);
   }
 
 
-
-  // 没有宠物时 showPet 按钮置灰（画 disabled/0，且不响应点击）。
-  const bool enable_show_pet = HasViewedPet();
-  auto* show_pet_node =
-      WzResource::ui_->find(u"CharacterInfo.img/RemoteInfo/button:showPet");
-
   for (size_t i = 0; i < buttons_nodes.size(); ++i) {
-
     SDL_FRect rect = buttons_rect[i];
 
     rect.x += pos_.x;
@@ -389,18 +411,15 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
 
                .callback = callbacks[i],
 
-               .enable = buttons_nodes[i] != show_pet_node || enable_show_pet,
+               .enable = buttons_enable[i],
 
                .focused = CursorGameInstance::cursor_ui_ == Render &&
 
                           !CursorGameInstance::modal_overlay_});
-
   }
 
 
-
   if (item_) {
-
     const SDL_FPoint lt{225 + item_lt.x, 31 + item_lt.y};
 
     const uint32_t length = 115;
@@ -424,19 +443,13 @@ UIComponents& CharacterInfoUiSystem::GetComponent() {
     scroll.top = top;
 
     components_.push_back(scroll);
-
   }
 
   return components_;
-
 }
 
 
-
-
-
 void CharacterInfoUiSystem::RenderCharacter() {
-
   auto& camera = CameraGameInstance::camera_;
 
   character_.pos.x = int(camera.x + pos_.x + 68);
@@ -444,21 +457,17 @@ void CharacterInfoUiSystem::RenderCharacter() {
   character_.pos.y = int(camera.y + pos_.y + 119);
 
   CharacterRenderSystem::RenderCharacter(character_);
-
 }
 
 
-
 void CharacterInfoUiSystem::RenderText() {
-
-
   Freetype::LoadSize(12);
 
   const auto label_offset = -43;
 
   // name
 
-  auto charname = character_.name;
+  auto charname = CutToWidth(character_.name, kNameWidth);
 
   auto w = Freetype::LoadW(charname);
 
@@ -467,7 +476,6 @@ void CharacterInfoUiSystem::RenderText() {
   auto x = int(pos_.x + 67 - w / 2);
 
   Freetype::DrawLine(charname, x, int(pos_.y + 127));
-
 
 
   Freetype::LoadColor(0, 0, 0, 255);
@@ -497,7 +505,6 @@ void CharacterInfoUiSystem::RenderText() {
   Freetype::DrawLine(str, x - w / 2, int(pos_.y + 53));
 
 
-
   Freetype::LoadColor(0, 0, 0, 255);
 
   // job
@@ -513,7 +520,6 @@ void CharacterInfoUiSystem::RenderText() {
   Freetype::LoadColor(255, 255, 255, 255);
 
   Freetype::DrawLine(str, x - w / 2, int(pos_.y + 72));
-
 
 
   Freetype::LoadColor(0, 0, 0, 255);
@@ -533,17 +539,12 @@ void CharacterInfoUiSystem::RenderText() {
   Freetype::LoadColor(255, 255, 255, 255);
 
   Freetype::DrawLine(str, x - w / 2, int(pos_.y + 91));
-
 }
 
 
-
 void CharacterInfoUiSystem::RenderItems() {
-
   if (!item_) {
-
     return;
-
   }
 
   const auto line_h = 38;
@@ -557,11 +558,8 @@ void CharacterInfoUiSystem::RenderItems() {
   auto v2 = EquipGameInstance::LoadDecos(character_);
 
   for (uint8_t i = item_page_; i < item_page_ + 3; i++) {
-
     if (i >= v.size() + v2.size()) {
-
       break;
-
     }
 
     std::u16string itm_id;
@@ -569,23 +567,18 @@ void CharacterInfoUiSystem::RenderItems() {
     bool cash = false;
 
     if (i < v.size()) {
-
       itm_id = v[i].id;
 
     } else {
-
       itm_id = v2[i - v.size()].id;
 
       cash = true;
-
     }
-
 
 
     static auto entry_back = WzResource::LoadTexture(
 
         WzResource::ui_->find(u"CharacterInfo.img/ItemListEntry/backgrnd"));
-
 
 
     SDL_FRect pos_rect = {
@@ -603,7 +596,6 @@ void CharacterInfoUiSystem::RenderItems() {
     };
 
     Window::Render(entry_back, nullptr, &pos_rect);
-
 
 
     auto info = EquipGameInstance::LoadEquipInfo(itm_id);
@@ -629,9 +621,7 @@ void CharacterInfoUiSystem::RenderItems() {
     Window::Render(texture, nullptr, &pos_rect);
 
 
-
     if (cash) {
-
       // 现金道具标记：Item.img/Cash（和背包/装备栏一致）。
       auto cash_icon =
           WzResource::LoadTexture(WzResource::ui_->find(u"Item.img/Cash"));
@@ -651,21 +641,16 @@ void CharacterInfoUiSystem::RenderItems() {
       };
 
       Window::Render(cash_icon, nullptr, &rect);
-
     }
-
 
 
     Freetype::LoadColor(0, 0, 0, 255);
 
 
-
     auto name = EquipGameInstance::LoadEquipName(itm_id);
 
     if (name.size() > 22) {
-
       name = name.substr(0, 22) + u"...";
-
     }
 
 
@@ -678,7 +663,6 @@ void CharacterInfoUiSystem::RenderItems() {
     Freetype::DrawLine(name, x, y);
 
 
-
     x = pos_.x + item_lt.x + w + 43;
 
     y = pos_.y + item_lt.y + h + line_h * (i - item_page_) + 17;
@@ -686,7 +670,6 @@ void CharacterInfoUiSystem::RenderItems() {
     Freetype::DrawLine(WzResource::LoadMSString(u"statLevel", u"Level"), x,
 
                        y);
-
 
 
     auto equip_info = EquipGameInstance::LoadEquipInfo(itm_id);
@@ -708,68 +691,49 @@ void CharacterInfoUiSystem::RenderItems() {
     Freetype::DrawLine(req3, x, y);
 
 
-
     auto cursor_in = CursorGameInstance::cursor_ui_;
 
     if (cursor_in != Render) {
-
       continue;
-
     }
 
     auto& mouse_pos = Window::mouse_pos_;
 
     if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
-
       if (i < v.size()) {
-
         item_info_ = v[i];
 
       } else {
-
         item_info_ = v2[i - v.size()];
-
       }
-
     }
-
   }
-
 }
 
 
-
 bool CharacterInfoUiSystem::RenderItemsInfo() {
-
   if (item_info_.has_value()) {
-
     auto& mouse_pos = Window::mouse_pos_;
 
     SDL_FPoint show_pos = {mouse_pos.x + 15, mouse_pos.y + 15};
 
     if (std::holds_alternative<GameEquipItem>(item_info_.value())) {
-
       // 是装备类�?
       auto& equip = std::get<GameEquipItem>(item_info_.value());
 
       TooltipUiSystem::RenderEquip(equip, show_pos.x, show_pos.y);
 
     } else {
-
       auto& equip = std::get<GameDecoItem>(item_info_.value());
 
       TooltipUiSystem::RenderDeco(equip, show_pos.x, show_pos.y);
-
     }
-
   }
 
   item_info_ = std::nullopt;
 
   return true;
-
 }
-
 
 
 namespace {
@@ -807,7 +771,8 @@ bool LoadViewedPet(GamePet& pet) {
 // CharacterInfo.img/PetInfo：面板 origin(-8,-7)，实际画在窗口 (8,7)；
 // 其余位置全部取 vector:*（窗口坐标）：
 //   type(208,8) level(208,27) closeness(208,46) fullness(208,65)
-//   pet(67,90) name(67,100) equip(129,85)，labelOffset=-45（标签居中在 value.x-45）
+//   pet(67,90) name(67,100) equip(129,85)，labelOffset=-45（标签居中在
+//   value.x-45）
 void CharacterInfoUiSystem::RenderPetInfo() {
   const auto& layout = LoadPetInfoLayout();
 
@@ -847,26 +812,56 @@ void CharacterInfoUiSystem::RenderPetInfo() {
           static_cast<float>(texture->w),
           static_cast<float>(texture->h),
       };
-      Window::RenderRotated(texture, nullptr, &pet_rect,
-                               0, nullptr,
-                               pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+      Window::RenderRotated(texture, nullptr, &pet_rect, 0, nullptr,
+                            pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
     }
   }
 
-  // 宠物装备（vector:equip 是 32x32 装备格左上角）。
+  // 宠物装备：vector:equip 是这一行的左上角，行内定位全部取 PetInfo/Equip/pos*
+  // （和装备列表 ItemListEntry 同一套语义）：图标按「中心 x / 底边 y」摆并减去
+  // 自身 origin，右边三列是物品名、ReqLv、需求等级。
   if (pet.equip_id != 0) {
     auto equip_text = std::format("{:08d}", pet.equip_id);
-    auto* info = EquipGameInstance::LoadEquipInfo(
-        std::u16string{equip_text.begin(), equip_text.end()});
-    if (info != nullptr && info->get_child(u"icon") != nullptr) {
-      auto icon = WzResource::LoadTexture(info->get_child(u"icon"));
+    const std::u16string equip_id{equip_text.begin(), equip_text.end()};
+    auto* info = EquipGameInstance::LoadEquipInfo(equip_id);
+    auto* icon_node = info == nullptr ? nullptr : info->get_child(u"icon");
+    if (icon_node != nullptr) {
+      auto icon = WzResource::LoadTexture(icon_node);
+      auto origin = WzResource::LoadFpoint(icon_node->get_child(u"origin"));
+      const float box_x = layer_x + layout.equip.x;
+      const float box_y = layer_y + layout.equip.y;
       SDL_FRect icon_rect{
-          std::floor(layer_x + layout.equip.x),
-          std::floor(layer_y + layout.equip.y),
+          std::floor(box_x + layout.equip_icon.x - kEntryIconHalfWidth -
+                     origin.x),
+          std::floor(box_y + layout.equip_icon.y - origin.y),
           static_cast<float>(icon->w),
           static_cast<float>(icon->h),
       };
       Window::Render(icon, nullptr, &icon_rect);
+
+      // 物品名（12 黑）。
+      Freetype::LoadSize(12);
+      Freetype::LoadColor(0, 0, 0, 255);
+      Freetype::DrawLine(EquipGameInstance::LoadEquipName(equip_id),
+                         box_x + layout.equip_name.x,
+                         box_y + layout.equip_name.y - 2);
+
+      // ReqLv（11，蓝 #4A6AAF）与需求等级（12 黑）。
+      Freetype::LoadSize(11);
+      Freetype::LoadColor(0x4A, 0x6A, 0xAF, 255);
+      Freetype::DrawLine(u"ReqLv", box_x + layout.equip_level_label.x,
+                         box_y + layout.equip_level_label.y - 2);
+
+      Freetype::LoadSize(12);
+      Freetype::LoadColor(0, 0, 0, 255);
+      auto* req_node = info->get_child(u"reqLevel");
+      auto req = req_node != nullptr && req_node->type == wz::Type::Int
+                     ? static_cast<wz::Property<int>*>(req_node)->get()
+                     : 0;
+      auto req_str = std::to_string(req);
+      Freetype::DrawLine(std::u16string{req_str.begin(), req_str.end()},
+                         box_x + layout.equip_level.x,
+                         box_y + layout.equip_level.y - 2);
     }
   }
 
@@ -901,15 +896,15 @@ void CharacterInfoUiSystem::RenderPetInfo() {
     Freetype::DrawLine(row.value, layer_x + row.at.x, text_y);
   }
 
-  // 名字：灰色铭牌上居中（vector:name）。
+  // 名字：灰色铭牌上居中（vector:name），超宽截断（同角色名）。
   Freetype::LoadColor(255, 255, 255, 255);
-  const float name_w = Freetype::LoadW(pet.name);
-  Freetype::DrawLine(pet.name, layer_x + layout.name.x - name_w / 2,
+  const auto pet_name = CutToWidth(pet.name, kNameWidth);
+  const float name_w = Freetype::LoadW(pet_name);
+  Freetype::DrawLine(pet_name, layer_x + layout.name.x - name_w / 2,
                      layer_y + layout.name.y - 2);
 }
 
 bool CharacterInfoUiSystem::Render() {
-
   RenderBackgrnd();
 
   RenderUI();
@@ -926,19 +921,15 @@ bool CharacterInfoUiSystem::Render() {
   }
 
   return true;
-
 }
 
 
-
 void CharacterInfoUiSystem::Open() {
-
   auto it =
 
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
 
   if (it != System::render_systems_.end()) {
-
     item_ = false;
 
     pet_ = false;
@@ -954,7 +945,6 @@ void CharacterInfoUiSystem::Open() {
     pos_.y = (camera.h - wh.y) / 2;
 
 
-
     CharacterLogicSystem::RunStandAction(character_);
 
     CharacterLogicSystem::RunFaceAction(character_, u"default");
@@ -962,35 +952,26 @@ void CharacterInfoUiSystem::Open() {
     character_.flip = 0;
 
 
-
     System::render_systems_.insert(it, Render);
 
     System::event_systems_.insert(System::event_systems_.begin(), Event);
 
 
-
     EventMotion(nullptr);
-
   }
-
 }
 
 
-
 void CharacterInfoUiSystem::Close() {
-
   std::erase(System::render_systems_, Render);
 
   std::erase(System::event_systems_, Event);
 
   std::erase(System::render_systems_, RenderItemsInfo);
-
 }
 
 
-
 void CharacterInfoUiSystem::EventTop() {
-
   std::erase(System::render_systems_, Render);
 
   std::erase(System::event_systems_, Event);
@@ -1000,23 +981,17 @@ void CharacterInfoUiSystem::EventTop() {
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
 
   if (it != System::render_systems_.end()) {
-
     System::render_systems_.insert(it, Render);
 
     System::event_systems_.insert(System::event_systems_.begin(), Event);
 
 
-
     EventMotion(nullptr);
-
   }
-
 }
 
 
-
 void CharacterInfoUiSystem::EventDragStart(SDL_Event* event) {
-
   auto wh = LoadWh();
 
   SDL_FRect pos_rect = {pos_.x, pos_.y, wh.x, 20};
@@ -1024,31 +999,22 @@ void CharacterInfoUiSystem::EventDragStart(SDL_Event* event) {
   SDL_FPoint mouse_pos = {event->button.x, event->button.y};
 
   if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
-
     drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
-
   }
 
   return;
-
 }
-
 
 
 void CharacterInfoUiSystem::EventDragEnd() {
-
   drag_ = std::nullopt;
 
   return;
-
 }
 
 
-
 void CharacterInfoUiSystem::EventDragMove(SDL_Event* event) {
-
   if (drag_.has_value()) {
-
     pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
 
     auto& camera = CameraGameInstance::camera_;
@@ -1058,35 +1024,25 @@ void CharacterInfoUiSystem::EventDragMove(SDL_Event* event) {
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
 
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
-
   }
 
   return;
-
 }
-
 
 
 void CharacterInfoUiSystem::Toggle() {
-
   auto fn = &Render;
 
   if (std::ranges::contains(System::render_systems_, fn)) {
-
     Close();
 
   } else {
-
     Open();
-
   }
-
 }
 
 
-
 bool CharacterInfoUiSystem::CursorIn() {
-
   bool r = false;
 
   auto& mouse = Window::mouse_pos_;
@@ -1098,33 +1054,24 @@ bool CharacterInfoUiSystem::CursorIn() {
   r = SDL_PointInRectFloat(&mouse, &pos_rect);
 
   if (r) {
-
     return r;
-
   }
 
   if (item_) {
-
     pos_rect = {pos_.x + item_lt.x, pos_.y + item_lt.y, 246, 160};
 
     r = SDL_PointInRectFloat(&mouse, &pos_rect);
 
     if (r) {
-
       return r;
-
     }
-
   }
 
   if (pet_) {
-
   }
 
   return r;
-
 }
-
 
 
 void CharacterInfoUiSystem::EventButtonParty() {
@@ -1137,7 +1084,6 @@ void CharacterInfoUiSystem::EventButtonParty() {
   cp.to_id = client_id_;
   ClientRequest::SendToHost(cp);
 }
-
 
 
 void CharacterInfoUiSystem::EventButtonTrade() {
@@ -1160,119 +1106,87 @@ void CharacterInfoUiSystem::EventButtonTrade() {
 }
 
 
-
 void CharacterInfoUiSystem::EventButtonToggleitem() {
-
-  item_ = true;
-
+  // 和 maplegd / 095 CUIUserInfo::SetState(2) 一致：再点一次收起装备列表。
+  item_ = !item_;
 }
-
 
 
 void CharacterInfoUiSystem::EventButtonToggleitemHide() {
-
   item_ = false;
-
 }
-
 
 
 void CharacterInfoUiSystem::EventButtonCitizenship() {}
 
 
-
 void CharacterInfoUiSystem::EventButtonUpFame() {}
-
 
 
 void CharacterInfoUiSystem::EventButtonDowmFame() {}
 
 
-
 void CharacterInfoUiSystem::EventButtonShowPet() {
-
   // 095 CUIUserInfo::SetState(1)：同一个窗口切到宠物页（不是另开窗口）。
   pet_ = !pet_;
   if (pet_) {
     item_ = false;
   }
-
 }
 
-void CharacterInfoUiSystem::EventButtonHidePet() { pet_ = false; }
-
+void CharacterInfoUiSystem::EventButtonHidePet() {
+  pet_ = false;
+}
 
 
 void CharacterInfoUiSystem::EventClose() {
-
   Close();
-
 }
 
 
-
 bool CharacterInfoUiSystem::EventUI(SDL_Event* event) {
-
   auto& components = GetComponent();
 
   bool consumed = DispatchButtonClick(components, true);
 
   for (auto& component : components) {
-
     if (auto* scroll = std::get_if<Scroll>(&component)) {
-
       item_page_ = scroll->Click();
-
     }
-
   }
 
   return consumed;
-
 }
 
 
-
 void CharacterInfoUiSystem::EventMotionBtAudio(SDL_Event* event) {
-
   static int8_t bt_audio = -1;
 
   int8_t bt_in = static_cast<int8_t>(ButtonHoverIndex(GetComponent()));
 
   if (bt_in != -1 && bt_audio != bt_in) {
-
     AudioGameInstance::PlayNow(u"UI.img/BtMouseOver");
-
   }
 
   bt_audio = bt_in;
-
 }
 
 
-
 void CharacterInfoUiSystem::EventWheel(SDL_Event* event) {
-
   if (CursorGameInstance::cursor_ui_ != Render) {
-
     return;
-
   }
 
   auto dy = event->wheel.integer_y;
 
   if (dy > 0) {
-
     // up
 
     if (item_page_ > 0) {
-
       item_page_--;
-
     }
 
   } else {
-
     auto v = EquipGameInstance::LoadEquips(character_).size();
 
     auto v2 = EquipGameInstance::LoadDecos(character_).size();
@@ -1282,33 +1196,23 @@ void CharacterInfoUiSystem::EventWheel(SDL_Event* event) {
     size = std::max(0, size);
 
     if (item_page_ < size) {
-
       item_page_++;
-
     }
-
   }
-
 }
 
 
-
 bool CharacterInfoUiSystem::Event(SDL_Event* event) {
-
   static int vscroll_drag = -1;
 
   bool r = true;
 
   switch (event->type) {
-
     case SDL_EVENT_KEY_DOWN: {
-
       auto scan_code = event->key.scancode;
 
       switch (scan_code) {
-
         case SDL_SCANCODE_ESCAPE: {
-
           AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
 
           EventClose();
@@ -1316,27 +1220,19 @@ bool CharacterInfoUiSystem::Event(SDL_Event* event) {
           return false;
 
           break;
-
         }
 
         default: {
-
           break;
-
         }
-
       }
 
       break;
-
     }
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-
       if (event->button.button == SDL_BUTTON_LEFT) {
-
         if (CursorGameInstance::cursor_ui_ == Render) {
-
           EventTop();
 
           EventDragStart(event);
@@ -1346,49 +1242,35 @@ bool CharacterInfoUiSystem::Event(SDL_Event* event) {
                                   {event->button.x, event->button.y});
 
           r = false;
-
         }
-
       }
 
       break;
-
     }
 
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-
       if (event->button.button == SDL_BUTTON_LEFT) {
-
         if (CursorGameInstance::cursor_ui_ == Render) {
-
           r = !EventUI(event);
-
         }
 
         EventDragEnd();
 
         vscroll_drag = -1;
-
       }
 
       break;
-
     }
 
     case SDL_EVENT_MOUSE_MOTION: {
-
       if (vscroll_drag >= 0) {
-
         uint32_t val = item_page_;
 
         if (DispatchScrollDragMove(GetComponent(), vscroll_drag,
 
                                    {event->motion.x, event->motion.y}, val)) {
-
           item_page_ = static_cast<uint8_t>(val);
-
         }
-
       }
 
       EventMotion(event);
@@ -1398,35 +1280,25 @@ bool CharacterInfoUiSystem::Event(SDL_Event* event) {
       EventDragMove(event);
 
       break;
-
     }
 
     case SDL_EVENT_MOUSE_WHEEL: {
-
       EventWheel(event);
 
       break;
-
     }
 
     default: {
-
       break;
-
     }
-
   }
 
 
-
   return r;
-
 }
 
 
-
 void CharacterInfoUiSystem::EventMotion(SDL_Event* event) {
-
   auto& sys = System::render_systems_;
 
   std::erase(sys, RenderItemsInfo);
@@ -1434,14 +1306,9 @@ void CharacterInfoUiSystem::EventMotion(SDL_Event* event) {
   auto it = std::ranges::find(sys, &CursorRenderSystem::Render);
 
   if (it != sys.end()) {
-
     sys.insert(it, RenderItemsInfo);
-
   }
-
 }
 
 
-
 }  // namespace sdlms
-
