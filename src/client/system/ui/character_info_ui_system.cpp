@@ -846,13 +846,13 @@ void CharacterInfoUiSystem::RenderPetInfo() {
                          box_x + layout.equip_name.x,
                          box_y + layout.equip_name.y - 2);
 
-      // ReqLv（11，蓝 #4A6AAF）与需求等级（12 黑）。
-      Freetype::LoadSize(11);
+      // ReqLv（12，蓝 #4A6AAF）与需求等级（12 黑）。
+      // 字号按项目要求统一 12（maplegd 的 LABEL_SIZE 是 11）。
+      Freetype::LoadSize(12);
       Freetype::LoadColor(0x4A, 0x6A, 0xAF, 255);
       Freetype::DrawLine(u"ReqLv", box_x + layout.equip_level_label.x,
                          box_y + layout.equip_level_label.y - 2);
 
-      Freetype::LoadSize(12);
       Freetype::LoadColor(0, 0, 0, 255);
       auto* req_node = info->get_child(u"reqLevel");
       auto req = req_node != nullptr && req_node->type == wz::Type::Int
