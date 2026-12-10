@@ -204,9 +204,9 @@ void QuestAlarmUiSystem::EventButtonAuto() {
   EventAutoQuests();
 }
 
-void QuestAlarmUiSystem::EventButtonMax() {}
+void QuestAlarmUiSystem::EventButtonMax() { max_ = true; }
 
-void QuestAlarmUiSystem::EventButtonMin() {}
+void QuestAlarmUiSystem::EventButtonMin() { max_ = false; }
 
 void QuestAlarmUiSystem::EventButtonClose() {
   Close();
@@ -338,7 +338,7 @@ void QuestAlarmUiSystem::AcceptQuest(const std::u16string& id) {
   if (it == System::render_systems_.end()) {
     return;
   }
-  if (quests_.size() > 5) {
+  if (quests_.size() >= 5) {
     return;
   }
   quests_.insert(id);

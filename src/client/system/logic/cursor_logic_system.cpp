@@ -5,6 +5,7 @@
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
+#include "src/client/game_instance/drop_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/npc_game_instance.h"
@@ -482,6 +483,22 @@ bool CursorLogicSystem::EventCursorHand(SDL_Event* event) {
       }
       int active_tab = cursor_hand->val;
       int sub_index = cursor_hand->sub_val;
+      // Deco (cash cosmetic) items are not droppable ground items: dropping one
+      // just clears the bag slot locally. No drop packet is sent, so the server
+      // never broadcasts it to the map.
+      auto& bag = PackageGameInstance::data_;
+      if (active_tab >= 0 && active_tab < static_cast<int>(bag.size()) &&
+          sub_index >= 0 && sub_index < static_cast<int>(bag[active_tab].size())) {
+        auto& held = bag[active_tab][sub_index];
+        if (!held->id.empty() && held->type == ItemEnum::kDeco) {
+          // Play the normal throw-and-fall animation locally, then fade out.
+          DropGameInstance::SpawnFadeItem(held);
+          held = std::polymorphic<GameItem>(GameDecoItem{});
+          cursor_hand = std::nullopt;
+          AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+          break;
+        }
+      }
       // 处理装备丢弃
       if (active_tab == static_cast<int>(ItemEnum::kEquip)) {
         auto& equip = PackageGameInstance::data_[0][sub_index];

@@ -207,6 +207,13 @@ bool PartyHpUiSystem::Render() {
 }
 
 bool PartyHpUiSystem::Event(SDL_Event* event) {
+  // Must mirror Render(): a hidden panel has to swallow nothing.
+  if (!UserListUiSystem::show_hp_) {
+    return true;
+  }
+  if (!ServerHeartbeatInstance::client_started) {
+    return true;
+  }
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button != SDL_BUTTON_LEFT) {

@@ -65,11 +65,14 @@ bool ReactorLogicSystem::RunAnimate(GameReactor& g_reactor) {
 }
 
 void ReactorLogicSystem::RunAlpha(GameReactor& g_reactor) {
-  if (g_reactor.alpha < 255) {
-    int alpha = g_reactor.alpha;
-    alpha += Window::delta_time_;
-    g_reactor.alpha = std::min(255, alpha);
-  }
+  // maplegd ReactorView.tick(): modulate.a = elapsed / ENTER_FADE_MS, so the
+  // fade length does not depend on the frame rate. There is no fade out: a
+  // leaving reactor plays its hit animation and is removed.
+  constexpr uint64_t kEnterFadeMs = 800;
+  const uint64_t elapsed = Window::dt_now_ - g_reactor.enter_time;
+  const uint64_t fade = std::min<uint64_t>(elapsed, kEnterFadeMs);
+  g_reactor.alpha =
+      static_cast<uint8_t>(fade * 255 / kEnterFadeMs);
 }
 
 bool ReactorLogicSystem::Run() {

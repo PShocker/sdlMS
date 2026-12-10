@@ -49,6 +49,12 @@ struct GameDrop {
 
   // 服务器通知掉落物消失的时刻；alpha 在 500ms 内从 255 渐隐到 0。
   uint64_t fade_time = 0;
+
+  // A client-only drop: created by the client itself (deco items are deleted
+  // locally, not sent to the server), so nothing will ever pick it up and no
+  // server message will tell it to fade. It fades by itself once it lands.
+  bool local_fade = false;
+  uint64_t local_fade_at = 0;
 };
 
 }  // namespace sdlms

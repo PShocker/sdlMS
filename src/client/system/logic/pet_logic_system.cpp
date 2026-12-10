@@ -568,7 +568,9 @@ void PetLogicSystem::RunPick(GamePet& pet) {
                                 ? 80
                                 : kPickCooldown;
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
-    if (drop.type != GameDrop::DropEnum::kLand) {
+    // Client-side effect drops (a discarded deco item) do not exist on the
+    // server, so a pick request for them would only bounce back.
+    if (drop.type != GameDrop::DropEnum::kLand || drop.local_fade) {
       continue;
     }
     const bool is_meso = drop.data->id == u"00000000";

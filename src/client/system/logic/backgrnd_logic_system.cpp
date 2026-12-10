@@ -19,7 +19,11 @@ void BackgrndLogicSystem::RunAnimate(GameBackgrnd& g_backgrnd) {
     if (texture_node == nullptr) {
       return;
     }
-    auto ani_index = g_backgrnd.ani_index % texture_node->children_count();
+    const int frame_count = texture_node->children_count();
+    if (frame_count <= 0) {
+      return;
+    }
+    auto ani_index = g_backgrnd.ani_index % frame_count;
     texture_node = texture_node->get_child(std::to_string(ani_index));
 
     auto delay =
@@ -29,7 +33,7 @@ void BackgrndLogicSystem::RunAnimate(GameBackgrnd& g_backgrnd) {
     g_backgrnd.ani_time += Window::delta_time_;
     if (g_backgrnd.ani_time >= delay) {
       g_backgrnd.ani_time = 0;
-      g_backgrnd.ani_index = 0;
+      g_backgrnd.ani_index = (g_backgrnd.ani_index + 1) % frame_count;
     }
   }
 }

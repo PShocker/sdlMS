@@ -45,6 +45,10 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
     uint32_t process_time = 5000;
     uint32_t meso = 0;
     uint8_t tab = 0;
+    // Cooldown identity, captured when the craft starts: the recipe index
+    // only means something inside the currently selected tab.
+    uint32_t cooldown_key = 0;
+    uint32_t cooldown_secs = 0;
     uint32_t additive = 0;
     uint32_t additive_count = 0;
     std::vector<std::pair<uint32_t, uint32_t>> ingredients;

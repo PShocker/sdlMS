@@ -10,7 +10,13 @@ namespace sdlms {
 void LadderropeGameInstance::Load(uint32_t map_id) {
   data_.clear();
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
   auto map_ladder_node = map_node->get_child(u"ladderRope");
+  if (map_ladder_node == nullptr) {
+    return;
+  }
   for (auto [key, val] : *map_ladder_node->get_children()) {
     auto id = std::stoi(std::string{key.begin(), key.end()});
 

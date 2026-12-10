@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <flat_map>
+#include <map>
 #include <flat_set>
 #include <string>
 #include <vector>
@@ -111,7 +112,10 @@ class CharacterGameInstance {
   // v95 CAvatar::GetFaceOrigin：怪物技能 affected 里 pos=1 的特效挂在这里。
   static std::optional<SDL_FPoint> LoadFaceOrigin(const GameCharacter& g);
 
-  static inline std::flat_map<uint64_t, CharacterOtherData> others_;
+  // std::map (not flat_map): GameEffect::data stores raw GameCharacter* into
+  // these elements and effects outlive other players joining/leaving. A
+  // flat_map is a sorted vector, so any emplace/erase would dangle them.
+  static inline std::map<uint64_t, CharacterOtherData> others_;
 
   static inline std::flat_map<std::u16string,
                               std::vector<CharacterExternAction>>

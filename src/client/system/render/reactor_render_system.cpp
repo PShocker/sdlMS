@@ -44,9 +44,13 @@ bool ReactorRenderSystem::Render(GameReactor& g_reactor) {
     if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
+      // The texture comes out of the shared cache, so the fade must not
+      // outlive this draw: any path that renders it without setting an alpha
+      // would inherit the reactor fade-in value.
       SDL_SetTextureAlphaMod(t, g_reactor.alpha);
       Window::RenderRotated(t, nullptr, &pos_rect, 0,
                                nullptr, (SDL_FlipMode)g_reactor.f);
+      SDL_SetTextureAlphaMod(t, 255);
     }
   }
   return true;

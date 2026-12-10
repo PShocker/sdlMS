@@ -207,7 +207,9 @@ void ServerReactorInstance::HandleSReactor(const fbs::ReactorT& r) {
     std::u16string path = u"Reactor.img/" + r + u"/" + tmp_state2 + u"/Hit";
     AudioGameInstance::PlayNow(path);
   } else if (r.action == "revive") {
+    // Reviving restarts the enter fade (maplegd fades a reactor in over 800 ms).
     reactor->alpha = 0;
+    reactor->enter_time = Window::dt_now_;
     reactor->hit = false;
   }
   return;

@@ -49,16 +49,31 @@ wz::Node* AfterimageGameInstance::LoadAtfNode(GameCharacter& g_character) {
   auto action = g_character.action;
   auto weapon_info =
       EquipGameInstance::LoadEquipInfo(g_character.weapon.value().id);
+  if (weapon_info == nullptr) {
+    return nullptr;
+  }
   auto weapon_level = weapon_info->get_child(u"reqLevel");
+  if (weapon_level == nullptr) {
+    return nullptr;
+  }
   auto weapon_level2 = static_cast<wz::Property<int>*>(weapon_level)->get();
   auto aft_type = weapon_info->get_child(u"afterImage");
+  if (aft_type == nullptr) {
+    return nullptr;
+  }
   auto aft_type2 = static_cast<wz::Property<std::u16string>*>(aft_type)->get();
   if (action == u"shoot1") {
     aft_type2 = u"swordTS";
   }
   auto aft_node = LoadAtfNodeCache(aft_type2);
   auto weapon_level3 = std::to_string(weapon_level2 / 10);
+  if (aft_node == nullptr) {
+    return nullptr;
+  }
   aft_node = aft_node->get_child(weapon_level3);
+  if (aft_node == nullptr) {
+    return nullptr;
+  }
   if (auto r = aft_node->get_child(action)) {
     return r;
   }
@@ -69,9 +84,12 @@ std::optional<AfterimageData> AfterimageGameInstance::LoadData(
     GameCharacter& g_character) {
   if (auto data = LoadAtfNode(g_character)) {
     int32_t action_i = 0;
-    wz::Node* n;
+    wz::Node* n = nullptr;
     for (auto [k, v] : *data->get_children()) {
       if (!(k == u"lt" || k == u"rb")) {
+        if (v.empty() || v[0] == nullptr) {
+          break;
+        }
         n = v[0];
         action_i = std::stoi(std::string{k.begin(), k.end()});
         break;
@@ -88,7 +106,13 @@ std::optional<AfterimageData> AfterimageGameInstance::LoadData(
     }
     // 根据总时间判断是哪一帧
     int32_t afterimage_time = 0;
+    if (n == nullptr) {
+      return std::nullopt;
+    }
     for (auto [k, v] : *n->get_children()) {
+      if (v.empty() || v[0] == nullptr) {
+        continue;
+      }
       // std::flat是有序容器,所以遍历是顺序的
       auto delay =
           static_cast<wz::Property<int>*>(v[0]->get_child(u"delay"))->get();

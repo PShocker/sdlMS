@@ -12,6 +12,8 @@
 #include "src/common/request/client_request.h"
 #include "src/server/server_instance/server_character_instance.h"
 
+#include <wz/Property.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <flat_map>
@@ -53,8 +55,21 @@ void TryMpEater(CheckMobs& cm, int ski_lv, const std::u16string& skill_id,
     return;
   }
   const int x = std::max(0, SkillInt(skill_id, ski_lv, u"x", 0));
+  // Reference (maplegd ServerPassives.on_magic_hit): take x% of the MOB's
+  // max MP, never more than it currently has.
+  int64_t mob_max_mp = 0;
+  if (auto* info = MobGameInstance::LoadMobInfo(it->second.mob.id);
+      info != nullptr) {
+    if (auto* node = info->get_child(u"maxMP");
+        node != nullptr && node->type == wz::Type::Int) {
+      mob_max_mp = static_cast<wz::Property<int32_t>*>(node)->get();
+    }
+  }
+  if (mob_max_mp <= 0) {
+    mob_max_mp = it->second.mob.mp;
+  }
   const int64_t drain =
-      std::max<int64_t>(1, it->second.mob.mp * x / 100);
+      std::min<int64_t>(mob_max_mp * x / 100, it->second.mob.mp);
   it->second.mob.mp = std::max<int64_t>(0, it->second.mob.mp - drain);
   target.mob.mp = it->second.mob.mp;
   CharacterStatGameInstance::SetMp(std::min(

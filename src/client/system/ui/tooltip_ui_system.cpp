@@ -313,7 +313,7 @@ void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
   if (req == 0) {
     texture = WzResource::LoadTexture(equip_node->find(u"Disabled/" + path));
     color_node = equip_node->get_child(u"Disabled");
-  } else if (req >= val) {
+  } else if (req > val) {
     texture = WzResource::LoadTexture(equip_node->find(u"Cannot/" + path));
     color_node = equip_node->get_child(u"Cannot");
   } else {
@@ -431,15 +431,18 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   pos_rect.y += dy / 2;
   Window::Render(eqp_texture, nullptr, &pos_rect);
 
-  auto cash_icon = WzResource::LoadTexture(
-      WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
-  pos_rect = {
-      x + base.x + 4 + 46,
-      y + base.y + 4 + 46,
-      static_cast<float>(cash_icon->w) * 2,
-      static_cast<float>(cash_icon->h) * 2,
-  };
-  Window::Render(cash_icon, nullptr, &pos_rect);
+  // 现金道具标记：Item.img/Cash，13x13（这里按 2 倍宽高画）。
+  auto cash_icon =
+      WzResource::LoadTexture(WzResource::ui_->find(u"Item.img/Cash"));
+  if (cash_icon != nullptr) {
+    pos_rect = {
+        x + base.x + 4 + 46,
+        y + base.y + 4 + 46,
+        static_cast<float>(cash_icon->w) * 2,
+        static_cast<float>(cash_icon->h) * 2,
+    };
+    Window::Render(cash_icon, nullptr, &pos_rect);
+  }
 
   auto req = LoadEquipReqInt(equip_info, u"reqLevel");
   auto val = CharacterGameInstance::self_.level;

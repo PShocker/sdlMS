@@ -13,7 +13,10 @@ struct GameReactor {
 
   SDL_FPoint pos;
 
-  uint8_t alpha = 255;
+  // Entering fades in from 0 to 255 over kEnterFadeMs, with no fade on leaving
+  // (maplegd ReactorView: ENTER_FADE_MS 800, the leave plays the hit and goes).
+  uint8_t alpha = 0;
+  uint64_t enter_time = 0;
   bool f = false;
 
   uint8_t state = 0;

@@ -45,6 +45,15 @@ namespace sdlms {
 
 void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
                                    ssize_t nread) {
+  if (buf == nullptr || nread <= 0) {
+    return;
+  }
+  // Incoming UDP data is untrusted: verify the FlatBuffer before reading it.
+  flatbuffers::Verifier verifier(static_cast<const uint8_t*>(buf),
+                                static_cast<size_t>(nread));
+  if (!fbs::VerifyNetPacketBuffer(verifier)) {
+    return;
+  }
   auto packet = fbs::GetNetPacket(buf);
   if (!packet) {
     printf("error handle_request\n");

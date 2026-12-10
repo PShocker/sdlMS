@@ -379,9 +379,9 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
 
   in_progress = true;
   const int mob_count =
-      std::max(1, SkillInt(u"3101006", lv, u"mobCount", 3));
+      std::max(1, SkillInt(u"3101000", lv, u"mobCount", 3));
   const int damage =
-      std::max(0, SkillInt(u"3101006", lv, u"damage", 0));
+      std::max(0, SkillInt(u"3101000", lv, u"damage", 0));
   GameTriangle tri = {{
       SDL_FPoint{-400, -100},
       SDL_FPoint{-400, 100},
@@ -399,9 +399,9 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
   }
   fbs::ClientCharacterAttackT cat;
   if (!fa_cm.data.empty()) {
-    // 与战士终极攻击一致：伤害包直接带 3101006/hit，不发送隐藏技能包。
+    // 与战士终极攻击一致：伤害包直接带 3101000/hit，不发送隐藏技能包。
     cat = SkillGameInstance::CreateAttackPayload(
-        fa_cm, sf.pos, delay + 150, 0, "310.img/skill/3101006/hit/0", "");
+        fa_cm, sf.pos, delay + 150, 0, "310.img/skill/3101000/hit/0", "");
     ClientRequest::SendToHost(cat);
   }
   in_progress = false;

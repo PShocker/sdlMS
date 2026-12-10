@@ -833,6 +833,9 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
                       static_cast<uint32_t>(kChatMaxLines));
         scroll.pos = {std::floor(pos_.x + kScrollbarX),
                       std::floor(pos_.y + kScrollbarY)};
+        // Scroll::Drag() short-circuits unless the bar is "focused", which for
+        // this throwaway instance means top = true.
+        scroll.top = true;
         const auto v = static_cast<int>(scroll.Drag(SDL_FPoint{
             event->motion.x, event->motion.y}));
         chat_scroll_ = std::clamp(max_scroll - v, 0, max_scroll);

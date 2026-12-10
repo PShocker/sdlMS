@@ -17,8 +17,9 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
   wz::Node* n;
   switch (type) {
     case GameDebuff::DebuffType::kDizz: {
+      // 新资源里这张图的条目名是 Attacktype.img（小写 t）。
       static auto node =
-          WzResource::skill_->find(u"AttackType.img/1001/level/1");
+          WzResource::skill_->find(u"Attacktype.img/1001/level/1");
       n = node;
       break;
     }

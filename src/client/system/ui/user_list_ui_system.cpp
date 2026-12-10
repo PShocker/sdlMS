@@ -1018,8 +1018,12 @@ bool UserListUiSystem::Event(SDL_Event* event) {
         if (PartyGameInstance::data_.has_value()) {
           const auto& party = PartyGameInstance::data_.value();
           for (size_t i = 0; i < party.members.size(); ++i) {
-            const float ry = pos_.y + kTopPad + kRowH * static_cast<float>(i);
-            SDL_FRect row{pos_.x + kIconX, ry, 150.0f, kRowH};
+            // Must match RenderMembers: kListY (LoadListScrollCfg().y + 49),
+            // 16 px rows, 3 px padding. The file-scope kRowH/kTopPad belong to
+            // the old hand-measured layout and made clicks select the wrong row.
+            const float row_y = pos_.y + LoadListScrollCfg().y + 49.0f +
+                                16.0f * static_cast<float>(i) + 3.0f;
+            SDL_FRect row{pos_.x + kIconX, row_y, 150.0f, 16.0f};
             if (SDL_PointInRectFloat(&mp, &row)) {
               selected_ = static_cast<int>(i);
               return true;

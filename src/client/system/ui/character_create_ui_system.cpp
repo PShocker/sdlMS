@@ -619,12 +619,12 @@ void CharacterCreateUiSystem::EventButtonSkinColorPrev() {
   }
   head_id.back() = back;
   body_id.back() = back;
-  CharacterGameInstance::AddHead(g_character_, head_id);
   CharacterGameInstance::AddBody(g_character_, body_id);
+  CharacterGameInstance::AddHead(g_character_, head_id);
 }
 
 void CharacterCreateUiSystem::EventButtonSkinColorNext() {
-  auto& head_id = g_character_.head;
+  auto head_id = g_character_.head;
   auto body_id = g_character_.body;
   auto back = head_id.back();
   if (back < u'3') {
@@ -634,8 +634,8 @@ void CharacterCreateUiSystem::EventButtonSkinColorNext() {
   }
   head_id.back() = back;
   body_id.back() = back;
-  CharacterGameInstance::AddHead(g_character_, head_id);
   CharacterGameInstance::AddBody(g_character_, body_id);
+  CharacterGameInstance::AddHead(g_character_, head_id);
 }
 
 std::vector<std::u16string> CharacterCreateUiSystem::LoadDefaultTop() {

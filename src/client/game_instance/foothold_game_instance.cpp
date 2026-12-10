@@ -12,10 +12,25 @@ std::flat_map<int32_t, GameFoothold> FootholdGameInstance::Load(
     wz::Node* node) {
   std::flat_map<int32_t, GameFoothold> data;
   auto map_node = node;
+  if (map_node == nullptr) {
+    return data;
+  }
   auto map_foothold_node = map_node->get_child(u"foothold");
+  if (map_foothold_node == nullptr) {
+    return data;
+  }
   for (auto [page, val0] : *map_foothold_node->get_children()) {
+    if (val0.empty() || val0[0] == nullptr) {
+      continue;
+    }
     for (auto [zmass, val1] : *val0[0]->get_children()) {
+      if (val1.empty() || val1[0] == nullptr) {
+        continue;
+      }
       for (auto [key, val2] : *val1[0]->get_children()) {
+        if (val2.empty() || val2[0] == nullptr) {
+          continue;
+        }
         auto foothold_node = val2[0];
         GameFoothold g_foothold;
 

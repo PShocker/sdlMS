@@ -1319,18 +1319,20 @@ SDL_FPoint CardPos(int slot) {
 
 // 搜索框在屏幕上的矩形（来自 context/layer:searchBackgrnd 的 origin + 尺寸）。
 SDL_FRect SearchBarRect() {
-  static SDL_FRect rect = [] {
-    auto* node = FindUi(u"context/layer:searchBackgrnd");
-    if (node == nullptr) {
-      return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
-    }
-    auto* texture = WzResource::LoadTexture(node);
-    auto pos = LoadOrigin(node);
-    return SDL_FRect{g_cash_shop_pos.x + pos.x, g_cash_shop_pos.y + pos.y,
-                     static_cast<float>(texture->w),
-                     static_cast<float>(texture->h)};
-  }();
-  return rect;
+  // Not cached: g_cash_shop_pos is recomputed from the camera on every Open(),
+  // so a cached rectangle is wrong after a resolution change.
+  auto* node = FindUi(u"context/layer:searchBackgrnd");
+  if (node == nullptr) {
+    return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+  }
+  auto* texture = WzResource::LoadTexture(node);
+  if (texture == nullptr) {
+    return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+  }
+  auto pos = LoadOrigin(node);
+  return SDL_FRect{g_cash_shop_pos.x + pos.x, g_cash_shop_pos.y + pos.y,
+                   static_cast<float>(texture->w),
+                   static_cast<float>(texture->h)};
 }
 
 // SDL 的文本输入是 UTF-8，转成宽字符拼到搜索串上。
@@ -1400,10 +1402,10 @@ void RenderSceneBackdrop() {
   SDL_SetRenderClipRect(Window::renderer_, nullptr);
 }
 
-// 在格子右下角叠一个 Etc.img/CashItem（现金道具标记），和背包里一致。
+// 在格子右下角叠一个 Item.img/Cash（现金道具标记），和背包里一致。
 // cell_x/cell_y 是格子左上角，cell_w/cell_h 是格子尺寸。
 void RenderCashMark(float cell_x, float cell_y, float cell_w, float cell_h) {
-  auto* node = WzResource::ms_->get_root()->find(u"Etc.img/CashItem");
+  auto* node = WzResource::ui_->find(u"Item.img/Cash");
   if (node == nullptr) {
     return;
   }
@@ -2701,7 +2703,8 @@ bool HandleCashShopClick(float mx, float my) {
 
   if (InScrollBar(kLockerScrollX, kLockerScrollY, kLockerScrollLength)) {
     g_locker_scroll = static_cast<int>(
-        MakeScroll(g_locker_scroll, kInvenSlotCount, kLockerCols * kLockerRows,
+        MakeScroll(g_locker_scroll, static_cast<int>(g_locker_items.size()),
+                   kLockerCols * kLockerRows,
                    kLockerScrollX, kLockerScrollY, kLockerScrollLength)
             .Click(p));
     return true;

@@ -270,6 +270,9 @@ void AvatarResultUiSystem::Open(const GameCharacter& before,
 
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
+  // The erases above may have invalidated it; re-find before inserting.
+  it = std::ranges::find(System::render_systems_,
+                         &CursorRenderSystem::Render);
   System::render_systems_.insert(it, Render);
   System::event_systems_.insert(System::event_systems_.begin(), Event);
 }

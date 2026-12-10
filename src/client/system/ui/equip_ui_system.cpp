@@ -136,13 +136,16 @@ void EquipUiSystem::RenderDecoTexture(std::optional<GameDecoItem>& deco,
       static_cast<float>(icon->h),
   };
   Window::Render(icon, nullptr, &pos_rect);
-  icon = WzResource::LoadTexture(
-      WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
-  pos_rect.x = (int)pos_.x + slot.x + lt.x + 19;
-  pos_rect.y = (int)pos_.y + slot.y + lt.y + 19;
-  pos_rect.w = icon->w;
-  pos_rect.h = icon->h;
-  Window::Render(icon, nullptr, &pos_rect);
+  // 现金道具标记用 Item.img/Cash（13x13，和 maplegd item_slot.gd 一致）。
+  auto* cash_mark =
+      WzResource::LoadTexture(WzResource::ui_->find(u"Item.img/Cash"));
+  if (cash_mark != nullptr) {
+    pos_rect.x = (int)pos_.x + slot.x + lt.x + 19;
+    pos_rect.y = (int)pos_.y + slot.y + lt.y + 19;
+    pos_rect.w = cash_mark->w;
+    pos_rect.h = cash_mark->h;
+    Window::Render(cash_mark, nullptr, &pos_rect);
+  }
 }
 
 void EquipUiSystem::RenderDeco() {

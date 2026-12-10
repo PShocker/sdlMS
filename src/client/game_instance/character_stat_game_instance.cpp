@@ -271,6 +271,7 @@ void CharacterStatGameInstance::UpdateSfSkillStat() {
 
   ski_attack_def_ = 0;
   ski_magic_def_ = 0;
+  ski_speed_ = 0;
 
   auto job_id = CharacterGameInstance::self_.job;
   auto ski_tree = JobSkillGameInstance::LoadSkiTree(job_id);
@@ -617,7 +618,7 @@ void CharacterStatGameInstance::Update() {
   // MeowDB：基础值 c = 0.05、d = 0.20，全员适用（装备/技能/被动再加成）。
   // crit_rate_ 每次整体重算，不能把上一轮结果继续叠加。
   crit_rate_ = 5 + ski_crit_rate_;
-  crit_damage_ = 120 + ski_crit_damage_;
+  crit_damage_ = 120 + ski_crit_damage_ + item_crit_damage_;
 
   // 速度/跳跃上限只在属性变化时刷新 (技能 buff / 药水 / 装备都会走到这里)
   UpdateMoveLimits();
@@ -1166,6 +1167,17 @@ bool CharacterStatGameInstance::RollMobHitTaken(int32_t mob_acc,
 uint32_t CharacterStatGameInstance::GetCritRate() {
   return crit_rate_;
 }
+void CharacterStatGameInstance::AddItemCritDamage(int32_t delta) {
+  if (delta > 0) {
+    item_crit_damage_ += static_cast<uint32_t>(delta);
+  } else if (delta < 0) {
+    const auto loss = static_cast<uint32_t>(-static_cast<int64_t>(delta));
+    item_crit_damage_ =
+        item_crit_damage_ > loss ? item_crit_damage_ - loss : 0;
+  }
+  crit_damage_ = 120 + ski_crit_damage_ + item_crit_damage_;
+}
+
 uint32_t CharacterStatGameInstance::GetCritDamage() {
   return crit_damage_;
 }

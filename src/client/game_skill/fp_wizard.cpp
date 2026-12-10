@@ -711,7 +711,7 @@ void SpellBooster() {
     }
     // WZ x=-1/-2：施放速度提升 1~2 阶段（magic booster）。
     const int speed_up =
-        std::clamp(std::abs(SkillInt(u"2111005", lv, u"x", 1)), 1, 2);
+        std::clamp(SkillInt(u"2111005", lv, u"x", -2), -2, -1);
     sf.attack_speed = mage_booster_base_speed + speed_up;
     GameSkill buff;
     buff.id = u"2111005";

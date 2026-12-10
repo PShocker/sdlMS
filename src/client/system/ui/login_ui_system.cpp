@@ -97,8 +97,10 @@ UIComponents& LoginUiSystem::GetComponent() {
 
 
 void LoginUiSystem::RenderBanner() {
+  // 095 的 StepBanner 只有 Title / CharSelect / NewChar / ServerSelect，
+  // 没有 ClassicIntro；登录界面（标题步骤）取 Title。
   static auto t = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Login.img/LoginStart/StepBanner/ClassicIntro"));
+      WzResource::ui_->find(u"Login.img/LoginStart/StepBanner/Title"));
   auto pos = LoadPos();
   SDL_FRect pos_rect{
       pos.x + 160,

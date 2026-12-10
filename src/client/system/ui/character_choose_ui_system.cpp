@@ -103,8 +103,9 @@ UIComponents& CharacterChooseUiSystem::GetComponent() {
       WzResource::ui_->find(u"Login.img/CharSelect/button:select"),
       WzResource::ui_->find(u"Login.img/CharSelect/button:new"),
       WzResource::ui_->find(u"Login.img/CharSelect/button:delete"),
-      // 返回按钮使用 LoginStart 的 BtClassicPrev。
-      WzResource::ui_->find(u"Login.img/LoginStart/BtClassicPrev"),
+      // 返回按钮使用 LoginStart 的 BtPrev（095 的 LoginStart 没有
+      // BtClassicPrev，只有 BtExit/BtPrev/BtStart2/BtWorldSelect）。
+      WzResource::ui_->find(u"Login.img/LoginStart/BtPrev"),
   };
   auto pos = LoadPos();
   auto& camera = CameraGameInstance::camera_;

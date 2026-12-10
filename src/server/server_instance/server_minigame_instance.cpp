@@ -267,6 +267,11 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
         fbs::ServerCharacterMinigameT to_guest = MakeStep(1);
         to_guest.x = r.x;
         to_guest.color = 1;  // 收包者的 slot：客方 1
+        // The host record survives up to 60 s after a disconnect while
+        // clients_ drops it immediately; MakePlayer() would throw there.
+        if (!ServerClientInstance::clients_.contains(room.slot[0])) {
+          return;
+        }
         to_guest.player = MakePlayer(room.slot[0]);
         SendTo(client_id, to_guest);
         return;
@@ -1122,9 +1127,7 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       if (r.y < C::kCardCount) {
         C::face_[r.y] = C::Face::kOpen;
       }
-      C::flip_back_[0] = r.x;
-      C::flip_back_[1] = r.y;
-      C::flip_back_at_ = Window::dt_now_ + 1000;  // 095 延时翻回
+      C::QueueFlipBack(r.x, r.y, Window::dt_now_ + 1000);  // 095 延时翻回
       C::my_turn_ = r.color == C::my_slot_;
       C::picked_ = 0;
       C::turn_deadline_ = Window::dt_now_ + kTurnTimeoutMs;

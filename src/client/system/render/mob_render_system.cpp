@@ -131,6 +131,9 @@ bool MobRenderSystem::RenderMob(GameMob& g_mob) {
     }
     Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_mob.flip);
+    // The texture is cached and shared, so the fade/tint must not leak out.
+    SDL_SetTextureAlphaMod(texture, 255);
+    SDL_SetTextureColorMod(texture, 255, 255, 255);
   }
 
   return true;

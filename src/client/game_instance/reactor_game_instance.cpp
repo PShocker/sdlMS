@@ -2,6 +2,7 @@
 
 #include "src/client/game/game_reactor.h"
 #include "src/client/game_instance/foothold_game_instance.h"
+#include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
 #include <SDL3/SDL_rect.h>
@@ -26,6 +27,9 @@ void ReactorGameInstance::Load(uint32_t map_id) {
   data_ = {};
 
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
   auto map_reactor_node = map_node->get_child(u"reactor");
   if (map_reactor_node != nullptr) {
     uint8_t index = 0;
@@ -45,6 +49,7 @@ void ReactorGameInstance::Load(uint32_t map_id) {
         continue;
       }
       GameReactor g_reactor;
+      g_reactor.enter_time = Window::dt_now_;
       g_reactor.id = static_cast<wz::Property<std::u16string>*>(id_node)->get();
       g_reactor.index = index;
       auto x = static_cast<wz::Property<int>*>(x_node)->get();

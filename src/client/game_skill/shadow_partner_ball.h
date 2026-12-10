@@ -38,7 +38,8 @@ inline void SendBallWithShadow(fbs::ClientCharacterBallT& cct) {
   const float offset =
       CharacterGameInstance::self_.flip == 1 ? -26.0f : 26.0f;
   ball->x1 += offset;
-  ball->x2 += offset;
+  // x2 is mob-relative once the ball targets a mob (closest_pos - mob.pos),
+  // so only x1 gets the world-space offset.
   ball->delay += 40;  // 影分身稍晚出手
   ClientRequest::SendToHost(shadow);
   ServerBallInstance::HandleServerB(shadow.payload);

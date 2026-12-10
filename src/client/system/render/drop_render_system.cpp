@@ -112,6 +112,7 @@ bool DropRenderSystem::Render(GameDrop& g_drop) {
     SDL_SetTextureAlphaMod(icon, g_drop.alpha);
     Window::RenderRotated(icon, nullptr, &pos_rect,
                              g_drop.rotate, &center, (SDL_FlipMode)0);
+    SDL_SetTextureAlphaMod(icon, 255);
   }
   return true;
 }

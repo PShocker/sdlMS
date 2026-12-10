@@ -616,16 +616,19 @@ void CraftUiSystem::RenderDetail() {
     ++slot;
   };
 
+  // The detail panel has to use the same multiplier as CheckCraft()/Run(),
+  // otherwise it says "5/5 enough" while crafting 10.
+  const uint32_t craft_mult = std::max<uint32_t>(1, craft_count_);
   for (const auto& ing : recipe.ingredients) {
     const uint32_t own = PackageGameInstance::LoadItemNum(ItemId(ing.item));
-    draw_slot(ing.item, own, ing.count, u"");
+    draw_slot(ing.item, own, ing.count * craft_mult, u"");
     if (slot >= 6) {
       break;
     }
   }
   if (slot < 6) {
-    draw_slot(0, static_cast<uint32_t>(PackageGameInstance::meso_), recipe.meso,
-              u"mesos");
+    draw_slot(0, static_cast<uint32_t>(PackageGameInstance::meso_),
+              recipe.meso * craft_mult, u"mesos");
   }
 
   // ADDITIVE 空槽
@@ -897,15 +900,18 @@ void CraftUiSystem::EventCraft(bool all) {
   };
   // 冷却（maplegd server_crafting.gd::_start：未到冷却时间回 TRY_AGAIN，
   // 客户端按 SP 文本提示）。
-  if (auto it = craft_cooldowns_.find(selected_recipe_);
-      it != craft_cooldowns_.end()) {
-    const uint64_t now_ms =
-        static_cast<uint64_t>(std::time(nullptr)) * 1000;
-    if (now_ms < it->second) {
-      show_notice(u"An error occurred. Please try again.");
-      return;
+  if (recipe.coolTimeSec > 0) {
+    const uint32_t cooldown_key = recipe.result.item;
+    if (auto it = craft_cooldowns_.find(cooldown_key);
+        it != craft_cooldowns_.end()) {
+      const uint64_t now_ms =
+          static_cast<uint64_t>(std::time(nullptr)) * 1000;
+      if (now_ms < it->second) {
+        show_notice(u"An error occurred. Please try again.");
+        return;
+      }
+      craft_cooldowns_.erase(it);
     }
-    craft_cooldowns_.erase(it);
   }
   // "全部制作"的数量 = maplegd get_max_count（材料/追加材料/金币能支持的最多份）；
   // 配方带冷却时一轮只做一件（maplegd FINISH 后 stop）。
@@ -952,6 +958,8 @@ void CraftUiSystem::EventCraft(bool all) {
       recipe.processTimeMS > 0 ? recipe.processTimeMS : 5000;
   pending.meso = recipe.meso;
   pending.tab = selected_tab_;
+  pending.cooldown_key = recipe.result.item;
+  pending.cooldown_secs = recipe.coolTimeSec;
   // 只有勾选了"追加材料"才扣催化剂（maplegd：additive 勾选才参与检查/消耗）。
   pending.additive = additive_checked_ ? recipe.additive : 0;
   pending.additive_count = additive_checked_ ? recipe.additiveCount : 0;
@@ -1065,17 +1073,13 @@ bool CraftUiSystem::Run() {
     // 每完成一个 5 秒血条，消耗一次材料并制作一个物品。
     PackageGameInstance::meso_ -= pending.meso;
     for (const auto& [ingredient_id, ingredient_count] : pending.ingredients) {
-      auto sid = ItemId(ingredient_id);
-      if (auto* item = PackageGameInstance::LoadItem(sid); item != nullptr) {
-        ItemGameInstance::DecItemNum(*item, static_cast<int>(ingredient_count));
-      }
+      PackageGameInstance::DecItemNumById(ItemId(ingredient_id),
+                                          static_cast<int>(ingredient_count));
     }
     // Additive/催化剂扣除（maplegd：勾选后扣催化剂）。
     if (pending.additive != 0) {
-      auto sid = ItemId(pending.additive);
-      if (auto* item = PackageGameInstance::LoadItem(sid); item != nullptr) {
-        ItemGameInstance::DecItemNum(*item, static_cast<int>(pending.additive_count));
-      }
+      PackageGameInstance::DecItemNumById(
+          ItemId(pending.additive), static_cast<int>(pending.additive_count));
     }
 
     // 制作音效（maplegd：每个物品完成播 Game/CraftingCompleted）。
@@ -1120,15 +1124,17 @@ bool CraftUiSystem::Run() {
       --pending.remaining;
     }
     if (pending.remaining == 0) {
+      // pending is a reference into pending_craft_, so snapshot first.
+      const uint32_t cooldown_key = pending.cooldown_key;
+      const uint32_t cooldown_secs = pending.cooldown_secs;
       pending_craft_ = std::nullopt;
       craft_success_time_ = Window::dt_now_ + 100;
       // 冷却写入（maplegd：完成后记录冷却时间）。
       const auto recipes = LoadRecipes();
-      if (selected_recipe_ < recipes.size() &&
-          recipes[selected_recipe_].coolTimeSec > 0) {
-        craft_cooldowns_[selected_recipe_] =
+      if (cooldown_key != 0 && cooldown_secs > 0) {
+        craft_cooldowns_[cooldown_key] =
             static_cast<uint64_t>(std::time(nullptr)) * 1000 +
-            recipes[selected_recipe_].coolTimeSec * 1000;
+            static_cast<uint64_t>(cooldown_secs) * 1000;
       }
       auto& self = CharacterGameInstance::self_;
       self.action = u"stand1";
@@ -1231,6 +1237,8 @@ bool CraftUiSystem::EventUI(SDL_Event* event) {
         selected_tab_ = *i;
         selected_recipe_ = 0;
         recipe_scroll_ = 0;
+        craft_count_ = 1;
+        additive_checked_ = false;
         const int craft_level = std::max(
             1,
             static_cast<int>(CraftGameInstance::datas_[selected_tab_].level));
@@ -1287,6 +1295,8 @@ bool CraftUiSystem::EventUI(SDL_Event* event) {
             return true;
           }
           selected_recipe_ = index;
+          craft_count_ = 1;
+          additive_checked_ = false;
           return true;
         }
         break;
@@ -1349,6 +1359,9 @@ void CraftUiSystem::Open() {
 }
 
 void CraftUiSystem::Close() {
+  // Closing the window must abort an in-flight craft: otherwise Run() keeps
+  // consuming materials while the character stays input-locked.
+  CancelCraft();
   const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::render_systems_, RenderInfo);

@@ -191,7 +191,7 @@ std::vector<int> TrapGameInstance::LoadAnimateDelays(wz::Node* node) {
           static_cast<wz::Property<int32_t>*>(delay_node)->get());
     }
   }
-  return cache.at(node);
+  return cache.contains(node) ? cache.at(node) : std::vector<int>{};
 }
 
 void TrapGameInstance::Load(uint32_t map_id) {

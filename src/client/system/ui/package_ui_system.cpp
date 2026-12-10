@@ -61,12 +61,13 @@ void PackageUiSystem::CalMouseIndex() {
 
   auto& mouse_pos = Window::mouse_pos_;
   auto lx = pos_.x + slot_pos.x;
-  auto rx = lx + 36 * 5;
+  // 5 columns x 4 px gap, last cell 32 px wide (same for the rows below).
+  auto rx = lx + 36 * 4 + 32;
 
   auto ty = pos_.y + slot_pos.y;
-  auto by = ty + 34 * 6;
-  if ((lx <= mouse_pos.x && mouse_pos.x <= rx) &&
-      (ty <= mouse_pos.y && mouse_pos.y <= by)) {
+  auto by = ty + 34 * 5 + 32;
+  if ((lx <= mouse_pos.x && mouse_pos.x < rx) &&
+      (ty <= mouse_pos.y && mouse_pos.y < by)) {
     auto dx = int((mouse_pos.x - lx) / 36);
     auto dy = int((mouse_pos.y - ty) / 34);
     auto index = dy * 5 + dx;
@@ -266,11 +267,28 @@ void PackageUiSystem::RenderItems() {
 
     Window::Render(icon, nullptr, &pos_rect);
 
-    // 现金道具标记：Cash / Deco 页签都贴一个 Etc.img/CashItem 到格子右下角。
+    // 到期时钟：有到期时间的道具在图标左上角贴 ItemIcon.img/timeLimit
+    // （11x11，maplegd item_slot.gd 的 show_expiry）。
+    if (item->expire != 0) {
+      if (auto* clock = WzResource::LoadTexture(
+              WzResource::ui_->find(u"ItemIcon.img/timeLimit"));
+          clock != nullptr) {
+        SDL_FRect badge{
+            pos_rect.x,
+            pos_rect.y,
+            static_cast<float>(clock->w),
+            static_cast<float>(clock->h),
+        };
+        Window::Render(clock, nullptr, &badge);
+      }
+    }
+
+    // 现金道具标记：Cash / Deco 页签都贴一个 Item.img/Cash 到格子右下角
+    // （maplegd item_slot.gd 用的就是 Item 的 Cash，13x13）。
     if (active_tab_ == (int)ItemEnum::kCash ||
         active_tab_ == (int)ItemEnum::kDeco) {
       auto* mark = WzResource::LoadTexture(
-          WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
+          WzResource::ui_->find(u"Item.img/Cash"));
       if (mark != nullptr) {
         pos_rect.x = std::floor(pos_.x + slot_pos.x +
                                 col * (slot_size + slot_space_x) + cell_w -
@@ -429,6 +447,7 @@ void PackageUiSystem::Open() {
     pos_.y = (camera.h - wh.y) / 2;
 
     active_tab_ = 0;
+    page_ = 0;
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -774,7 +793,8 @@ void PackageUiSystem::EventWheel(SDL_Event* event) {
   } else {
     // down
     auto& items = PackageGameInstance::data_[active_tab_];
-    auto size = static_cast<int>(std::ceil((items.size() - 30) / 5.0));
+    const int item_count = static_cast<int>(items.size());
+    auto size = static_cast<int>(std::ceil(std::max(0, item_count - 30) / 5.0));
     size = std::max(0, size);
     if (page_ < size) {
       page_++;

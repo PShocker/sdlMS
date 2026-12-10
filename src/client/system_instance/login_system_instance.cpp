@@ -69,7 +69,8 @@ void LoginSystemInstance::EnterPrepare() {
   LoginUiSystem::username_.type.set(TextInput::kDigit);
   if (LoginUiSystem::g_pipe_.type == UV_NAMED_PIPE) {
     uv_close((uv_handle_t*)&LoginUiSystem::g_pipe_, nullptr);
-    LoginUiSystem::g_pipe_ = {};
+    // uv_close() finishes on the next loop tick; zeroing the handle now would
+    // make libuv assert (debug) or leak the pipe name (release).
   }
 }
 

@@ -5,10 +5,14 @@
 #include <SDL3/SDL_rect.h>
 
 #include <cstdint>
+#include <string>
+#include <utility>
 
 namespace sdlms {
 
-// A vertical scrollbar matching Basic.img/VScr4.
+// A vertical scrollbar; the art defaults to Basic.img/VScr4 and can be swapped
+// per window (the expanded chat log uses ChatLog.img/scroll, which has the same
+// enabled/disabled part names and the same sizes).
 //
 // `val` is the current top row, `count` the total number of rows and `size`
 // the number of rows visible at once; `length` is the pixel height of the
@@ -20,9 +24,16 @@ struct Scroll {
   uint32_t size = 0;    // rows visible at once
   SDL_FPoint pos = {};  // top-left of the track, set by the owning UI
   bool top = false;     // owning UI focused, set by the owning UI
+  // Image holding the art, e.g. u"Basic.img/VScr4" or u"ChatLog.img/scroll".
+  std::u16string pieces = u"Basic.img/VScr4";
 
-  Scroll(uint32_t val, uint32_t count, int32_t length, uint32_t size = 0)
-      : val(val), count(count), length(length), size(size) {}
+  Scroll(uint32_t val, uint32_t count, int32_t length, uint32_t size = 0,
+         std::u16string pieces_ = u"Basic.img/VScr4")
+      : val(val),
+        count(count),
+        length(length),
+        size(size),
+        pieces(std::move(pieces_)) {}
 
   // Draws the scrollbar at `pos`.
   void Render() const;

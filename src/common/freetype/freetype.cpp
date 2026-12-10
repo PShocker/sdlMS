@@ -598,7 +598,9 @@ Freetype::DrawData Freetype::DrawCstr(const std::u16string& str, float x,
       if (!current_line.empty()) {
         // 水平居中
         float mid_x = x + (w - line_width) / 2.0f;
-        DrawLine(current_line, mid_x, current_y);
+        if (!dry_run) {
+          DrawLine(current_line, mid_x, current_y);
+        }
         current_line.clear();
         line_width = 0.0f;
       }

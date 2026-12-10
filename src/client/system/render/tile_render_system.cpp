@@ -30,6 +30,7 @@ bool TileRenderSystem::Render(GameTile& g_tile) {
     pos_rect.y -= camera.y;
     SDL_SetTextureAlphaMod(texture, g_tile.alpha);
     Window::Render(texture, nullptr, &pos_rect);
+    SDL_SetTextureAlphaMod(texture, 255);
   }
   return true;
 }

@@ -180,14 +180,22 @@ static void ComboAttack() {
   };
 
   g_skill.effect = [](SDL_FPoint p, GameEffect* e, bool f) {
-    GameCharacter* g_character;
-    DataPack* dp;
+    GameCharacter* g_character = nullptr;
+    DataPack* dp = nullptr;
+
     const std::type_info& tp = e->data.type();
     if (tp == typeid(GameCharacter*)) {
       g_character = std::any_cast<GameCharacter*>(e->data);
     } else {
+  
       dp = std::any_cast<DataPack>(&e->data);
+      if (dp == nullptr) {
+        return false;
+      }
       g_character = dp->c;
+    }
+    if (g_character == nullptr) {
+      return false;
     }
     if (e->lv == 0) {
       e->type = GameEffect::EffectType::kSkillUse;

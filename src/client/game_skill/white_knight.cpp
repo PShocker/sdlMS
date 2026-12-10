@@ -125,6 +125,12 @@ void ImprovedMpRecovery() {
 void ChargedBlow() {
   GameSkill g_skill;
   g_skill.id = u"1211000";
+  // Without can_use() the framework spends MP and starts the cooldown before
+  // use() bails out on an unaffordable HP cost.
+  g_skill.can_use = [](int ski_lv) {
+    const int hp_con = std::max(0, SkillValue(u"1211000", ski_lv, u"hpCon", 0));
+    return CharacterStatGameInstance::GetHp() > hp_con;
+  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     const auto id = u"1211000";

@@ -136,6 +136,10 @@ void SpearCrusher() {
 void DragonFury() {
   GameSkill g_skill;
   g_skill.id = u"1311001";
+  g_skill.can_use = [](int ski_lv) {
+    const int hp_con = std::max(0, SkillValue(u"1311001", ski_lv, u"hpCon", 0));
+    return CharacterStatGameInstance::GetHp() > hp_con;
+  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     const auto id = u"1311001";

@@ -46,11 +46,11 @@ inline double SingleElementMultiplier(const GameMob& mob, char16_t element) {
     }
     switch (text[i + 1]) {
       case u'1':
-        return 1.5;  // 弱点
+        return 0.0;  // immune
       case u'2':
-        return 0.5;  // 抗性
+        return 0.5;  // resistant
       case u'3':
-        return 0.0;  // 免疫
+        return 1.5;  // weak
       default:
         return 1.0;
     }

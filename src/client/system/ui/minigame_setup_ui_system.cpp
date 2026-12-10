@@ -129,8 +129,8 @@ void MinigameSetupUiSystem::Open(int game_type) {
   name_input_.text = CharacterGameInstance::self_.name;
   name_input_.cur = name_input_.text.size();
 
-  name_input_.Active();
   password_input_.Close();
+  name_input_.Active();
   // 输入期间游戏键盘被摘掉，走路时按着的方向键收不到 key-up，关闭弹窗后
   // 人物会一直朝那个方向走；打开时先清掉残留按键。
   KeyboardInputSystem::Reset();
@@ -377,11 +377,11 @@ bool MinigameSetupUiSystem::Event(SDL_Event* event) {
                            layout.password_field.w,
                            layout.password_field.h};
         if (SDL_PointInRectFloat(&p, &name_rect)) {
-          name_input_.Active();
           password_input_.Close();
+          name_input_.Active();
         } else if (use_password_ && SDL_PointInRectFloat(&p, &pwd_rect)) {
-          password_input_.Active();
           name_input_.Close();
+          password_input_.Active();
         }
         if (name_input_.active) {
           name_input_.Event(event);

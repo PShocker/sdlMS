@@ -11,6 +11,7 @@
 #include <wz/Types.h>
 #include <wz/Wz.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -222,6 +223,9 @@ wz::Node* WzResource::LoadLinkReactorNode(const std::u16string& id) {
 SDL_Texture* WzResource::LoadNodeTexture(wz::Node* node) {
   SDL_Texture* texture = nullptr;
 
+  if (node == nullptr) {
+    return nullptr;
+  }
   if (node->type != wz::Type::Canvas) {
     std::abort();
   }
@@ -267,34 +271,35 @@ SDL_Texture* WzResource::LoadNodeTexture(wz::Node* node) {
     {
       pixel.resize(w * h * 2, 0);
 
-      int line_index = 0;
-
-      for (int j0 = 0, j1 = h / 16; j0 < j1; j0++) {
-        int dst_index = line_index;
-
-        for (int i0 = 0, i1 = h / 16; i0 < i1; i0++) {
-          int idx = (i0 + j0 * i1) * 2;
-
-          unsigned char b0 = raw_data[idx];
-
-          unsigned char b1 = raw_data[idx + 1];
-
-          for (int k = 0; k < 16; k++) {
-            pixel[dst_index++] = b0;
-
-            pixel[dst_index++] = b1;
+      // Format 517: one RGB565 colour per 16x16 block. Block counts round UP
+      // per axis; partial right/bottom blocks only fill the pixels they cover
+      // (same rule as MapleLib PngUtility.DecompressImage_PixelDataForm517).
+      const int blocks_x = (w + 15) / 16;
+      const int blocks_y = (h + 15) / 16;
+      for (int by = 0; by < blocks_y; by++) {
+        const int from_y = by * 16;
+        const int copy_h = std::min(16, h - from_y);
+        for (int bx = 0; bx < blocks_x; bx++) {
+          const size_t coord = static_cast<size_t>(bx + by * blocks_x) * 2;
+          if (coord + 1 >= raw_data.size()) {
+            continue;
+          }
+          const unsigned char b0 = raw_data[coord];
+          const unsigned char b1 = raw_data[coord + 1];
+          const int from_x = bx * 16;
+          const int copy_w = std::min(16, w - from_x);
+          for (int y = 0; y < copy_h; y++) {
+            unsigned char* dst =
+                pixel.data() +
+                (static_cast<size_t>(from_x) +
+                 static_cast<size_t>(from_y + y) * static_cast<size_t>(w)) *
+                    2;
+            for (int x = 0; x < copy_w; x++) {
+              dst[x * 2] = b0;
+              dst[x * 2 + 1] = b1;
+            }
           }
         }
-
-        for (int k = 1; k < 16; k++) {
-          for (int m = 0; m < w * 2; m++) {
-            pixel[dst_index + m] = pixel[line_index + m];
-          }
-
-          dst_index += w * 2;
-        }
-
-        line_index += w * 32;
       }
 
       texture = SDL_CreateTexture(Window::renderer_, SDL_PIXELFORMAT_RGB565,
@@ -307,7 +312,7 @@ SDL_Texture* WzResource::LoadNodeTexture(wz::Node* node) {
     }
 
     default: {
-      std::abort();
+      return nullptr;
     }
   }
 
@@ -316,6 +321,9 @@ SDL_Texture* WzResource::LoadNodeTexture(wz::Node* node) {
 
 
 wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
+  if (node == nullptr) {
+    return nullptr;
+  }
   if (node->type == wz::Type::UOL) {
     node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
   }
@@ -380,6 +388,9 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
 
 
 SDL_Texture* WzResource::LoadTexture(wz::Node* node) {
+  if (node == nullptr) {
+    return nullptr;
+  }
   if (!texture_cache_.contains(node)) {
     auto real_node = LoadRealNodeTexture(node);
 

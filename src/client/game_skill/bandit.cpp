@@ -244,7 +244,9 @@ void Haste() {
 }
 
 // 4201002 Steal
-std::flat_set<uint32_t> stolen_mobs;
+// Steal marks the mob itself (GameMob::stolen) instead of a global index set:
+// scene indexes are reused after a map change, which used to make Steal fail
+// on mobs it had never touched.
 
 void Steal() {
   GameSkill g_skill;
@@ -295,12 +297,12 @@ void Steal() {
     if (!cm.data.empty()) {
       bool stole = false;
       for (auto& mob : cm.data) {
-        if (stolen_mobs.contains(mob.mob.index)) {
+        if (mob.mob.stolen) {
           continue;
         }
         std::uniform_int_distribution<int> roll(0, 99);
         if (roll(RandomGameInstance::gen_) < prop) {
-          stolen_mobs.insert(mob.mob.index);
+          mob.mob.stolen = true;
           stole = true;
           if (stun_ms > 0) {
             StunMob(mob.mob.index, delay,

@@ -242,6 +242,7 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
       pos_rect.y -= camera.y;
       SDL_SetTextureAlphaMod(texture, g_effect.alpha);
       Window::Render(texture, nullptr, &pos_rect);
+      SDL_SetTextureAlphaMod(texture, 255);
     }
     return;
   }
@@ -295,6 +296,7 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
       pos_rect.y -= camera.y;
       SDL_SetTextureAlphaMod(texture, g_effect.alpha);
       Window::Render(texture, nullptr, &pos_rect);
+      SDL_SetTextureAlphaMod(texture, 255);
     }
     w += texture->w - 3;
   }

@@ -233,6 +233,9 @@ UIComponents& QuestUiSystem::GetComponent() {
   bool top =
       cursor_in == Render && CursorGameInstance::modal_overlay_ == nullptr;
 
+  int scroll_ord = 0;
+  list_scroll_ord_ = -1;
+  detail_scroll_ord_ = -1;
   const SDL_FPoint vscr_lt{225, 48};
   // 当前 tab 没有任务时显示空列表 notice，不显示左侧滚动条
   if (LoadVscrNum0() > 0) {
@@ -241,6 +244,7 @@ UIComponents& QuestUiSystem::GetComponent() {
                 static_cast<float>(pos_.y + vscr_lt.y)};
     vscr.top = top;
     components_.push_back(vscr);
+    list_scroll_ord_ = scroll_ord++;
   }
 
   const SDL_FPoint detail_lt{532, 122};
@@ -251,6 +255,7 @@ UIComponents& QuestUiSystem::GetComponent() {
                        static_cast<float>(pos_.y + detail_lt.y)};
     detail_vscr.top = top;
     components_.push_back(detail_vscr);
+    detail_scroll_ord_ = scroll_ord++;
   }
   return components_;
 }
@@ -1060,11 +1065,11 @@ bool QuestUiSystem::EventUI(SDL_Event* event) {
   int scroll_index = 0;
   for (auto& component : components) {
     if (auto* scroll = std::get_if<Scroll>(&component)) {
-      uint32_t val = scroll->Click();
-      if (scroll_index == 0) {
-        pages_[0] = val;
-      } else if (scroll_index == 1) {
-        pages_[1] = val;
+      const uint32_t val = scroll->Click();
+      if (scroll_index == list_scroll_ord_) {
+        pages_[0] = static_cast<int>(val);
+      } else if (scroll_index == detail_scroll_ord_) {
+        pages_[1] = static_cast<int>(val);
       }
       scroll_index++;
     }
@@ -1176,11 +1181,17 @@ bool QuestUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
-      if (vscroll_drag >= 0 && vscroll_drag < 2) {
-        uint32_t val = static_cast<uint32_t>(std::max(pages_[vscroll_drag], 0));
+      int page_slot = -1;
+      if (vscroll_drag == list_scroll_ord_) {
+        page_slot = 0;
+      } else if (vscroll_drag == detail_scroll_ord_) {
+        page_slot = 1;
+      }
+      if (vscroll_drag >= 0 && page_slot >= 0) {
+        uint32_t val = static_cast<uint32_t>(std::max(pages_[page_slot], 0));
         if (DispatchScrollDragMove(GetComponent(), vscroll_drag,
                                    {event->motion.x, event->motion.y}, val)) {
-          pages_[vscroll_drag] = static_cast<int>(val);
+          pages_[page_slot] = static_cast<int>(val);
         }
       }
       EventDragMove(event);

@@ -140,7 +140,8 @@ void ArrowRain() {
       if (ball != nullptr) {
         const auto path = BallGameInstance::LoadBallPath((*ball)->id);
         int index = 0;
-        for (auto& mob : cm.data) {
+        const auto mobs = cm.data;
+        for (auto& mob : mobs) {
           const SDL_FPoint start{mob.mob.pos.x, mob.mob.pos.y - 380.0f};
           auto ccb = BallGameInstance::CreateBallPayload(
               cm, start, mob.mob.pos, delay + index * 65, sf.page, 900, path);

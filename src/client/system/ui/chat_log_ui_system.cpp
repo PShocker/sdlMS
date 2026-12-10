@@ -175,7 +175,9 @@ UIComponents& ChatLogUiSystem::GetComponent() {
   auto base_x = (screen_w - 808) / 2;
   auto base_y = (screen_h - 73);
   bool top = cursor_in == Render && !CursorGameInstance::modal_overlay_;
-  Scroll scroll(first, total, length, size);
+  // 展开的聊天记录窗用自己的滚动条素材（CW 把聊天条素材拆到了 ChatLog.img，
+  // 095 里 scroll 也在 ChatLog.img/scroll，部件名与 Basic.img/VScr4 一致）。
+  Scroll scroll(first, total, length, size, u"ChatLog.img/scroll");
   scroll.pos = {base_x + 570, base_y - 75};
   scroll.top = top;
   components_.push_back(scroll);

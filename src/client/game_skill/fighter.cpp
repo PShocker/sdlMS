@@ -218,7 +218,7 @@ void Rage() {
     std::erase_if(eff, [](const GameEffect& e) { return e.id == u"1101004"; });
   };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
-    const int lv = std::clamp(ski_lv, 1, 20);
+    const int lv = std::clamp(ski_lv, 1, 30);
     StopSkill(g_skill.id);
     g_skill.lv = static_cast<uint8_t>(lv);
     const int time_sec = std::max(1, SkillInt(u"1101004", lv, u"time", 1));
@@ -528,8 +528,8 @@ void UpdateFinalAttack() {
     return;
   }
   // 095：FA 是普通主动攻击技能，伤害/目标数取 WZ damage/mobCount
-  //（1101006 剑 / 1101007 斧；数据缺失时按无伤害跳过，不做硬编码兜底）。
-  const uint32_t fa_skill = pending_final_attack.sword ? 1101006 : 1101007;
+  //（1101000 剑 / 1101001 斧；数据缺失时按无伤害跳过，不做硬编码兜底）。
+  const uint32_t fa_skill = pending_final_attack.sword ? 1101000 : 1101001;
   const int damage = SkillInt(
       U16(fa_skill).c_str(), pending_final_attack.lv, u"damage", 0);
   if (damage <= 0) {

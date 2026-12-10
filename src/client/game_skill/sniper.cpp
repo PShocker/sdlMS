@@ -141,7 +141,8 @@ void ArrowEruption() {
       if (ball != nullptr) {
         const auto path = BallGameInstance::LoadBallPath((*ball)->id);
         int index = 0;
-        for (auto& mob : cm.data) {
+        const auto mobs = cm.data;
+        for (auto& mob : mobs) {
           auto ccb = BallGameInstance::CreateBallPayload(
               cm, sf.pos, mob.mob.pos, delay + index * 65, sf.page, 900,
               path);

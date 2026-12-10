@@ -349,7 +349,7 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
 
   in_progress = true;
   const int damage =
-      std::max(0, SkillInt(u"3201005", lv, u"damage", 0));
+      std::max(0, SkillInt(u"3201000", lv, u"damage", 0));
   auto fa_cm = CharacterLogicSystem::RunAttackCheck(sf, AttackTriangle(500), 1);
   for (auto& mob : fa_cm.data) {
     mob.hits = {damage};
@@ -361,7 +361,7 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
   }
   if (!fa_cm.data.empty()) {
     auto cat = SkillGameInstance::CreateAttackPayload(
-        fa_cm, sf.pos, delay + 150, 0, "320.img/skill/3201005/hit/0", "");
+        fa_cm, sf.pos, delay + 150, 0, "320.img/skill/3201000/hit/0", "");
     ClientRequest::SendToHost(cat);
   }
   in_progress = false;

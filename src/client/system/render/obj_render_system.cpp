@@ -50,6 +50,7 @@ bool ObjRenderSystem::Render(GameObj& g_obj) {
     auto flip = g_obj.flip;
     Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)flip);
+    SDL_SetTextureAlphaMod(texture, 255);
   }
 
   return true;

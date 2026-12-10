@@ -227,11 +227,13 @@ bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
 }  // namespace
 
 ServerParty& ServerPartyInstance::LoadParty(uint64_t captain_id) {
-  if (data_.contains(captain_id)) {
-    return data_.at(captain_id);
+  for (auto&& [key, party] : data_) {
+    if (party.captain == captain_id) {
+      return party;
+    }
   }
-  data_[captain_id] = {.captain = captain_id};
-  return data_[captain_id];
+  const auto id = NextPartyId();
+  return data_[id] = ServerParty{.id = id, .captain = captain_id};
 }
 
 void ServerPartyInstance::HandleParty(uint64_t client_id,
@@ -326,8 +328,11 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
         party.id = NextPartyId();
         party.captain = inviter;
         party.client_ids.push_back(inviter);
-        data_[inviter] = party;
-        inviter_party = data_.find(inviter);
+        // Keyed by party id: the old captain-client_id key could still be
+        // occupied by a party this client left behind, and assigning would
+        // silently overwrite it.
+        data_[party.id] = party;
+        inviter_party = data_.find(party.id);
       }
       // 邀请人已不是队长（被转让等）：按无效邀请处理。
       if (inviter_party->second.captain != inviter) {
@@ -434,8 +439,8 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       party.id = NextPartyId();
       party.captain = client_id;
       party.client_ids.push_back(client_id);
-      data_[client_id] = party;
-      BroadcastParty(data_[client_id]);
+      data_[party.id] = party;
+      BroadcastParty(data_[party.id]);
       return;
     }
     case 4: {

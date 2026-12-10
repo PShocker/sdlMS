@@ -129,7 +129,7 @@ static void SlashBlast() {
 
     // Phase 2: 用 LoadSkiR 的 range 盒子判定溅射范围（最多 4 个目标）。
     auto g_r = SkillGameInstance::LoadSkiR(u"1001002");
-    constexpr int kMobCount = 4;
+    constexpr int kMobCount = 6;  // Skill.wz 1001002 mobCount
     auto area = CharacterLogicSystem::RunAttackCheck(sf, g_r, kMobCount);
 
     const int32_t damage =

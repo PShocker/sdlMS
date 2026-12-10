@@ -32,6 +32,10 @@ void DropLogicSystem::RunStateMachine(GameDrop& drop) {
         drop.vspeed = 0;
         drop.hspeed = 0;
         drop.rotate = 0;
+        if (drop.local_fade) {
+          constexpr uint64_t kHoldMs = 400;
+          drop.local_fade_at = Window::dt_now_ + kHoldMs;
+        }
         break;
       }
       if (drop.data->id != u"00000000") {
@@ -161,6 +165,13 @@ void DropLogicSystem::RunDestroy() {
 bool DropLogicSystem::Run() {
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
     RunStateMachine(drop);
+    // Nothing tells a local effect drop to disappear, so it starts fading as
+    // soon as it has rested for a moment; RunDestroy() then removes it at 0.
+    if (drop.local_fade && drop.type == GameDrop::DropEnum::kLand &&
+        drop.local_fade_at != 0 && Window::dt_now_ >= drop.local_fade_at) {
+      drop.type = GameDrop::DropEnum::kFade;
+      drop.fade_time = Window::dt_now_;
+    }
   }
   RunDestroy();
   return true;

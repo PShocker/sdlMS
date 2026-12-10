@@ -126,7 +126,7 @@ bool ServerReactorSystem::Run() {
   auto& scenes = ServerSceneInstance::scenes_;
   // 广播直接用正在遍历的场景，不按 map_id 回查 scenes_（组队 64 位场景键
   // 落地后回查会错发，回查 operator[] 还会误建空场景）。
-  for (auto [key, sc] : scenes) {
+  for (auto&& [key, sc] : scenes) {
     if (sc.clients.empty()) {
       continue;
     }

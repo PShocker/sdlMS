@@ -27,10 +27,22 @@ void StorageGameInstance::NormalizeTypes() {
   // 旧存档里可叠加道具是按 id/num 写进 GameEtcItem 占位格的，类型会残留
   // 成 Etc，导致取回到 Etc 页签。这里按 id 前缀把类型纠正回来。
   for (auto& slot : storage_.data) {
-    if (slot->id.empty() || slot->type != ItemEnum::kEtc) {
+    if (slot->id.empty()) {
       continue;
     }
     const auto type = ItemGameInstance::LoadItemType(slot->id);
+    // Saves written before the loader knew about deco items hold them as
+    // plain equips; rebuild them so they go back to the Deco tab.
+    if (slot->type == ItemEnum::kEquip && type == u"Deco") {
+      GameDecoItem deco;
+      deco.id = slot->id;
+      deco.expire = slot->expire;
+      slot = std::polymorphic<GameItem>(deco);
+      continue;
+    }
+    if (slot->type != ItemEnum::kEtc) {
+      continue;
+    }
     if (type == u"Consume") {
       GameConsumeItem itm;
       itm.id = slot->id;

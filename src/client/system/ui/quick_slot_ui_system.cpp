@@ -311,7 +311,8 @@ bool QuickSlotUiSystem::CursorIn() {
       h,
   };
   if (quick_slot_ == QuickSlot::kTwo) {
-    pos_rect.y += 36;
+    // CursorIn must use the same anchor as RenderQuickSlot/EventClickQuickslot
+    // (p.y + 10 / p.y + 44); the old +36 offset made the first row unclickable.
   }
   return SDL_PointInRectFloat(&mouse, &pos_rect);
 }

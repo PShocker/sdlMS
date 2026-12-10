@@ -291,7 +291,9 @@ static void Drain() {
         }
       }
     }
-    ItemGameInstance::DecItemNum(*ball, 1);
+    if (!SkillGameInstance::ConsumeAmmo(u"4101002", ski_lv)) {
+      return;
+    }
     SendSkill(4101002, ski_lv, cat);
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;

@@ -8,8 +8,71 @@
 
 #include <algorithm>
 #include <cmath>
+#include <flat_map>
+#include <string>
 
 namespace sdlms {
+
+namespace {
+
+// 一套滚动条素材的贴图（enabled 的 prev/next 三个状态、轨道、thumb，以及
+// disabled 的 prev/next/轨道）。
+struct ScrollArt {
+  SDL_Texture* prev0 = nullptr;
+  SDL_Texture* prev1 = nullptr;
+  SDL_Texture* prev2 = nullptr;
+  SDL_Texture* next0 = nullptr;
+  SDL_Texture* next1 = nullptr;
+  SDL_Texture* next2 = nullptr;
+  SDL_Texture* base0 = nullptr;
+  SDL_Texture* thumb0 = nullptr;
+  SDL_Texture* thumb2 = nullptr;
+  SDL_Texture* prev = nullptr;
+  SDL_Texture* next = nullptr;
+  SDL_Texture* base = nullptr;
+};
+
+SDL_Texture* LoadPart(const std::u16string& pieces,
+                      const std::u16string& part) {
+  auto* node = WzResource::ui_->find(pieces + u"/" + part);
+  // LoadTexture 不接受 nullptr，缺件时返回空，调用方回退到默认素材。
+  return node == nullptr ? nullptr : WzResource::LoadTexture(node);
+}
+
+// 按素材路径缓存；缺件（或镜像里根本没有这套素材）时回退默认
+// Basic.img/VScr4，避免把 nullptr 贴图传给 Render。
+const ScrollArt& Art(const std::u16string& pieces) {
+  static std::flat_map<std::u16string, ScrollArt> cache;
+  if (auto it = cache.find(pieces); it != cache.end()) {
+    return it->second;
+  }
+  ScrollArt art;
+  art.prev0 = LoadPart(pieces, u"enabled/prev0");
+  art.prev1 = LoadPart(pieces, u"enabled/prev1");
+  art.prev2 = LoadPart(pieces, u"enabled/prev2");
+  art.next0 = LoadPart(pieces, u"enabled/next0");
+  art.next1 = LoadPart(pieces, u"enabled/next1");
+  art.next2 = LoadPart(pieces, u"enabled/next2");
+  art.base0 = LoadPart(pieces, u"enabled/base");
+  art.thumb0 = LoadPart(pieces, u"enabled/thumb0");
+  art.thumb2 = LoadPart(pieces, u"enabled/thumb2");
+  art.prev = LoadPart(pieces, u"disabled/prev");
+  art.next = LoadPart(pieces, u"disabled/next");
+  art.base = LoadPart(pieces, u"disabled/base");
+  const bool complete = art.prev0 != nullptr && art.prev1 != nullptr &&
+                        art.prev2 != nullptr && art.next0 != nullptr &&
+                        art.next1 != nullptr && art.next2 != nullptr &&
+                        art.base0 != nullptr && art.thumb0 != nullptr &&
+                        art.thumb2 != nullptr && art.prev != nullptr &&
+                        art.next != nullptr && art.base != nullptr;
+  if (!complete && pieces != u"Basic.img/VScr4") {
+    // 先解析默认素材，再插入本路径，避免递归插入使迭代器失效。
+    return cache.emplace(pieces, Art(u"Basic.img/VScr4")).first->second;
+  }
+  return cache.emplace(pieces, art).first->second;
+}
+
+}  // namespace
 
 void Scroll::Render() const {
   const float x = pos.x;
@@ -18,32 +81,23 @@ void Scroll::Render() const {
   // 只按最大值画，避免 thumb 跑到滚动条下界外面。
   const uint32_t max_val = count > size ? count - size : 0;
   const uint32_t cur = std::min(val, max_val);
-  static auto prev0 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/prev0"));
-  static auto prev1 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/prev1"));
-  static auto prev2 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/prev2"));
-  static auto next0 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/next0"));
-  static auto next1 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/next1"));
-  static auto next2 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/next2"));
-  static auto base0 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/base"));
-  static auto thumb0 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/thumb0"));
-  static auto thumb1 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/thumb1"));
-  static auto thumb2 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/enabled/thumb2"));
-  static auto prev = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/disabled/prev"));
-  static auto next = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/disabled/next"));
-  static auto base = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Basic.img/VScr4/disabled/base"));
+  const auto& art = Art(pieces);
+  if (art.prev == nullptr || art.next == nullptr || art.base == nullptr ||
+      art.thumb0 == nullptr) {
+    return;  // 素材缺失（例如镜像里没有这套滚动条）时不画，避免解空指针
+  }
+  auto* prev0 = art.prev0;
+  auto* prev1 = art.prev1;
+  auto* prev2 = art.prev2;
+  auto* next0 = art.next0;
+  auto* next1 = art.next1;
+  auto* next2 = art.next2;
+  auto* base0 = art.base0;
+  auto* thumb0 = art.thumb0;
+  auto* thumb2 = art.thumb2;
+  auto* prev = art.prev;
+  auto* next = art.next;
+  auto* base = art.base;
   bool pre = true;
   bool nex = true;
   // 判断上按钮是否禁用
@@ -185,8 +239,7 @@ uint32_t Scroll::Click(SDL_FPoint mouse) const {
   };
   if (SDL_PointInRectFloat(&mouse, &pos_rect)) {
     // 点击位置对应 thumb 的垂直中心。
-    static auto thumb = WzResource::LoadTexture(
-        WzResource::ui_->find(u"Basic.img/VScr4/enabled/thumb0"));
+    auto* thumb = Art(pieces).thumb0;
     const float thumb_h = thumb != nullptr ? thumb->h : 0.0f;
     const float travel = std::max(0.0f, pos_rect.h - thumb_h);
     const float dy = mouse.y - pos_rect.y - thumb_h * 0.5f;

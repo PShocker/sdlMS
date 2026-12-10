@@ -258,6 +258,8 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
           Window::RenderRotated(texture, nullptr,
                                    &pos_rect, 0, nullptr,
                                    (SDL_FlipMode)g_character.flip);
+          SDL_SetTextureColorMod(texture, 255, 255, 255);
+          SDL_SetTextureAlphaMod(texture, 255);
         }
       }
     }
@@ -364,6 +366,7 @@ bool CharacterRenderSystem::RenderAfterimage(GameCharacter& g_character) {
       SDL_SetTextureAlphaMod(texture, alpha);
       Window::RenderRotated(texture, nullptr, &pos_rect,
                                0, nullptr, (SDL_FlipMode)g_character.flip);
+      SDL_SetTextureAlphaMod(texture, 255);
     }
   }
   return true;
@@ -572,6 +575,8 @@ void CharacterRenderSystem::RenderMorph(GameCharacter& g_character) {
     SDL_SetTextureAlphaMod(t, g_character.color.a);
     Window::RenderRotated(t, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_character.flip);
+    SDL_SetTextureColorMod(t, 255, 255, 255);
+    SDL_SetTextureAlphaMod(t, 255);
   }
 }
 

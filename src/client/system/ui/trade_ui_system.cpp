@@ -894,7 +894,8 @@ bool TradeUiSystem::Event(SDL_Event* event) {
                                : static_cast<float>(kScrollLen - thumb_h) *
                                      static_cast<float>(chat_scroll_) /
                                      static_cast<float>(max_scroll));
-          const float rel_y = mouse.y - (pos_.y + kScrollY);
+          // thumb_top is measured from pos_.y (it already includes kScrollY).
+          const float rel_y = mouse.y - pos_.y;
           if (on_arrow_up) {
             chat_scroll_ = std::clamp(chat_scroll_ - 1, 0, max_scroll);
           } else if (on_arrow_down) {

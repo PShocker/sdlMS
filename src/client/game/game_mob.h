@@ -42,6 +42,10 @@ struct GameMob {
 
   uint8_t page = 0;
   bool flip = false;
+  // A thief's Steal already landed on this mob (reference: ServerMob.stolen).
+  // Kept on the instance, so a map change or an index reused by a respawn
+  // cannot make an old flag apply to a different mob.
+  bool stolen = false;
 
   std::vector<GameEffect> effect;
 

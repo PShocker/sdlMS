@@ -29,6 +29,9 @@ class PackageGameInstance {
   static std::u16string LoadActiveCashBall();
   static uint32_t LoadItemNum(const std::u16string& id);
   static std::polymorphic<GameItem>* LoadItem(const std::u16string& id);
+  // Takes up to `num` of `id` across ALL stacks (a material can be split over
+  // several slots). Returns how many were actually deducted.
+  static int DecItemNumById(const std::u16string& id, int num);
 
   static int AddItemSlot(std::polymorphic<GameItem>& item, int i);
   static std::optional<int> AddItem(std::polymorphic<GameItem>& item);

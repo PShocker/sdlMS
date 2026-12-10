@@ -1172,7 +1172,17 @@ void ServerMobInstance::HandleCreateMob(fbs::ClientCreateMobT& r) {
   for (const auto& mb : r.mobs) {
     ServerMob mob;
     mob.create = true;
-    mob.index = scene.mobs.size();
+    // Summoned mobs must not respawn at the summon point (respawn_ms == 0
+    // means "revive after the death animation").
+    mob.respawn_ms = -1;
+    // scene.mobs is keyed by the WZ "life" key and is sparse (NPC entries are
+    // skipped), so size() can collide with a live mob. Use max key + 1.
+    uint32_t next_mob_index = 0;
+    for (const auto& entry : scene.mobs) {
+      next_mob_index = std::max<uint32_t>(
+          next_mob_index, static_cast<uint32_t>(entry.first) + 1);
+    }
+    mob.index = next_mob_index;
     mob.rx0 = INT32_MIN;
     mob.rx1 = INT32_MAX;
     mob.pos = {

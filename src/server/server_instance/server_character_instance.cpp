@@ -430,7 +430,12 @@ void ServerCharacterInstance::HandleChat(uint64_t client_id,
     return;
   }
 
-  const auto& clients = ServerSceneInstance::scenes_.at(r.map_id).clients;
+  // r.map_id comes from the client; a stale/absent scene must not throw.
+  const auto scene_it = ServerSceneInstance::scenes_.find(r.map_id);
+  if (scene_it == ServerSceneInstance::scenes_.end()) {
+    return;
+  }
+  const auto& clients = scene_it->second.clients;
   fbs::ServerCharacterChatT t;
   t.name = client_name;
   t.client_id = client_id;

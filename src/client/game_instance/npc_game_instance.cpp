@@ -182,7 +182,13 @@ void NpcGameInstance::Load(uint32_t map_id) {
   data_ = {};
 
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
   auto map_life_node = map_node->get_child(u"life");
+  if (map_life_node == nullptr) {
+    return;
+  }
   for (auto [key, val] : *map_life_node->get_children()) {
     auto type =
         static_cast<wz::Property<std::u16string>*>(val[0]->get_child(u"type"))

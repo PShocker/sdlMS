@@ -8,6 +8,7 @@
 #include <SDL3/SDL_rect.h>
 
 #include <cstdint>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -111,8 +112,7 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
   // 我方已点张数（点击两张后等服务器判定）。
   static inline int picked_ = 0;
   // 配对失败的两张：到时翻回（095 TurnUpCard_Back 延时翻回）。
-  static inline int flip_back_[2] = {-1, -1};
-  static inline uint64_t flip_back_at_ = 0;
+  static inline std::vector<std::pair<int, uint64_t>> flip_back_pending_;
   // 开局预览（095 m_bShowAndHide）：开始前全是背面，然后按从左到右、从上到下
   // 逐张翻开，最后一张展示完停 5s，再全体过渡回背面，之后才允许玩家翻牌。
   static inline uint64_t preview_start_ = 0;  // 序列起点，0 = 没有预览
@@ -141,6 +141,8 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
   static bool Event(SDL_Event* event);
 
   static void AddChat(const std::u16string& line);
+  // Arms the "turn both cards back over" timer for a mismatched pair.
+  static void QueueFlipBack(int a, int b, uint64_t at);
   static void ResetRound();
 
   static SDL_FPoint LoadWh();

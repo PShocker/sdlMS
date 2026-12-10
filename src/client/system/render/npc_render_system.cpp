@@ -217,6 +217,7 @@ bool NpcRenderSystem::RenderNpc(GameNpc& g_npc) {
     SDL_SetTextureAlphaMod(texture, g_npc.alpha);
     Window::RenderRotated(texture, nullptr, &pos_rect, 0,
                              nullptr, (SDL_FlipMode)g_npc.flip);
+    SDL_SetTextureAlphaMod(texture, 255);
   }
 
   return true;

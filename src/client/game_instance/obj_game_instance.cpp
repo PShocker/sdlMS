@@ -14,6 +14,9 @@ namespace sdlms {
 
 void ObjGameInstance::Load(wz::Node* image) {
   data_ = {};
+  if (image == nullptr) {
+    return;
+  }
   auto map_node = image;
   uint8_t map_layer = 0;
   for (auto i : {u"0", u"1", u"2", u"3", u"4", u"5", u"6", u"7"}) {
@@ -87,6 +90,9 @@ void ObjGameInstance::Load(wz::Node* image) {
 
 void ObjGameInstance::Load(uint32_t map_id) {
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
   Load(map_node);
 }
 

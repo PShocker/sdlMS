@@ -17,6 +17,9 @@ void BackgrndGameInstance::Load(wz::Node* image) {
   back_ = {};
 
   auto map_node = image;
+  if (map_node == nullptr) {
+    return;
+  }
   auto map_back_node = map_node->get_child(u"back");
   if (map_back_node == nullptr) {
     return;  // 这张图没有背景段

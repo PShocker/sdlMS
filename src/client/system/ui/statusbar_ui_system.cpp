@@ -368,8 +368,9 @@ void StatusbarUiSystem::RenderCharacterStat() {
   Freetype::LoadColor(255, 255, 255, 255);
   Freetype::DrawLine(self_name, base_x + 88, base_y + 52);
 
-  // level
-  static auto lv_number = WzResource::ui_->find(u"StatusBar.img/lvNumber");
+  // level：数字取自 Basic.img/LevelNo（与 maplegd 一致；095 的
+  // StatusBar.img/lvNumber 与它是同一套 11x13 字形，只是挂在不同 img 下）。
+  static auto lv_number = WzResource::ui_->find(u"Basic.img/LevelNo");
   auto level = self.level;
   auto level_str = std::to_string(level);
   pos_rect.x = base_x + 44;

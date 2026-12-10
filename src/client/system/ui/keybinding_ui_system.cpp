@@ -484,6 +484,9 @@ void KeybindingUiSystem::Close() {
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  // Do not leave a dragged binding in hand: the next world click would erase
+  // the binding that was just restored.
+  CursorGameInstance::cursor_hand_ = std::nullopt;
   if (was_open) {
     AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
@@ -501,6 +504,10 @@ void KeybindingUiSystem::EventButtonDefault() {
 }
 
 void KeybindingUiSystem::EventButtonDelete() {
+  KeyboardGameInstance::data_.clear();
+  // Unbinding while a direction key is held would otherwise latch the action.
+  KeyboardInputSystem::Reset();
+  return;
   KeyboardGameInstance::data_.clear();
   return;
 }
@@ -707,7 +714,10 @@ void KeybindingUiSystem::EventTop() {
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
-    System::render_systems_.insert(it, Render);
+    it = System::render_systems_.insert(it, Render);
+    // The tooltip layer has to stay directly above the window, like Open()
+    // and EventMotion() keep it.
+    System::render_systems_.insert(it + 1, RenderInfo);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
   }
 }

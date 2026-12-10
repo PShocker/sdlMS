@@ -498,9 +498,9 @@ void UpdatePageFinalAttack() {
   if (!rect.has_value()) {
     return;
   }
-  // 095：FA 伤害/目标数 WZ 驱动（1201006 剑 / 1201007 锤；
+  // 095：FA 伤害/目标数 WZ 驱动（1201000 剑 / 1201001 锤；
   // 数据缺失时按无伤害跳过，不做硬编码兜底）。
-  const uint32_t fa_skill = pending_page_final_attack.sword ? 1201006 : 1201007;
+  const uint32_t fa_skill = pending_page_final_attack.sword ? 1201000 : 1201001;
   const int damage = SkillInt(
       U16(fa_skill).c_str(), pending_page_final_attack.lv, u"damage", 0);
   if (damage <= 0) {

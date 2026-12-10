@@ -1060,6 +1060,18 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
     const std::u16string& id, GameCharacter& character) {
   std::vector<GameEquipItem> r;
 
+  // A two-handed weapon and a shield share a slot (095 IsAbleToEquip):
+  // equipping one also unequips the other, so both have to be reported to
+  // the caller or its free-slot check under-counts by one.
+  const auto is_2h = [](const std::u16string& weapon_id) {
+    const auto w = LoadWeaponEnum(weapon_id);
+    return w == WeaponEnum::kSword2H || w == WeaponEnum::kAxe2H ||
+           w == WeaponEnum::kMace2H || w == WeaponEnum::kSpear ||
+           w == WeaponEnum::kPolearm || w == WeaponEnum::kBow ||
+           w == WeaponEnum::kCrossbow || w == WeaponEnum::kClaw ||
+           w == WeaponEnum::kKnuckle || w == WeaponEnum::kGun;
+  };
+
   auto type = LoadEquipType(id);
 
   if (type == u"Accessory") {
@@ -1125,6 +1137,9 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
     if (character.shield.has_value()) {
       r.push_back(character.shield.value());
     }
+    if (character.weapon.has_value() && is_2h(character.weapon->id)) {
+      r.push_back(character.weapon.value());
+    }
 
   } else if (type == u"Shoes") {
     if (character.shoes.has_value()) {
@@ -1134,6 +1149,9 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
   } else if (type == u"Weapon") {
     if (character.weapon.has_value()) {
       r.push_back(character.weapon.value());
+    }
+    if (is_2h(id) && character.shield.has_value()) {
+      r.push_back(character.shield.value());
     }
   } else if (type == u"PetEquip") {
     if (character.pet_equip.has_value()) {
@@ -1777,7 +1795,11 @@ int EquipGameInstance::UnuseDeco(int i) {
     NoticeUiSystem::Open();
     return 0;
   }
-  auto eqp = std::polymorphic<GameItem>(LoadDeco(i)->value());
+  auto* deco = LoadDeco(i);
+  if (deco == nullptr || !deco->has_value()) {
+    return 0;
+  }
+  auto eqp = std::polymorphic<GameItem>(deco->value());
 
   if (!PackageGameInstance::AddItem(eqp)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kEquipNoSpace;

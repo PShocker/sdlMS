@@ -18,13 +18,19 @@ std::flat_multimap<std::u16string, GamePortal> PortalGameInstance::Load(
   std::flat_multimap<std::u16string, GamePortal> data;
 
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return data;
+  }
   auto map_portal_node = map_node->get_child(u"portal");
+  if (map_portal_node == nullptr) {
+    return data;
+  }
   for (auto [key, val] : *map_portal_node->get_children()) {
     auto id = std::stoi(std::string{key.begin(), key.end()});
     auto portal_node = val[0];
     auto pt =
         static_cast<wz::Property<int>*>(portal_node->get_child(u"pt"))->get();
-    if (!(pt < 0 || pt >= sizeof(pt_list))) {
+    if (!(pt < 0 || pt >= static_cast<int>(sizeof(pt_list) / sizeof(pt_list[0])))) {
       GamePortal g_portal;
       g_portal.pt = pt;
       g_portal.tm =
@@ -46,10 +52,10 @@ std::flat_multimap<std::u16string, GamePortal> PortalGameInstance::Load(
           static_cast<wz::Property<int>*>(portal_node->get_child(u"y"))->get();
       g_portal.pos = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
 
-      if (g_portal.pt == 7) {
-        g_portal.pt = 2;
-      }
-      g_portal.path = u"MapHelper.img/portal/game/" + pt_list[g_portal.pt];
+      // Keep the raw type: 7 means "script portal" for RunPortal. Only the
+      // artwork lookup falls back to the type-2 image.
+      const int art_pt = g_portal.pt == 7 ? 2 : g_portal.pt;
+      g_portal.path = u"MapHelper.img/portal/game/" + pt_list[art_pt];
 
 
       g_portal.path2 = u"/default";

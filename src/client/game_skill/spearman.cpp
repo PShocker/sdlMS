@@ -500,10 +500,10 @@ void UpdateSpearmanFinalAttack() {
   if (!rect.has_value()) {
     return;
   }
-  // 095：FA 伤害/目标数 WZ 驱动（1301006 枪 / 1301007 戟；
+  // 095：FA 伤害/目标数 WZ 驱动（1301000 枪 / 1301001 戟；
   // 数据缺失时按无伤害跳过，不做硬编码兜底）。
   const uint32_t fa_skill =
-      pending_spearman_final_attack.sword ? 1301006 : 1301007;
+      pending_spearman_final_attack.sword ? 1301000 : 1301001;
   const int damage = SkillInt(
       U16(fa_skill).c_str(), pending_spearman_final_attack.lv, u"damage", 0);
   if (damage <= 0) {
@@ -523,14 +523,27 @@ void UpdateSpearmanFinalAttack() {
       cm, sf.pos, Window::dt_time_, 0, effect, "");
   ClientRequest::SendToHost(cat);
 
-  // 1301000/1301001：吸收伤害的一部分作为 HP，最多 25% 最大 HP。
-  const int max_hp = CharacterStatGameInstance::GetHpMax();
-  const int heal =
-      std::min(max_hp / 4,
-               max_hp * pending_spearman_final_attack.absorb / 100);
-  if (heal > 0) {
-    CharacterStatGameInstance::SetHp(
-        std::min(max_hp, CharacterStatGameInstance::GetHp() + heal));
+  // Reference (maplegd ServerPassives.on_absorb, HP_ABSORBERS): absorb x% of the
+  // damage this proc dealt, capped at 15% of max HP, at the mob max HP, and never
+  // more than the missing HP. FA "prop" only arms the proc, so the absorb itself
+  // always lands.
+  int64_t dealt = 0;
+  int64_t mob_max_hp = 0;
+  for (const auto& target : cm.data) {
+    for (const auto hit : target.hits) {
+      dealt += static_cast<int64_t>(hit);
+    }
+    mob_max_hp = std::max<int64_t>(mob_max_hp, target.mob.max_hp);
+  }
+  const int64_t max_hp = CharacterStatGameInstance::GetHpMax();
+  const int64_t missing = max_hp - CharacterStatGameInstance::GetHp();
+  int64_t absorbed = std::min<int64_t>(
+      dealt * pending_spearman_final_attack.absorb / 100, max_hp * 15 / 100);
+  absorbed = std::min(absorbed, mob_max_hp);
+  absorbed = std::min(absorbed, missing);
+  if (absorbed > 0) {
+    CharacterStatGameInstance::SetHp(CharacterStatGameInstance::GetHp() +
+                                    static_cast<int32_t>(absorbed));
   }
 }
 

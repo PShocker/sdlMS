@@ -348,9 +348,11 @@ static void LuckySeven() {
   GameSkill g_skill;
   g_skill.id = u"4001003";
   g_skill.fall = true;
-  g_skill.can_use = [](int) {
+  g_skill.can_use = [](int lv) {
+    // HasAmmo() checks the real count (and doubles it while Shadow Partner is
+    // up); merely having one star used to be enough to fire two.
     return IsClaw(CharacterGameInstance::self_) &&
-           PackageGameInstance::LoadActiveBall() != nullptr;
+           SkillGameInstance::HasAmmo(u"4001003", lv);
   };
   g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
@@ -446,7 +448,9 @@ static void LuckySeven() {
       // 4111001 影分身：每颗飞镖都由影分身再补发一颗。
       SendBallWithShadow(cct);
     }
-    ItemGameInstance::DecItemNum(*ball, bullet_count);
+    if (!SkillGameInstance::ConsumeAmmo(u"4001003", ski_lv)) {
+      return;
+    }
     // 4100000 Claw Mastery：投掷攻击有概率回收飞镖。
     TryClawStarRecovery();
     SendSkill(4001003, ski_lv, cat);

@@ -234,9 +234,20 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
       switch (s.type) {
         case fbs::ItemUnion_Equip: {
           auto eqp = s.AsEquip();
-          GameEquipItem g_equip;
           auto tmp = std::format("{:08d}", eqp->equip_id);
-          g_equip.id = {tmp.begin(), tmp.end()};
+          std::u16string equip_id{tmp.begin(), tmp.end()};
+          // A deco item is saved as an EquipT too (same as the bag), so the
+          // type has to come back from the id prefix; otherwise it is
+          // restored as a normal equip and lands in the wrong tab.
+          if (ItemGameInstance::LoadItemType(equip_id) == u"Deco") {
+            GameDecoItem g_deco;
+            g_deco.id = equip_id;
+            save_.storage.data.push_back(
+                std::polymorphic<GameItem>(g_deco));
+            break;
+          }
+          GameEquipItem g_equip;
+          g_equip.id = equip_id;
           for (const auto& scroll : eqp->scroll) {
             tmp = std::format("{:08d}", scroll->scroll_id);
             std::u16string scroll_id{tmp.begin(), tmp.end()};

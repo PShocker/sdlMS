@@ -154,7 +154,8 @@ class CharacterStatGameInstance {
   static inline int32_t buff_mp_cost_rate_ = 0;
   static inline int32_t item_speed_ = 0;   // 道具(药水等)给的移速
   static inline int32_t item_jump_ = 0;    // 道具(药水等)给的跳跃
-  static inline int32_t item_damage_ = 0;  // 道具给的伤害百分比
+  static inline int32_t item_damage_ = 0;
+  static inline uint32_t item_crit_damage_ = 0;  // item "crt" bonus
   static inline int32_t ski_speed_ = 0;    // 被动技能给的移速
 
   // ============ 移动上限 (由移速 / 跳跃属性推导) ============
@@ -175,6 +176,9 @@ class CharacterStatGameInstance {
   static void UpdateMoveLimits();
 
  public:
+  // Item-provided crit damage is kept out of crit_damage_ so that Update()
+  // (which recomputes the panel from ski_*) does not erase it.
+  static void AddItemCritDamage(int32_t delta);
   // ============================================================
   // 经验 / 更新 / 加载
   // ============================================================

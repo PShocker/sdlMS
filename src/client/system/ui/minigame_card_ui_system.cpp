@@ -150,6 +150,15 @@ void MinigameCardUiSystem::AddChat(const std::u16string& line) {
   }
 }
 
+void MinigameCardUiSystem::QueueFlipBack(int a, int b, uint64_t at) {
+  if (a >= 0 && a < kCardCount) {
+    flip_back_pending_.emplace_back(a, at);
+  }
+  if (b >= 0 && b < kCardCount) {
+    flip_back_pending_.emplace_back(b, at);
+  }
+}
+
 void MinigameCardUiSystem::ResetRound() {
   for (auto& f : face_) {
     f = Face::kBack;
@@ -173,9 +182,7 @@ void MinigameCardUiSystem::ResetRound() {
   pair_score_[0] = 0;
   pair_score_[1] = 0;
   picked_ = 0;
-  flip_back_[0] = -1;
-  flip_back_[1] = -1;
-  flip_back_at_ = 0;
+  flip_back_pending_.clear();
   result_ = -1;
   my_turn_ = false;
   draw_pending_ = false;
@@ -705,19 +712,22 @@ void MinigameCardUiSystem::RenderResult() {
 
 bool MinigameCardUiSystem::Render() {
   // 配对失败延时翻回（095 m_bTurnBack）。
-  if (flip_back_[0] >= 0 && Window::dt_now_ >= flip_back_at_) {
-    // 正面→背面也要有过渡：打上时间戳并把方向标成 1。
-    for (int k = 0; k < 2; ++k) {
-      const int idx = flip_back_[k];
-      if (idx >= 0 && idx < kCardCount) {
-        flip_at_[idx] = Window::dt_now_;
-        flip_to_[idx] = 1;
-      }
+  // Turn every expired pair back over. A queue is required
+  // because the server reports a second mismatch without waiting for the
+  // first pair, and a card matched in between must keep its face.
+  for (auto it = flip_back_pending_.begin();
+       it != flip_back_pending_.end();) {
+    if (Window::dt_now_ < it->second) {
+      ++it;
+      continue;
     }
-    face_[flip_back_[0]] = Face::kBack;
-    face_[flip_back_[1]] = Face::kBack;
-    flip_back_[0] = -1;
-    flip_back_[1] = -1;
+    const int queued = it->first;
+    if (queued >= 0 && queued < kCardCount && face_[queued] == Face::kOpen) {
+      face_[queued] = Face::kBack;
+      flip_at_[queued] = Window::dt_now_;
+      flip_to_[queued] = 1;
+    }
+    it = flip_back_pending_.erase(it);
   }
 
   // 房间气泡属于地图层：先画，房间窗口再盖在上面。

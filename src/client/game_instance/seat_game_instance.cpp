@@ -9,6 +9,9 @@ namespace sdlms {
 void SeatGameInstance::Load(uint32_t map_id) {
   data_ = {};
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
   auto map_seat_node = map_node->get_child(u"seat");
   if (map_seat_node != nullptr) {
     for (auto [key, val] : *map_seat_node->get_children()) {

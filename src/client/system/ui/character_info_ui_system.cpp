@@ -632,9 +632,9 @@ void CharacterInfoUiSystem::RenderItems() {
 
     if (cash) {
 
-      auto cash_icon = WzResource::LoadTexture(
-
-          WzResource::ms_->get_root()->find(u"Etc.img/CashItem"));
+      // 现金道具标记：Item.img/Cash（和背包/装备栏一致）。
+      auto cash_icon =
+          WzResource::LoadTexture(WzResource::ui_->find(u"Item.img/Cash"));
 
       SDL_FRect rect = {
 
@@ -942,6 +942,8 @@ void CharacterInfoUiSystem::Open() {
     item_ = false;
 
     pet_ = false;
+    item_page_ = 0;
+    item_info_ = std::nullopt;
 
     auto wh = LoadWh();
 

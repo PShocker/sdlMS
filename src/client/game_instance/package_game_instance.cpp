@@ -235,6 +235,28 @@ uint32_t PackageGameInstance::LoadItemNum(const std::u16string& id) {
   return r;
 }
 
+int PackageGameInstance::DecItemNumById(const std::u16string& id, int num) {
+  int remaining = num;
+  int deducted = 0;
+  // DecItemNum() clears a slot when it hits zero, so taking the first matching
+  // stack each round walks through every stack of that id.
+  while (remaining > 0) {
+    auto* item = LoadItem(id);
+    if (item == nullptr) {
+      break;
+    }
+    const int have = ItemGameInstance::LoadItemNum(*item);
+    if (have <= 0) {
+      break;
+    }
+    const int take = std::min(remaining, have);
+    ItemGameInstance::DecItemNum(*item, take);
+    remaining -= take;
+    deducted += take;
+  }
+  return deducted;
+}
+
 int PackageGameInstance::AddItemSlot(std::polymorphic<GameItem>& item, int i) {
   auto& p = PackageGameInstance::data_[(int)item->type];
   auto& itm = p.at(i);

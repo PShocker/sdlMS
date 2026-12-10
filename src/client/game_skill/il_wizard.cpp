@@ -593,7 +593,7 @@ void IlSpellBooster() {
       il_booster_base_speed = sf.attack_speed;
     }
     const int speed_up =
-        std::clamp(std::abs(SkillInt(u"2211005", lv, u"x", 1)), 1, 2);
+        std::clamp(SkillInt(u"2211005", lv, u"x", -2), -2, -1);
     sf.attack_speed = il_booster_base_speed + speed_up;
     GameSkill buff;
     buff.id = u"2211005";

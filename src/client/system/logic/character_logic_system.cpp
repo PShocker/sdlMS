@@ -418,7 +418,7 @@ bool CharacterLogicSystem::RunAction(GameCharacter& g_character,
 
 bool CharacterLogicSystem::RunFaceAction(GameCharacter& g_character,
                                          const std::u16string& action) {
-  if (g_character.face.id == action) {
+  if (g_character.face.action == action) {
     return false;
   }
   g_character.face.action = action;
@@ -564,7 +564,7 @@ void CharacterLogicSystem::RunPick(GameCharacter& g_character) {
   }
   if (character_action_input_.contains("pick")) {
     for (auto& v : DropGameInstance::data_ | std::views::values) {
-      if (v.type == GameDrop::DropEnum::kLand) {
+      if (v.type == GameDrop::DropEnum::kLand && !v.local_fade) {
         if (PackageGameInstance::LoadEmptyIndex(v.data).empty()) {
           continue;
         }
@@ -2133,7 +2133,13 @@ void CharacterLogicSystem::RunOthersMv() {
       continue;
     }
     auto mv = mvs[0];
-    auto per = Window::delta_time_ / (float)mv.time;
+    // mv.time comes off the wire; 0 would divide by zero and turn the remote
+    // character position into inf/NaN.
+    auto per = mv.time > 0 ? Window::delta_time_ / static_cast<float>(mv.time)
+                           : 1.0f;
+    if (!std::isfinite(per)) {
+      per = 1.0f;
+    }
     // 计算当前点在线段上的进度（基于 x 和 y）
     float dx = mv.x2 - mv.x1;
     float dy = mv.y2 - mv.y1;
@@ -2808,13 +2814,13 @@ void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
     std::uniform_int_distribution<int> roll(0, 99);
     if (roll(RandomGameInstance::gen_) <
         SkillGameInstance::claw_guard_chance_) {
-      CharacterStatGameInstance::SetHp(std::min(
-          CharacterStatGameInstance::GetHpMax(),
-          CharacterStatGameInstance::GetHp() +
-              static_cast<int32_t>(std::min<uint64_t>(
-                  num, static_cast<uint64_t>(INT32_MAX)))));
+      // Guarded: the hit deals no damage at all (the HP subtraction further
+      // down is not reached).
       // maplegd player_hits.gd：格挡成功播 Game/Guard。
       AudioGameInstance::PlayNow(u"Game.img/Guard", sf.pos);
+      // A guarded hit must still consume the 1500 ms invulnerable window,
+      // otherwise the touch check re-rolls every frame.
+      self_invincible_cooldown_ = Window::dt_now_ + 1500;
       return;
     }
   }

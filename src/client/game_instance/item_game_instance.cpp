@@ -620,8 +620,7 @@ void ItemGameInstance::UnuseBuffItem(const std::u16string& id) {
       if (info->get_child(u"crt")) {
         auto crt =
             static_cast<wz::Property<int>*>(info->get_child(u"crt"))->get();
-        CharacterStatGameInstance::SetCritDamage(
-            sub_u32(CharacterStatGameInstance::GetCritDamage(), crt));
+        CharacterStatGameInstance::AddItemCritDamage(-crt);
       }
       if (info->get_child(u"damage")) {
         auto damage =
@@ -774,8 +773,7 @@ bool ItemGameInstance::UseBuffItem(std::polymorphic<GameItem>& itm) {
   }
   if (info->get_child(u"crt")) {
     auto crt = static_cast<wz::Property<int>*>(info->get_child(u"crt"))->get();
-    auto sf_crt = CharacterStatGameInstance::GetCritDamage();
-    CharacterStatGameInstance::SetCritDamage(sf_crt + crt);
+    CharacterStatGameInstance::AddItemCritDamage(crt);
     r = true;
   }
   if (info->get_child(u"damage")) {
@@ -1012,6 +1010,20 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
       UsePortableStorage(itm);
       return;
     }
+    // Pet name tag / life water / pet skill items are Cash-classed by prefix,
+    // so they must be handled here (the Consume branch never sees them).
+    if (itm->id == u"05170000") {
+      PetGameInstance::UseNameTag(itm);
+      return;
+    }
+    if (itm->id == u"05180000") {
+      PetGameInstance::UseLifeWater(itm);
+      return;
+    }
+    if (itm->id.starts_with(u"0519")) {
+      PetGameInstance::UsePetSkillItem(itm);
+      return;
+    }
     // 其他 Cash 道具：暂不处理，静默返回。
     return;
   }
@@ -1075,18 +1087,8 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
     // 宠物相关消耗品（maplegd pets.gd）：
     // 5170000 命名牌 → 改名宠物；5180000 生命之水 → 复活死亡宠物；
     // 519xxxx 宠物技能道具 → 给宠物加能力标志。
-    if (itm->id == u"05170000") {
-      PetGameInstance::UseNameTag(itm);
-      return;
-    }
-    if (itm->id == u"05180000") {
-      PetGameInstance::UseLifeWater(itm);
-      return;
-    }
-    if (itm->id.starts_with(u"0519")) {
-      PetGameInstance::UsePetSkillItem(itm);
-      return;
-    }
+    // 0517/0518/0519 are classified as Cash by LoadItemType; see the Cash
+    // dispatcher above (this branch is never reached for them).
     if (UseConsumeItem(itm)) {
       // maplegd Sfx.play_item_use：先找 Item/<id>/Use，没有就用
       // Item/<id/10000*10000>/Use（药水等共用 10000 段根音效）。
@@ -1452,6 +1454,9 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
     total += w;
     min_weight = std::min(min_weight, w);
   }
+  if (total <= 0) {
+    return;
+  }
   std::uniform_int_distribution<int> dist(0, total - 1);
   int roll = dist(RandomGameInstance::gen_);
   for (auto& [id, w] : pool) {
@@ -1478,14 +1483,16 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
 
 // 便携仓库 5450000：打开仓库 NPC 交互（客户端权威，1 小时冷却）。
 void ItemGameInstance::UsePortableStorage(std::polymorphic<GameItem>& itm) {
-  static uint64_t last_use = 0;
-  if (Window::dt_now_ - last_use < 3600000) {
+  // Sentinel is "earliest allowed time"; a fresh process starts at dt_now_ ~ 0
+  // and would otherwise look like "used one hour ago".
+  static uint64_t next_use = 0;
+  if (Window::dt_now_ < next_use) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
     NoticeUiSystem::notice_text_ = u"Portable storage cooling down.";
     NoticeUiSystem::Open();
     return;
   }
-  last_use = Window::dt_now_;
+  next_use = Window::dt_now_ + 3600000;
   // 打开仓库 UI（复用现有 StorageUiSystem）。
   DecItemById(itm->id);
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;

@@ -381,7 +381,7 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
 SDL_FPoint SceneSystemInstance::LoadPreparePos(const std::u16string& pn,
                                                uint8_t index) {
   SDL_FPoint r;
-  GamePortal* por;
+  GamePortal* por = nullptr;
   auto portals = PortalGameInstance::Load(SceneSystemInstance::prepare_map_id_);
   if (index == 0) {
     // 只需要第一个元素，使用 find 更高效
@@ -396,6 +396,9 @@ SDL_FPoint SceneSystemInstance::LoadPreparePos(const std::u16string& pn,
       auto it = std::ranges::next(first, index);
       por = &it->second;
     }
+  }
+  if (por == nullptr) {
+    return SDL_FPoint{0.0f, 0.0f};
   }
   r = por->pos;
   r.y -= 5;

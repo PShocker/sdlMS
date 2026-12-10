@@ -12,6 +12,7 @@
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/effect_logic_system.h"
 #include "src/client/system/render/effect_render_system.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -40,6 +41,7 @@ static void MesoExplosion() {
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     fbs::ClientCharacterAttackT cat;
     fbs::ClientDropFadeT ccdf;
+    ccdf.map_id = SceneSystemInstance::map_id_;
     uint64_t meso = 0;
     for (const auto& [k, v] : DropGameInstance::data_) {
       if (v.type != GameDrop::DropEnum::kLand) {
@@ -87,7 +89,7 @@ static void Assaulter() {
   };
 
   g_skill.effect = [](SDL_FPoint p, GameEffect* e, bool f) {
-    DataPack* dp;
+
     const std::type_info& tp = e->data.type();
     if (tp == typeid(GameCharacter*)) {
       DataPack d;
@@ -107,13 +109,18 @@ static void Assaulter() {
       d.es.emplace_back(ef);
       e->data = d;
     }
-    dp = std::any_cast<DataPack>(&e->data);
+
 
     if (EffectLogicSystem::RunEffect(*e)) {
       return false;
     }
-    auto g_character = std::any_cast<GameCharacter*>(e->data);
-    EffectRenderSystem::RenderEffect(g_character->pos, *e);
+    // e->data was replaced with the DataPack above, so casting it back to
+    // GameCharacter* throws std::bad_any_cast (uncaught -> terminate).
+    auto* pack = std::any_cast<DataPack>(&e->data);
+    if (pack == nullptr || pack->c == nullptr) {
+      return false;
+    }
+    EffectRenderSystem::RenderEffect(pack->c->pos, *e);
     return false;
   };
   g_skill.use = [](uint64_t client_id, int ski_lv) {

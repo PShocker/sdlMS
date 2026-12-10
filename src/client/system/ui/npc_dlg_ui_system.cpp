@@ -1086,7 +1086,12 @@ bool NpcDlgUiSystem::SettleAct() {
     }
   }
 
-  PackageGameInstance::AddMeso(act_meso_);
+  if (act_meso_ >= 0) {
+    PackageGameInstance::AddMeso(static_cast<uint32_t>(act_meso_));
+  } else {
+    const auto cost = static_cast<uint64_t>(-static_cast<int64_t>(act_meso_));
+    PackageGameInstance::meso_ -= std::min(PackageGameInstance::meso_, cost);
+  }
 
   CharacterStatGameInstance::AddExp(act_exp_);
 

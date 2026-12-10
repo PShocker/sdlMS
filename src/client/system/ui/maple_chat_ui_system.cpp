@@ -879,6 +879,9 @@ bool MapleChatUiSystem::Event(SDL_Event* event) {
   // 输入框先处理（激活/失焦/文本编辑）；无激活输入时自动恢复游戏键盘。
   if (invite_active_) {
     invite_input_.Event(event);
+    // Clicking elsewhere closes the input; without this the invisible invite
+    // box keeps eating TEXT_INPUT and ENTER invites the chat text as a name.
+    invite_active_ = invite_input_.active;
   }
   chat_input_.Event(event);
   if (!chat_input_.active && !invite_input_.active &&
@@ -990,7 +993,7 @@ bool MapleChatUiSystem::Event(SDL_Event* event) {
         }
         r = false;
       } else if (scan_code == SDL_SCANCODE_RETURN) {
-        if (invite_active_) {
+        if (invite_input_.active) {
           auto name = invite_input_.text;
           EventButtonInvite();  // 关闭输入框
           if (!name.empty()) {

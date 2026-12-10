@@ -225,9 +225,18 @@ void ServerDropInstance::HandleServerDt(const fbs::DropT& dt) {
   switch (dt.drop.type) {
     case fbs::ItemUnion_Equip: {
       auto equip_t = dt.drop.AsEquip();
-      GameEquipItem equip;
       auto tmp = std::format("{:08d}", equip_t->equip_id);
-      equip.id = {tmp.begin(), tmp.end()};
+      std::u16string drop_id{tmp.begin(), tmp.end()};
+      // A deco item travels as an EquipT too, so recover its real type or it
+      // comes back as a normal equip after being dropped and picked up.
+      if (ItemGameInstance::LoadItemType(drop_id) == u"Deco") {
+        GameDecoItem deco;
+        deco.id = drop_id;
+        drop.data = std::polymorphic<GameItem>(deco);
+        break;
+      }
+      GameEquipItem equip;
+      equip.id = drop_id;
       drop.data =
           std::polymorphic<GameItem>(std::in_place_type<GameEquipItem>, equip);
       break;

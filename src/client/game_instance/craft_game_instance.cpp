@@ -140,7 +140,7 @@ std::vector<CraftGameInstance::CraftRecipe> CraftGameInstance::LoadSkillRecipes(
 }
 
 uint32_t CraftGameInstance::GetExpNeeded(uint8_t level) {
-  if (level >= kMaxCraftLevel) {
+  if (level < 1 || level >= kMaxCraftLevel) {
     return 0;
   }
   return kExpTable[level - 1];

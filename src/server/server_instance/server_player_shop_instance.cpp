@@ -126,6 +126,9 @@ void ServerPlayerShopInstance::HandleClient(uint64_t client_id,
       fbs::ServerCharacterShopT ok = MakeStep(0);
       ok.to_id = client_id;
       ok.chat = {shop.title.begin(), shop.title.end()};
+      // The client rebuilds my_goods_ from this reply; without it the owner
+      // sees an empty stall and later sale notices are dropped.
+      FillGoods(ok, shop);
       SendTo(client_id, ok);
       BroadcastStall(client_id, true, shop.title);
       return;
@@ -197,7 +200,11 @@ void ServerPlayerShopInstance::HandleClient(uint64_t client_id,
       goods.num -= buy;
       goods.sold += buy;
       // 095 HiredShop：摊主离线时收入存在摊位里，回来领取。
-      shop.income += goods.price * buy;
+      // A live owner was already credited by the step-4 notice above; only
+      // bank the money for an offline (hired) shop.
+      if (!ClientAlive(shop.owner)) {
+        shop.income += goods.price * buy;
+      }
 
       // 回买家成功（095 OnBuyResult）。
       {

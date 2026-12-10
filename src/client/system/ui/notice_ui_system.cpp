@@ -41,6 +41,22 @@
 
 namespace sdlms {
 
+namespace {
+
+// Robust integer parse for text-input driven numbers (never throws).
+int SafeInt(const std::u16string& text) {
+  if (text.empty()) {
+    return 0;
+  }
+  try {
+    return std::stoi(std::string{text.begin(), text.end()});
+  } catch (...) {
+    return 0;
+  }
+}
+
+}  // namespace
+
 
 void NoticeUiSystem::RenderBackgrnd() {
   wz::Node* node;
@@ -1077,7 +1093,7 @@ void NoticeUiSystem::EventButtonShopbuy() {
     }
 
     case NoticeEnum::kShopbuyMul: {
-      auto num = std::stoi(std::string{text_.text.begin(), text_.text.end()});
+      auto num = SafeInt(text_.text);
 
       if (num <= 0) {
         return;
@@ -1220,7 +1236,7 @@ void NoticeUiSystem::EventButtonShopbuySell() {
 
       auto sell_num =
 
-          std::stoi(std::string{text_.text.begin(), text_.text.end()});
+          SafeInt(text_.text);
 
       if (sell_num <= 0 || sell_num > num) {
         type_ = NoticeEnum::kShopbuySellNoNum;
@@ -1260,7 +1276,7 @@ void NoticeUiSystem::EventButtonApInc() {
     return;
   }
 
-  auto num = std::stoi(std::string{text_.text.begin(), text_.text.end()});
+  auto num = SafeInt(text_.text);
 
   if (num <= 0) {
     return;
@@ -1379,7 +1395,7 @@ void NoticeUiSystem::EventButtonThrowMul() {
     itm_num = static_cast<uint64_t>(ItemGameInstance::LoadItemNum(*p));
   }
 
-  auto throw_num = std::stoi(std::string{text_.text.begin(), text_.text.end()});
+  auto throw_num = SafeInt(text_.text);
 
   if (throw_num <= 0) {
     return;

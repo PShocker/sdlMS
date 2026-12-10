@@ -63,6 +63,11 @@ class QuestUiSystem : public UiComponentHost<QuestUiSystem> {
 
 
  public:
+  // Ordinal of each Scroll inside the component list, -1 when absent. The list
+  // scroll is only added when the current tab has rows, so a positional
+  // mapping would let the detail scroll write pages_[0].
+  static inline int list_scroll_ord_ = -1;
+  static inline int detail_scroll_ord_ = -1;
   static UIComponents& GetComponent();
   static void AcceptQuest(const std::u16string& id);
   static void CompleteQuest(const std::u16string& id);

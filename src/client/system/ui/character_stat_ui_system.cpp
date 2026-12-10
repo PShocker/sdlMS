@@ -196,7 +196,7 @@ UIComponents& CharacterStatUiSystem::GetComponent() {
   };
   if (ap == 0) {
     disable = {
-        false, true, true, true, true, true, true,
+        false, false, true, true, true, true, true,
         true,  true, true, true, true, true, true,
     };
   }
