@@ -328,6 +328,33 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
     node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
   }
 
+  // _inlink：同一张 .img 内部的帧复用（新版资源把重复帧压成 1x1 占位画布 +
+  // _inlink 路径，例如 "stand/0"）。路径相对所属 .img 根节点解析。
+  if (auto* inlink = node->get_child("_inlink"); inlink != nullptr) {
+    if (inlink->type == wz::Type::String) {
+      auto path = static_cast<wz::Property<std::u16string>*>(inlink)->get();
+      // 从当前节点逐层向上找，哪一层能解析这个相对路径就用哪一层
+      wz::Node* target = nullptr;
+      for (auto* cur = node->get_parent(); cur != nullptr;
+           cur = cur->get_parent()) {
+        if (auto* t = cur->find(path); t != nullptr) {
+          target = t;
+          break;
+        }
+      }
+
+      if (target != nullptr) {
+        node = target;
+        if (node->type == wz::Type::UOL) {
+          node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
+        }
+        if (node == nullptr) {
+          return nullptr;
+        }
+      }
+    }
+  }
+
   auto outlink = node->get_child("_outlink");
 
   if (outlink != nullptr) {

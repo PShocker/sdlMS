@@ -288,10 +288,21 @@ wz::WzMap JobSkillGameInstance::LoadJobSkis(JobType type) {
   auto job = JobSkillGameInstance::LoadJobId(type);
   // 根据active_tab获取技能组
   auto skill_node = WzResource::skill_->find(job + u".img");
+  if (skill_node == nullptr) {
+    // 本地数据里没有该职业的 skill 节点（例如只有到二转的数据时的 111.img）。
+    return r;
+  }
   skill_node = skill_node->get_child(u"skill");
+  if (skill_node == nullptr) {
+    return r;
+  }
   r = skill_node->children;
   // 删除没有图标或 WZ 标记为 invisible 的隐藏技能。
   for (auto it = r.begin(); it != r.end();) {
+    if (it->second.empty()) {
+      it = r.erase(it);
+      continue;
+    }
     auto n = it->second[0];
     bool hidden = false;
     if (auto* invisible = n->get_child(u"invisible");

@@ -95,6 +95,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -103,23 +104,27 @@
 namespace sdlms {
 
 bool SceneSystemInstance::RenderGame() {
-  std::array<std::vector<GameCharacter*>, 8> character_array;
+  // page 直接当 0..7 的数组下标用。数据里 page 超出 7 时会越界写坏相邻的
+  // vector（症状：部分怪物/角色/掉落物随机不画、闪烁）。这里统一夹到 7。
+  auto page_index = [](uint8_t page) -> size_t {
+    return page < 8 ? page : 7;
+  };  std::array<std::vector<GameCharacter*>, 8> character_array;
   for (auto& other_data : CharacterGameInstance::others_ | std::views::values) {
     auto& g_character = other_data.g_character;
-    character_array[g_character.page].push_back(&g_character);
+    character_array[page_index(g_character.page)].push_back(&g_character);
   }
   auto& self = CharacterGameInstance::self_;
-  character_array[self.page].push_back(&self);
+  character_array[page_index(self.page)].push_back(&self);
 
   std::array<std::vector<GameMob*>, 8> mob_array;
   for (auto& mob_data : MobGameInstance::data_ | std::views::values) {
     auto& mob = mob_data.mob;
-    mob_array[mob.page].push_back(&mob);
+    mob_array[page_index(mob.page)].push_back(&mob);
   }
 
   std::array<std::vector<GameDrop*>, 8> drop_array;
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
-    drop_array[drop.page].push_back(&drop);
+    drop_array[page_index(drop.page)].push_back(&drop);
   }
   //   后景
   for (auto& b_backgrnd : BackgrndGameInstance::back_ | std::views::values) {
@@ -223,6 +228,13 @@ bool SceneSystemInstance::RenderGame() {
       CharacterRenderSystem::RenderChatballoon(*c);
     }
   }
+  // TEMP: 验证"怪物闪是被后画的层盖住"——把怪物放到最后再画一遍。
+  if (std::getenv("SDLMS_MOB_ON_TOP") != nullptr) {
+    for (auto& mob_data : MobGameInstance::data_ | std::views::values) {
+      MobRenderSystem::Render(mob_data.mob);
+    }
+  }
+
   return true;
 }
 
