@@ -57,8 +57,9 @@ namespace sdlms {
 namespace {
 
 // 现金商店（CashShop）界面。
-// 所有面板/按钮/文字位置都取自 UI/CashShopUI.img 各节点的 origin / lt / rb，
-// 坐标系是 1366x768 的整张底图，绘制时统一加 g_cash_shop_pos。
+// 布局以 Maple.GD（maplegd）的 CashShopStage 为准：面板、按钮、文字的坐标
+// 都列在 FixedPositions() / ButtonPositions() 里，用的是 UI/CashShopUI.img 的
+// 图内坐标（1366x768），绘制时统一加 g_cash_shop_pos = 居中位置 + 舞台偏移。
 //
 // 主要结构：
 //   - 布局常量：试穿窗、梯子、两个背包面板、分类 tab、商品网格、页码。
@@ -68,6 +69,11 @@ namespace {
 //   - 悬浮：商品卡片 / 背包格子显示 TooltipUiSystem 的道具说明。
 
 SDL_FPoint g_cash_shop_pos = {0, 0};
+
+// 舞台偏移：maplegd 的 CashShopStage.STAGE_OFFSET（实测整张 CashShopUI.img 都
+// 画在图内坐标右 6、下 1 的位置）。布局常量保持图内坐标，这里统一加一次偏移，
+// 中文覆盖素材自带的 (+6, 0) origin 就不会和原版素材/常量错开了。
+constexpr SDL_FPoint kStageOffset = {6.0f, 1.0f};
 
 bool g_cash_shop_visible = false;
 bool g_cash_shop_fading = false;
@@ -85,74 +91,85 @@ uint64_t g_ladder_cooldown = 0;
 uint8_t g_phys_page = 0;
 
 
-constexpr float kSceneX = 189.0f;
+// 试穿场景：preview/layer:preview_back0 的 lt (183,121)、尺寸 243x171。
+constexpr float kSceneX = 183.0f;
 constexpr float kSceneY = 121.0f;
 constexpr float kSceneW = 243.0f;
 constexpr float kSceneH = 171.0f;
 
-constexpr float kStandFloor = 252.0f;
-constexpr float kStandLeft = 236.0f;
-constexpr float kStandRight = 400.0f;
+// 试穿小人站的位置：maplegd 的 AVATAR_AT (243,250)，脚踩在试穿场景的 y=250。
+constexpr float kStandFloor = 250.0f;
+constexpr float kStandLeft = 230.0f;
+constexpr float kStandRight = 394.0f;
 
-constexpr float kLadderX = 374.0f;
-constexpr float kLadderTop = 200.0f;
+// 场景里的梯子（maplegd：x 370）。
+constexpr float kLadderX = 370.0f;
+constexpr float kLadderTop = 198.0f;
 constexpr float kLadderBottom = kStandFloor;
 // 和地图 RunClimb 一致：|pos.x - 梯子x| <= 15 才算在梯子范围内。
 constexpr float kLadderGrab = 15.0f;
 
-constexpr float kJobBoxL = 185.0f;
-constexpr float kJobBoxR = 303.0f;
-constexpr float kNameBoxL = 305.0f;
-constexpr float kNameBoxR = 433.0f;
+// 职业名 / 角色名：preview/vector:jobName (242,91)、charName (368,91)，文字水平居中。
+constexpr float kJobBoxL = 182.0f;
+constexpr float kJobBoxR = 302.0f;
+constexpr float kNameBoxL = 308.0f;
+constexpr float kNameBoxR = 428.0f;
 constexpr float kNameBoxT = 87.0f;
 constexpr float kNameBoxB = 108.0f;
 
 // 两个背包面板的格子一致：35px 格、38px 间距、6 列。
 constexpr float kSlotW = 35.0f;
 constexpr float kSlotStride = 38.0f;
-constexpr float kLockerItemX = 189.0f;
-constexpr float kLockerItemY = 459.0f;
+// cashLocker/vector:list_lt (183,460)。
+constexpr float kLockerItemX = 183.0f;
+constexpr float kLockerItemY = 460.0f;
+// itemInven/vector:list_lt (183,640)。
+constexpr float kItemInvenX = 183.0f;
+constexpr float kItemInvenY = 640.0f;
 constexpr int kLockerSlotCount = 12;  // 6 列 × 2 行
 constexpr int kItemInvenCols = 6;
 constexpr int kItemInvenRows = 3;
 constexpr int kLockerCols = 6;
 constexpr int kLockerRows = 2;
 
-constexpr float kLockerScrollX = 418.0f;
+// 两个背包面板的滚动条（maplegd：cashLocker scroll_scrEntity lt (412,461)、
+// itemInven 的 (411,652)）。
+constexpr float kLockerScrollX = 412.0f;
 constexpr float kLockerScrollY = 461.0f;
 constexpr int kLockerScrollLength = 72;
-constexpr float kItemInvenScrollX = 417.0f;
-constexpr float kItemInvenScrollY = 639.0f;
+constexpr float kItemInvenScrollX = 411.0f;
+constexpr float kItemInvenScrollY = 652.0f;
 constexpr int kItemInvenScrollLength = 112;
 constexpr int kInvenSlotCount = 96;
 
-constexpr float kTabX = 466.0f;
-constexpr float kTabY = 86.0f;
-constexpr float kTabRight = 1174.0f;
-constexpr int kTabCount = 8;
-constexpr float kTabW = 83.0f;   // tab 素材宽度
-constexpr float kTabGap = 5.0f;  // 相邻 tab 的间距（参考图里排得很紧）
+// 分类 tab：tab:category lt (459,86) / rb (1167,119)，普通 tab 高 34、选中 47，
+// 底边对齐 119；tab 素材 83 宽、步距 82（maplegd 的 TAB_STEP）。
+// 购物车 tab 已移除，只剩 7 个分类 tab，按 82px 步距从左往右排。
+constexpr float kTabX = 459.0f;
+constexpr float kTabY = 85.0f;
+constexpr int kTabCount = 7;
+constexpr float kTabW = 83.0f;
+constexpr float kTabStep = 82.0f;
+constexpr float kTabNormalH = 34.0f;
 
-// 参考图布局：MAIN..UTILITY 从左往右紧凑排，CART 单独靠右留出空档。
 std::array<float, kTabCount> LoadTabX() {
   std::array<float, kTabCount> pos{};
-  float x = kTabX;
-  for (int i = 0; i < kTabCount - 1; ++i) {
-    pos[i] = x;
-    x += kTabW + kTabGap;
+  for (int i = 0; i < kTabCount; ++i) {
+    pos[i] = kTabX + static_cast<float>(i) * kTabStep;
   }
-  pos[kTabCount - 1] = kTabRight - kTabW;
   return pos;
 }
 
-constexpr float kGridX = 463.0f;
+// 商品网格：entry_lt (458,181) / entry_rb (1173,637)，3 列 × 5 行，卡片 235x87，
+// 步距 238 x 90（maplegd 的 GRID_STEP）。
+constexpr float kGridX = 458.0f;
 constexpr float kGridY = 181.0f;
 constexpr float kCardW = 235.0f;
 constexpr float kCardH = 87.0f;
 constexpr int kGridCols = 3;
 constexpr int kGridRows = 5;
-constexpr float kGridGapX = 5.0f;
-constexpr float kGridGapY = 5.25f;
+constexpr float kGridGapX = 3.0f;
+constexpr float kGridGapY = 3.0f;
 constexpr int kPageSize = kGridCols * kGridRows;
 
 const SDL_Color kTextDark = {32, 32, 32, 255};
@@ -226,11 +243,14 @@ DecoSnapshot g_deco_snapshot;
 
 // 试穿中的点装：按点击先后顺序从左往右填进 preview 面板下方的格子。
 
-// 二级分类条（context/categoryBar/<tab>，726x33）
-constexpr float kCategoryBarX = 457.0f;
-constexpr float kCategoryBarY = 116.0f;
+// 二级分类条（context/categoryBar/<tab>，726x33）：lt (450,118)。
+constexpr float kCategoryBarX = 450.0f;
+constexpr float kCategoryBarY = 118.0f;
 constexpr float kCategoryBarW = 726.0f;
 constexpr float kCategoryBarH = 33.0f;
+// 分类条上的文字：context/vector:subcategory_lt (471,128)。
+constexpr float kCategoryTextX = 471.0f;
+constexpr float kCategoryTextY = 128.0f;
 
 // Cash Inventory 暂存区：购买后先进这里，再点一次才移进 Item Inventory。
 struct LockerItem {
@@ -258,14 +278,16 @@ std::optional<GamePet> g_preview_pet;
 std::u16string g_chat_input;
 bool g_chat_focus = false;
 
-constexpr float kChatBoxL = 189.0f;
-constexpr float kChatBoxT = 299.0f;
-constexpr float kChatBoxW = 203.0f;
-constexpr float kChatBoxH = 16.0f;
-constexpr float kChatEnterL = 396.0f;
-constexpr float kChatEnterT = 297.0f;
-constexpr float kChatEnterW = 38.0f;
-constexpr float kChatEnterH = 21.0f;
+// preview 聊天框：preview/edit_chatinput 的 lt (184,300)、(199x15)；
+// 发送按钮 preview/button:chat 在 (391,299)。
+constexpr float kChatBoxL = 184.0f;
+constexpr float kChatBoxT = 300.0f;
+constexpr float kChatBoxW = 199.0f;
+constexpr float kChatBoxH = 15.0f;
+constexpr float kChatEnterL = 391.0f;
+constexpr float kChatEnterT = 299.0f;
+constexpr float kChatEnterW = 37.0f;
+constexpr float kChatEnterH = 16.0f;
 
 // 提交聊天输入：和普通地图完全一致——写 self_.chatballoon，
 // 由 CharacterRenderSystem::RenderChatballoon 负责画（带 "名字:" 前缀）。
@@ -341,16 +363,18 @@ CheckoutLayout LoadCheckoutLayout() {
 // 这批格子一页 6 个，左右箭头一次只挪一格（列表滚动，而不是整页替换）。
 int g_preview_offset = 0;
 
-constexpr float kPreviewSlotX = 198.0f;
+// 试穿图标行：tryInfo_lt (192,330)，6 个格子、38px 步距；左右箭头
+// preview/button:prev (181,330) / next (419,330)。
+constexpr float kPreviewSlotX = 192.0f;
 constexpr float kPreviewSlotY = 330.0f;
 constexpr float kPreviewSlotStride = 38.0f;
 constexpr float kPreviewSlotSize = 35.0f;
 constexpr int kPreviewSlotCount = 6;
-constexpr float kPreviewArrowLeftX = 184.0f;
-constexpr float kPreviewArrowRightX = 421.0f;
-constexpr float kPreviewArrowY = 328.0f;
-constexpr float kPreviewArrowW = 16.0f;
-constexpr float kPreviewArrowH = 39.0f;
+constexpr float kPreviewArrowLeftX = 181.0f;
+constexpr float kPreviewArrowRightX = 419.0f;
+constexpr float kPreviewArrowY = 330.0f;
+constexpr float kPreviewArrowW = 9.0f;
+constexpr float kPreviewArrowH = 35.0f;
 
 void SaveDecoSnapshot() {
   const auto& s = CharacterGameInstance::self_;
@@ -655,6 +679,74 @@ wz::Node* FindUi(const std::u16string& path) {
   return WzResource::ui_->find(u"CashShopUI.img/" + path);
 }
 
+// 静态整图的固定位置（UI/CashShopUI.img 图内坐标，不含 g_cash_shop_pos）。
+// 这些值来自 maplegd 的 CashShopUI 布局快照：中文覆盖素材自带的 origin 已经整体
+// 右移过 6px，如果继续按各图自己的 origin 画，右面板背景和里面的 tab/搜索框会错开 6px。
+const std::flat_map<std::u16string, SDL_FPoint>& FixedPositions() {
+  static const std::flat_map<std::u16string, SDL_FPoint> kPositions = {
+      {u"preview/backgrnd", {170.0f, 53.0f}},
+      {u"cashLocker/backgrnd", {170.0f, 400.0f}},
+      {u"itemInven/backgrnd", {170.0f, 550.0f}},
+      {u"context/backgrnd", {443.0f, 53.0f}},
+      {u"cashLocker/layer:searchBack", {183.0f, 436.0f}},
+      {u"cashLocker/canvas:itemSlot", {183.0f, 460.0f}},
+      {u"itemInven/layer:searchBack", {183.0f, 616.0f}},
+      {u"itemInven/canvas:itemSlot", {183.0f, 640.0f}},
+      {u"context/layer:searchBackgrnd", {459.0f, 157.0f}},
+      {u"context/layer:noResultsFound", {783.0f, 373.0f}},
+      {u"preview/layer:preview_back0", {183.0f, 121.0f}},
+  };
+  return kPositions;
+}
+
+bool FixedPosition(const std::u16string& path, SDL_FPoint* pos) {
+  const auto& table = FixedPositions();
+  auto it = table.find(path);
+  if (it == table.end()) {
+    return false;
+  }
+  *pos = it->second;
+  return true;
+}
+
+// 面板按钮的固定位置（按钮 normal/0 图的左上角，图内坐标）。
+// 同样取自 maplegd 的布局；命中判定也走这张表，保证和绘制一致。
+const std::flat_map<std::u16string, SDL_FPoint>& ButtonPositions() {
+  static const std::flat_map<std::u16string, SDL_FPoint> kPositions = {
+      {u"preview/button:preview_back", {186.0f, 124.0f}},
+      {u"preview/button:zoom", {213.0f, 124.0f}},
+      {u"preview/button:petOn", {186.0f, 273.0f}},
+      {u"preview/button:petOff", {186.0f, 273.0f}},
+      {u"preview/button:playAction", {404.0f, 273.0f}},
+      {u"preview/button:chat", {391.0f, 299.0f}},
+      {u"preview/button:prev", {181.0f, 330.0f}},
+      {u"preview/button:next", {419.0f, 330.0f}},
+      {u"preview/button:default", {182.0f, 369.0f}},
+      {u"preview/button:takeoff", {243.0f, 369.0f}},
+      {u"preview/button:buyall", {348.0f, 369.0f}},
+      {u"cashLocker/button:moveToInven", {386.0f, 436.0f}},
+      {u"cashLocker/button:destroy", {408.0f, 436.0f}},
+      {u"itemInven/button:moveToLocker", {408.0f, 616.0f}},
+      {u"context/button:chargeCash", {527.0f, 702.0f}},
+      {u"context/button:checkCash", {483.0f, 705.0f}},
+      {u"context/button:coupon", {888.0f, 698.0f}},
+      {u"context/button:probability", {951.0f, 697.0f}},
+      {u"context/button:help", {450.0f, 715.0f}},
+      {u"context/button:exit", {1026.0f, 707.0f}},
+  };
+  return kPositions;
+}
+
+// 按钮的位置：优先查表，表里没有的（试穿/结算弹窗里的按钮）才回落到 WZ origin。
+SDL_FPoint ButtonPos(const std::u16string& base, wz::Node* node) {
+  const auto& table = ButtonPositions();
+  auto it = table.find(base);
+  if (it != table.end()) {
+    return it->second;
+  }
+  return LoadOrigin(node);
+}
+
 void DrawUi(const std::u16string& path, float dx = 0.0f, float dy = 0.0f) {
   auto* node = FindUi(path);
   if (node == nullptr) {
@@ -664,7 +756,10 @@ void DrawUi(const std::u16string& path, float dx = 0.0f, float dy = 0.0f) {
   if (texture == nullptr) {
     return;
   }
-  auto pos = LoadOrigin(node);
+  SDL_FPoint pos{0.0f, 0.0f};
+  if (!FixedPosition(path, &pos)) {
+    pos = LoadOrigin(node);
+  }
   SDL_FRect dst{g_cash_shop_pos.x + pos.x + dx, g_cash_shop_pos.y + pos.y + dy,
                 static_cast<float>(texture->w), static_cast<float>(texture->h)};
   Window::Render(texture, nullptr, &dst);
@@ -676,7 +771,13 @@ void RenderPanel(const std::u16string& path) {
     return;
   }
   auto* texture = WzResource::LoadTexture(node);
-  auto panel_pos = LoadOrigin(node);
+  if (texture == nullptr) {
+    return;
+  }
+  SDL_FPoint panel_pos{0.0f, 0.0f};
+  if (!FixedPosition(path, &panel_pos)) {
+    panel_pos = LoadOrigin(node);
+  }
   SDL_FRect pos_rect = {
       g_cash_shop_pos.x + panel_pos.x,
       g_cash_shop_pos.y + panel_pos.y,
@@ -722,7 +823,7 @@ void RenderButton(const std::u16string& base) {
   if (normal == nullptr) {
     return;
   }
-  auto npos = LoadOrigin(normal);
+  const auto npos = ButtonPos(base, normal);
   auto* ntex = WzResource::LoadTexture(normal);
   if (ntex == nullptr) {
     return;
@@ -750,10 +851,10 @@ void RenderButton(const std::u16string& base) {
   if (t == nullptr) {
     t = ntex;
   }
-  auto pos = LoadOrigin(node);
+  // 所有状态都用 normal 的位置（各状态素材尺寸相同，只是贴图不同）。
   // 按钮位置取整，避免落在半像素上模糊。
-  SDL_FRect pos_rect{std::floor(g_cash_shop_pos.x + pos.x),
-                     std::floor(g_cash_shop_pos.y + pos.y),
+  SDL_FRect pos_rect{std::floor(g_cash_shop_pos.x + npos.x),
+                     std::floor(g_cash_shop_pos.y + npos.y),
                      static_cast<float>(t->w), static_cast<float>(t->h)};
   Window::Render(t, nullptr, &pos_rect);
 }
@@ -854,14 +955,16 @@ void TextCenterBox(const std::u16string& text, float left, float right,
 
 
 // ---------------------------------------------------------------------------
-// 商品目录（对齐 Maple.GD 的 CashShopData）
-//   - Etc.wz/Commodity.img：每个 SN 一条商品，字段有 ItemId / Count / Price /
-//     originalPrice / discount / Period / Priority / Class / Limit …
-//   - Etc.wz/CashShopCategory.img：标签页与二级分类，二级分类用显式 SN 列表
-//     （commoditySN）和品类码（scope）圈定商品。
-//   - 品类码 = SN / 100000 % 1000（Maple.GD CashShopData.get_category_code）。
-//   - 只上架 OnSale != 0 且位于 termStart/termEnd 时间窗内的商品；同一二级
-//     分类先列显式 SN，再按品类码补全，最后按 Priority 降序稳定排序。
+// 商品目录：直接扫 WZ 里的现金道具，不再读 Etc.wz/Commodity.img，也不再用
+// CashShopCategory.img 的 commoditySN / scope 列表筛选。
+//   - Item.wz/Cash/<组>.img：05xxxxxx 现金道具（每个 item 节点一条）
+//   - Item.wz/Pet/<7 位 id>.img：宠物道具（补 0 成 0500xxxx）
+//   - Item.wz/Special/0910.img：现金礼包（09xxxxxx）
+//   - Character.wz/<槽位>/<id>.img：现金装备，按 ID 前缀认（01007 帽子、01047 上衣、
+//     01057 套服、01067 裤子、01077 鞋子、01087 手套、01107 披风、01112 戒指、
+//     01702 武器、01017/01027/01037 脸饰眼饰、01802 宠物装备……）
+// 道具按 5 位 ID 前缀归到 CashShopCategory 的页签/二级分类（只借用它的名字）；
+// 对不上任何分类的落到 Main(0,0)。
 // ---------------------------------------------------------------------------
 struct CashCommodity {
   int sn = 0;
@@ -887,8 +990,6 @@ struct CashCommodity {
 
 struct CashSubTab {
   std::u16string name;
-  std::vector<int> sns;
-  std::vector<int> scopes;
 };
 
 struct CashTab {
@@ -898,8 +999,29 @@ struct CashTab {
 
 std::vector<CashCommodity> g_commodities;
 std::vector<CashTab> g_tabs;
-std::flat_map<int, int> g_commodity_index;  // SN -> g_commodities 下标
+// 每个二级分类里装的道具下标（扫描顺序 = 道具 ID 顺序）。
+std::vector<std::vector<std::vector<int>>> g_sub_items;
+// 时装页补齐的点装子分类（WZ 的 CashShopCategory 只有 Hats..Shoes）。
+struct FashionSubTab {
+  const char16_t* name;
+  int index = -1;
+};
+std::vector<FashionSubTab> g_fashion_subs = {
+    {u"Weapon"}, {u"Glove"}, {u"Cape"},
+    {u"Shield"}, {u"Ring"},  {u"Accessory"}};
+int g_fashion_tab = 3;
+
+int FashionSubIndex(const char16_t* name) {
+  for (const auto& sub : g_fashion_subs) {
+    if (std::u16string(sub.name) == name) {
+      return sub.index;
+    }
+  }
+  return -1;
+}
 std::vector<SDL_Texture*> g_commodity_icons;
+std::vector<bool> g_commodity_icon_loaded;
+std::vector<bool> g_commodity_name_loaded;
 bool g_commodities_loaded = false;
 
 int g_active_tab = 0;
@@ -918,17 +1040,6 @@ int g_item_inven_scroll = 0;
 // 钱包：售价固定为 0，这里只按 UI 展示，不参与结算。
 int64_t g_nx_balance = 0;
 int64_t g_leaf_point_balance = 0;
-
-// CART 页（第 8 个标签）：最多 15 种，最多勾选 5 种。
-constexpr int kCartTab = 7;
-constexpr int kCartMaxKinds = 15;
-constexpr int kCartMaxChecked = 5;
-
-struct CartLine {
-  int commodity_index = -1;
-  bool checked = true;
-};
-std::vector<CartLine> g_cart;
 
 int ReadIntChild(wz::Node* node, const char16_t* key, int def) {
   if (node == nullptr) {
@@ -970,13 +1081,32 @@ std::u16string LoadItemName(const std::u16string& id8) {
     return {};
   }
   raw = raw.substr(first);
-  for (const char16_t* img : {u"Cash.img/", u"Pet.img/", u"Ins.img/",
-                              u"Consume.img/", u"Etc.img/Etc/", u"Etc.img/"}) {
-    auto name = ReadStringChild(
-        WzResource::LoadStringNode(std::u16string(img) + raw), u"name");
-    if (!name.empty()) {
-      return name;
+  // 02/03/04/05/09/50 是道具图里的分类；名字在对应的 String.img 下。装备（01 开头
+  // 等）不走这几张图，直接查 Eqp.img/ClassicWorld，省掉每件 5 次必然 miss 的查找。
+  const std::u16string type2 = id8.substr(0, 2);
+  // 现金礼包（09）：名字直接挂在 Special/0910.img/<7 位 id>/name 上。
+  if (type2 == u"09") {
+    for (const char16_t* img : {u"Special/0910.img/", u"Special/0900.img/"}) {
+      auto* node = WzResource::item_->find(std::u16string(img) + raw + u"/name");
+      if (node != nullptr && node->type == wz::Type::String) {
+        return static_cast<wz::Property<std::u16string>*>(node)->get();
+      }
     }
+    return {};
+  }
+  const bool is_item = type2 == u"02" || type2 == u"03" || type2 == u"04" ||
+                       type2 == u"05" || type2 == u"50";
+  if (is_item) {
+    for (const char16_t* img : {u"Cash.img/", u"Pet.img/", u"Ins.img/",
+                                u"Consume.img/", u"Etc.img/Etc/",
+                                u"Etc.img/"}) {
+      auto name = ReadStringChild(
+          WzResource::LoadStringNode(std::u16string(img) + raw), u"name");
+      if (!name.empty()) {
+        return name;
+      }
+    }
+    return {};
   }
   auto* eqp = WzResource::LoadStringNode(u"Eqp.img/ClassicWorld");
   if (eqp != nullptr) {
@@ -1000,6 +1130,21 @@ SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
         auto* canvas = info->get_child(key);
         if (canvas != nullptr && canvas->type == wz::Type::Canvas) {
           return WzResource::LoadTexture(canvas);
+        }
+      }
+    }
+  }
+  // 现金礼包（09）：icon 直接挂在 Special/0910.img/<7 位 id>/icon 上。
+  if (id.starts_with(u"09")) {
+    std::u16string raw = id;
+    auto first = raw.find_first_not_of(u'0');
+    if (first != std::u16string::npos) {
+      raw = raw.substr(first);
+      for (const char16_t* img : {u"Special/0910.img/", u"Special/0900.img/"}) {
+        auto* node =
+            WzResource::item_->find(std::u16string(img) + raw + u"/icon");
+        if (node != nullptr && node->type == wz::Type::Canvas) {
+          return WzResource::LoadTexture(node);
         }
       }
     }
@@ -1028,23 +1173,34 @@ int KeyNumber(const std::u16string& key) {
   return value;
 }
 
-std::vector<int> ReadIntList(wz::Node* node) {
-  std::vector<int> out;
-  if (node == nullptr || node->get_children() == nullptr) {
-    return out;
-  }
-  for (auto it = node->get_children()->begin();
-       it != node->get_children()->end(); ++it) {
-    for (auto* child : it->second) {
-      if (child != nullptr && child->type == wz::Type::Int) {
-        out.push_back(static_cast<wz::Property<int>*>(child)->get());
-      }
+// 时装页补点装子分类：武器、手套、披风、盾牌、戒指、脸饰/眼饰。人物的所有点券
+// 装扮都归时装页，不再散落到 Main。
+void AddFashionSubTabs() {
+  for (int i = 0; i < static_cast<int>(g_tabs.size()); ++i) {
+    if (g_tabs[i].name != u"Fashion") {
+      continue;
     }
+    g_fashion_tab = i;
+    auto& subs = g_tabs[i].subs;
+    for (auto& extra : g_fashion_subs) {
+      int found = -1;
+      for (int j = 0; j < static_cast<int>(subs.size()); ++j) {
+        if (subs[j].name == extra.name) {
+          found = j;
+          break;
+        }
+      }
+      if (found < 0) {
+        found = static_cast<int>(subs.size());
+        subs.push_back(CashSubTab{extra.name});
+      }
+      extra.index = found;
+    }
+    return;
   }
-  return out;
 }
 
-// 标签页和二级分类：名字、显式 SN 列表、品类码（scope）。
+// 标签页和二级分类的名字（道具不按它的 commoditySN / scope 列表筛选）。
 void LoadCashTabs() {
   g_tabs.clear();
   if (WzResource::etc_ == nullptr) {
@@ -1084,38 +1240,243 @@ void LoadCashTabs() {
     for (auto& [sub_index, sub] : subs) {
       CashSubTab entry;
       entry.name = ReadStringChild(sub, u"name");
-      entry.sns = ReadIntList(sub->get_child(u"commoditySN"));
-      entry.scopes = ReadIntList(sub->get_child(u"scope"));
       tab.subs.push_back(std::move(entry));
     }
     g_tabs.push_back(std::move(tab));
   }
 }
 
-// 当前时刻的 YYYYMMDDHH（UTC），和 Maple.GD CashShopData.get_now() 一致。
-int64_t CashShopNowTerm() {
-  std::time_t now = std::time(nullptr);
-  std::tm* utc = std::gmtime(&now);
-  if (utc == nullptr) {
-    return 0;
+int ParseItemId(const std::u16string& digits) {
+  int id = 0;
+  for (char16_t c : digits) {
+    if (c < u'0' || c > u'9') {
+      return 0;
+    }
+    id = id * 10 + static_cast<int>(c - u'0');
   }
-  return static_cast<int64_t>(utc->tm_year + 1900) * 1000000 +
-         static_cast<int64_t>(utc->tm_mon + 1) * 10000 +
-         static_cast<int64_t>(utc->tm_mday) * 100 +
-         static_cast<int64_t>(utc->tm_hour);
+  return id;
 }
 
-bool IsCommodityOnSale(const CashCommodity& c, int64_t now) {
-  if (!c.on_sale) {
+// 5 位道具 ID 前缀 -> (tab, sub)，见文件头的表。
+std::pair<int, int> ClassifyCashItem(const std::u16string& id8) {
+  static const std::flat_map<std::u16string, std::pair<int, int>> kTable = {
+      {u"01007", {3, 0}},   // Fashion / Hats
+      {u"01055", {3, 1}},   // Fashion / Outfits（少量点券套服）
+      {u"01056", {3, 1}},
+      {u"01057", {3, 1}},   // Fashion / Outfits
+      {u"01045", {3, 2}},   // Fashion / Tops（少量点券上衣）
+      {u"01046", {3, 2}},
+      {u"01047", {3, 2}},   // Fashion / Tops
+      {u"01067", {3, 3}},   // Fashion / Bottoms
+      {u"01077", {3, 4}},   // Fashion / Shoes
+      {u"05150", {4, 0}},   // Beauty / Hairstyles
+      {u"05152", {4, 1}},   // Beauty / Faces
+      {u"05151", {4, 2}},   // Beauty / Misc
+      {u"05153", {4, 2}},
+      {u"05154", {4, 2}},
+      {u"05000", {5, 0}},   // Pets / Pets
+      {u"01802", {5, 1}},   // Pets / Pet Equip
+      {u"05170", {5, 2}},   // Pets / Pet Care
+      {u"05180", {5, 2}},
+      {u"05190", {5, 2}},
+      {u"05050", {6, 0}},   // Utility / Convenience
+      {u"05051", {6, 0}},
+      {u"05130", {6, 0}},
+      {u"05140", {6, 0}},
+      {u"05552", {6, 0}},
+      {u"05553", {6, 0}},
+      {u"05680", {6, 0}},
+      {u"05070", {6, 1}},   // Utility / Social
+      {u"05120", {6, 2}},   // Utility / Atmospheric Effect
+      {u"05222", {2, 0}},   // Special / Mystery Fashion Crate
+      {u"09100", {1, 0}},   // Seasonal / Packages
+  };
+  const std::u16string prefix = id8.substr(0, 5);
+  // 人物的点券装扮（武器/手套/披风/盾牌/戒指/脸饰眼饰）都归时装页。
+  static const struct {
+    const char16_t* prefix;
+    const char16_t* sub;
+  } kFashionPrefixes[] = {
+      {u"01702", u"Weapon"},    {u"01087", u"Glove"},
+      {u"01107", u"Cape"},      {u"01097", u"Shield"},
+      {u"01112", u"Ring"},      {u"01017", u"Accessory"},
+      {u"01027", u"Accessory"}, {u"01037", u"Accessory"},
+  };
+  for (const auto& entry : kFashionPrefixes) {
+    if (prefix == entry.prefix) {
+      const int sub = FashionSubIndex(entry.sub);
+      return sub < 0 ? std::pair<int, int>{0, 0}
+                     : std::pair<int, int>{g_fashion_tab, sub};
+    }
+  }
+  auto it = kTable.find(prefix);
+  if (it != kTable.end()) {
+    return it->second;
+  }
+  return {0, 0};
+}
+
+bool HasCanvasChild(wz::Node* node, const char16_t* key) {
+  if (node == nullptr) {
     return false;
   }
-  if (c.term_start != 0 && now < c.term_start) {
+  auto* child = node->get_child(key);
+  return child != nullptr && child->type == wz::Type::Canvas;
+}
+
+// 扫到的道具必须真的有图标：没有图标的商品在格子里就是一块空白，直接不上架。
+bool HasScannedIcon(const std::u16string& id8) {
+  if (WzResource::item_ == nullptr) {
     return false;
   }
-  if (c.term_end != 0 && now >= c.term_end) {
+  std::u16string raw = id8;
+  auto first = raw.find_first_not_of(u'0');
+  if (first == std::u16string::npos) {
     return false;
   }
+  raw = raw.substr(first);
+  const std::u16string type2 = id8.substr(0, 2);
+  if (type2 == u"09") {
+    for (const char16_t* img : {u"Special/0910.img/", u"Special/0900.img/"}) {
+      auto* node = WzResource::item_->find(std::u16string(img) + raw);
+      if (HasCanvasChild(node, u"icon") || HasCanvasChild(node, u"iconRaw")) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (id8.starts_with(u"0500")) {
+    auto* image = WzResource::item_->find(u"Pet/" + raw + u".img");
+    auto* info = image == nullptr ? nullptr : image->get_child(u"info");
+    return HasCanvasChild(info, u"icon") || HasCanvasChild(info, u"iconRaw");
+  }
+  if (type2 == u"05") {
+    auto* image =
+        WzResource::item_->find(u"Cash/" + id8.substr(0, 4) + u".img");
+    auto* item = image == nullptr ? nullptr : image->get_child(id8);
+    auto* info = item == nullptr ? nullptr : item->get_child(u"info");
+    return HasCanvasChild(info, u"icon") || HasCanvasChild(info, u"iconRaw") ||
+           HasCanvasChild(item, u"icon") || HasCanvasChild(item, u"iconRaw");
+  }
+  // 装备（Character.wz）图片多、逐个解析太慢；点装都带 icon。
   return true;
+}
+
+void AddScannedCommodity(const std::u16string& digits) {
+  std::u16string id8 = digits;
+  if (id8.size() < 8) {
+    id8.insert(0, 8 - id8.size(), u'0');
+  }
+  if (id8.size() != 8) {
+    return;
+  }
+  if (!HasScannedIcon(id8)) {
+    return;
+  }
+  const int item_id = ParseItemId(id8);
+  if (item_id == 0) {
+    return;
+  }
+  const auto [tab, sub] = ClassifyCashItem(id8);
+  if (tab < 0 || tab >= static_cast<int>(g_sub_items.size())) {
+    return;
+  }
+  auto& subs = g_sub_items[tab];
+  if (sub < 0 || sub >= static_cast<int>(subs.size())) {
+    return;
+  }
+  CashCommodity c;
+  // 没有 commodity SN，用道具 ID 当唯一键（购买次数记录也用它）。
+  c.sn = item_id;
+  c.item_id = item_id;
+  c.id = id8;
+  c.price = 0;
+  c.count = 1;
+  c.limit = 0;
+  c.limit_max = 1;
+  c.period = 0;
+  c.class_tag = -1;
+  c.gender = 2;
+  c.req_lev = 0;
+  subs[sub].push_back(static_cast<int>(g_commodities.size()));
+  g_commodities.push_back(std::move(c));
+}
+
+std::vector<std::u16string> DirectoryChildren(wz::Node* dir) {
+  std::vector<std::u16string> names;
+  if (dir == nullptr || dir->get_children() == nullptr) {
+    return names;
+  }
+  for (const auto& [name, list] : *dir->get_children()) {
+    names.push_back(name);
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+// 目录下每张图的 item 节点（Item.wz/Cash、Item.wz/Special/0910.img 用）。
+void ScanImageChildren(wz::Files* files, const std::u16string& dir_path) {
+  for (const auto& image_name : DirectoryChildren(files->find(dir_path))) {
+    auto* image = files->find(dir_path + u"/" + image_name);
+    for (const auto& name : DirectoryChildren(image)) {
+      AddScannedCommodity(name);
+    }
+  }
+}
+
+// 图片名就是道具 ID 的资源（Item.wz/Pet/<7 位 id>.img）。
+void ScanImageNames(wz::Files* files, const std::u16string& dir_path) {
+  for (const auto& image_name : DirectoryChildren(files->find(dir_path))) {
+    auto dot = image_name.find(u".img");
+    if (dot == std::u16string::npos) {
+      continue;
+    }
+    AddScannedCommodity(image_name.substr(0, dot));
+  }
+}
+
+// 每个装备槽里 info/cash = 1 的道具 ID 前缀（对着 WZ 数据核过）：
+// 01472 是普通拳套，不是点装武器，武器只有 01702。
+struct CashEquipSlot {
+  const char16_t* slot;
+  std::vector<std::u16string> prefixes;
+};
+
+void ScanCashEquips() {
+  if (WzResource::character_ == nullptr) {
+    return;
+  }
+  static const std::vector<CashEquipSlot> kSlots = {
+      {u"Cap", {u"01007"}},
+      {u"Coat", {u"01045", u"01046", u"01047"}},
+      {u"Longcoat", {u"01055", u"01056", u"01057"}},
+      {u"Pants", {u"01067"}},
+      {u"Shoes", {u"01077"}},
+      {u"Glove", {u"01087"}},
+      {u"Cape", {u"01107"}},
+      {u"Shield", {u"01097"}},
+      {u"Ring", {u"01112"}},
+      {u"Weapon", {u"01702"}},
+      {u"Accessory", {u"01017", u"01027", u"01037"}},
+      {u"PetEquip", {u"01802"}},
+  };
+  for (const auto& entry : kSlots) {
+    for (const auto& image_name :
+         DirectoryChildren(WzResource::character_->find(entry.slot))) {
+      const bool cash = std::ranges::any_of(
+          entry.prefixes, [&](const std::u16string& prefix) {
+            return image_name.starts_with(prefix);
+          });
+      if (!cash) {
+        continue;
+      }
+      auto dot = image_name.find(u".img");
+      if (dot == std::u16string::npos) {
+        continue;
+      }
+      AddScannedCommodity(image_name.substr(0, dot));
+    }
+  }
 }
 
 void LoadCommodities() {
@@ -1123,108 +1484,60 @@ void LoadCommodities() {
     return;
   }
   g_commodities_loaded = true;
-  if (WzResource::etc_ == nullptr) {
-    return;
-  }
-  auto* root = WzResource::etc_->find(u"Commodity.img");
-  if (root != nullptr && root->get_children() != nullptr) {
-    for (auto it = root->get_children()->begin();
-         it != root->get_children()->end(); ++it) {
-      for (auto* node : it->second) {
-        CashCommodity c;
-        c.sn = ReadIntChild(node, u"SN", 0);
-        c.item_id = ReadIntChild(node, u"ItemId", 0);
-        if (c.item_id == 0) {
-          continue;
-        }
-        c.id = PadItemId(c.item_id);
-        c.name = LoadItemName(c.id);
-        // 售价固定为 0：现金道具不接经济系统，Commodity.img 的 Price 不采用。
-        c.price = 0;
-        c.count = std::max(1, ReadIntChild(node, u"Count", 1));
-        c.period = ReadIntChild(node, u"Period", 0);
-        c.priority = ReadIntChild(node, u"Priority", 0);
-        c.class_tag = ReadIntChild(node, u"Class", -1);
-        c.limit = ReadIntChild(node, u"Limit", 0);
-        c.limit_max = std::max(1, ReadIntChild(node, u"LimitMax", 1));
-        c.gender = ReadIntChild(node, u"Gender", 2);
-        c.req_lev = ReadIntChild(node, u"ReqLEV", 0);
-        c.term_start = ReadIntChild(node, u"termStart", 0);
-        c.term_end = ReadIntChild(node, u"termEnd", 0);
-        c.on_sale = ReadIntChild(node, u"OnSale", 0) != 0;
-        c.scope = c.sn / 100000 % 1000;
-        g_commodity_index[c.sn] = static_cast<int>(g_commodities.size());
-        g_commodities.push_back(std::move(c));
-      }
-    }
-  }
   LoadCashTabs();
-  g_commodity_icons.reserve(g_commodities.size());
-  for (auto& c : g_commodities) {
-    g_commodity_icons.push_back(LoadCommodityIcon(c.id));
+  AddFashionSubTabs();
+  g_sub_items.assign(g_tabs.size(), {});
+  for (size_t tab = 0; tab < g_tabs.size(); ++tab) {
+    g_sub_items[tab].resize(g_tabs[tab].subs.size());
   }
+  if (WzResource::item_ != nullptr) {
+    ScanImageChildren(WzResource::item_, u"Cash");
+    ScanImageNames(WzResource::item_, u"Pet");
+    auto* packs = WzResource::item_->find(u"Special/0910.img");
+    for (const auto& name : DirectoryChildren(packs)) {
+      AddScannedCommodity(name);
+    }
+  }
+  ScanCashEquips();
+  g_commodity_icons.assign(g_commodities.size(), nullptr);
+  g_commodity_icon_loaded.assign(g_commodities.size(), false);
+  g_commodity_name_loaded.assign(g_commodities.size(), false);
 }
 
-// 一个二级分类里的商品下标：先显式 SN，再按品类码补全，最后按 Priority
-// 降序稳定排序（Maple.GD CashShopData.get_sub_entries）。
-std::vector<int> SubEntries(int tab, int sub) {
-  std::vector<int> entries;
-  if (tab < 0 || tab >= static_cast<int>(g_tabs.size())) {
-    return entries;
+// 当前二级分类里的道具下标。
+const std::vector<int>& SubItems(int tab, int sub) {
+  static const std::vector<int> kEmpty;
+  if (tab < 0 || tab >= static_cast<int>(g_sub_items.size())) {
+    return kEmpty;
   }
-  const auto& subs = g_tabs[tab].subs;
-  if (sub < 0 || sub >= static_cast<int>(subs.size())) {
-    return entries;
+  if (sub < 0 || sub >= static_cast<int>(g_sub_items[tab].size())) {
+    return kEmpty;
   }
-  const auto& entry = subs[sub];
-  const int64_t now = CashShopNowTerm();
-  std::vector<bool> added(g_commodities.size(), false);
-  for (int sn : entry.sns) {
-    auto it = g_commodity_index.find(sn);
-    if (it == g_commodity_index.end()) {
-      continue;
-    }
-    if (!IsCommodityOnSale(g_commodities[it->second], now) ||
-        added[it->second]) {
-      continue;
-    }
-    added[it->second] = true;
-    entries.push_back(it->second);
-  }
-  if (!entry.scopes.empty()) {
-    std::vector<int> scoped;
-    for (int i = 0; i < static_cast<int>(g_commodities.size()); ++i) {
-      if (added[i] ||
-          std::ranges::find(entry.scopes, g_commodities[i].scope) ==
-              entry.scopes.end()) {
-        continue;
-      }
-      if (!IsCommodityOnSale(g_commodities[i], now)) {
-        continue;
-      }
-      scoped.push_back(i);
-    }
-    std::ranges::sort(scoped, [](int a, int b) {
-      return g_commodities[a].sn < g_commodities[b].sn;
-    });
-    for (int i : scoped) {
-      added[i] = true;
-      entries.push_back(i);
-    }
-  }
-  std::stable_sort(entries.begin(), entries.end(), [](int a, int b) {
-    return g_commodities[a].priority > g_commodities[b].priority;
-  });
-  return entries;
+  return g_sub_items[tab][sub];
 }
 
-int CartIndexOf(int commodity_index) {
-  for (int i = 0; i < static_cast<int>(g_cart.size()); ++i) {
-    if (g_cart[i].commodity_index == commodity_index) {
-      return i;
-    }
+const std::u16string& CommodityName(int index) {
+  static const std::u16string kEmpty;
+  if (index < 0 || index >= static_cast<int>(g_commodities.size())) {
+    return kEmpty;
   }
-  return -1;
+  auto& name = g_commodities[index].name;
+  if (name.empty() && !g_commodity_name_loaded[index]) {
+    g_commodity_name_loaded[index] = true;
+    name = LoadItemName(g_commodities[index].id);
+  }
+  return name;
+}
+
+SDL_Texture* CommodityIcon(int index) {
+  if (index < 0 || index >= static_cast<int>(g_commodity_icons.size())) {
+    return nullptr;
+  }
+  if (!g_commodity_icon_loaded[index]) {
+    g_commodity_icon_loaded[index] = true;
+    g_commodity_icons[index] = LoadCommodityIcon(g_commodities[index].id);
+  }
+  return g_commodity_icons[index];
 }
 
 void ShowCashShopNotice(const std::u16string& text) {
@@ -1233,58 +1546,13 @@ void ShowCashShopNotice(const std::u16string& text) {
   NoticeUiSystem::Open();
 }
 
-// 卡片右下角的购物车勾选框：点一下放进 CART，再点一下拿出来。
-void CartToggle(int commodity_index) {
-  const int at = CartIndexOf(commodity_index);
-  if (at >= 0) {
-    g_cart.erase(g_cart.begin() + at);
-    return;
-  }
-  if (static_cast<int>(g_cart.size()) >= kCartMaxKinds) {
-    ShowCashShopNotice(u"You can store up to 15 types of items in your cart.");
-    return;
-  }
-  g_cart.push_back(CartLine{commodity_index, true});
-}
-
-int CartCheckedCount() {
-  int count = 0;
-  for (const auto& line : g_cart) {
-    if (line.checked && line.commodity_index >= 0 &&
-        line.commodity_index < static_cast<int>(g_commodities.size())) {
-      ++count;
-    }
-  }
-  return count;
-}
-
-int64_t CartCheckedTotal() {
-  int64_t total = 0;
-  for (const auto& line : g_cart) {
-    if (line.checked && line.commodity_index >= 0 &&
-        line.commodity_index < static_cast<int>(g_commodities.size())) {
-      total += g_commodities[line.commodity_index].price;
-    }
-  }
-  return total;
-}
-
 std::vector<int> FilterCommodities() {
   std::vector<int> result;
-  if (g_active_tab == kCartTab) {
-    for (const auto& line : g_cart) {
-      if (line.commodity_index >= 0 &&
-          line.commodity_index < static_cast<int>(g_commodities.size())) {
-        result.push_back(line.commodity_index);
-      }
-    }
-    return result;
-  }
   if (g_active_tab < 0 || g_active_tab >= static_cast<int>(g_tabs.size())) {
     return result;
   }
   const int sub = g_sub_category < 0 ? 0 : g_sub_category;
-  result = SubEntries(g_active_tab, sub);
+  result = SubItems(g_active_tab, sub);
   if (!g_search_text.empty()) {
     auto lower = [](std::u16string str) {
       for (auto& ch : str) {
@@ -1296,9 +1564,10 @@ std::vector<int> FilterCommodities() {
     };
     const auto needle = lower(g_search_text);
     std::erase_if(result, [&](int index) {
-      const auto& c = g_commodities[index];
-      return lower(c.name).find(needle) == std::u16string::npos &&
-             lower(c.id).find(needle) == std::u16string::npos;
+      return lower(CommodityName(index)).find(needle) ==
+                 std::u16string::npos &&
+             lower(g_commodities[index].id).find(needle) ==
+                 std::u16string::npos;
     });
   }
   return result;
@@ -1317,22 +1586,11 @@ SDL_FPoint CardPos(int slot) {
               static_cast<float>(row) * (kCardH + kGridGapY)};
 }
 
-// 搜索框在屏幕上的矩形（来自 context/layer:searchBackgrnd 的 origin + 尺寸）。
+// 搜索框在屏幕上的矩形：context/layer:searchBackgrnd 的固定位置 (459,157)，
+// 尺寸 104x19。
 SDL_FRect SearchBarRect() {
-  // Not cached: g_cash_shop_pos is recomputed from the camera on every Open(),
-  // so a cached rectangle is wrong after a resolution change.
-  auto* node = FindUi(u"context/layer:searchBackgrnd");
-  if (node == nullptr) {
-    return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
-  }
-  auto* texture = WzResource::LoadTexture(node);
-  if (texture == nullptr) {
-    return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
-  }
-  auto pos = LoadOrigin(node);
-  return SDL_FRect{g_cash_shop_pos.x + pos.x, g_cash_shop_pos.y + pos.y,
-                   static_cast<float>(texture->w),
-                   static_cast<float>(texture->h)};
+  return SDL_FRect{g_cash_shop_pos.x + 459.0f, g_cash_shop_pos.y + 157.0f,
+                   104.0f, 19.0f};
 }
 
 // SDL 的文本输入是 UTF-8，转成宽字符拼到搜索串上。
@@ -1609,8 +1867,8 @@ void RenderCheckoutRow(const CheckoutEntry& entry, float row_x, float row_top) {
                   static_cast<float>(icon->w), static_cast<float>(icon->h)};
     Window::Render(icon, nullptr, &dst);
   }
-  TextLeft(commodity.name, row_x + 81.0f, row_top + 3.0f, kFontSize,
-           kTextWhite);
+  TextLeft(CommodityName(entry.commodity_index), row_x + 81.0f,
+           row_top + 3.0f, kFontSize, kTextWhite);
   TextRight(Money(commodity.price) + u" NX", row_x + 429.0f, row_top + 35.0f,
             kFontSize, kTextWhite);
 
@@ -1801,7 +2059,7 @@ void RenderLockerItems(int scroll) {
 
 void RenderCashLocker() {
   DrawUi(u"cashLocker/layer:searchBack");
-  RenderCombo(300.0f, 436.0f, u"Newest");
+  RenderCombo(294.0f, 436.0f, u"Newest");
   RenderButton(u"cashLocker/button:moveToInven");
   RenderButton(u"cashLocker/button:destroy");
   DrawUi(u"cashLocker/canvas:itemSlot");
@@ -1871,6 +2129,10 @@ void RenderInventoryItems(float origin_x, float origin_y, int col_count,
 }
 
 void RenderItemInvenPanel() {
+  // tab:inven lt (183,586) / rb (387,609)：两个 tab 底边对齐到 rb.y。
+  constexpr float kTabInvenLt = 183.0f;
+  constexpr float kTabInvenTop = 586.0f;
+  constexpr float kTabInvenBottom = 609.0f;
   for (int i = 0; i < 2; ++i) {
     const char16_t* state = (g_item_inven_tab == i) ? u"selected" : u"normal";
     std::u16string suffix(1, static_cast<char16_t>(u'0' + i));
@@ -1880,20 +2142,20 @@ void RenderItemInvenPanel() {
       continue;
     }
     auto* texture = WzResource::LoadTexture(node);
-    float x = g_cash_shop_pos.x + 189.0f + static_cast<float>(i) * 39.0f;
-    float y = g_cash_shop_pos.y + 586.0f;
+    float x = g_cash_shop_pos.x + kTabInvenLt + static_cast<float>(i) * 39.0f;
+    float y = g_cash_shop_pos.y + kTabInvenTop;
     if (texture != nullptr) {
-      y += 20.0f - static_cast<float>(texture->h);
+      y = g_cash_shop_pos.y + kTabInvenBottom - static_cast<float>(texture->h);
       SDL_FRect dst{x, y, static_cast<float>(texture->w),
                     static_cast<float>(texture->h)};
       Window::Render(texture, nullptr, &dst);
     }
   }
   DrawUi(u"itemInven/layer:searchBack");
-  RenderCombo(322.0f, 616.0f, u"Default");
+  RenderCombo(316.0f, 616.0f, u"Default");
   RenderButton(u"itemInven/button:moveToLocker");
   DrawUi(u"itemInven/canvas:itemSlot");
-  RenderInventoryItems(189.0f, 640.0f, kItemInvenCols, kItemInvenRows,
+  RenderInventoryItems(kItemInvenX, kItemInvenY, kItemInvenCols, kItemInvenRows,
                        g_item_inven_tab, g_item_inven_scroll);
   MakeScroll(g_item_inven_scroll, kInvenSlotCount,
              kItemInvenCols * kItemInvenRows, kItemInvenScrollX,
@@ -1912,19 +2174,22 @@ std::vector<SDL_FRect> LoadCategoryRects() {
   if (subs.empty()) {
     return rects;
   }
+  // 和 RenderCategoryBar 用同一套排法：maplegd 的 "A | B | C"，按实际字宽推进。
   Freetype::LoadSize(12);
-  float x = g_cash_shop_pos.x + kCategoryBarX + 16.0f;
+  Freetype::LoadBold(false);
+  float x = g_cash_shop_pos.x + kCategoryTextX;
+  const float y = g_cash_shop_pos.y + kCategoryTextY;
   for (int i = 0; i < static_cast<int>(subs.size()); ++i) {
     if (i > 0) {
-      x += 10.0f;
+      Freetype::LoadBold(false);
+      x += Freetype::LoadW(u" | ");
     }
-    const std::u16string label = subs[i].name;
-    const float w = Freetype::LoadW(label);
-    rects.push_back(SDL_FRect{x - 4.0f,
-                              g_cash_shop_pos.y + kCategoryBarY + 4.0f,
-                              w + 8.0f, kCategoryBarH - 8.0f});
-    x += w + 6.0f;
+    Freetype::LoadBold(i == g_sub_category);
+    const float w = Freetype::LoadW(subs[i].name);
+    rects.push_back(SDL_FRect{x, y, w + 2.0f, 16.0f});
+    x += w;
   }
+  Freetype::LoadBold(false);
   return rects;
 }
 
@@ -1934,7 +2199,8 @@ void RenderCategoryBar() {
     return;
   }
   const auto& tab = g_tabs[g_active_tab];
-  if (g_active_tab < kCartTab) {
+  // 每个分类页签都有自己的分类条（context/categoryBar/<tab>）。
+  if (g_active_tab >= 0 && g_active_tab < kTabCount) {
     std::u16string suffix(1, static_cast<char16_t>(u'0' + g_active_tab));
     DrawUiAt(u"context/categoryBar/" + suffix,
              g_cash_shop_pos.x + kCategoryBarX,
@@ -1944,45 +2210,46 @@ void RenderCategoryBar() {
     return;
   }
 
+  // 二级分类：maplegd 的写法 "A | B | C"（Arial 12 黑色，当前项加粗），
+  // 间距按实际字宽推进，从 subcategory_lt (471,128) 开始。
   Freetype::LoadSize(12);
-  float x = g_cash_shop_pos.x + kCategoryBarX + 16.0f;
-  const float y = g_cash_shop_pos.y + kCategoryBarY + 9.0f;
+  Freetype::LoadBold(false);
+  Freetype::LoadColor(0, 0, 0, 255);
+  float x = g_cash_shop_pos.x + kCategoryTextX;
+  const float y = g_cash_shop_pos.y + kCategoryTextY;
   for (int i = 0; i < static_cast<int>(tab.subs.size()); ++i) {
     if (i > 0) {
-      Freetype::LoadColor(60, 90, 120, 255);
-      Freetype::DrawLine(u"|", x, y);
-      x += 10.0f;
+      Freetype::LoadBold(false);
+      const float sep_w = Freetype::LoadW(u" | ");
+      Freetype::DrawLine(u" | ", x, y);
+      x += sep_w;
     }
     const bool active = (g_sub_category == i);
     Freetype::LoadBold(active);
-    Freetype::LoadColor(active ? 20 : 60, active ? 20 : 60, active ? 40 : 80,
-                        255);
     const std::u16string label = tab.subs[i].name;
     const float w = Freetype::LoadW(label);
     Freetype::DrawLine(label, x, y);
-    x += w + 6.0f;
+    x += w;
   }
   Freetype::LoadBold(false);
 }
 
 void RenderTabs() {
-  for (int i = 0; i < kTabCount; ++i) {
+  auto draw_tab = [](int i) {
     std::u16string suffix(1, static_cast<char16_t>(u'0' + i));
     const char16_t* state = (i == g_active_tab) ? u"selected" : u"normal";
     auto* node = FindUi(u"context/tab:category/" + std::u16string(state) +
                         u"/" + suffix);
     if (node == nullptr) {
-      continue;
+      return;
     }
     auto* texture = WzResource::LoadTexture(node);
     if (texture == nullptr) {
-      continue;
+      return;
     }
     const auto tab_x = LoadTabX();
-    // 参考图里选中的 tab 更高，且底边和其他 tab 对齐（多出来的高度向上长）。
-    constexpr float kTabNormalH = 34.0f;
-    const float overlap =
-        static_cast<float>(texture->h) - kTabNormalH;
+    // 选中的 tab 更高，底边和其他 tab 对齐（多出来的高度向上长）。
+    const float overlap = static_cast<float>(texture->h) - kTabNormalH;
     SDL_FRect pos_rect = {
         g_cash_shop_pos.x + tab_x[i],
         g_cash_shop_pos.y + kTabY - std::max(0.0f, overlap),
@@ -1990,10 +2257,58 @@ void RenderTabs() {
         static_cast<float>(texture->h),
     };
     Window::Render(texture, nullptr, &pos_rect);
+  };
+  // 相邻 tab 的素材有 1px 重叠：选中的那个最后画，压在两边上面（maplegd 同）。
+  for (int i = 0; i < kTabCount; ++i) {
+    if (i != g_active_tab) {
+      draw_tab(i);
+    }
+  }
+  if (g_active_tab >= 0 && g_active_tab < kTabCount) {
+    draw_tab(g_active_tab);
   }
 }
 
-void RenderSaleCard(float x, float y, int index, bool in_cart_tab) {
+// 卡片上的价格按钮（saleEntry/btBuy，位置 (90,55)、134x21，价格居中）。
+// 卡片底部是价格按钮（点它打开这一件的 Check Out）。
+void RenderBuyButton(float x, float y, int price) {
+  auto* normal = FindUi(u"saleEntry/btBuy/normal/0");
+  if (normal == nullptr) {
+    return;
+  }
+  auto* ntex = WzResource::LoadTexture(normal);
+  if (ntex == nullptr) {
+    return;
+  }
+  bool hover = MouseIn(x + 90.0f, y + 55.0f, static_cast<float>(ntex->w),
+                       static_cast<float>(ntex->h));
+  auto* node = normal;
+  if (hover) {
+    if (MouseDown()) {
+      node = FindUi(u"saleEntry/btBuy/pressed/0");
+    }
+    if (node == nullptr || node == normal) {
+      auto* over = FindUi(u"saleEntry/btBuy/mouseOver/0");
+      if (over != nullptr) {
+        node = over;
+      }
+    }
+  }
+  if (node == nullptr) {
+    node = normal;
+  }
+  auto* t = WzResource::LoadTexture(node);
+  if (t == nullptr) {
+    t = ntex;
+  }
+  SDL_FRect r{x + 90.0f, y + 55.0f, static_cast<float>(t->w),
+              static_cast<float>(t->h)};
+  Window::Render(t, nullptr, &r);
+  TextCenterRect(Money(price) + u" NX", x + 90.0f, y + 55.0f, 134.0f, 21.0f,
+                 kFontSize, kTextDark);
+}
+
+void RenderSaleCard(float x, float y, int index) {
   const auto& commodity = g_commodities[index];
 
   DrawTextureAt(u"saleEntry/backgrnd", x, y);
@@ -2005,7 +2320,7 @@ void RenderSaleCard(float x, float y, int index, bool in_cart_tab) {
     DrawTextureAt(u"saleEntry/tag/hot", x + 8.0f, y + 6.0f);
   }
 
-  auto* icon = g_commodity_icons[index];
+  auto* icon = CommodityIcon(index);
   if (icon != nullptr && icon->w > 0 && icon->h > 0) {
     constexpr float kBoxX = 6.0f;
     constexpr float kBoxY = 6.0f;
@@ -2023,63 +2338,14 @@ void RenderSaleCard(float x, float y, int index, bool in_cart_tab) {
 
   bool has_quantity = commodity.count > 1;
   LoadFont(kFontSize, kTextDark);
-  auto name = Ellipsis(commodity.name, has_quantity ? 112.0f : 136.0f);
+  auto name = Ellipsis(CommodityName(index), has_quantity ? 112.0f : 136.0f);
   Freetype::DrawLine(name, x + 90.0f, y + 11.0f);
   if (has_quantity) {
     TextRight(u"x" + Num(commodity.count), x + 225.0f, y + 11.0f, kFontSize,
               SDL_Color{96, 96, 96, 255});
   }
 
-  // CART 页：勾选框 + 单价，没有购买按钮。
-  if (in_cart_tab) {
-    const int at = CartIndexOf(index);
-    const bool checked = at >= 0 && g_cart[at].checked;
-    DrawTextureAt(checked ? u"saleEntry/chkBuy/checked"
-                          : u"saleEntry/chkBuy/unchecked",
-                  x + 8.0f, y + 9.0f);
-    TextRight(Money(commodity.price), x + 225.0f, y + 55.0f, kFontSize,
-              kTextDark);
-    return;
-  }
-
-  // 非 CART 页：购物车勾选框（chkToCart），点一下加入 / 移出 CART。
-  const bool in_cart = CartIndexOf(index) >= 0;
-  DrawTextureAt(in_cart ? u"saleEntry/chkToCart/checked"
-                        : u"saleEntry/chkToCart/unchecked",
-                x + 62.0f, y + 9.0f);
-
-  auto* normal = FindUi(u"saleEntry/btBuy/normal/0");
-  if (normal != nullptr) {
-    auto* ntex = WzResource::LoadTexture(normal);
-    if (ntex != nullptr) {
-      bool hover = MouseIn(x + 90.0f, y + 55.0f, static_cast<float>(ntex->w),
-                           static_cast<float>(ntex->h));
-      auto* node = normal;
-      if (hover) {
-        if (MouseDown()) {
-          node = FindUi(u"saleEntry/btBuy/pressed/0");
-        }
-        if (node == nullptr || node == normal) {
-          auto* over = FindUi(u"saleEntry/btBuy/mouseOver/0");
-          if (over != nullptr) {
-            node = over;
-          }
-        }
-      }
-      if (node == nullptr) {
-        node = normal;
-      }
-      auto* t = WzResource::LoadTexture(node);
-      if (t == nullptr) {
-        t = ntex;
-      }
-      SDL_FRect r{x + 90.0f, y + 55.0f, static_cast<float>(t->w),
-                  static_cast<float>(t->h)};
-      Window::Render(t, nullptr, &r);
-    }
-    TextCenterRect(Money(commodity.price) + u" NX", x + 90.0f, y + 55.0f,
-                   134.0f, 21.0f, kFontSize, kTextDark);
-  }
+  RenderBuyButton(x, y, commodity.price);
 }
 
 void DrawPageArrow(float x, float y, bool right, SDL_Color color) {
@@ -2098,8 +2364,10 @@ void DrawPageArrow(float x, float y, bool right, SDL_Color color) {
 }
 
 void RenderPageBar(int page, int pages) {
-  const float left = g_cash_shop_pos.x + 752.0f;
-  const float top = g_cash_shop_pos.y + 640.0f;
+  // maplegd：页码文字横向居中在 page_lt.x (746) 和 page_rb.x (905) 之间，
+  // 纵向在 entry_lt.y + 90 * rows - 3 = 628。
+  const float left = g_cash_shop_pos.x + 746.0f;
+  const float top = g_cash_shop_pos.y + 628.0f;
   const bool can_prev = page > 0;
   const bool can_next = page + 1 < pages;
   const bool hover_prev = MouseIn(left, top, 30.0f, 25.0f);
@@ -2117,14 +2385,18 @@ void RenderPageBar(int page, int pages) {
   };
   DrawPageArrow(left + 11.0f, top + 7.0f, false, color(can_prev, hover_prev));
   DrawPageArrow(left + 140.0f, top + 7.0f, true, color(can_next, hover_next));
-  TextCenterRect(Num(page + 1) + u"/" + Num(pages), left + 30.0f, top, 99.0f,
-                 25.0f, kFontSize, kTextWhite);
+  // 页码文字顶边对齐到 page 的 y=628，水平居中在 page_lt.x..page_rb.x 之间
+  // （maplegd：'1 | 2' 的 1 在 812、2 在 831，正文 14 号）。
+  const std::u16string page_text = Num(page + 1) + u"/" + Num(pages);
+  LoadFont(kFontSize, kTextWhite);
+  const float page_w = Freetype::LoadW(page_text);
+  Freetype::DrawLine(page_text, g_cash_shop_pos.x + 825.5f - page_w / 2.0f,
+                     g_cash_shop_pos.y + 628.0f);
 }
 
 void RenderSaleList() {
   LoadCommodities();
   auto filtered = FilterCommodities();
-  const bool cart_tab = g_active_tab == kCartTab;
   int total = static_cast<int>(filtered.size());
   int pages = std::max(1, (total + kPageSize - 1) / kPageSize);
   g_page = std::clamp(g_page, 0, pages - 1);
@@ -2138,7 +2410,7 @@ void RenderSaleList() {
         DrawTextureAt(u"saleEntry/empty", pos.x, pos.y);
         continue;
       }
-      RenderSaleCard(pos.x, pos.y, filtered[idx], cart_tab);
+      RenderSaleCard(pos.x, pos.y, filtered[idx]);
     }
 
     RenderPageBar(g_page, pages);
@@ -2146,31 +2418,21 @@ void RenderSaleList() {
   }
 
   DrawUi(u"context/layer:noResultsFound");
-  TextCenterAt(u"No results found.", g_cash_shop_pos.x + 818.0f,
-               g_cash_shop_pos.y + 446.0f, kFontSize, kTextWhite);
+  TextCenterAt(u"No results found.", g_cash_shop_pos.x + 812.0f,
+               g_cash_shop_pos.y + 438.0f, kFontSize, kTextWhite);
 }
 
 void RenderWallet() {
-  TextLeft(u"NX", g_cash_shop_pos.x + 509.0f, g_cash_shop_pos.y + 705.0f,
+  // nxLabel (503,704)、nxValue 右对齐到 (678,704)；
+  // leafPointLabel (484,732)、leafPointValue 右对齐到 (679,732)。
+  TextLeft(u"NX", g_cash_shop_pos.x + 503.0f, g_cash_shop_pos.y + 704.0f,
            kFontSize, kTextDark);
-  TextRight(Money(g_nx_balance), g_cash_shop_pos.x + 685.0f,
-            g_cash_shop_pos.y + 705.0f, kFontSize, kTextDark);
-  TextLeft(u"Leaf Points", g_cash_shop_pos.x + 490.0f,
-           g_cash_shop_pos.y + 733.0f, kFontSize, kTextDark);
-  TextRight(Money(g_leaf_point_balance), g_cash_shop_pos.x + 685.0f,
-            g_cash_shop_pos.y + 733.0f, kFontSize, kTextDark);
-}
-
-// CART 页底部：底图、购买 / 删除按钮、勾选件数与合计。
-void RenderCartBar() {
-  DrawUiAt(u"context/canvas:cartCheckOut", g_cash_shop_pos.x + 907.0f,
-           g_cash_shop_pos.y + 638.0f);
-  RenderButton(u"context/button:cartDelete");
-  RenderButton(u"context/button:cartBuy");
-  TextLeft(u"Total " + Num(CartCheckedCount()), g_cash_shop_pos.x + 929.0f,
-           g_cash_shop_pos.y + 644.0f, kFontSize, kTextWhite);
-  TextRight(Money(CartCheckedTotal()), g_cash_shop_pos.x + 1102.0f,
-            g_cash_shop_pos.y + 643.0f, kFontSize, kTextWhite);
+  TextRight(Money(g_nx_balance), g_cash_shop_pos.x + 678.0f,
+            g_cash_shop_pos.y + 704.0f, kFontSize, kTextDark);
+  TextLeft(u"Leaf Points", g_cash_shop_pos.x + 484.0f,
+           g_cash_shop_pos.y + 732.0f, kFontSize, kTextDark);
+  TextRight(Money(g_leaf_point_balance), g_cash_shop_pos.x + 679.0f,
+            g_cash_shop_pos.y + 732.0f, kFontSize, kTextDark);
 }
 
 void RenderContextPanel() {
@@ -2178,8 +2440,7 @@ void RenderContextPanel() {
   RenderPanel(u"context/backgrnd");
   RenderTabs();
   RenderCategoryBar();
-  if (g_active_tab != kCartTab &&
-      (!FilterCommodities().empty() || !g_search_text.empty())) {
+  if (!FilterCommodities().empty() || !g_search_text.empty()) {
     RenderPanel(u"context/layer:searchBackgrnd");
     auto bar = SearchBarRect();
     // 左边是搜索图标，文字只排在图标右侧的区域里，并且上下/左右居中。
@@ -2212,9 +2473,6 @@ void RenderContextPanel() {
   RenderButton(u"context/button:probability");
   RenderButton(u"context/button:help");
   RenderButton(u"context/button:exit");
-  if (g_active_tab == kCartTab) {
-    RenderCartBar();
-  }
 }
 
 
@@ -2287,13 +2545,13 @@ SDL_FRect PreviewButtonRect(const std::u16string& base) {
   if (normal == nullptr) {
     return SDL_FRect{};
   }
-  auto origin = LoadOrigin(normal);
+  const auto pos = ButtonPos(base, normal);
   auto* texture = WzResource::LoadTexture(normal);
   if (texture == nullptr) {
     return SDL_FRect{};
   }
-  return SDL_FRect{g_cash_shop_pos.x + origin.x,
-                   g_cash_shop_pos.y + origin.y,
+  return SDL_FRect{g_cash_shop_pos.x + pos.x,
+                   g_cash_shop_pos.y + pos.y,
                    static_cast<float>(texture->w),
                    static_cast<float>(texture->h)};
 }
@@ -2390,8 +2648,8 @@ bool HandleCashShopClick(float mx, float my) {
 
   // Item Inventory 格子：第一次点选中，再点一次移回 Cash Inventory。
   {
-    const float grid_left = g_cash_shop_pos.x + 189.0f;
-    const float grid_top = g_cash_shop_pos.y + 640.0f;
+    const float grid_left = g_cash_shop_pos.x + kItemInvenX;
+    const float grid_top = g_cash_shop_pos.y + kItemInvenY;
     const float grid_w = static_cast<float>(kItemInvenCols) * kSlotStride;
     const float grid_h = static_cast<float>(kItemInvenRows) * kSlotStride;
     if (mx >= grid_left && mx < grid_left + grid_w && my >= grid_top &&
@@ -2603,8 +2861,7 @@ bool HandleCashShopClick(float mx, float my) {
   }
 
   auto search_bar = SearchBarRect();
-  if (g_active_tab != kCartTab && search_bar.w > 0.0f &&
-      SDL_PointInRectFloat(&p, &search_bar)) {
+  if (search_bar.w > 0.0f && SDL_PointInRectFloat(&p, &search_bar)) {
     if (!g_search_focus) {
       g_search_focus = true;
       SDL_StartTextInput(Window::win_);
@@ -2616,7 +2873,7 @@ bool HandleCashShopClick(float mx, float my) {
     SDL_StopTextInput(Window::win_);
   }
 
-  SDL_FRect exit_rect{g_cash_shop_pos.x + 1032.0f, g_cash_shop_pos.y + 707.0f,
+  SDL_FRect exit_rect{g_cash_shop_pos.x + 1026.0f, g_cash_shop_pos.y + 707.0f,
                       67.0f, 36.0f};
   if (SDL_PointInRectFloat(&p, &exit_rect)) {
     CashShopUiSystem::Close();
@@ -2635,43 +2892,12 @@ bool HandleCashShopClick(float mx, float my) {
     }
   }
 
-  // CART 页：底部的 BUY / 删除按钮。
-  if (g_active_tab == kCartTab) {
-    auto buy_rect = PreviewButtonRect(u"context/button:cartBuy");
-    if (buy_rect.w > 0.0f && SDL_PointInRectFloat(&p, &buy_rect)) {
-      std::vector<CheckoutEntry> entries;
-      for (const auto& line : g_cart) {
-        if (!line.checked) {
-          continue;
-        }
-        entries.push_back(CheckoutEntry{line.commodity_index, 1});
-      }
-      if (entries.empty()) {
-        ShowCashShopNotice(u"Select the items you want to buy.");
-        return true;
-      }
-      if (static_cast<int>(entries.size()) > kCartMaxChecked) {
-        ShowCashShopNotice(
-            u"You can only purchase up to 5 items at a time.");
-        return true;
-      }
-      g_checkout_entries = std::move(entries);
-      g_checkout_leaf = false;
-      g_checkout_open = true;
-      return true;
-    }
-    auto delete_rect = PreviewButtonRect(u"context/button:cartDelete");
-    if (delete_rect.w > 0.0f && SDL_PointInRectFloat(&p, &delete_rect)) {
-      std::erase_if(g_cart, [](const CartLine& line) { return line.checked; });
-      g_page = 0;
-      return true;
-    }
-  }
-
   for (int i = 0; i < kTabCount; ++i) {
     const auto tab_x = LoadTabX();
-    SDL_FRect r{g_cash_shop_pos.x + tab_x[i], g_cash_shop_pos.y + kTabY, kTabW,
-                30.0f};
+    // 选中的 tab 比普通 tab 高 13px（向上长），命中区域盖住两种高度。
+    SDL_FRect r{g_cash_shop_pos.x + tab_x[i],
+                g_cash_shop_pos.y + kTabY - (47.0f - kTabNormalH), kTabW,
+                47.0f};
     if (SDL_PointInRectFloat(&p, &r)) {
       if (g_active_tab != i) {
         // 切换分类时清空搜索栏并退出输入状态。
@@ -2688,9 +2914,9 @@ bool HandleCashShopClick(float mx, float my) {
     }
   }
 
-  SDL_FRect prev_rect{g_cash_shop_pos.x + 752.0f, g_cash_shop_pos.y + 640.0f,
+  SDL_FRect prev_rect{g_cash_shop_pos.x + 746.0f, g_cash_shop_pos.y + 628.0f,
                       30.0f, 25.0f};
-  SDL_FRect next_rect{g_cash_shop_pos.x + 881.0f, g_cash_shop_pos.y + 640.0f,
+  SDL_FRect next_rect{g_cash_shop_pos.x + 875.0f, g_cash_shop_pos.y + 628.0f,
                       30.0f, 25.0f};
   if (SDL_PointInRectFloat(&p, &prev_rect)) {
     g_page = std::max(0, g_page - 1);
@@ -2719,18 +2945,18 @@ bool HandleCashShopClick(float mx, float my) {
     return true;
   }
 
-  if (MouseIn(g_cash_shop_pos.x + 392.0f, g_cash_shop_pos.y + 436.0f, 19.0f,
+  if (MouseIn(g_cash_shop_pos.x + 386.0f, g_cash_shop_pos.y + 436.0f, 19.0f,
               18.0f) ||
-      MouseIn(g_cash_shop_pos.x + 414.0f, g_cash_shop_pos.y + 436.0f, 19.0f,
+      MouseIn(g_cash_shop_pos.x + 408.0f, g_cash_shop_pos.y + 436.0f, 19.0f,
               18.0f) ||
-      MouseIn(g_cash_shop_pos.x + 414.0f, g_cash_shop_pos.y + 616.0f, 19.0f,
+      MouseIn(g_cash_shop_pos.x + 408.0f, g_cash_shop_pos.y + 616.0f, 19.0f,
               18.0f)) {
     return false;
   }
 
   for (int i = 0; i < 2; ++i) {
-    SDL_FRect r{g_cash_shop_pos.x + 189.0f + static_cast<float>(i) * 39.0f,
-                g_cash_shop_pos.y + 586.0f, 37.0f, 22.0f};
+    SDL_FRect r{g_cash_shop_pos.x + 183.0f + static_cast<float>(i) * 39.0f,
+                g_cash_shop_pos.y + 586.0f, 37.0f, 23.0f};
     if (SDL_PointInRectFloat(&p, &r)) {
       g_item_inven_tab = i;
       g_item_inven_selected = -1;
@@ -2756,7 +2982,17 @@ bool HandleCashShopClick(float mx, float my) {
     return true;
   }
 
-  // 商品卡片：CART 页点卡片切换勾选，其余页点一下试穿。
+  // 卡片价格按钮的尺寸（和 RenderBuyButton 一致，命中判定用）。
+  float buy_w = 134.0f;
+  float buy_h = 21.0f;
+  if (auto* btn = FindUi(u"saleEntry/btBuy/normal/0")) {
+    if (auto* tex = WzResource::LoadTexture(btn)) {
+      buy_w = static_cast<float>(tex->w);
+      buy_h = static_cast<float>(tex->h);
+    }
+  }
+
+  // 商品卡片：点价格按钮买这一件，点其它地方试穿。
   auto filtered = FilterCommodities();
   for (int slot = 0; slot < kPageSize; ++slot) {
     int idx = g_page * kPageSize + slot;
@@ -2766,27 +3002,7 @@ bool HandleCashShopClick(float mx, float my) {
     auto pos = CardPos(slot);
     if (MouseIn(pos.x, pos.y, kCardW, kCardH)) {
       const auto& commodity = g_commodities[filtered[idx]];
-      if (g_active_tab == kCartTab) {
-        const int at = CartIndexOf(filtered[idx]);
-        if (at >= 0) {
-          g_cart[at].checked = !g_cart[at].checked;
-        }
-        return true;
-      }
-      // 购物车勾选框 -> 加入 / 移出 CART。
-      if (MouseIn(pos.x + 62.0f, pos.y + 9.0f, 18.0f, 15.0f)) {
-        CartToggle(filtered[idx]);
-        return true;
-      }
       // 卡片右下角的购买按钮 -> 打开 Check Out（尺寸取按钮贴图，和绘制一致）。
-      float buy_w = 143.0f;
-      float buy_h = 22.0f;
-      if (auto* btn = FindUi(u"saleEntry/btBuy/normal/0")) {
-        if (auto* tex = WzResource::LoadTexture(btn)) {
-          buy_w = static_cast<float>(tex->w);
-          buy_h = static_cast<float>(tex->h);
-        }
-      }
       if (MouseIn(pos.x + 90.0f, pos.y + 55.0f, buy_w, buy_h)) {
         g_checkout_open = true;
         g_checkout_entries = {CheckoutEntry{filtered[idx], 1}};
@@ -2794,7 +3010,7 @@ bool HandleCashShopClick(float mx, float my) {
         return true;
       }
       // 表情商品：做一次表情，不换装。
-      if (PlayCommodityEmotion(commodity.id, commodity.name)) {
+      if (PlayCommodityEmotion(commodity.id, CommodityName(filtered[idx]))) {
         return true;
       }
       // 宠物商品：在预览场景里放一只宠物跟着人物（不换装）。
@@ -2928,7 +3144,8 @@ bool HasItemString(const std::u16string& id) {
   return name != nullptr && name->type == wz::Type::String;
 }
 
-void RenderCommodityTooltip(const CashCommodity& commodity) {
+void RenderCommodityTooltip(int index) {
+  const CashCommodity& commodity = g_commodities[index];
   const SDL_FPoint pos{Window::mouse_pos_.x + 15.0f,
                        Window::mouse_pos_.y + 15.0f};
   const auto& id = commodity.id;
@@ -2941,8 +3158,8 @@ void RenderCommodityTooltip(const CashCommodity& commodity) {
       TooltipUiSystem::RenderDeco(deco, pos.x, pos.y);
       return;
     }
-    TooltipUiSystem::RenderStr(commodity.name.empty() ? id : commodity.name,
-                               pos.x, pos.y);
+    const std::u16string& name = CommodityName(index);
+    TooltipUiSystem::RenderStr(name.empty() ? id : name, pos.x, pos.y);
     return;
   }
   if (!HasItemString(id)) {
@@ -2970,9 +3187,9 @@ void RenderHoverTooltip() {
       continue;
     }
     const auto& item_id = g_preview_items[slot_index];
-    for (const auto& commodity : g_commodities) {
-      if (commodity.id == item_id) {
-        RenderCommodityTooltip(commodity);
+    for (int i = 0; i < static_cast<int>(g_commodities.size()); ++i) {
+      if (g_commodities[i].id == item_id) {
+        RenderCommodityTooltip(i);
         return;
       }
     }
@@ -3020,7 +3237,7 @@ void RenderHoverTooltip() {
   for (int slot = 0; slot < kPageSize && start + slot < total; ++slot) {
     auto pos = CardPos(slot);
     if (MouseIn(pos.x, pos.y, kCardW, kCardH)) {
-      RenderCommodityTooltip(g_commodities[filtered[start + slot]]);
+      RenderCommodityTooltip(filtered[start + slot]);
       return;
     }
   }
@@ -3029,9 +3246,9 @@ void RenderHoverTooltip() {
                                            : static_cast<int>(ItemEnum::kDeco);
   auto& items = PackageGameInstance::data_[data_index];
   for (int i = 0; i < kItemInvenCols * kItemInvenRows; ++i) {
-    float cell_x = g_cash_shop_pos.x + 189.0f +
+    float cell_x = g_cash_shop_pos.x + kItemInvenX +
                    static_cast<float>(i % kItemInvenCols) * kSlotStride;
-    float cell_y = g_cash_shop_pos.y + 640.0f +
+    float cell_y = g_cash_shop_pos.y + kItemInvenY +
                    static_cast<float>(i / kItemInvenCols) * kSlotStride;
     if (!MouseIn(cell_x, cell_y, kSlotW, kSlotW)) {
       continue;
@@ -3241,9 +3458,10 @@ void CashShopUiSystem::RenderBackgrnd() {
     return;
   }
   auto texture = WzResource::LoadTexture(node);
+  // 整张底图铺满窗口，不跟舞台偏移走（偏移后右边/下边会露出窗口底色）。
   SDL_FRect pos_rect = {
-      g_cash_shop_pos.x,
-      g_cash_shop_pos.y,
+      g_cash_shop_pos.x - kStageOffset.x,
+      g_cash_shop_pos.y - kStageOffset.y,
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
@@ -3397,12 +3615,12 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
         return std::clamp(val + step, 0,
                           kInvenSlotCount - kItemInvenCols * kItemInvenRows);
       };
-      if (MouseIn(g_cash_shop_pos.x + 176.0f, g_cash_shop_pos.y + 400.0f,
+      if (MouseIn(g_cash_shop_pos.x + 170.0f, g_cash_shop_pos.y + 400.0f,
                   269.0f, 146.0f)) {
         g_locker_scroll = scroll(g_locker_scroll);
         return false;
       }
-      if (MouseIn(g_cash_shop_pos.x + 176.0f, g_cash_shop_pos.y + 550.0f,
+      if (MouseIn(g_cash_shop_pos.x + 170.0f, g_cash_shop_pos.y + 550.0f,
                   269.0f, 214.0f)) {
         g_item_inven_scroll = scroll(g_item_inven_scroll);
         return false;
@@ -3442,8 +3660,9 @@ void CashShopUiSystem::Open() {
 
   auto wh = LoadWh();
   const auto& camera = CameraGameInstance::camera_;
-  g_cash_shop_pos.x = (camera.w - wh.x) / 2;
-  g_cash_shop_pos.y = (camera.h - wh.y) / 2;
+  // 居中 + 舞台偏移（和 maplegd 的 CashShopStage 一样：整张图右 6、下 1）。
+  g_cash_shop_pos.x = (camera.w - wh.x) / 2 + kStageOffset.x;
+  g_cash_shop_pos.y = (camera.h - wh.y) / 2 + kStageOffset.y;
 
   g_cash_shop_fading = true;
   FadeSystemInstance::EnterIn([] { OpenImmediate(); });

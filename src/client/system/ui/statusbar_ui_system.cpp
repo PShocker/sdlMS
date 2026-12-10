@@ -17,6 +17,7 @@
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/equip_ui_system.h"
 #include "src/client/system/ui/keybinding_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/skill_ui_system.h"
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
@@ -559,9 +560,21 @@ bool StatusbarUiSystem::CursorIn() {
 
 void StatusbarUiSystem::EventButtonCashshop() {
   // 打开/关闭现金商店覆盖层（参考 095 CCashShop：ESC 或按钮退出）。
-  // 进店前置条件：只在 alert（受击硬直）状态下拒绝，其余情况都放行。
-  if (!CashShopUiSystem::IsOpen() && CharacterLogicSystem::IsAlert()) {
-    return;
+  // 进店前置条件：攻击动作或 alert（受击硬直）期间不允许进入，弹 NoticeUI 说明；
+  // 已经打开时随时可以关。
+  if (!CashShopUiSystem::IsOpen()) {
+    const bool attacking =
+        CharacterLogicSystem::LoadActionType(CharacterGameInstance::self_) ==
+        CharacterLogicSystem::ActionEnum::kAttack;
+    if (attacking || CharacterLogicSystem::IsAlert()) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ =
+          WzResource::GetLanguage() == WzLanguage::kEnglish
+              ? u"You cannot enter the Cash Shop during battle."
+              : u"战斗或受击状态下无法进入现金商店。";
+      NoticeUiSystem::Open();
+      return;
+    }
   }
   CashShopUiSystem::Toggle();
   return;

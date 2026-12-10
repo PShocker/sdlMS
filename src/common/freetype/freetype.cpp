@@ -46,7 +46,12 @@ float Freetype::LoadCharW(const char16_t c) {
       .bold = bold_,
   };
   if (!w_cache.contains(t)) {
-    FT_Load_Char(face_, c, FT_LOAD_DEFAULT);
+    // 和 DrawChar 一致：加粗的字形要先 embolden，advance 会大 1px 左右，
+    // 否则粗体文字量出来的宽度比画出来的窄，后面的字会挤上来。
+    FT_Load_Char(face_, c, FT_LOAD_RENDER | FT_LOAD_TARGET_MONO);
+    if (bold_) {
+      FT_GlyphSlot_Embolden(face_->glyph);
+    }
     auto w = face_->glyph->advance.x >> 6;
     w_cache[t] = w;
   }
