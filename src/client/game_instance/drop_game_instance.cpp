@@ -22,6 +22,7 @@ void DropGameInstance::SpawnFadeItem(const std::polymorphic<GameItem>& item) {
   static uint64_t next_local_id = UINT64_MAX;
   drop.random_id = next_local_id--;
   drop.local_fade = true;
+  drop.local_fade_from = Window::dt_now_;
   drop.page = self.page;
   drop.data = item;
   // Same toss as a real drop (HandleServerDt): -400 px/s up, 800 px/s^2 down.

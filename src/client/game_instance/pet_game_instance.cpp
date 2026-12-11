@@ -3,13 +3,16 @@
 #include "src/client/game/game_item.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/gain_log_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/pet_name_dlg_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/request/client_request.h"
@@ -69,6 +72,18 @@ const std::flat_set<std::u16string>& PetTemplateKeys() {
     return r;
   }();
   return keys;
+}
+
+// info 里的整型字段（缺字段或类型不对都按 0）。
+int32_t InfoInt(wz::Node* info, const char16_t* key) {
+  if (info == nullptr) {
+    return 0;
+  }
+  auto* node = info->get_child(key);
+  if (node == nullptr || node->type != wz::Type::Int) {
+    return 0;
+  }
+  return static_cast<wz::Property<int32_t>*>(node)->get();
 }
 
 }  // namespace
@@ -175,6 +190,90 @@ bool PetGameInstance::LoadPetCanPickItem(const std::u16string& id) {
   return static_cast<wz::Property<int32_t>*>(pick)->get() != 0;
 }
 
+// 095 CPetTemplate::Load 的 info/life（天）。0 表示这只宠物不会变娃娃。
+int32_t PetGameInstance::LoadPetLifeDays(const std::u16string& id) {
+  auto* node = LoadPetNode(id);
+  auto* info = node == nullptr ? nullptr : node->get_child(u"info");
+  return std::max<int32_t>(0, InfoInt(info, u"life"));
+}
+
+// 095 CPetTemplate::Load 的 info/hungry：每次饥饿检查掉多少饱食度（至少 1）。
+int32_t PetGameInstance::LoadPetHunger(const std::u16string& id) {
+  auto* node = LoadPetNode(id);
+  auto* info = node == nullptr ? nullptr : node->get_child(u"info");
+  return std::max<int32_t>(1, InfoInt(info, u"hungry"));
+}
+
+// maplegd ServerPets.tick（HUNGER_MS = 60s、HUNGRY_FULLNESS = 5、
+// HOME_FULLNESS = 15）：饱食度按模板 info/hungry 递减；降到回家阈值就不再
+// 待在场上，回满到 15 并回家（SP 431）。
+void PetGameInstance::DecayHungerOnce() {
+  if (data_.empty()) {
+    return;
+  }
+  for (auto& pet : data_) {
+    if (pet.fullness == 0) {
+      continue;
+    }
+    pet.fullness = static_cast<uint8_t>(
+        std::max<int32_t>(0, static_cast<int32_t>(pet.fullness) -
+                                LoadPetHunger(pet.id)));
+    SetFullness(pet.fullness);
+  }
+  auto* state = ActivePet();
+  if (state == nullptr || state->fullness > 5) {
+    return;
+  }
+  auto name = state->name.empty() ? LoadPetName(pet_id_) : state->name;
+  state->fullness = 15;
+  data_.front().fullness = 15;
+  // 回家：收回宠物（Toggle 会同步状态并广播 active=false）。
+  Toggle(pet_id_);
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ =
+      name +
+      u" returned home due to hunger. Use the 'Pet Snack' sold from the "
+      u"nearest General Store to increase its Fullness.";
+  NoticeUiSystem::Open();
+}
+
+// maplegd Pets.is_dead：expire 已过的宠物是娃娃（095 用 iconD/descD 表示）。
+bool PetGameInstance::IsPetDead(const PetSaveData& state) {
+  if (state.expire == 0) {
+    return false;
+  }
+  return Window::dt_time_ >= state.expire;
+}
+
+bool PetGameInstance::ActivePetDead() {
+  const auto* state = ActivePet();
+  return state != nullptr && IsPetDead(*state);
+}
+
+// 095：宠物在场时寿命到期（服务端 CPet 的 OnValidateStat 同款判定）→
+// 收回并把名字提示为"变回娃娃"（SP 432 / maplegd TURNED_DOLL）。
+bool PetGameInstance::ValidateExpire() {
+  if (!active_ || pet_id_.empty()) {
+    return false;
+  }
+  auto* state = ActivePet();
+  if (state == nullptr || !IsPetDead(*state)) {
+    return false;
+  }
+  auto name = state->name;
+  if (name.empty()) {
+    name = LoadPetName(pet_id_);
+  }
+  Toggle(pet_id_);  // 收回（SendToServer 会广播 active=false）
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ =
+      name +
+      u" turned into a doll because their magic duration has ended.\r\n"
+      u"Use Water of Life items to revive them.";
+  NoticeUiSystem::Open();
+  return true;
+}
+
 void PetGameInstance::Clear() {
   data_.clear();
   others_.clear();
@@ -207,9 +306,11 @@ void PetGameInstance::SendToServer(uint32_t map_id) {
       packet.pet->closeness = state->closeness;
       packet.pet->active = true;
       packet.pet->equip_id = equip_id;
+      packet.pet->skill = state->skill;
       state->equip_id = equip_id;
       if (auto* pet = FindPet(0); pet != nullptr) {
         pet->equip_id = equip_id;
+        pet->skill = state->skill;
       }
     }
   } else {
@@ -281,70 +382,250 @@ uint32_t PetGameInstance::ParsePetAbility(wz::Node* info) {
   return flags;
 }
 
-uint32_t PetGameInstance::LoadPetAbility(const std::u16string& pet_id) {
-  // 宠物装备的能力位（095 CItemInfo::dwPetAbilityFlag）。装备 id 随宠物
-  // 状态走（pet.equip_id / 存档 state.equip_id），不再读角色装备槽——
-  // 捡取范围由各客户端对"自己的宠物"本地判定，无需服务端权威。
-  uint32_t equip_id = 0;
-  if (const auto* state = ActivePet(); state != nullptr) {
-    equip_id = state->equip_id;
-  }
+uint32_t PetGameInstance::LoadPetAbility(const GamePet& pet) {
+  // maplegd pets.gd：宠物的能力来自它的技能位（Pets.SKILL_*），技能位来自
+  // 模板 info 的默认位 + 宠物技能道具（Cash/0519.img）叠加。
   uint32_t flags = 0;
-  if (equip_id != 0) {
-    auto equip_text = std::format("{:08d}", equip_id);
-    flags = ParsePetAbility(EquipGameInstance::LoadEquipInfo(
-        std::u16string{equip_text.begin(), equip_text.end()}));
+  const uint32_t skill =
+      pet.skill != 0 ? pet.skill : LoadTemplateSkill(pet.id);
+  if ((skill & kSkillPickupItem) != 0) {
+    flags |= kAbilityPickupItem;
   }
+  if ((skill & kSkillLongRange) != 0) {
+    flags |= kAbilityLongRange;
+  }
+  if ((skill & kSkillDropSweep) != 0) {
+    flags |= kAbilitySweepForDrop;
+  }
+  if ((skill & kSkillIgnoreItem) != 0) {
+    flags |= kAbilityIgnoreItems;
+  }
+  if ((skill & kSkillPickupAll) != 0) {
+    flags |= kAbilityPickupItem | kAbilityPickupMeso;
+  }
+  if ((skill & kSkillConsumeHP) != 0) {
+    flags |= kAbilityConsumeHP;
+  }
+  if ((skill & kSkillConsumeMP) != 0) {
+    flags |= kAbilityConsumeMP;
+  }
+  // 095 CItemInfo::dwPetAbilityFlag：宠物装备 info 里的能力位。本数据集的
+  // Character/PetEquip 没有这些字段，留着是为了别的数据集能直接吃。
   if (flags == 0) {
-    // 没有宠物装备能力时退回模板 info/pickupItem 的默认（捡道具）；金币默认允许。
-    if (LoadPetCanPickItem(pet_id)) {
-      flags |= kAbilityPickupItem;
+    uint32_t equip_id = pet.equip_id;
+    if (equip_id == 0) {
+      if (const auto* state = ActivePet(); state != nullptr) {
+        equip_id = state->equip_id;
+      }
     }
-    flags |= kAbilityPickupMeso;
+    if (equip_id != 0) {
+      auto equip_text = std::format("{:08d}", equip_id);
+      flags = ParsePetAbility(EquipGameInstance::LoadEquipInfo(
+          std::u16string{equip_text.begin(), equip_text.end()}));
+    }
+  }
+  // 没有技能位也没有装备能力时退回模板 info/pickupItem 的默认（捡道具）。
+  if ((flags & (kAbilityPickupItem | kAbilityPickupMeso)) == 0 &&
+      LoadPetCanPickItem(pet.id)) {
+    flags |= kAbilityPickupItem;
+  }
+  // maplegd 里宠物总是捡金币（没有单独开关）。
+  flags |= kAbilityPickupMeso;
+  return flags;
+}
+
+uint32_t PetGameInstance::LoadTemplateSkill(const std::u16string& pet_id) {
+  auto* node = LoadPetNode(pet_id);
+  auto* info = node == nullptr ? nullptr : node->get_child(u"info");
+  if (info == nullptr) {
+    return 0;
+  }
+  auto on = [info](const char16_t* key) { return InfoInt(info, key) != 0; };
+  uint32_t flags = 0;
+  if (on(u"pickupItem")) {
+    flags |= kSkillPickupItem;
+  }
+  if (on(u"longRange")) {
+    flags |= kSkillLongRange;
+  }
+  // maplegd 两个拼写都认（TEMPLATE_SKILL_KEYS 里 sweepForDrop / dropSweep）。
+  if (on(u"sweepForDrop") || on(u"dropSweep")) {
+    flags |= kSkillDropSweep;
+  }
+  if (on(u"ignorePickup")) {
+    flags |= kSkillIgnoreItem;
+  }
+  if (on(u"pickupAll")) {
+    flags |= kSkillPickupAll;
+  }
+  if (on(u"consumeHP")) {
+    flags |= kSkillConsumeHP;
+  }
+  if (on(u"consumeMP")) {
+    flags |= kSkillConsumeMP;
+  }
+  if (on(u"autoBuff")) {
+    flags |= kSkillAutoBuff;
+  }
+  if (on(u"smartPet")) {
+    flags |= kSkillSmart;
+  }
+  if (on(u"giantPet")) {
+    flags |= kSkillGiant;
+  }
+  if (on(u"shop")) {
+    flags |= kSkillShop;
   }
   return flags;
+}
+
+uint32_t PetGameInstance::LoadSkillItemFlag(const std::u16string& item_id) {
+  auto id = item_id;
+  if (id.size() < 8) {
+    id.insert(0, 8 - id.size(), u'0');
+  }
+  // 宠物技能道具是现金道具（Item.wz/Cash/0519.img/0519000x），能力键在
+  // info 里（实测 0519 0000..0003 = consumeHP/consumeMP/dropSweep/longRange）。
+  auto* image = WzResource::item_->find(u"Cash/" + id.substr(0, 4) + u".img");
+  if (image == nullptr) {
+    return 0;
+  }
+  auto* node = image->get_child(id);
+  auto* info = node == nullptr ? nullptr : node->get_child(u"info");
+  if (info == nullptr) {
+    return 0;
+  }
+  auto on = [info](const char16_t* key) { return InfoInt(info, key) != 0; };
+  if (on(u"pickupItem")) {
+    return kSkillPickupItem;
+  }
+  if (on(u"longRange")) {
+    return kSkillLongRange;
+  }
+  if (on(u"dropSweep")) {
+    return kSkillDropSweep;
+  }
+  if (on(u"consumeHP")) {
+    return kSkillConsumeHP;
+  }
+  if (on(u"consumeMP")) {
+    return kSkillConsumeMP;
+  }
+  return 0;
+}
+
+bool PetGameInstance::CanTakeSkill(const std::u16string& pet_id,
+                                   uint32_t skill, uint32_t flag) {
+  // maplegd Pets.can_take_skill：已有该位、flag 为 0、娃娃状态、模板
+  // info/noScroll 都会拒绝；Auto Move 必须先有 Item Pouch，
+  // Expanded Auto Move 必须先有 Auto Move。
+  if (flag == 0 || (skill & flag) != 0) {
+    return false;
+  }
+  auto* node = LoadPetNode(pet_id);
+  auto* info = node == nullptr ? nullptr : node->get_child(u"info");
+  if (info != nullptr && InfoInt(info, u"noScroll") != 0) {
+    return false;
+  }
+  const uint32_t after = skill | flag;
+  if ((after & kSkillDropSweep) != 0 && (after & kSkillPickupItem) == 0) {
+    return false;
+  }
+  if ((after & kSkillLongRange) != 0 && (after & kSkillDropSweep) == 0) {
+    return false;
+  }
+  return true;
+}
+
+uint32_t PetGameInstance::ActivePetSkill() {
+  const auto* state = ActivePet();
+  return state == nullptr ? 0 : state->skill;
 }
 
 bool PetGameInstance::UseAutoPotion(bool need_hp, bool need_mp) {
   if (!active_ || data_.empty()) {
     return false;
   }
+  // maplegd PetClient._check_potion：只用手动设在装备窗口 pethp / petmp 槽里的
+  // 那一种药（从消耗栏取第一格同 id 的堆叠），不是"背包里随便一瓶"。
   auto& items = PackageGameInstance::data_[static_cast<int>(ItemEnum::kConsume)];
-  auto try_use = [&items](bool hp) -> bool {
+  auto try_use = [&items](const std::u16string& id) -> bool {
+    if (id.empty()) {
+      return false;
+    }
     for (auto& itm : items) {
-      if (itm->id.empty()) {
+      if (itm->id != id) {
         continue;
       }
-      auto* info = ItemGameInstance::LoadItemInfo(itm->id, 0);
-      if (info == nullptr) {
-        continue;
+      if (!ItemGameInstance::UseConsumeItem(itm)) {
+        return false;
       }
-      auto* spec = info->find(u"../spec");
-      if (spec == nullptr) {
-        continue;
-      }
-      const bool has = hp ? (spec->get_child(u"hp") != nullptr ||
-                            spec->get_child(u"hpR") != nullptr)
-                          : (spec->get_child(u"mp") != nullptr ||
-                            spec->get_child(u"mpR") != nullptr);
-      if (!has) {
-        continue;
-      }
-      auto id = itm->id;
-      if (ItemGameInstance::UseConsumeItem(id)) {
-        ItemGameInstance::DecItemNum(itm, 1);
-        return true;
-      }
+      ItemGameInstance::DecItemNum(itm, 1);
+      return true;
     }
     return false;
   };
-  if (need_hp && try_use(true)) {
+  if (need_hp && try_use(pet_potion_[0])) {
     return true;
   }
-  if (need_mp && try_use(false)) {
+  if (need_mp && try_use(pet_potion_[1])) {
     return true;
   }
   return false;
+}
+
+// maplegd ItemData.fits_pet_potion：消耗栏道具、回复该种数值（flat 或百分比
+// > 0，且都不为负），变身药不行。
+bool PetGameInstance::IsPetPotionItem(const std::u16string& item_id, bool mp) {
+  auto id = item_id;
+  if (id.size() < 8) {
+    id.insert(0, 8 - id.size(), u'0');
+  }
+  if (!id.starts_with(u"02") || id.starts_with(u"0221")) {
+    return false;
+  }
+  auto* info = ItemGameInstance::LoadItemInfo(id, 0);
+  auto* spec = info == nullptr ? nullptr : info->find(u"../spec");
+  if (spec == nullptr) {
+    return false;
+  }
+  const auto flat = InfoInt(spec, mp ? u"mp" : u"hp");
+  const auto rate = InfoInt(spec, mp ? u"mpR" : u"hpR");
+  return (flat > 0 || rate > 0) && flat >= 0 && rate >= 0;
+}
+
+bool PetGameInstance::SetPetPotion(int kind, const std::u16string& item_id) {
+  if (kind < 0 || kind > 1) {
+    return false;
+  }
+  if (item_id.empty()) {
+    pet_potion_[kind].clear();
+    return true;
+  }
+  auto id = item_id;
+  if (id.size() < 8) {
+    id.insert(0, 8 - id.size(), u'0');
+  }
+  if (!IsPetPotionItem(id, kind == 1)) {
+    return false;
+  }
+  pet_potion_[kind] = id;
+  return true;
+}
+
+int PetGameInstance::CountConsumeItem(const std::u16string& item_id) {
+  if (item_id.empty()) {
+    return 0;
+  }
+  int total = 0;
+  for (const auto& itm :
+       PackageGameInstance::data_[static_cast<int>(ItemEnum::kConsume)]) {
+    if (itm->id == item_id) {
+      total += static_cast<int>(
+          static_cast<const GameConsumeItem&>(*itm).num);
+    }
+  }
+  return total;
 }
 
 
@@ -363,6 +644,7 @@ void PetGameInstance::HandleRemote(uint64_t client_id,
   pet.closeness = state.closeness;
   // 宠物装备 id：远端渲染装备层/能力判定用（随宠物消息同步，不走角色帧）。
   pet.equip_id = state.equip_id;
+  pet.skill = state.skill;
   pet.index = -1;
   if (auto old = others_.find(client_id);
       old != others_.end() && old->second.id == pet.id) {
@@ -373,6 +655,7 @@ void PetGameInstance::HandleRemote(uint64_t client_id,
     pet.fullness = state.fullness;
     pet.closeness = state.closeness;
     pet.equip_id = state.equip_id;
+    pet.skill = state.skill;
   } else {
     if (auto it = CharacterGameInstance::others_.find(client_id);
         it != CharacterGameInstance::others_.end()) {
@@ -415,6 +698,16 @@ void PetGameInstance::Load(const CharacterSaveData& cs) {
   pet_id_.clear();
   active_ = false;
   data_.clear();
+  // 宠物药剂槽（HP / MP 药的道具 id）。
+  auto potion_text = [](uint32_t id) {
+    if (id == 0) {
+      return std::u16string{};
+    }
+    auto text = std::format("{:08d}", id);
+    return std::u16string{text.begin(), text.end()};
+  };
+  pet_potion_[0] = potion_text(cs.pet_potion_hp);
+  pet_potion_[1] = potion_text(cs.pet_potion_mp);
   for (const auto& state : cs.pets) {
     if (state.item_id == 0) {
       continue;
@@ -422,19 +715,44 @@ void PetGameInstance::Load(const CharacterSaveData& cs) {
     pets_[state.item_id] = state;
   }
   for (auto&& [id, state] : pets_) {
+    // 老存档（或本次改动之前的存档）没有 expire / skill 字段：进图时就按模板
+    // 补上，否则已经在场的宠物永远拿不到寿命和默认技能位。
+    auto id_text = std::format("{:08d}", id);
+    const std::u16string id16{id_text.begin(), id_text.end()};
+    if (state.expire == 0) {
+      const auto days = LoadPetLifeDays(id16);
+      if (days > 0) {
+        constexpr uint64_t kDayMs = 86400000;
+        state.expire = Window::dt_time_ + static_cast<uint64_t>(days) * kDayMs;
+      }
+    }
+    if (state.skill == 0) {
+      state.skill = LoadTemplateSkill(id16);
+    }
     if (!state.active) {
       continue;
     }
-    auto id_text = std::format("{:08d}", id);
-    pet_id_ = {id_text.begin(), id_text.end()};
+    pet_id_ = id16;
     active_ = true;
-    break;
   }
   Refresh();
 }
 
 void PetGameInstance::Save(CharacterSaveData& cs) {
   SyncActiveState();
+  // 宠物药剂槽。
+  auto potion_id = [](const std::u16string& id) -> uint32_t {
+    if (id.empty()) {
+      return 0;
+    }
+    try {
+      return static_cast<uint32_t>(std::stoi(std::string{id.begin(), id.end()}));
+    } catch (...) {
+      return 0;
+    }
+  };
+  cs.pet_potion_hp = potion_id(pet_potion_[0]);
+  cs.pet_potion_mp = potion_id(pet_potion_[1]);
   cs.pets.clear();
   uint32_t active_id = 0;
   if (active_ && !pet_id_.empty()) {
@@ -465,6 +783,26 @@ void PetGameInstance::Toggle(const std::u16string& item_id) {
     pet_id_.clear();
     data_.clear();
     SendToServer();
+    // 宠物装备的加成随宠物离场失效（maplegd CharacterStats.pet_out）。
+    CharacterStatGameInstance::Update();
+    return;
+  }
+  // 拒绝判定先做（地图禁宠 / 娃娃），避免失败时先把上一只宠物的状态改掉。
+  // maplegd ServerPets._toggle：地图 fieldLimit bit15 禁止带宠物；
+  // 娃娃（寿命到期的宠物）不能召唤。
+  if (MapInfoGameInstance::IsPetDisabled(SceneSystemInstance::map_id_)) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"You cannot use a pet in this location.";
+    NoticeUiSystem::Open();
+    return;
+  }
+  if (auto owned = pets_.find(id);
+      owned != pets_.end() && IsPetDead(owned->second)) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ =
+        u"Cannot move because the magic duration has ended.\r\n"
+        u"Use the Water of Life to revive them.";
+    NoticeUiSystem::Open();
     return;
   }
   if (active_ && !pet_id_.empty()) {
@@ -485,11 +823,26 @@ void PetGameInstance::Toggle(const std::u16string& item_id) {
   if (state.fullness == 0) {
     state.fullness = 100;
   }
+  // maplegd Pets.make_pet：宠物记录第一次建立时按模板 info/life（天）算寿命。
+  if (state.expire == 0) {
+    const auto days = LoadPetLifeDays(item_id);
+    if (days > 0) {
+      constexpr uint64_t kDayMs = 86400000;
+      state.expire = Window::dt_time_ + static_cast<uint64_t>(days) * kDayMs;
+    }
+  }
+  // maplegd Pets.get_template_skills：模板 info 给的默认技能位。老存档
+  // （没有 skill 字段）第一次激活时补上。
+  if (state.skill == 0) {
+    state.skill = LoadTemplateSkill(item_id);
+  }
   state.active = true;
   pet_id_ = item_id;
   active_ = true;
   Refresh();
   SendToServer();
+  // 宠物装备的加成从这一刻开始生效（maplegd CharacterStats.pet_out）。
+  CharacterStatGameInstance::Update();
 }
 
 PetSaveData* PetGameInstance::ActivePet() {
@@ -510,51 +863,72 @@ void PetGameInstance::SetFullness(uint8_t fullness) {
   }
 }
 
+// 095 宠物食品（maplegd pets.gd Pets.is_food / ServerPets.food_fits）：
+//   普通宠物食品是消耗栏 212xxxx（Item.wz/Consume/0212.img），
+//   高级宠物食品是现金道具 5249000（Item.wz/Cash/0524.img），spec 里
+//   没有宠物 id 列表，所以任何宠物都能吃。
+// spec 里的数字子节点是"能吃的宠物 id"列表；一个都没列 ⇒ 任何宠物都能吃。
 bool PetGameInstance::Feed(const std::u16string& food_id) {
-  if (!active_ || data_.empty() || food_id.size() < 8) {
+  if (!active_ || data_.empty()) {
     return false;
   }
-  // 095：宠物食品的数据在 Item.wz/Consume/<xxxx>.img/<id>/spec，
-  // 数字子节点列出能用这种食物的宠物 id，另外带 incRepleteness/incTameness。
-  auto* image =
-      WzResource::item_->find(u"Consume/" + food_id.substr(0, 4) + u".img");
-  if (image == nullptr) {
+  auto id = food_id;
+  if (id.size() < 8) {
+    id.insert(0, 8 - id.size(), u'0');
+  }
+  // Pets.is_food：2120000..2129999（消耗栏）或 5249000（高级宠物食品）。
+  const bool normal_food = id.starts_with(u"0212");
+  const bool premium = id == u"05249000";
+  if (!normal_food && !premium) {
     return false;
   }
-  auto* node = image->get_child(food_id);
-  if (node == nullptr) {
-    return false;
+  wz::Node* node = nullptr;
+  for (const auto* dir : {u"Consume/", u"Cash/"}) {
+    auto* image = WzResource::item_->find(std::u16string{dir} +
+                                          id.substr(0, 4) + u".img");
+    if (image == nullptr) {
+      continue;
+    }
+    node = image->get_child(id);
+    if (node != nullptr) {
+      break;
+    }
   }
-  auto* spec = node->get_child(u"spec");
+  auto* spec = node == nullptr ? nullptr : node->get_child(u"spec");
   if (spec == nullptr || spec->get_children() == nullptr) {
     return false;
   }
   const auto pet_num = static_cast<uint32_t>(
       std::stoi(std::string{pet_id_.begin(), pet_id_.end()}));
-  bool allowed = false;
-  int repleteness = 0;
-  int tameness = 0;
+  bool listed = false;
+  bool fits = false;
+  int32_t repleteness = 0;
+  int32_t tameness = 0;
   for (auto&& [key, value] : *spec->get_children()) {
     if (key == u"incRepleteness") {
-      if (value[0] != nullptr && value[0]->type == wz::Type::Int) {
-        repleteness =
-            static_cast<wz::Property<int32_t>*>(value[0])->get();
-      }
+      repleteness = InfoInt(spec, u"incRepleteness");
       continue;
     }
     if (key == u"incTameness") {
-      if (value[0] != nullptr && value[0]->type == wz::Type::Int) {
-        tameness = static_cast<wz::Property<int32_t>*>(value[0])->get();
-      }
+      tameness = InfoInt(spec, u"incTameness");
       continue;
     }
-    if (value[0] != nullptr && value[0]->type == wz::Type::Int &&
-        static_cast<wz::Property<int32_t>*>(value[0])->get() ==
-            static_cast<int32_t>(pet_num)) {
-      allowed = true;
+    if (value.empty() || value[0] == nullptr ||
+        value[0]->type != wz::Type::Int) {
+      continue;
+    }
+    listed = true;
+    if (static_cast<uint32_t>(
+            static_cast<wz::Property<int32_t>*>(value[0])->get()) == pet_num) {
+      fits = true;
     }
   }
-  if (!allowed || (repleteness == 0 && tameness == 0)) {
+  // food_fits：没列 id 的食物任何宠物都能吃。
+  if (listed && !fits) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ =
+        u"Your pet cannot consume this food.\r\nPlease check again.";
+    NoticeUiSystem::Open();
     return false;
   }
   auto* state = ActivePet();
@@ -563,28 +937,22 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
   }
   auto* pet = FindPet(0);
 
-  // 095 RegisterPet m_aFoodReaction：饱食度已满时宠物播 fail 分支
-  //（抱怨吃不下，fN_f 台词），不加数值、不消耗道具；否则播 success
-  // 分支（fN_s 台词）并正常进食。反应按宠物等级匹配 food/<i> 的 [l0,l1]。
+  // maplegd ServerPets._feed：食物照消耗；吃不下时播 fail 分支并掉 1 点亲密度。
   const bool full = state->fullness >= 100;
+  const bool success = !full || premium;
   std::u16string act;
   std::u16string dialog;
   const bool has_reaction =
-      pet != nullptr && LoadFoodReaction(*pet, full, act, dialog);
-  if (full) {
-    if (has_reaction) {
-      MakeChatBalloon(*pet, dialog);
-      SendActionToServer(act, dialog);
-    }
-    return false;
+      pet != nullptr && LoadFoodReaction(*pet, !success, act, dialog);
+
+  if (success) {
+    state->fullness = static_cast<uint8_t>(std::min<int32_t>(
+        100, static_cast<int32_t>(state->fullness) + repleteness));
   }
 
   const auto old_closeness = state->closeness;
-  state->fullness = static_cast<uint8_t>(
-      std::min<uint32_t>(100, static_cast<uint32_t>(state->fullness) +
-                                  static_cast<uint32_t>(repleteness)));
-  // 095：亲密度上限 30000（不再封顶 100），等级随亲密度成长。
-  state->closeness = std::min<int32_t>(30000, state->closeness + tameness);
+  const int32_t delta = success ? tameness : -1;
+  state->closeness = std::clamp<int32_t>(state->closeness + delta, 0, 30000);
   const auto old_level = state->level;
   state->level = static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
   // 095 CPet::OnValidateStat：亲密度变化时屏幕提示（String[394]）。
@@ -601,19 +969,21 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
     pet->fullness = state->fullness;
     pet->closeness = state->closeness;
     pet->level = state->level;
-    if (!act.empty() && LoadPetNode(pet_id_)->get_child(act) != nullptr) {
+    if (has_reaction && !act.empty() && LoadPetNode(pet_id_) != nullptr &&
+        LoadPetNode(pet_id_)->get_child(act) != nullptr) {
       pet->action = act;
       pet->ani_index = 0;
       pet->ani_time = 0;
       pet->action_end = Window::dt_now_ + 2000;
       pet->next_idle = Window::dt_now_ + 4000;
     }
-    if (!dialog.empty()) {
+    if (has_reaction && !dialog.empty()) {
       MakeChatBalloon(*pet, dialog);
     }
   }
   SendActionToServer(act, dialog);
   SendToServer();
+  // 吃到东西（或吃不下但食物已被吃掉）→ 调用方负责扣道具。
   return true;
 }
 
@@ -623,13 +993,29 @@ void PetGameInstance::MakeChatBalloon(GamePet& pet,
                                       const std::u16string& dialog,
                                       uint64_t life) {
   auto idx_text = std::to_string(LoadPetChatBalloonIndex(pet.id));
+  auto idx16 = std::u16string{idx_text.begin(), idx_text.end()};
+  // maplegd pets.gd BALLOON_STYLE = "pet/%d"：宠物气泡是
+  // ChatBalloon.img/pet/<n>，和角色的 ChatBalloon.img/<n> 是两套图。
+  // 数据里没有这一档时退回角色气泡 0。
+  auto balloon_path = u"pet/" + idx16;
+  if (WzResource::ui_->find(u"ChatBalloon.img/" + balloon_path) == nullptr) {
+    balloon_path = u"0";
+  }
   GameChatballoon balloon;
   balloon.text = dialog;
-  balloon.path = std::u16string{idx_text.begin(), idx_text.end()};
+  balloon.path = balloon_path;
   balloon.w = 120.0f;
   balloon.size = 14;
   balloon.destroy = Window::dt_now_ + life;
   pet.chatballoon = balloon;
+}
+
+void PetGameInstance::Say(GamePet& pet, const std::u16string& text,
+                          uint64_t life) {
+  if (text.empty()) {
+    return;
+  }
+  MakeChatBalloon(pet, text, life);
 }
 
 void PetGameInstance::Refresh() {
@@ -653,6 +1039,8 @@ void PetGameInstance::Refresh() {
       data_.clear();
     }
     SendToServer();
+    // 宠物装备的加成随宠物离场失效。
+    CharacterStatGameInstance::Update();
     return;
   }
 
@@ -667,6 +1055,8 @@ void PetGameInstance::Refresh() {
   pet.level = state->level == 0 ? 1 : state->level;
   pet.fullness = state->fullness;
   pet.closeness = state->closeness;
+  pet.skill =
+      state->skill != 0 ? state->skill : LoadTemplateSkill(pet_id_);
   // 已经在场的宠物保留移动/动画状态，避免刷新时瞬移。
   if (auto it = std::ranges::find_if(
           data_, [&pet](const GamePet& p) { return p.id == pet.id; });
@@ -677,6 +1067,7 @@ void PetGameInstance::Refresh() {
     pet.level = state->level == 0 ? 1 : state->level;
     pet.fullness = state->fullness;
     pet.closeness = state->closeness;
+    pet.skill = state->skill;
     pet.index = 0;
   } else {
     auto& self = CharacterGameInstance::self_;
@@ -773,6 +1164,30 @@ int32_t PetGameInstance::LoadPetChatBalloonIndex(const std::u16string& id) {
     return 0;
   }
   return ReadNodeInt(info->get_child(u"chatBalloon"));
+}
+
+// maplegd PetClient.run_command："/pet <台词>"——宠物把台词复述一遍。
+// 等级 15 级（PetClient.SPEAK_LEVEL）以下静默；没有宠物时也只吞掉聊天。
+// 095 里宠物说话只在自己屏幕上（LocalOnly），这里同样只做本地气泡 + 广播。
+bool PetGameInstance::RunSpeakCommand(const std::u16string& raw) {
+  auto text = TrimCommand(raw);
+  if (text.size() < 5 || LowerCommand(text.substr(0, 5)) != u"/pet ") {
+    return false;
+  }
+  if (!active_ || data_.empty()) {
+    return true;
+  }
+  auto* pet = FindPet(0);
+  if (pet == nullptr || pet->level < 15) {
+    return true;
+  }
+  auto line = TrimCommand(text.substr(5));
+  if (line.empty()) {
+    return true;
+  }
+  MakeChatBalloon(*pet, line);
+  SendActionToServer(u"", line);
+  return true;
 }
 
 bool PetGameInstance::RunCommand(const std::u16string& raw) {
@@ -1058,99 +1473,137 @@ void PetGameInstance::AutoSpeakRandom() {
   SendActionToServer(u"", dialog);
 }
 
-// maplegd pets.gd：5170000 命名牌 → 改名当前激活宠物。
+// maplegd pets.gd Pets.is_valid_name：1~12 字、可输入字符、最多 1 个空格。
+bool PetGameInstance::IsValidPetName(const std::u16string& name) {
+  if (name.empty() || name.size() > 12) {
+    return false;
+  }
+  int spaces = 0;
+  for (char16_t c : name) {
+    if (c == u' ') {
+      ++spaces;
+      continue;
+    }
+    // 控制字符不可输入；其余按可输入处理（本客户端没有 TextFilter 数据）。
+    if (c < 0x20) {
+      return false;
+    }
+  }
+  return spaces <= 1;
+}
+
+// 095 CPet::OnNameChanged：改当前激活宠物的名字（存档 + 广播给同图玩家）。
+bool PetGameInstance::RenameActive(const std::u16string& name) {
+  auto trimmed_begin = name.begin();
+  auto trimmed_end = name.end();
+  while (trimmed_begin != trimmed_end &&
+         (*trimmed_begin == u' ' || *trimmed_begin == u'\t')) {
+    ++trimmed_begin;
+  }
+  while (trimmed_begin != trimmed_end &&
+         (*(trimmed_end - 1) == u' ' || *(trimmed_end - 1) == u'\t')) {
+    --trimmed_end;
+  }
+  const std::u16string trimmed{trimmed_begin, trimmed_end};
+  if (!active_ || pet_id_.empty() || !IsValidPetName(trimmed)) {
+    return false;
+  }
+  auto* state = ActivePet();
+  if (state == nullptr) {
+    return false;
+  }
+  state->name = trimmed;
+  if (auto* pet = FindPet(0); pet != nullptr) {
+    pet->name = trimmed;
+  }
+  SendToServer();
+  return true;
+}
+
+// maplegd pets.gd：5170000 命名牌 → 弹出输入框改名当前激活宠物。
 void PetGameInstance::UseNameTag(std::polymorphic<GameItem>& itm) {
   if (!active_ || pet_id_.empty()) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"No active pet.";
+    NoticeUiSystem::notice_text_ =
+        u"You do not have a pet that can use this skill.";
     NoticeUiSystem::Open();
     return;
   }
-  // 弹出改名输入框（复用 NpcDlgUiSystem 的文本输入模式）。
-  // 简化版：直接给宠物随机名，后续可接 UI。
-  auto* state = ActivePet();
-  if (state == nullptr) {
-    return;
-  }
-  // 消耗命名牌。
-  ItemGameInstance::DecItemById(itm->id);
+  PetNameDlgUiSystem::Open(itm->id);
 }
 
-// maplegd pets.gd：5180000 生命之水 → 复活死亡宠物（饱食度恢复 100）。
+// maplegd pets.gd：5180000 生命之水 → 复活变娃娃的宠物（模板 info/life
+// 重新计时）。娃娃不能召唤，所以目标不一定是"当前激活"的那只：先看激活的，
+// 再找第一只到期的宠物。
 void PetGameInstance::UseLifeWater(std::polymorphic<GameItem>& itm) {
-  if (!active_ || pet_id_.empty()) {
+  auto notice = [](const std::u16string& text) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"No active pet.";
+    NoticeUiSystem::notice_text_ = text;
     NoticeUiSystem::Open();
+  };
+  PetSaveData* target = nullptr;
+  std::u16string target_id;
+  if (auto* state = ActivePet(); state != nullptr && IsPetDead(*state)) {
+    target = state;
+    target_id = pet_id_;
+  } else {
+    for (auto&& [id, state] : pets_) {
+      if (!IsPetDead(state)) {
+        continue;
+      }
+      target = &state;
+      auto text = std::format("{:08d}", id);
+      target_id = {text.begin(), text.end()};
+      break;
+    }
+  }
+  if (target == nullptr) {
+    notice(u"This pet does not need to be revived.");
+    return;
+  }
+  // 095 生命之水：宠物复活，寿命按模板 info/life 重新开始。
+  const auto days = LoadPetLifeDays(target_id);
+  constexpr uint64_t kDayMs = 86400000;
+  target->expire =
+      days > 0 ? Window::dt_time_ + static_cast<uint64_t>(days) * kDayMs : 0;
+  ItemGameInstance::DecItemById(itm->id);
+  SendToServer();
+}
+
+// maplegd pets.gd Pets.get_skill_flag + can_take_skill：0519000x 宠物技能道具
+// 把 info 里的能力键加成到宠物技能位上（Item.wz/Cash/0519.img）。
+//   05190000 consumeHP  → 0x20 Auto HP Potion   05190001 consumeMP → 0x40
+//   05190002 dropSweep  → 0x4  Auto Move        05190003 longRange → 0x2
+// Auto Move 需要先有 Item Pouch（0x1），Expanded Auto Move 需要先有 Auto Move。
+void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
+  auto notice = [](const std::u16string& text) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = text;
+    NoticeUiSystem::Open();
+  };
+  if (!active_ || pet_id_.empty()) {
+    notice(u"No active pet.");
     return;
   }
   auto* state = ActivePet();
-  if (state == nullptr) {
+  const uint32_t flag = LoadSkillItemFlag(itm->id);
+  if (state == nullptr || flag == 0) {
     return;
   }
-  // 恢复饱食度到 100。
-  state->fullness = 100;
+  if (!CanTakeSkill(pet_id_, state->skill, flag)) {
+    notice(u"You do not have a pet that can use this skill.");
+    return;
+  }
+  state->skill |= flag;
   auto* pet = FindPet(0);
   if (pet != nullptr) {
-    pet->fullness = 100;
-  }
-  SendToServer();
-  ItemGameInstance::DecItemById(itm->id);
-}
-
-// maplegd pets.gd：519xxxx 宠物技能道具 → 给当前宠物加能力标志。
-// Item.wz/Consume/0519.img/0519xxxx/spec 里列出可喂的宠物 id + ability flag。
-void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
-  if (!active_ || pet_id_.empty()) {
-    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"No active pet.";
-    NoticeUiSystem::Open();
-    return;
-  }
-  auto* state = ActivePet();
-  if (state == nullptr) {
-    return;
-  }
-  // 读取 spec 里的 ability flag。
-  auto* image =
-      WzResource::item_->find(u"Consume/" + itm->id.substr(0, 4) + u".img");
-  if (image == nullptr) {
-    return;
-  }
-  auto* node = image->get_child(itm->id);
-  if (node == nullptr) {
-    return;
-  }
-  auto* spec = node->get_child(u"spec");
-  if (spec == nullptr || spec->get_children() == nullptr) {
-    return;
-  }
-  const auto pet_num = static_cast<uint32_t>(
-      std::stoi(std::string{pet_id_.begin(), pet_id_.end()}));
-  bool allowed = false;
-  uint32_t flag = 0;
-  for (auto&& [key, value] : *spec->get_children()) {
-    if (value.empty() || value[0] == nullptr) {
-      continue;
-    }
-    if (key == u"flag" && value[0]->type == wz::Type::Int) {
-      flag = static_cast<uint32_t>(
-          static_cast<wz::Property<int32_t>*>(value[0])->get());
-      continue;
-    }
-    if (value[0] != nullptr && value[0]->type == wz::Type::Int &&
-        static_cast<wz::Property<int32_t>*>(value[0])->get() ==
-            static_cast<int32_t>(pet_num)) {
-      allowed = true;
-    }
-  }
-  if (!allowed) {
-    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"Cannot use on this pet.";
-    NoticeUiSystem::Open();
-    return;
+    pet->skill = state->skill;
   }
   ItemGameInstance::DecItemById(itm->id);
+  if (pet != nullptr) {
+    auto line = pet->name + u"'s skill has been added.";
+    notice(line);
+  }
   SendToServer();
 }
 

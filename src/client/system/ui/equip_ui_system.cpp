@@ -6,15 +6,19 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/component/tab.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
+#include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
 
 #include <SDL3/SDL_rect.h>
@@ -36,8 +40,13 @@ const static SDL_FPoint gloves_slot{2, 122};
 const static SDL_FPoint cape_slot{2, 89};
 const static SDL_FPoint shield_slot{134, 89};
 const static SDL_FPoint weapon_slot{101, 89};
-// 宠物装备槽（095：宠物装备挂在角色身上的宠物槽里）
-const static SDL_FPoint pet_equip_slot{134, 122};
+// 宠物装备槽：坐标取数据里的 Equipment.img/cash/slots/petwear = (101,188)。
+// 095 把这件现金装备放在现金页，sdlMS 把它存在 Equip 页、画在装备页上，
+// 所以这里用数据里那个（装备页空着的）位置，避免压到别的槽位。
+const static SDL_FPoint pet_equip_slot{101, 188};
+// 宠物药剂槽：Equipment.img/cash/slots/pethp = (134,188)、petmp = (134,155)。
+const static SDL_FPoint pet_hp_potion_slot{134, 188};
+const static SDL_FPoint pet_mp_potion_slot{134, 155};
 
 SDL_FPoint EquipUiSystem::LoadWh() {
   return {175, 289};
@@ -93,6 +102,11 @@ void EquipUiSystem::RenderEquip() {
   RenderEquipTexture(self.shield, shield_slot, EquipMouseIndex::kShield);
   RenderEquipTexture(self.weapon, weapon_slot, EquipMouseIndex::kWeapon);
   RenderEquipTexture(self.pet_equip, pet_equip_slot, EquipMouseIndex::kPetEquip);
+  // maplegd CharacterStats.pet_out：宠物装备的加成只在宠物在场时生效，
+  // 不在场时装备窗口盖红罩（unusable_ids）。
+  if (self.pet_equip.has_value() && PetGameInstance::data_.empty()) {
+    RenderWearDisabledTexture(pet_equip_slot);
+  }
 }
 
 void EquipUiSystem::RenderDisableTexture(SDL_FPoint slot) {
@@ -108,6 +122,72 @@ void EquipUiSystem::RenderDisableTexture(SDL_FPoint slot) {
       static_cast<float>(icon->h),
   };
   Window::Render(icon, nullptr, &pos_rect);
+}
+
+void EquipUiSystem::RenderWearDisabledTexture(SDL_FPoint slot,
+                                              const char16_t* page) {
+  const SDL_FPoint lt{4, 45};
+  auto path = u"Equipment.img/" + std::u16string{page} + u"/canvas:wearDisabled";
+  auto* node = WzResource::ui_->find(path);
+  if (node == nullptr) {
+    return;
+  }
+  auto icon = WzResource::LoadTexture(node);
+  SDL_FRect pos_rect{
+      (int)pos_.x + slot.x + lt.x,
+      (int)pos_.y + slot.y + lt.y,
+      static_cast<float>(icon->w),
+      static_cast<float>(icon->h),
+  };
+  Window::Render(icon, nullptr, &pos_rect);
+}
+
+// 宠物药剂槽（maplegd EquipmentWindow._show_pet_potion）：图标 + 消耗栏里这种
+// 药的总数；宠物不在场或没有 Auto HP/MP Potion 技能位时盖红罩。
+void EquipUiSystem::RenderPetPotionSlot(int kind, SDL_FPoint slot,
+                                        EquipMouseIndex i) {
+  const SDL_FPoint lt{4, 45};
+  SDL_FRect rect{
+      static_cast<float>((int)pos_.x + (int)slot.x + (int)lt.x),
+      static_cast<float>((int)pos_.y + (int)slot.y + (int)lt.y),
+      32,
+      32,
+  };
+  if (SDL_PointInRectFloat(&Window::mouse_pos_, &rect)) {
+    mouse_index_ = i;
+  }
+  const auto& id = PetGameInstance::pet_potion_[kind];
+  if (!id.empty()) {
+    auto* info = ItemGameInstance::LoadItemInfo(id, 0);
+    auto* icon_node = info == nullptr ? nullptr : info->get_child(u"icon");
+    if (icon_node != nullptr) {
+      auto icon = WzResource::LoadTexture(icon_node);
+      SDL_FRect dst{
+          rect.x + (rect.w - icon->w) / 2,
+          rect.y + (rect.h - icon->h) / 2,
+          static_cast<float>(icon->w),
+          static_cast<float>(icon->h),
+      };
+      Window::Render(icon, nullptr, &dst);
+    }
+    const int num = PetGameInstance::CountConsumeItem(id);
+    if (num > 1) {
+      auto text = std::to_string(num);
+      std::u16string text16{text.begin(), text.end()};
+      Freetype::LoadSize(11);
+      auto w = Freetype::LoadW(text16);
+      Freetype::LoadColor(0, 0, 0, 255);
+      Freetype::DrawLine(text16, rect.x + 30 - w, rect.y + 20);
+      Freetype::LoadColor(255, 255, 255, 255);
+      Freetype::DrawLine(text16, rect.x + 29 - w, rect.y + 19);
+    }
+  }
+  const uint32_t flag = kind == 0 ? PetGameInstance::kSkillConsumeHP
+                                  : PetGameInstance::kSkillConsumeMP;
+  if (PetGameInstance::data_.empty() ||
+      (PetGameInstance::ActivePetSkill() & flag) == 0) {
+    RenderWearDisabledTexture(slot, u"cash");
+  }
 }
 
 void EquipUiSystem::RenderDecoTexture(std::optional<GameDecoItem>& deco,
@@ -175,10 +255,18 @@ void EquipUiSystem::RenderDeco() {
       RenderDisableTexture(weapon_slot);
     }
   }
+  // 宠物药剂槽：数据里在现金页（pethp 134,188 / petmp 134,155）。
+  RenderPetPotionSlot(0, pet_hp_potion_slot, EquipMouseIndex::kPetHpPotion);
+  RenderPetPotionSlot(1, pet_mp_potion_slot, EquipMouseIndex::kPetMpPotion);
 }
 
 bool EquipUiSystem::RenderInfo() {
   auto index = mouse_index_;
+  // 宠物药剂槽没有道具 tooltip（maplegd 也不给这两个槽挂 tooltip）。
+  if (index == EquipMouseIndex::kPetHpPotion ||
+      index == EquipMouseIndex::kPetMpPotion) {
+    return true;
+  }
   // RenderInfo 是插在 Cursor 之前的独立渲染项（EventMotion 每次都把它顶到最上层），
   // 所以不能只看 modal_overlay_：被其它窗口挡住时，光标命中的 UI 已经不是装备窗，
   // 这时再画 tooltip 会盖在上层窗口上面。只有装备窗是最上层时才显示。
@@ -295,6 +383,32 @@ bool EquipUiSystem::EventClickEquip(SDL_Event* event) {
   auto index = (int)mouse_index_.value();
   auto& self = CharacterGameInstance::self_;
   auto& cursor_hand = CursorGameInstance::cursor_hand_;
+  // 宠物药剂槽（maplegd EquipmentWindow._on_pet_potion_press）：手上拿着消耗品
+  // 就把它设成这只药；空手点一个已设的槽就清掉。
+  if (mouse_index_ == EquipMouseIndex::kPetHpPotion ||
+      mouse_index_ == EquipMouseIndex::kPetMpPotion) {
+    const int kind = mouse_index_ == EquipMouseIndex::kPetHpPotion ? 0 : 1;
+    if (cursor_hand.has_value() &&
+        cursor_hand->type == CursorGameInstance::CursorHandType::kPackage &&
+        static_cast<ItemEnum>(cursor_hand->val) == ItemEnum::kConsume) {
+      auto& itm = PackageGameInstance::data_[(int)ItemEnum::kConsume]
+                                            [cursor_hand->sub_val];
+      if (!PetGameInstance::SetPetPotion(kind, itm->id)) {
+        // maplegd PetClient 的 SP 2019 / 2020。
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+        NoticeUiSystem::notice_text_ =
+            kind == 0 ? u"Only items that restore HP can be used."
+                      : u"Only items that restore MP can be used.";
+        NoticeUiSystem::Open();
+      }
+      cursor_hand = std::nullopt;
+      return true;
+    }
+    if (!cursor_hand.has_value()) {
+      PetGameInstance::SetPetPotion(kind, u"");
+    }
+    return true;
+  }
   if (cursor_hand.has_value()) {
     AudioGameInstance::PlayNow(u"UI.img/DragEnd");
     switch (cursor_hand->type) {

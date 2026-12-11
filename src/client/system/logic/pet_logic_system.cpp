@@ -12,6 +12,8 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/logic/effect_logic_system.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/physic/physic.h"
@@ -55,9 +57,21 @@ constexpr uint64_t kPickCooldown = 100;   // 连续捡取的间隔 0.1s
 constexpr float kPickRangeX = 25.0f;
 constexpr float kPickRangeYUp = 50.0f;
 constexpr float kPickRangeYDown = 10.0f;
-// 095 饱食度下降间隔（毫秒）与饥饿阈值（CPet::OnValidateStat）
-constexpr uint64_t kFullnessInterval = 30000;
-constexpr uint8_t kHungryFullness = 20;
+// 饱食度检查间隔与饥饿阈值（maplegd ServerPets.HUNGER_MS = 60s；
+// PetView.HUNGRY_FULLNESS = 30 决定站定时改播 hungry；ServerPets.HUNGRY_FULLNESS
+// = 5 在 PetGameInstance::DecayHungerOnce 里处理成"回家"）。
+constexpr uint64_t kFullnessInterval = 60000;
+constexpr uint8_t kHungryEmoteFullness = 30;
+// 宠物药剂袋的用药间隔（maplegd PetClient.MP_POUCH_GAP_MS = 200）。
+constexpr uint64_t kPetPotionGap = 200;
+// 选项窗口的 game 页（OptionUiSystem::TabEnum::kGame），读 flashHP / flashMP。
+constexpr uint8_t kOptionGameTab = 2;
+// Auto Move 的搜索框（maplegd SEARCH_HALF_WIDTH / LONG_SEARCH_HALF_WIDTH、
+// SEARCH_ABOVE / SEARCH_BELOW）。
+constexpr float kAutoMoveHalf = 125.0f;
+constexpr float kAutoMoveLongHalf = 275.0f;
+constexpr float kAutoMoveAbove = 50.0f;
+constexpr float kAutoMoveBelow = 10.0f;
 // 095 CVecCtrlPet：宠物与主人距离过远（跟不上，如主人跳下高台/
 // 传送门瞬移）时拉回主人身边，并在旧位置播 warp 特效掩饰跳变。
 constexpr float kWarpDistX = 300.0f;  // 095 rcOut: ±300 / ±200
@@ -158,7 +172,7 @@ void EnterAction(GamePet& pet, const std::u16string& action, bool loop) {
 // 095 RandomAction：站立一段时间后随机播一个 idle 小动作，播完自动回 stand。
 bool RandomIdleAction(GamePet& pet) {
   // 饿了就优先播饥饿动作。
-  if (pet.fullness <= kHungryFullness) {
+  if (pet.fullness <= kHungryEmoteFullness) {
     std::uniform_int_distribution<int> hungry_chance(0, 99);
     if (hungry_chance(RandomGameInstance::gen_) < 60) {
       auto action = PickAction(pet, {u"hungry", u"cry", u"angry"});
@@ -216,33 +230,43 @@ bool SnapToGround(GamePet& pet) {
   return false;
 }
 
-// 095 CPet::ShowEffect(2)：跟丢拉回时在旧位置播 Effect/PetEff.img/
-// <7位宠物id>/warp（一个由星星组成的消散动画），随后宠物瞬移到主人
+// 商城预览台（PetLogicSystem::RunFollowOne）：坐标是合成坐标，不往服务端
+// 广播宠物位置 / warp —— 同图玩家会看到宠物瞬移到舞台坐标。
+bool g_preview_scene = false;
+
+// 095 CPet::ShowEffect(2)：在 [old_pos] 处播一次 Effect/PetEff.img/
+// <7位宠物id>/warp（一串星星的消散动画）。特效坐标是相对 pet.pos（新位置）
+// 的偏移，所以调用前必须已经把新位置写进 pet.pos。
+void PushWarpEffect(GamePet& pet, SDL_FPoint old_pos) {
+  auto key = PetGameInstance::LoadPetImageKey(pet.id);
+  if (key.empty()) {
+    return;
+  }
+  auto path = u"PetEff.img/" + key + u"/warp";
+  // 找不到节点时 effect_->find 返回 nullptr，判空避免后续解引用。
+  if (WzResource::effect_->find(path) == nullptr) {
+    return;
+  }
+  GameEffect e{};
+  e.id = path;
+  e.type = GameEffect::EffectType::kEffect;
+  e.lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect);
+  e.pos = SDL_FPoint{old_pos.x - pet.pos.x, old_pos.y - pet.pos.y - 10.0f};
+  e.z = false;
+  e.flip = pet.flip;
+  e.delay = 0;
+  pet.effect.push_back(std::move(e));
+}
+
+// 095 CPet::ShowEffect(2)：跟丢拉回时在旧位置播 warp，随后宠物瞬移到主人
 // 身边落地。数据包没有该宠物的 warp 贴图时只瞬移不播特效。
-// warp 会广播给同地图其他玩家（远端在旧位置播同款特效）。
+// warp 会广播给同地图其他玩家（远端在旧位置播同款特效；商城预览台不广播）。
 void WarpToOwner(GamePet& pet, const GameCharacter& owner) {
   const SDL_FPoint old_pos = pet.pos;
-  auto key = PetGameInstance::LoadPetImageKey(pet.id);
-  if (!key.empty()) {
-    auto path = u"PetEff.img/" + key + u"/warp";
-    // 找不到节点时 effect_->find 返回 nullptr，判空避免后续解引用。
-    if (WzResource::effect_->find(path) != nullptr) {
-      GameEffect e{};
-      e.id = path;
-      e.type = GameEffect::EffectType::kEffect;
-      e.lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect);
-      // 渲染以 pet.pos（拉回后的新位置）为基准，旧位置 = 新位置 + 偏移。
-      e.pos = SDL_FPoint{old_pos.x - owner.pos.x,
-                         old_pos.y - owner.pos.y - 10.0f};
-      e.z = false;
-      e.flip = pet.flip;
-      e.delay = 0;
-      pet.effect.push_back(std::move(e));
-    }
-  }
   pet.pos = owner.pos;
   // 拉回到主人身后一点，避免直接叠在人物身上。
   pet.pos.x = owner.pos.x + (owner.flip == 1 ? -34.0f : 34.0f);
+  PushWarpEffect(pet, old_pos);
   pet.hspeed = 0.0f;
   pet.vspeed = 0.0f;
   pet.fh = 0;
@@ -251,15 +275,25 @@ void WarpToOwner(GamePet& pet, const GameCharacter& owner) {
     pet.fall = true;
   }
   // 广播 warp：action="warp"，x/y = 旧位置（远端在旧位置播特效）。
-  fbs::ClientCharacterPetActionT packet;
-  packet.map_id = SceneSystemInstance::map_id_;
-  packet.action = "warp";
-  packet.x = old_pos.x;
-  packet.y = old_pos.y;
-  ClientRequest::SendToHost(packet);
+  // 商城预览台不广播（合成坐标）。
+  if (!g_preview_scene) {
+    fbs::ClientCharacterPetActionT packet;
+    packet.map_id = SceneSystemInstance::map_id_;
+    packet.action = "warp";
+    packet.x = old_pos.x;
+    packet.y = old_pos.y;
+    ClientRequest::SendToHost(packet);
+  }
 }
 
+// 商城预览台的地图边界（见 PetLogicSystem::SetPreviewBorder）。只有在
+// RunFollowOne 期间生效，地图里一律走 m_border。
+std::optional<SDL_FRect> g_preview_border;
+
 std::optional<SDL_FRect> LoadBorder() {
+  if (g_preview_scene) {
+    return g_preview_border;
+  }
   auto map_id = SceneSystemInstance::map_id_;
   auto border = MapInfoGameInstance::LoadMrBorder(map_id);
   if (border.w <= border.x) {
@@ -268,11 +302,71 @@ std::optional<SDL_FRect> LoadBorder() {
   return border;
 }
 
+// Auto Move（技能位 0x4，maplegd PetClient._pick_drop_target）：在宠物附近找一件
+// 它自己能捡的掉落物，把 drop_x 设成它的 x，RunFollow 就会先走过去。
+// 搜索框用 longRange 的 275 / 普通 125，纵向 -50..+10（maplegd 口径）；
+// 只考虑宠物脚下这块 foothold 上的掉落物（本工程没有 maplegd 的 foothold group，
+// 用"同一段 foothold"代替，避免宠物走下平台）。
+void FindDropTarget(GamePet& pet) {
+  pet.drop_x = std::numeric_limits<float>::quiet_NaN();
+  if (pet.hang_back || pet.fh == 0 || pet.fall) {
+    return;
+  }
+  const auto ability = PetGameInstance::LoadPetAbility(pet);
+  if ((ability & PetGameInstance::kAbilitySweepForDrop) == 0) {
+    return;
+  }
+  const bool allow_item =
+      (ability & PetGameInstance::kAbilityPickupItem) != 0 &&
+      (ability & PetGameInstance::kAbilityIgnoreItems) == 0;
+  const bool allow_meso = (ability & PetGameInstance::kAbilityPickupMeso) != 0;
+  if (!allow_item && !allow_meso) {
+    return;
+  }
+  const float half = (ability & PetGameInstance::kAbilityLongRange) != 0
+                         ? kAutoMoveLongHalf
+                         : kAutoMoveHalf;
+  auto fh_it = FootholdGameInstance::data_.find(pet.fh);
+  if (fh_it == FootholdGameInstance::data_.end()) {
+    return;
+  }
+  const auto& fh = fh_it->second;
+  const float left = static_cast<float>(std::min(fh.x1, fh.x2));
+  const float right = static_cast<float>(std::max(fh.x1, fh.x2));
+  float best = std::numeric_limits<float>::infinity();
+  for (auto& drop : DropGameInstance::data_ | std::views::values) {
+    if (drop.type != GameDrop::DropEnum::kLand || drop.local_fade) {
+      continue;
+    }
+    const bool is_meso = drop.data->id == u"00000000";
+    if (is_meso ? !allow_meso : !allow_item) {
+      continue;
+    }
+    if (!is_meso && ItemGameInstance::IsTradeBlockItem(drop.data->id)) {
+      continue;
+    }
+    if (PackageGameInstance::LoadEmptyIndex(drop.data).empty()) {
+      continue;
+    }
+    const float dx = drop.goal.x - pet.pos.x;
+    const float dy = drop.goal.y - pet.pos.y;
+    if (std::abs(dx) > half || dy < -kAutoMoveAbove || dy > kAutoMoveBelow ||
+        std::abs(dx) >= best) {
+      continue;
+    }
+    if (drop.goal.x < left || drop.goal.x > right) {
+      continue;
+    }
+    best = std::abs(dx);
+    pet.drop_x = drop.goal.x;
+  }
+}
+
 }  // namespace
 
 // 095：远距离宠物（info/longRange）的起步距离更远。
 float FollowStartDist(const GamePet& pet) {
-  const auto ability = PetGameInstance::LoadPetAbility(pet.id);
+  const auto ability = PetGameInstance::LoadPetAbility(pet);
   return (ability & PetGameInstance::kAbilityLongRange) != 0
              ? kFollowStartLong
              : kFollowStart;
@@ -352,41 +446,25 @@ void PetLogicSystem::RunAnimate(GamePet& pet) {
   pet.ani_index = FrameNumber(*it);
 }
 
-void PetLogicSystem::RunPreview(GamePet& pet, const GameCharacter& owner) {
-  const float delta_time = Window::delta_time_ / 1000.0f;
-  // 095 CVecCtrlPet::WorkUpdateActive 的横向跟随：目标就是主人 x，
-  // 距离超过 nZMassa(80)（longRange 170）才起步，速度取主人移速。
-  const float dx = owner.pos.x - pet.pos.x;
-  const float follow_speed = std::max(
-      CharacterStatGameInstance::GetHspeedMax() * kFollowSpeedScale, 150.0f);
-
-  UpdateFollowing(pet, dx);
-  if (pet.following) {
-    const float speed = follow_speed * FollowSpeedScale(pet, dx);
-    pet.flip = dx > 0.0f;
-    pet.hspeed = (dx > 0.0f ? 1.0f : -1.0f) * speed;
-  } else {
-    pet.hspeed = SeparateSpeed(owner, dx);
-    if (pet.hspeed != 0.0f) {
-      pet.flip = pet.hspeed > 0.0f;
-    }
+// 商城预览台里的一只宠物：和地图 Run() 里"对自己的宠物"那一段完全一致
+// （RunFollow 的跟随物理 / 起跳 / 挂背 / 跟丢拉回 warp 都照跑），只少两步
+// 和掉落物相关的 —— 商城里本来就没有掉落物，跑了反而会追着地图残留的
+// 掉落物跑到舞台外面去。
+void PetLogicSystem::RunFollowOne(GamePet& pet) {
+  auto& self = CharacterGameInstance::self_;
+  if (self.tomb.has_value()) {
+    return;  // 主人死亡时不跟随（同 Run()）
   }
-  // 这一帧的位移不要越过停止距离，避免「冲过头再倒回来」的抖动。
-  float step = pet.hspeed * delta_time;
-  if (std::abs(step) > std::abs(dx)) {
-    step = dx;
-  }
-  pet.pos.x += step;
-  // 预览场景没有地形数据，直接贴着主人的脚底站。
-  pet.pos.y = owner.pos.y;
-  pet.fall = false;
-  pet.fh = 1;
-  pet.hang_back = false;
-  pet.vspeed = 0.0f;
-
-  // 动作选择和地图宠物完全一致（095 预览宠物也走 CPet::Update）。
-  RunStateMachine(pet, owner);
+  // 预览台是合成坐标，WarpToOwner 不要往服务端广播。
+  g_preview_scene = true;
+  RunFollow(pet, self, true);
+  g_preview_scene = false;
+  RunStateMachine(pet, self);
   RunAnimate(pet);
+  // 宠物特效（上背 / 跟丢拉回推的 PetEff warp）必须自己推进：
+  // 地图里是 EffectLogicSystem::Run() 在做，而商城的逻辑系统列表里没有它，
+  // 不推的话特效会永远停在第一帧、也永远不会被 erase。
+  EffectLogicSystem::RunAnimate(pet.effect);
 }
 
 void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
@@ -407,12 +485,16 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
       is_self ? (CharacterLogicSystem::self_lr_ != 0)
               : (owner.action == u"ladder" || owner.action == u"rope");
   if (owner_on_rope) {
+    const bool was_hanging = pet.hang_back;
+    const SDL_FPoint old_pos = pet.pos;
     pet.hang_back = true;
     pet.fall = false;
     pet.fh = 0;
     pet.hspeed = 0.0f;
     pet.vspeed = 0.0f;
     pet.flip = owner.flip == 1;
+    // 挂背上就不追掉落物了（Auto Move 目标作废）。
+    pet.drop_x = std::numeric_limits<float>::quiet_NaN();
     // 095 HangOnBack：宠物图层 origin 直接对齐主人的 body origin（同一个
     // 角色锚点）。WZ 里 hang 帧的 origin 是 (13,60)、stand0 只有 (19,39)，
     // 也就是说换算到我们「pet.pos = 脚下锚点」的坐标系里，pos 直接用
@@ -420,6 +502,12 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
     pet.pos = owner.pos;
     // 多图层地图：和主人同页，否则会被本页的物件/前景盖住（看起来消失）。
     pet.page = owner.page;
+    // 上背是一次瞬移（从地面直接贴到背上），在旧位置播一次 warp 特效
+    // 掩掉跳变（095 CPet::ShowEffect(2)，和跟丢拉回同一个特效）。
+    // 只在「刚上背」那一帧播，一直挂着不重复。
+    if (!was_hanging) {
+      PushWarpEffect(pet, old_pos);
+    }
     return;
   }
   if (pet.hang_back) {
@@ -461,7 +549,14 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
 
   // 095：目标点 = 主人 x；超过阈值才起步，速度用主人的移动速度。
   // 起步/停止用滞回，否则在阈值附近会一帧 move 一帧 stand，看起来抽搐。
-  const float dx = owner.pos.x - pet.pos.x;
+  // Auto Move（技能位 0x4）有掉落物目标时，目标点换成那件掉落物。
+  const bool chasing_drop = !std::isnan(pet.drop_x);
+  const float target_x = chasing_drop ? pet.drop_x : owner.pos.x;
+  const float dx = target_x - pet.pos.x;
+  // 走到掉落物上方就停下来并清掉目标，交回给正常跟随。
+  if (chasing_drop && std::abs(dx) <= 6.0f) {
+    pet.drop_x = std::numeric_limits<float>::quiet_NaN();
+  }
   // 主人在上方且水平距离不远才跳（否则主人在够不到的高台上时宠物会原地弹）。
   const bool owner_above =
       owner.pos.y < pet.pos.y - kJumpHeight &&
@@ -475,8 +570,9 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
     const float speed = follow_speed * FollowSpeedScale(pet, dx);
     hspeed = dx > 0.0f ? speed : -speed;
     pet.flip = dx > 0.0f;
-  } else {
-    // 贴在一起时往主人身后退开（095 的 SetInput 分离）。
+  } else if (!chasing_drop) {
+    // 贴在一起时往主人身后退开（095 的 SetInput 分离）。追掉落物时不做这个，
+    // 否则会一边走向掉落物一边被"退到身后"的输入拉回去。
     hspeed = SeparateSpeed(owner, dx);
     if (hspeed != 0.0f) {
       pet.flip = hspeed > 0.0f;
@@ -551,7 +647,7 @@ void PetLogicSystem::RunPick(GamePet& pet) {
   }
   // 095 CDropPool::TryPickUpDropByPet：金币要 pickupMeso，道具要 pickupItem 且
   // 不在 ignoreItems；longRange 扩大范围，sweepForDrop 缩短节流。
-  const auto ability = PetGameInstance::LoadPetAbility(pet.id);
+  const auto ability = PetGameInstance::LoadPetAbility(pet);
   const bool allow_item =
       (ability & PetGameInstance::kAbilityPickupItem) != 0 &&
       (ability & PetGameInstance::kAbilityIgnoreItems) == 0;
@@ -559,11 +655,16 @@ void PetLogicSystem::RunPick(GamePet& pet) {
   if (!allow_item && !allow_meso) {
     return;
   }
-  // 095 CDropPool::TryPickUpDropByPet：矩形固定 x±25、y-50..y+10，
-  // 和 longRange 无关（longRange 只影响跟随时起步距离）。
-  constexpr float range_x = kPickRangeX;
-  constexpr float range_up = kPickRangeYUp;
-  constexpr float range_down = kPickRangeYDown;
+  // 捡取框：095 CDropPool::TryPickUpDropByPet 的 x±25 / y-50..y+10；
+  // 有 Expanded Auto Move（maplegd SKILL_LONG_RANGE / 095 info/longRange）时
+  // 扩到 75 / 90 / 30。
+  const bool long_range =
+      (ability & PetGameInstance::kAbilityLongRange) != 0;
+  const float range_x = long_range ? 75.0f : kPickRangeX;
+  const float range_up = long_range ? 90.0f : kPickRangeYUp;
+  const float range_down = long_range ? 30.0f : kPickRangeYDown;
+  // Auto Move（maplegd SKILL_DROP_SWEEP）会让宠物先走位过去（FindDropTarget /
+  // RunFollow），这里顺带把捡取节流缩短。
   const uint64_t cooldown = (ability & PetGameInstance::kAbilitySweepForDrop) != 0
                                 ? 80
                                 : kPickCooldown;
@@ -695,7 +796,7 @@ void PetLogicSystem::RunStateMachine(GamePet& pet,
   }
 }
 
-bool PetLogicSystem::Run() {
+void PetLogicSystem::RunTimers(bool sync_move) {
   // 背包里的宠物道具可能变化（捡到/丢掉），定期刷新列表。
   static uint64_t next_refresh = 0;
   // 宠物装备穿/脱后要把新 equip_id 重新上报（随宠物消息同步）。
@@ -724,51 +825,65 @@ bool PetLogicSystem::Run() {
     last_equip_id = 0;
   }
 
-  // 095 CPet::OnValidateStat：饱食度随时间下降，0 时宠物不再捡取。
+  // 095：宠物寿命到期（模板 info/life）→ 当场变回娃娃并收回（SP 432）。
+  static uint64_t next_expire = 0;
+  if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_expire) {
+    next_expire = Window::dt_now_ + 1000;
+    PetGameInstance::ValidateExpire();
+  }
+
+  // maplegd ServerPets.tick：每 60 秒按模板 info/hungry 掉一次饱食度，
+  // 掉到回家阈值就回满并收宠。
   static uint64_t next_fullness = 0;
   if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_fullness) {
     next_fullness = Window::dt_now_ + kFullnessInterval;
-    for (auto& pet : PetGameInstance::data_) {
-      if (pet.fullness > 0) {
-        --pet.fullness;
-        PetGameInstance::SetFullness(pet.fullness);
-      }
-    }
+    PetGameInstance::DecayHungerOnce();
   }
 
-  // 095 宠物装备能力 consumeHP/consumeMP：主人 HP/MP 低于一半时自动吃药。
+  // Auto HP / MP Potion Pouch（maplegd SKILL_CONSUME_HP / SKILL_CONSUME_MP，
+  // PetClient._check_potion）：宠物在场且带对应技能位时，HP/MP 的整数百分比
+  // 低于选项窗口 game 页的 flashHP / flashMP 阈值就立刻用一瓶——HP 袋没有间隔，
+  // MP 袋间隔 200ms，用药后再等 200ms 以免同一帧连喝；阈值为 0 表示关
+  // （maplegd：`setting <= 0 → NOT_NEEDED`，本工程滑块默认 50）。
   static uint64_t next_potion = 0;
-  if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_potion) {
-    const auto ability = PetGameInstance::LoadPetAbility(PetGameInstance::data_.front().id);
+  static uint64_t next_potion_msg = 0;
+  if (!PetGameInstance::data_.empty()) {
+    const auto ability = PetGameInstance::LoadPetAbility(PetGameInstance::data_.front());
     const int32_t hp = CharacterStatGameInstance::GetHp();
     const int32_t hp_max = CharacterStatGameInstance::GetHpMax();
     const int32_t mp = CharacterStatGameInstance::GetMp();
     const int32_t mp_max = CharacterStatGameInstance::GetMpMax();
-    const bool need_hp =
-        (ability & PetGameInstance::kAbilityConsumeHP) != 0 && hp > 0 &&
-        hp_max > 0 && hp * 2 < hp_max;
-    const bool need_mp =
-        (ability & PetGameInstance::kAbilityConsumeMP) != 0 && mp > 0 &&
-        mp_max > 0 && mp * 2 < mp_max;
-    const bool used =
-        (need_hp || need_mp) &&
-        PetGameInstance::UseAutoPotion(need_hp, need_mp);
-    if (used) {
-      next_potion = Window::dt_now_ + 2000;
-      if (need_hp) {
-        // 095 CUserLocal::TryConsumePetHP：自动喝下 HP 药时宠物提醒
-        //（noHPAlert）。
-        PetGameInstance::AutoSpeakEvent(3);
-      }
-    } else if (need_hp || need_mp) {
-      // 无药可喝：对应 095 的 noNOHPpotion/noNOMPpotion 事件，
-      // 30 秒提醒一次避免刷屏。
-      next_potion = Window::dt_now_ + 30000;
-      if (need_hp) {
-        PetGameInstance::AutoSpeakEvent(4);
-      }
-      if (need_mp) {
-        PetGameInstance::AutoSpeakEvent(5);
+    const int32_t hp_warn =
+        OptionUiSystem::AppliedValue(kOptionGameTab, u"flashHP");
+    const int32_t mp_warn =
+        OptionUiSystem::AppliedValue(kOptionGameTab, u"flashMP");
+    // maplegd PetClient._check_potion：判的是整数百分比。
+    const bool need_hp = (ability & PetGameInstance::kAbilityConsumeHP) != 0 &&
+                         hp > 0 && hp_max > 0 && hp_warn > 0 &&
+                         100 * hp < hp_warn * hp_max;
+    const bool need_mp = (ability & PetGameInstance::kAbilityConsumeMP) != 0 &&
+                         mp > 0 && mp_max > 0 && mp_warn > 0 &&
+                         100 * mp < mp_warn * mp_max;
+    if ((need_hp || need_mp) && Window::dt_now_ >= next_potion) {
+      if (PetGameInstance::UseAutoPotion(need_hp, need_mp)) {
+        next_potion = Window::dt_now_ + kPetPotionGap;
+        if (need_hp && Window::dt_now_ >= next_potion_msg) {
+          // 095 CUserLocal::TryConsumePetHP：自动喝下 HP 药时宠物提醒
+          //（noHPAlert，本数据集没有该台词，静默）。
+          next_potion_msg = Window::dt_now_ + 30000;
+          PetGameInstance::AutoSpeakEvent(3);
+        }
+      } else if (Window::dt_now_ >= next_potion_msg) {
+        // 无药可喝：对应 095 的 noNOHPpotion/noNOMPpotion 事件，
+        // 30 秒提醒一次避免刷屏；期间 500ms 才再扫一次背包。
+        next_potion = Window::dt_now_ + 500;
+        next_potion_msg = Window::dt_now_ + 30000;
+        if (need_hp) {
+          PetGameInstance::AutoSpeakEvent(4);
+        }
+        if (need_mp) {
+          PetGameInstance::AutoSpeakEvent(5);
+        }
       }
     }
   }
@@ -786,17 +901,26 @@ bool PetLogicSystem::Run() {
   }
 
   // 095 CPet 的移动包：每 300ms 把自己的宠物位置/当前帧同步给其他玩家。
+  // 商城预览台是合成坐标（x/y 都在舞台那几百像素里），同步出去会让同图玩家
+  // 看到宠物瞬移到舞台坐标，所以商城期间（sync_move=false）不发。
   static uint64_t next_move = 0;
-  if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_move) {
+  if (sync_move && !PetGameInstance::data_.empty() &&
+      Window::dt_now_ >= next_move) {
     PetGameInstance::SendMoveToServer();
     next_move = Window::dt_now_ + 300;
   }
+}
+
+bool PetLogicSystem::Run() {
+  RunTimers(true);
 
   auto& self = CharacterGameInstance::self_;
   for (auto& pet : PetGameInstance::data_) {
     if (self.tomb.has_value()) {
       continue;  // 主人死亡时不跟随
     }
+    // Auto Move：有技能位时先挑一件附近能捡的掉落物，RunFollow 会先去够它。
+    FindDropTarget(pet);
     RunFollow(pet, self, true);
     RunStateMachine(pet, self);
     RunAnimate(pet);
@@ -815,6 +939,15 @@ bool PetLogicSystem::Run() {
     RunAnimate(pet);
   }
   return true;
+}
+
+// 商城里的宠物 tick：只跑与地形无关的定时部分（列表刷新 / 寿命 / 饱食度 /
+// 药剂袋 / 随机说话）。跟随与动作由 CashShopUiSystem 对"正在显示的那一只"
+// 调 RunFollowOne —— 和地图同一套 RunFollow，只是不广播位置（合成坐标）。
+void PetLogicSystem::RunCashShopTick() { RunTimers(false); }
+
+void PetLogicSystem::SetPreviewBorder(std::optional<SDL_FRect> border) {
+  g_preview_border = border;
 }
 
 }  // namespace sdlms

@@ -25,6 +25,20 @@ void DropLogicSystem::RunStateMachine(GameDrop& drop) {
       auto dy = drop.vspeed * delta_time;
       drop.pos.y += dy;
       drop.pos.x += drop.hspeed * delta_time;
+      if (drop.local_fade) {
+        // A thrown-away deco item never lands: it fades linearly while it
+        // rises and is gone at the top of the arc, 500 ms in (-400 px/s up,
+        // 800 px/s^2 down, so vspeed reaches 0 there and the rise is 100 px).
+        // RunDestroy() erases it as soon as alpha hits 0.
+        constexpr uint64_t kApexMs = 500;
+        auto elapsed = Window::dt_now_ - drop.local_fade_from;
+        drop.alpha =
+            elapsed >= kApexMs
+                ? 0
+                : static_cast<uint8_t>(
+                      255.0f * (1.0f - static_cast<float>(elapsed) /
+                                           static_cast<float>(kApexMs)));
+      }
       if (drop.pos.y >= drop.goal.y && drop.vspeed > 0) {
         drop.pos.x = drop.goal.x;
         drop.pos.y = drop.goal.y;
@@ -32,10 +46,6 @@ void DropLogicSystem::RunStateMachine(GameDrop& drop) {
         drop.vspeed = 0;
         drop.hspeed = 0;
         drop.rotate = 0;
-        if (drop.local_fade) {
-          constexpr uint64_t kHoldMs = 400;
-          drop.local_fade_at = Window::dt_now_ + kHoldMs;
-        }
         break;
       }
       if (drop.data->id != u"00000000") {
@@ -104,8 +114,7 @@ void DropLogicSystem::RunStateMachine(GameDrop& drop) {
       // 095：被拾取物从“地面 - 图标半高”开始，飞向人物身体中心，
       // 不是飞向脚底。
       auto body_center_y = [](GameCharacter& c) {
-        if (auto rect = AfterimageGameInstance::LoadRect(c);
-            rect.has_value()) {
+        if (auto rect = AfterimageGameInstance::LoadRect(c); rect.has_value()) {
           return rect->y + rect->h / 2;
         }
         return c.pos.y - 40.0f;
@@ -135,8 +144,8 @@ void DropLogicSystem::RunStateMachine(GameDrop& drop) {
                                         static_cast<float>(PICK_UP_DURATION),
                                     2) -
           PARABOLA_PEAK_DELTA;
-      float y = (target.y * progress + start.y * inverse_progress) +
-                parabola_offset;
+      float y =
+          (target.y * progress + start.y * inverse_progress) + parabola_offset;
       drop.pos = {x, y};
       break;
     }
@@ -163,15 +172,11 @@ void DropLogicSystem::RunDestroy() {
 }
 
 bool DropLogicSystem::Run() {
+  // A local effect drop fades out during the rise (see the kFly case), so
+  // RunStateMachine() already drives it to alpha 0 and RunDestroy() erases it
+  // at the top of the arc.
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
     RunStateMachine(drop);
-    // Nothing tells a local effect drop to disappear, so it starts fading as
-    // soon as it has rested for a moment; RunDestroy() then removes it at 0.
-    if (drop.local_fade && drop.type == GameDrop::DropEnum::kLand &&
-        drop.local_fade_at != 0 && Window::dt_now_ >= drop.local_fade_at) {
-      drop.type = GameDrop::DropEnum::kFade;
-      drop.fade_time = Window::dt_now_;
-    }
   }
   RunDestroy();
   return true;

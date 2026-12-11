@@ -229,6 +229,22 @@ void PackageUiSystem::RenderItems() {
 
     auto icon = info == nullptr ? nullptr
                                 : WzResource::LoadTexture(info->get_child(u"icon"));
+    // 变娃娃的宠物（寿命到期）在背包里用死亡图标 info/iconD（095 CPetTemplate）。
+    if (info != nullptr && active_tab_ == (int)ItemEnum::kCash &&
+        PetGameInstance::IsPetItem(item->id)) {
+      const auto pet_id = static_cast<uint32_t>(
+          std::stoi(std::string{item->id.begin(), item->id.end()}));
+      if (auto it = PetGameInstance::pets_.find(pet_id);
+          it != PetGameInstance::pets_.end() &&
+          PetGameInstance::IsPetDead(it->second)) {
+        if (auto* dead = info->get_child(u"iconD"); dead != nullptr) {
+          if (auto dead_icon = WzResource::LoadTexture(dead);
+              dead_icon != nullptr) {
+            icon = dead_icon;
+          }
+        }
+      }
+    }
     if (!icon)
       continue;
 

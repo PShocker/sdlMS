@@ -52,9 +52,11 @@ struct GameDrop {
 
   // A client-only drop: created by the client itself (deco items are deleted
   // locally, not sent to the server), so nothing will ever pick it up and no
-  // server message will tell it to fade. It fades by itself once it lands.
+  // server message will tell it to fade. It fades by itself while it rises.
   bool local_fade = false;
-  uint64_t local_fade_at = 0;
+  // When the toss started: the fade runs linearly from here to the top of the
+  // arc, where alpha reaches 0 and the drop is erased.
+  uint64_t local_fade_from = 0;
 };
 
 }  // namespace sdlms

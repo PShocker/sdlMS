@@ -78,6 +78,12 @@ void DrawPetEquip(const GamePet& pet, const GameCharacter& owner) {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
+  // SDL 的 FLIP_HORIZONTAL 是绕 dst 矩形中心翻的，直接用
+  // `pos.x - origin.x` 会让锚点偏掉 (w - 2*origin.x)。翻过来时要把矩形
+  // 挪成 `pos.x - (w - origin.x)`，锚点才还在 pos.x 上（同 mob_render_system）。
+  if (pet.flip) {
+    pos_rect.x = pet.pos.x - (static_cast<float>(texture->w) - origin.x);
+  }
   if (!SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     return;
   }
@@ -118,6 +124,11 @@ bool RenderPet(GamePet& pet, const GameCharacter& owner, bool hanging) {
       static_cast<float>(texture->w),
       static_cast<float>(texture->h),
   };
+  // 同 DrawPetEquip：水平翻转是绕矩形中心翻的，翻过来时矩形要换成
+  // `pos.x - (w - origin.x)`，宠物和装备层才会对齐在同一个锚点上。
+  if (pet.flip) {
+    pos_rect.x = pet.pos.x - (static_cast<float>(texture->w) - origin.x);
+  }
   if (!SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     return false;
   }
@@ -183,6 +194,60 @@ void PetRenderSystem::RenderNametag(const GamePet& pet) {
   auto x = pet.pos.x;
   auto y = pet.pos.y + 4.0f;
 
+  // 095 CPet::OnNameChanged -> CLife::MakeNameTag（maplegd PetView.setup）：
+  // 模板 info/nameTag 有值时用 UI/NameTag.img/pet/<n> 的 w/c/e 三段拼彩色
+  // 名签，文字仍是白色（本数据集的 pet 名签没有 clr 段）。
+  const auto style = PetGameInstance::LoadPetNameTagIndex(pet.id);
+  if (style > 0) {
+    auto style_name = std::to_string(style);
+    const std::u16string style16{style_name.begin(), style_name.end()};
+    auto base = u"NameTag.img/pet/" + style16 + u"/";
+    auto* left_node = WzResource::ui_->find(base + u"w");
+    auto* mid_node = WzResource::ui_->find(base + u"c");
+    auto* right_node = WzResource::ui_->find(base + u"e");
+    if (left_node != nullptr && mid_node != nullptr && right_node != nullptr) {
+      auto left = WzResource::LoadTexture(left_node);
+      auto mid = WzResource::LoadTexture(mid_node);
+      auto right = WzResource::LoadTexture(right_node);
+      const float total = static_cast<float>(left->w) + w +
+                          static_cast<float>(right->w);
+      SDL_FRect rect{
+          x - total / 2,
+          y,
+          static_cast<float>(left->w),
+          static_cast<float>(left->h),
+      };
+      if (SDL_HasRectIntersectionFloat(
+              &rect, &camera)) {
+        SDL_FRect dst = rect;
+        dst.x -= camera.x;
+        dst.y -= camera.y;
+        Window::Render(left, nullptr, &dst);
+      }
+      // 中间段平铺到文字宽度上。
+      SDL_FRect mid_rect{rect.x + left->w, y, w, static_cast<float>(mid->h)};
+      if (SDL_HasRectIntersectionFloat(&mid_rect, &camera)) {
+        SDL_FRect dst = mid_rect;
+        dst.x -= camera.x;
+        dst.y -= camera.y;
+        Window::RenderTiled(mid, nullptr, 1, &dst);
+      }
+      SDL_FRect right_rect{rect.x + left->w + w, y,
+                           static_cast<float>(right->w),
+                           static_cast<float>(right->h)};
+      if (SDL_HasRectIntersectionFloat(&right_rect, &camera)) {
+        SDL_FRect dst = right_rect;
+        dst.x -= camera.x;
+        dst.y -= camera.y;
+        Window::Render(right, nullptr, &dst);
+      }
+      Freetype::LoadColor(255, 255, 255, 255);
+      Freetype::DrawLine(pet.name,
+                         rect.x + left->w - camera.x,
+                         y + (left->h - h) / 2 - camera.y);
+      return;
+    }
+  }
 
   // 没有配色信息时用普通黑底白字（和怪物/NPC 名签一致）。
   SDL_FRect rect;

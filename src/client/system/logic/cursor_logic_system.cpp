@@ -37,7 +37,7 @@
 #include "src/client/system/ui/cash_shop_ui_system.h"
 #include "src/client/system/ui/beauty_ui_system.h"
 #include "src/client/system/ui/maple_chat_ui_system.h"
-#include "src/client/system/ui/pet_info_ui_system.h"
+#include "src/client/system/ui/pet_name_dlg_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
@@ -296,6 +296,12 @@ void CursorLogicSystem::RunCursorUi() {
       if (MegaphoneDlgUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
+    } else if (fn == PetNameDlgUiSystem::Render) {
+      // 宠物命名牌的输入框：模态，下层不接受输入/hover。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (PetNameDlgUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
     } else if (fn == ReviveUiSystem::Render) {
       CursorGameInstance::modal_overlay_ = fn;
       if (ReviveUiSystem::CursorIn()) {
@@ -315,10 +321,6 @@ void CursorLogicSystem::RunCursorUi() {
       // 仓库窗口是模态的：打开期间下层界面不接收输入/hover。
       CursorGameInstance::modal_overlay_ = fn;
       if (StorageUiSystem::CursorIn()) {
-        CursorGameInstance::cursor_ui_ = fn;
-      }
-    } else if (fn == PetInfoUiSystem::Render) {
-      if (PetInfoUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == ContextMenuUiSystem::Render) {

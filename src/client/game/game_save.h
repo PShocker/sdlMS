@@ -61,6 +61,15 @@ struct PetSaveData {
   // 宠物装备道具 id（如 05010000）；0 = 没有穿戴。穿戴时随宠物消息
   // 同步给其他玩家（远端据此画宠物装备层并计算能力位）。
   uint32_t equip_id = 0;
+  // 宠物技能位（maplegd Pets.SKILL_*）：模板 info 给默认位，宠物技能道具
+  // （Item.wz/Cash/0519.img）叠加。0x1 Item Pouch / 0x2 Expanded Auto Move /
+  // 0x4 Auto Move / 0x8 Ignore Item / 0x10 Compulsory Meso Magnet & Item Pouch /
+  // 0x20 Auto HP Potion / 0x40 Auto MP Potion / 0x80 Auto Buff /
+  // 0x100 Auto Feed / 0x200 Fatten Up / 0x400 Pet Shop Skill。
+  uint32_t skill = 0;
+  // 宠物寿命到期时刻（Unix 毫秒；0 = 永久）。第一次召唤时按模板 info/life
+  // （天）算出来；到期变回娃娃，召唤被拒，靠生命之水（05180000）复活。
+  uint64_t expire = 0;
 };
 
 struct CharacterSaveData {
@@ -83,6 +92,10 @@ struct CharacterSaveData {
   uint32_t house_town = 0;
   // 当前激活的效果道具 id（0 = 无），存档恢复用。
   uint32_t effect_item_id = 0;
+  // 宠物药剂槽（装备窗口 pethp / petmp，maplegd KeySettings.pet_potions）：
+  // HP / MP 药的道具 id；0 = 没设置。
+  uint32_t pet_potion_hp = 0;
+  uint32_t pet_potion_mp = 0;
 
   std::vector<GameQuest> quests;
   std::vector<QuestExSaveData> quest_ex;

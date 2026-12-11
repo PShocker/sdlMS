@@ -421,15 +421,27 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
       };
 
   // 遍历所有已穿戴装备：本体 inc + 每个成功卷轴的 inc
-  // （含宠物装备：095 里宠物装备的能力位同样计入角色面板）
   for (const auto& opt :
        {sf.weapon, sf.cap, sf.cape, sf.coat, sf.glove, sf.longcoat, sf.pant,
         sf.shoes, sf.shield, sf.ring0, sf.ring1, sf.ring2, sf.ring3,
-        sf.accessory, sf.pet_equip}) {
+        sf.accessory}) {
     if (!opt.has_value()) {
       continue;
     }
     const auto& eq = opt.value();
+    add_inc(EquipGameInstance::LoadEquipInc(eq.id));
+    for (const auto& scroll : eq.scroll) {
+      if (!scroll.success) {
+        continue;
+      }
+      add_inc(EquipGameInstance::LoadScrollInc(scroll.id));
+    }
+  }
+
+  // maplegd CharacterStats.compute_worn：宠物装备的加成只在**宠物在场**时计入
+  // （收宠后装备窗口盖红罩、面板数值回到没有它的时候）。
+  if (PetGameInstance::active_ && sf.pet_equip.has_value()) {
+    const auto& eq = sf.pet_equip.value();
     add_inc(EquipGameInstance::LoadEquipInc(eq.id));
     for (const auto& scroll : eq.scroll) {
       if (!scroll.success) {

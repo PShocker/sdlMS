@@ -6,6 +6,7 @@
 #include <SDL3/SDL_rect.h>
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -53,9 +54,18 @@ struct GamePet {
   // 远端渲染装备层与能力位判定都从这里取（不走角色帧）。
   uint32_t equip_id = 0;
 
+  // 宠物技能位（maplegd Pets.SKILL_*，见 PetGameInstance::PetSkillFlag）。
+  // 模板 info 给默认位，宠物技能道具（Cash/0519.img）叠加；捡取范围、
+  // 捡金币/道具、HP/MP 药剂袋都按它判定。
+  uint32_t skill = 0;
+
   // 095 CPet::ShowEffect：地图特效（如跟丢拉回时旧位置的
   // Effect/PetEff.img/<id>/warp）。
   std::vector<GameEffect> effect;
+
+  // Auto Move（技能位 0x4，maplegd PetClient._pick_drop_target）：宠物主动走过去
+  // 捡的目标 x 坐标；NaN = 没有目标，按正常跟随处理。
+  float drop_x = std::numeric_limits<float>::quiet_NaN();
 
   // 宠物栏位，捡取请求里回传给服务器
   int8_t index = 0;

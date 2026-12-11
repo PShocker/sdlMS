@@ -360,6 +360,11 @@ bool MapInfoGameInstance::IsCashItemDisabled(uint32_t map_id) {
   return (LoadFieldLimit(map_id) & 0x40000) != 0;
 }
 
+bool MapInfoGameInstance::IsPetDisabled(uint32_t map_id) {
+  // maplegd ServerPets.NO_PETS_LIMIT：fieldLimit bit15 禁止带宠物。
+  return (LoadFieldLimit(map_id) & 0x8000) != 0;
+}
+
 std::u16string MapInfoGameInstance::LoadBgm(uint32_t map_id) {
   auto map_info = Load(map_id);
   if (map_info->get_child(u"bgm")) {

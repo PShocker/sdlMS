@@ -40,6 +40,8 @@ class OptionUiSystem : public UiComponentHost<OptionUiSystem> {
   // ---- 设置值（key = "<tab>/<element>"）----
   static int32_t Value(uint8_t tab, const std::u16string& name);
   static void SetValue(uint8_t tab, const std::u16string& name, int32_t val);
+  // 已经生效的值（确认 OK 之后），供其它系统读（如宠物药剂袋的 HP/MP Warning）。
+  static int32_t AppliedValue(uint8_t tab, const std::u16string& name);
 
   // 从存档读入 / 写回存档，并把影响其它系统的项推下去。
   // apply=false 只刷新窗口里的临时值，不改变已经生效的配置。
@@ -102,7 +104,6 @@ class OptionUiSystem : public UiComponentHost<OptionUiSystem> {
   static std::flat_map<std::u16string, int32_t>& Values();
   // 已经生效的值：只有确认（OK）时才从 Values 同步过来。
   static std::flat_map<std::u16string, int32_t>& AppliedValues();
-  static int32_t AppliedValue(uint8_t tab, const std::u16string& name);
   static void LoadVolumes();
   static void Apply();
   static inline bool loaded_ = false;

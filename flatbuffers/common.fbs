@@ -315,6 +315,17 @@ table PetSave{
     // 宠物装备道具 id（如 05010000）；0 = 没有穿戴。装备外观随
     // 宠物消息同步（不走角色帧），远端渲染宠物时用它画装备层。
     equip_id:uint32;
+    // 宠物技能位（maplegd pets.gd Pets.SKILL_*；来源是宠物模板 info 的默认位
+    // 与 Item.wz/Cash/0519.img 宠物技能道具的 info）：
+    //   0x1 Item Pouch        0x2 Expanded Auto Move   0x4 Auto Move
+    //   0x8 Ignore Item       0x10 Compulsory Meso Magnet & Item Pouch
+    //   0x20 Auto HP Potion   0x40 Auto MP Potion      0x80 Auto Buff
+    //   0x100 Auto Feed       0x200 Fatten Up          0x400 Pet Shop Skill
+    skill:uint32;
+    // 宠物寿命到期时刻（Unix 毫秒；0 = 永久）。第一次召唤时按模板
+    // info/life（天）算出来；到期后宠物变回娃娃（095 iconD/descD），
+    // 召唤会被拒绝，要用生命之水（05180000）复活。
+    expire:uint64;
 }
 
 table CharacterSave{
@@ -342,6 +353,14 @@ table CharacterSave{
     pets:[PetSave];
     // 拥有房屋的城镇：0 = 没有，1 = 弓箭手村（房屋地图 088000000）。
     house_town:uint32;
+    // 当前激活的效果道具 id（501xxxx），存档恢复用（原先只存在于生成的
+    // 头文件里，.fbs 漏了这条，重新生成会把字段丢掉）。
+    effect_item_id:uint32;
+    // 宠物药剂槽（装备窗口 pethp / petmp，maplegd KeySettings.pet_potions）：
+    // HP / MP 药的道具 id；0 = 没设置。宠物带 Auto HP/MP Potion 技能位时，
+    // HP/MP 掉到一半以下会自动用这一种药。
+    pet_potion_hp:uint32;
+    pet_potion_mp:uint32;
 }
 
 table PlayerSave{

@@ -864,6 +864,9 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
 
   auto equip_info = LoadEquipInfo(equip.id);
 
+  // 宠物装备走 maplegd ServerEquipment.fits_pet 那一套校验（见下）。
+  const bool is_pet_equip = LoadEquipType(equip.id) == u"PetEquip";
+
   auto require_job = ReadEquipInt(equip_info, u"reqJob");
 
   auto require_lv = ReadEquipInt(equip_info, u"reqLevel");
@@ -898,7 +901,9 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
 
   auto lv = character.level;
 
-  if (lv < require_lv) {
+  // 宠物装备的 reqLevel 判的是**宠物等级**（maplegd ServerEquipment.fits_pet），
+  // 不是角色等级，所以跳过角色等级那一道。
+  if (!is_pet_equip && lv < require_lv) {
     show(WzResource::LoadMSString(u"itemLevelTooLowPrefix") + num(require_lv) +
          WzResource::LoadMSString(u"itemLevelTooLowSuffix"));
     return false;
@@ -937,12 +942,21 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
     return false;
   }
 
-  // 095：宠物装备的图片按宠物 id 分目录，只有当前宠物能穿的那件才能装备
-  // （装备说明里也写了限定哪些宠物）。
-  if (LoadEquipType(equip.id) == u"PetEquip" &&
-      !PetGameInstance::data_.empty()) {
-    auto pet_key =
-        PetGameInstance::LoadPetImageKey(PetGameInstance::data_.front().id);
+  // maplegd ServerEquipment.fits_pet：宠物装备要 ① 有一只宠物在场、
+  // ② 装备图里有这只宠物（Character/PetEquip/<id>.img/<宠物 id>）、
+  // ③ 宠物等级 ≥ info/reqLevel。
+  if (is_pet_equip) {
+    if (PetGameInstance::data_.empty()) {
+      show(u"You need to summon a pet first.");
+      return false;
+    }
+    const auto& pet = PetGameInstance::data_.front();
+    if (require_lv > 0 && static_cast<int>(pet.level) < require_lv) {
+      show(WzResource::LoadMSString(u"itemLevelTooLowPrefix") + num(require_lv) +
+           WzResource::LoadMSString(u"itemLevelTooLowSuffix"));
+      return false;
+    }
+    auto pet_key = PetGameInstance::LoadPetImageKey(pet.id);
     auto* image =
         WzResource::character_->find(u"PetEquip/" + equip.id + u".img");
     if (image == nullptr || pet_key.empty() ||
@@ -1663,6 +1677,15 @@ std::optional<GameEquipItem>* EquipGameInstance::LoadEquip(int index) {
 
       break;
     }
+
+    case EquipMouseIndex::kPetHpPotion:
+    case EquipMouseIndex::kPetMpPotion: {
+      // 宠物药剂槽不是装备槽，返回一个空的占位。
+      static std::optional<GameEquipItem> empty_potion_equip;
+      equip = &empty_potion_equip;
+
+      break;
+    }
   }
 
   return equip;
@@ -1750,6 +1773,15 @@ std::optional<GameDecoItem>* EquipGameInstance::LoadDeco(int index) {
       // 宠物装备没有对应的点装（deco）槽，返回一个空的占位。
       static std::optional<GameDecoItem> empty_deco;
       deco = &empty_deco;
+
+      break;
+    }
+
+    case EquipMouseIndex::kPetHpPotion:
+    case EquipMouseIndex::kPetMpPotion: {
+      // 宠物药剂槽不是点装，返回一个空的占位（tooltip 由 RenderInfo 跳过）。
+      static std::optional<GameDecoItem> empty_potion_deco;
+      deco = &empty_potion_deco;
 
       break;
     }

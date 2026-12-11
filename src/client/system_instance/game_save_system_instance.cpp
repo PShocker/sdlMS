@@ -133,6 +133,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
       cs.house_town = c->house_town;
       // 效果道具 id（0 = 无）。
       cs.effect_item_id = c->effect_item_id;
+      cs.pet_potion_hp = c->pet_potion_hp;
+      cs.pet_potion_mp = c->pet_potion_mp;
 
       // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 /
       // 是否激活
@@ -148,6 +150,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         state.closeness = p->closeness;
         state.active = p->active;
         state.equip_id = p->equip_id;
+        state.skill = p->skill;
+        state.expire = p->expire;
         cs.pets.push_back(std::move(state));
       }
       // 旧存档只有单只宠物，读进来迁移成 pets 列表。
@@ -160,6 +164,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
         state.closeness = c->pet->closeness;
         state.active = c->pet->active;
         state.equip_id = c->pet->equip_id;
+        state.skill = c->pet->skill;
+        state.expire = c->pet->expire;
         cs.pets.push_back(std::move(state));
       }
 
@@ -431,6 +437,8 @@ bool GameSaveSystemInstance::SaveGame() {
     cst.meso = character_s.meso;
     cst.house_town = character_s.house_town;
     cst.effect_item_id = character_s.effect_item_id;
+    cst.pet_potion_hp = character_s.pet_potion_hp;
+    cst.pet_potion_mp = character_s.pet_potion_mp;
 
     cst.hp = character_s.hp;
     cst.mp = character_s.mp;
@@ -449,6 +457,8 @@ bool GameSaveSystemInstance::SaveGame() {
       pet.closeness = state.closeness;
       pet.active = state.active;
       pet.equip_id = state.equip_id;
+      pet.skill = state.skill;
+      pet.expire = state.expire;
       cst.pets.push_back(std::make_unique<fbs::PetSaveT>(pet));
     }
 

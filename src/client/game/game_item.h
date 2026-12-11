@@ -54,6 +54,8 @@ class GameCashItem : public GameItem {
   GameCashItem() {
     type = ItemEnum::kCash;
   }
+  // 堆叠数量（现金道具在商城里可以一次买多件；商城暂存区/背包格子上要显示）。
+  uint32_t num = 1;
 };
 
 class GameDecoItem : public GameItem {

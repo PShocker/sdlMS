@@ -6,6 +6,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/foothold_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
@@ -24,6 +25,7 @@
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/scroll.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system_instance/fade_system_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -47,6 +49,7 @@
 #include <cstdint>
 #include <ctime>
 #include <flat_map>
+#include <flat_set>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -89,6 +92,9 @@ float g_hforce = 0.0f;
 int32_t g_fh = 0;
 uint64_t g_ladder_cooldown = 0;
 uint8_t g_phys_page = 0;
+// 进店前的 self.page：预览台的假 foothold 只有 page 0，这里强制 0，
+// 退出时还原（地图按 foothold 的 page 分层渲染，强行留着 0 会串层）。
+uint8_t g_saved_self_page = 0;
 
 
 // 试穿场景：preview/layer:preview_back0 的 lt (183,121)、尺寸 243x171。
@@ -140,7 +146,6 @@ constexpr int kLockerScrollLength = 72;
 constexpr float kItemInvenScrollX = 411.0f;
 constexpr float kItemInvenScrollY = 652.0f;
 constexpr int kItemInvenScrollLength = 112;
-constexpr int kInvenSlotCount = 96;
 
 // 分类 tab：tab:category lt (459,86) / rb (1167,119)，普通 tab 高 34、选中 47，
 // 底边对齐 119；tab 素材 83 宽、步距 82（maplegd 的 TAB_STEP）。
@@ -252,16 +257,36 @@ constexpr float kCategoryBarH = 33.0f;
 constexpr float kCategoryTextX = 471.0f;
 constexpr float kCategoryTextY = 128.0f;
 
-// Cash Inventory 暂存区：购买后先进这里，再点一次才移进 Item Inventory。
+// Cash Inventory 暂存区：购买后先进这里，再搬进 Item Inventory。
 struct LockerItem {
   std::u16string id;
   // 过期时刻（Unix 毫秒；0 = 永久），由商品的 Period（天）折算。
   uint64_t expire = 0;
+  // 这一条的堆叠数量（商品的 Count）。
+  int count = 1;
+  // 选中键。暂存区是 vector，增删会让下标滑动，所以选中按序列号记
+  // （maplegd 的 record.serial）。
+  uint64_t serial = 0;
 };
 std::vector<LockerItem> g_locker_items;
-int g_locker_selected = -1;
-// Item Inventory 里选中的格子（下标对应当前页签的 PackageGameInstance::data_）。
-int g_item_inven_selected = -1;
+uint64_t g_locker_next_serial = 1;
+// 两块面板都是多选（maplegd CashShopItemGrid.selected_keys）。
+std::flat_set<uint64_t> g_locker_sel;
+// Item Inventory 当前页签里选中的槽位下标（对应 PackageGameInstance::data_）。
+std::flat_set<int> g_item_inven_sel;
+
+// 两块面板各自的搜索词（maplegd 的 edit:editSearch，20 字上限）。
+std::u16string g_locker_search;
+std::u16string g_item_inven_search;
+// 排序：暂存区 0=Newest 1=NameDesc 2=NameAsc；背包 0=Default 1=NameDesc
+// 2=NameAsc（maplegd 的 LOCKER_SORTS / INVENTORY_SORTS）。
+int g_locker_sort = 0;
+int g_item_inven_sort = 0;
+// 打开中的排序下拉：-1 没有、0 暂存区、1 背包。
+int g_open_combo = -1;
+// destroy 的二次确认：第一次点只是"上膛"，选中的东西一变就复位。
+bool g_delete_armed = false;
+constexpr uint8_t kPanelSearchLimit = 20;
 
 // 限购+冷却：客户端权威，记录每个 SN 的已购次数和上次购买时间。
 struct PurchaseRecord {
@@ -273,10 +298,100 @@ static inline std::flat_map<int, PurchaseRecord> g_purchase_records;
 std::vector<std::u16string> g_preview_items;
 // 预览场景里试用的宠物（点宠物商品后出现在人物旁边）。
 std::optional<GamePet> g_preview_pet;
+// 宠物是否被 preview/button:petOn|petOff 藏起来（maplegd CashShopStage.pet_hidden）。
+bool g_pet_hidden = false;
+// REMOVE ALL（maplegd button_takeoff）会把宠物也一起拿掉，和"用 petOff 藏起来"
+// 是两种状态：藏起来仍然算有宠物（按钮还能再点开），拿掉之后算没有宠物
+// （maplegd 的 preview_pet = 0，petOn 不显示、petOff 置灰）。REVERT 会还原。
+bool g_pet_removed = false;
+// 刚选中一只试用宠物：显示时让它冒一次 "Hello!"（maplegd _pet_greeting / SP 3009）。
+bool g_pet_greeting = false;
+// maplegd CashShopStage.HELLO。
+constexpr char16_t kPetHello[] = u"Hello!";
+
+// 商城里"有没有宠物可显示"（maplegd 的 has_pet = pet_id != 0）：试用宠物
+// 或者在场的那只。渲染 petOn/petOff 和按钮命中都用它，保证两边一致。
+bool HasShownPet() {
+  if (g_pet_removed) {
+    return false;
+  }
+  return g_preview_pet.has_value() || !PetGameInstance::data_.empty();
+}
+
+// 这一帧要不要画宠物：有宠物、且没有被 petOff 藏起来。
+bool PetVisible() { return HasShownPet() && !g_pet_hidden; }
 
 // preview 聊天输入框：打字 + ENTER 在人物头顶出聊天气泡。
 std::u16string g_chat_input;
-bool g_chat_focus = false;
+// 右边搜索栏（上下文面板）输入的文字。
+std::u16string g_search_text;
+
+// 商城里同一时刻只能有一个输入框有焦点（右边搜索栏 / 暂存区搜索 / 背包搜索 /
+// preview 聊天）。分开用几个 bool 会让输入同时进两个框，这里统一成枚举，
+// 换焦点时自动停掉旧的那个。
+enum class EditFocus {
+  kNone,
+  kChat,
+  kContextSearch,
+  kLockerSearch,
+  kInvenSearch,
+};
+EditFocus g_edit_focus = EditFocus::kNone;
+
+void FocusEdit(EditFocus target) {
+  if (g_edit_focus == target) {
+    return;
+  }
+  g_edit_focus = target;
+  if (target == EditFocus::kNone) {
+    SDL_StopTextInput(Window::win_);
+  } else {
+    SDL_StartTextInput(Window::win_);
+  }
+}
+
+// 当前焦点输入框的字符串指针（没有焦点就是 nullptr）。
+std::u16string* FocusedText() {
+  switch (g_edit_focus) {
+    case EditFocus::kChat: {
+      return &g_chat_input;
+    }
+    case EditFocus::kContextSearch: {
+      return &g_search_text;
+    }
+    case EditFocus::kLockerSearch: {
+      return &g_locker_search;
+    }
+    case EditFocus::kInvenSearch: {
+      return &g_item_inven_search;
+    }
+    default: {
+      return nullptr;
+    }
+  }
+}
+
+// 每个输入框的字数上限（maplegd：搜索 20，preview 聊天 70；sdlMS 聊天沿用 40）。
+int FocusedTextLimit(EditFocus focus) {
+  switch (focus) {
+    case EditFocus::kChat: {
+      return 40;
+    }
+    case EditFocus::kLockerSearch:
+    case EditFocus::kInvenSearch: {
+      return kPanelSearchLimit;
+    }
+    case EditFocus::kContextSearch: {
+      return 20;
+    }
+    default: {
+      return 0;
+    }
+  }
+}
+
+// 输入变化后的收尾（翻回第一页 / 夹滚动位置）。定义在面板辅助函数之后。
+void ApplyEditChange();
 
 // preview 聊天框：preview/edit_chatinput 的 lt (184,300)、(199x15)；
 // 发送按钮 preview/button:chat 在 (391,299)。
@@ -818,7 +933,8 @@ bool MouseDown() {
   return (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
 }
 
-void RenderButton(const std::u16string& base) {
+// [disabled] 为真时画 disabled 图、不做 hover（maplegd 的 TextureButton.disabled）。
+void RenderButtonState(const std::u16string& base, bool disabled) {
   auto* normal = FindUi(base + u"/normal/0");
   if (normal == nullptr) {
     return;
@@ -828,19 +944,26 @@ void RenderButton(const std::u16string& base) {
   if (ntex == nullptr) {
     return;
   }
-  bool hover =
-      MouseIn(g_cash_shop_pos.x + npos.x, g_cash_shop_pos.y + npos.y,
-              static_cast<float>(ntex->w), static_cast<float>(ntex->h));
   // 按钮三种状态：normal / mouseOver / pressed（WZ 里都有对应素材）。
   auto* node = normal;
-  if (hover) {
-    if (MouseDown()) {
-      node = FindUi(base + u"/pressed/0");
+  if (disabled) {
+    auto* off = FindUi(base + u"/disabled/0");
+    if (off != nullptr) {
+      node = off;
     }
-    if (node == nullptr || node == normal) {
-      auto* over = FindUi(base + u"/mouseOver/0");
-      if (over != nullptr) {
-        node = over;
+  } else {
+    bool hover =
+        MouseIn(g_cash_shop_pos.x + npos.x, g_cash_shop_pos.y + npos.y,
+                static_cast<float>(ntex->w), static_cast<float>(ntex->h));
+    if (hover) {
+      if (MouseDown()) {
+        node = FindUi(base + u"/pressed/0");
+      }
+      if (node == nullptr || node == normal) {
+        auto* over = FindUi(base + u"/mouseOver/0");
+        if (over != nullptr) {
+          node = over;
+        }
       }
     }
   }
@@ -857,6 +980,10 @@ void RenderButton(const std::u16string& base) {
                      std::floor(g_cash_shop_pos.y + npos.y),
                      static_cast<float>(t->w), static_cast<float>(t->h)};
   Window::Render(t, nullptr, &pos_rect);
+}
+
+void RenderButton(const std::u16string& base) {
+  RenderButtonState(base, false);
 }
 
 
@@ -1028,9 +1155,6 @@ int g_active_tab = 0;
 // 当前二级分类；0 是默认项，-1 表示没有二级分类。
 int g_sub_category = 0;
 int g_page = 0;
-// 搜索栏：输入的文字与是否聚焦。
-std::u16string g_search_text;
-bool g_search_focus = false;
 
 int g_item_inven_tab = 0;
 
@@ -1692,7 +1816,10 @@ void RenderPreviewPanel() {
 
   RenderButton(u"preview/button:preview_back");
   RenderButton(u"preview/button:zoom");
-  RenderButton(u"preview/button:petOff");
+  // 宠物开/关：有宠物且没藏起来时画 petOn，否则画 petOff（maplegd 的
+  // `pet_on.visible = has_pet and not pet_hidden`，其余一律 petOff）。
+  RenderButton(PetVisible() ? u"preview/button:petOn"
+                            : u"preview/button:petOff");
   RenderButton(u"preview/button:playAction");
   RenderButton(u"preview/button:chat");
   RenderButton(u"preview/button:prev");
@@ -1710,7 +1837,7 @@ void RenderPreviewPanel() {
   const float text_y = box_top + (kChatBoxH - line_h) / 2.0f - 2.5f;
   TextLeft(g_chat_input, g_cash_shop_pos.x + kChatBoxL + 3.0f, text_y, 12,
            SDL_Color{0, 0, 0, 255});
-  if (g_chat_focus && (Window::dt_now_ / 500) % 2 == 0) {
+  if (g_edit_focus == EditFocus::kChat && (Window::dt_now_ / 500) % 2 == 0) {
     const float caret_x = g_cash_shop_pos.x + kChatBoxL + 3.0f +
                           Freetype::LoadW(g_chat_input);
     const float caret_h = line_h - 4.0f;
@@ -1761,18 +1888,126 @@ bool InScrollBar(float x, float y, int length) {
                  static_cast<float>(length));
 }
 
-void RenderCombo(float x, float y, const std::u16string& label) {
-  auto* mid = FindUi(u"cashLocker/combo:sort/button/normal/1");
-  if (mid != nullptr) {
-    auto* tex = WzResource::LoadTexture(mid);
-    if (tex != nullptr) {
-      SDL_FRect dst{g_cash_shop_pos.x + x + 1.0f, g_cash_shop_pos.y + y + 2.0f,
-                    static_cast<float>(tex->w), static_cast<float>(tex->h)};
-      Window::Render(tex, nullptr, &dst);
-    }
+// 排序下拉（maplegd CashShopCombo）：按钮 87x18、当前项居中在 +44；
+// 点开是一个 89 宽的列表，18px 一行，底色 #315573、悬停/当前项 #36AADD、
+// 1px 黑边。面板 0 = 暂存区、1 = Item Inventory。
+constexpr float kComboTextCenter = 44.0f;
+constexpr float kComboW = 87.0f;
+constexpr float kComboBoxW = 89.0f;
+constexpr float kComboRowH = 18.0f;
+
+const std::vector<std::u16string>& ComboOptions(int panel) {
+  static const std::vector<std::u16string> kLocker = {u"Newest", u"NameDesc",
+                                                      u"NameAsc"};
+  static const std::vector<std::u16string> kInven = {u"Default", u"NameDesc",
+                                                     u"NameAsc"};
+  return (panel == 0) ? kLocker : kInven;
+}
+
+int& ComboValue(int panel) {
+  return (panel == 0) ? g_locker_sort : g_item_inven_sort;
+}
+
+// 下拉按钮的左上角（图内坐标，取自 CashShopUI.img 的 combo:sort）。
+SDL_FPoint ComboAt(int panel) {
+  return (panel == 0) ? SDL_FPoint{294.0f, 436.0f} : SDL_FPoint{316.0f, 616.0f};
+}
+
+std::u16string ComboButtonPath(int panel) {
+  return (panel == 0) ? u"cashLocker/combo:sort/button/"
+                      : u"itemInven/combo:sort/button/";
+}
+
+SDL_FRect ComboButtonRect(int panel) {
+  const auto at = ComboAt(panel);
+  return SDL_FRect{g_cash_shop_pos.x + at.x, g_cash_shop_pos.y + at.y, kComboW,
+                   kComboRowH};
+}
+
+SDL_FRect ComboListRect(int panel) {
+  const auto at = ComboAt(panel);
+  const auto& options = ComboOptions(panel);
+  return SDL_FRect{g_cash_shop_pos.x + at.x,
+                   g_cash_shop_pos.y + at.y + kComboRowH, kComboBoxW,
+                   kComboRowH * static_cast<float>(options.size()) + 2.0f};
+}
+
+void RenderCombo(int panel) {
+  const auto& options = ComboOptions(panel);
+  const int value =
+      std::clamp(ComboValue(panel), 0, static_cast<int>(options.size()) - 1);
+  const auto rect = ComboButtonRect(panel);
+  const auto path = ComboButtonPath(panel);
+  const bool open = (g_open_combo == panel);
+  const bool hover = !open && MouseIn(rect.x, rect.y, rect.w, rect.h);
+  const char16_t* state = u"normal/1";
+  if (open) {
+    state = u"pressed/1";
+  } else if (hover) {
+    state = MouseDown() ? u"pressed/1" : u"mouseOver/1";
   }
-  TextCenterRect(label, g_cash_shop_pos.x + x, g_cash_shop_pos.y + y + 2.0f,
-                 88.0f, 18.0f, kFontSize, kTextWhite);
+  auto* node = FindUi(path + state);
+  if (node == nullptr) {
+    node = FindUi(path + u"normal/1");
+  }
+  auto* tex = node == nullptr ? nullptr : WzResource::LoadTexture(node);
+  if (tex != nullptr) {
+    SDL_FRect dst{rect.x + 1.0f, rect.y + 2.0f, static_cast<float>(tex->w),
+                  static_cast<float>(tex->h)};
+    Window::Render(tex, nullptr, &dst);
+  }
+  TextCenterRect(options[value], rect.x, rect.y + 2.0f, kComboBoxW, kComboRowH,
+                 kFontSize, kTextWhite);
+}
+
+// 展开的列表要盖在面板之上，所以单独在 Render() 靠后的位置画。
+void RenderComboList(int panel) {
+  if (g_open_combo != panel) {
+    return;
+  }
+  const auto& options = ComboOptions(panel);
+  const int value = ComboValue(panel);
+  const auto rect = ComboListRect(panel);
+  SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 255);
+  SDL_FRect border = rect;
+  Window::FillRect(&border);
+  for (int i = 0; i < static_cast<int>(options.size()); ++i) {
+    SDL_FRect row{rect.x + 1.0f,
+                  rect.y + 1.0f + kComboRowH * static_cast<float>(i),
+                  rect.w - 2.0f, kComboRowH};
+    const bool hot = MouseIn(row.x, row.y, row.w, row.h);
+    if (hot) {
+      SDL_SetRenderDrawColor(Window::renderer_, 54, 170, 221, 255);
+    } else if (i == value) {
+      SDL_SetRenderDrawColor(Window::renderer_, 74, 122, 160, 255);
+    } else {
+      SDL_SetRenderDrawColor(Window::renderer_, 49, 85, 115, 255);
+    }
+    Window::FillRect(&row);
+    TextCenterRect(options[i], row.x, row.y, row.w, row.h, kFontSize,
+                   kTextWhite);
+  }
+}
+
+// 面板上的搜索框文字 + 光标（maplegd 用 LineEdit，这里自绘）。
+void RenderPanelSearchText(const std::u16string& text, bool focused, float x,
+                           float y, float w, float h) {
+  LoadFont(12, SDL_Color{0, 0, 0, 255});
+  const float line_h = Freetype::LoadLh();
+  const float box_y = g_cash_shop_pos.y + y;
+  const float text_x = g_cash_shop_pos.x + x + 2.0f;
+  const float text_y = box_y + (h - line_h) / 2.0f - 2.5f;
+  if (!text.empty()) {
+    Freetype::DrawLine(text, text_x, text_y);
+  }
+  if (!focused || (Window::dt_now_ / 500) % 2 != 0) {
+    return;
+  }
+  const float caret_h = line_h - 4.0f;
+  SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 255);
+  SDL_FRect caret{text_x + Freetype::LoadW(text),
+                  box_y + (h - caret_h) / 2.0f, 1.0f, caret_h};
+  Window::FillRect(&caret);
 }
 
 // 按像素宽度自动换行画文本。
@@ -2003,128 +2238,285 @@ void RenderCheckout() {
   }
 }
 
-// Cash Inventory 暂存区：画所有暂存道具，选中的格子叠 slotEntity/selected。
-void RenderLockerItems(int scroll) {
-  for (int i = 0; i < kLockerSlotCount; ++i) {
-    const int idx = scroll + i;
-    if (idx < 0 || idx >= static_cast<int>(g_locker_items.size())) {
-      continue;
-    }
-    const auto& id = g_locker_items[idx].id;
-    const int col = i % kLockerCols;
-    const int row = i / kLockerCols;
-    const float cell_x =
-        g_cash_shop_pos.x + kLockerItemX + static_cast<float>(col) * kSlotStride;
-    const float cell_y =
-        g_cash_shop_pos.y + kLockerItemY + static_cast<float>(row) * kSlotStride;
+// ---------------------------------------------------------------------------
+// 暂存区 / Item Inventory：两块面板共用"搜索 + 排序 + 多选 + 数量"一套逻辑，
+// 对齐 maplegd 的 CashShopItemGrid 与 _show_locker / _show_inventory。
+// ---------------------------------------------------------------------------
 
-    if (idx == g_locker_selected) {
-      auto* sel_node = FindUi(u"slotEntity/selected");
-      if (sel_node != nullptr) {
-        auto* sel_tex = WzResource::LoadTexture(sel_node);
-        if (sel_tex != nullptr) {
-          SDL_FRect sel{cell_x - 2.0f, cell_y - 2.0f,
-                        static_cast<float>(sel_tex->w),
-                        static_cast<float>(sel_tex->h)};
-          Window::Render(sel_tex, nullptr, &sel);
-        }
-      }
-    }
+// 名字查一次就缓存：搜索和排序每帧都要用，不能每帧走 WZ。
+std::u16string CachedItemName(const std::u16string& id) {
+  static std::flat_map<std::u16string, std::u16string> cache;
+  auto it = cache.find(id);
+  if (it == cache.end()) {
+    it = cache.emplace(id, LoadItemName(id)).first;
+  }
+  return it->second;
+}
 
-    wz::Node* info = nullptr;
-    if (!EquipGameInstance::LoadEquipType(id).empty()) {
-      info = EquipGameInstance::LoadEquipInfo(id);
-    } else {
-      info = ItemGameInstance::LoadItemInfo(id, 0);
+std::u16string LowerCase(std::u16string text) {
+  for (auto& c : text) {
+    if (c >= u'A' && c <= u'Z') {
+      c = static_cast<char16_t>(c - u'A' + u'a');
     }
-    if (info == nullptr) {
+  }
+  return text;
+}
+
+// maplegd 的 NameDesc / NameAsc：先取一次名字再排，避免比较时反复查 WZ。
+template <typename NameOf>
+void SortByName(std::vector<int>& shown, bool desc, NameOf name_of) {
+  std::vector<std::pair<std::u16string, int>> keyed;
+  keyed.reserve(shown.size());
+  for (const int idx : shown) {
+    keyed.emplace_back(name_of(idx), idx);
+  }
+  std::ranges::stable_sort(keyed, [desc](const auto& a, const auto& b) {
+    return desc ? a.first > b.first : a.first < b.first;
+  });
+  shown.clear();
+  for (const auto& entry : keyed) {
+    shown.push_back(entry.second);
+  }
+}
+
+// 暂存区当前要显示的下标（搜索 + 排序之后，maplegd 的 _locker_shown）。
+std::vector<int> LockerShown() {
+  std::vector<int> shown;
+  const auto needle = LowerCase(g_locker_search);
+  for (int i = 0; i < static_cast<int>(g_locker_items.size()); ++i) {
+    if (!needle.empty() &&
+        LowerCase(CachedItemName(g_locker_items[i].id)).find(needle) ==
+            std::u16string::npos) {
       continue;
     }
-    auto* canvas = info->get_child(u"icon");
-    if (canvas == nullptr) {
+    shown.push_back(i);
+  }
+  if (g_locker_sort == 0) {
+    // Newest：记录是按购买顺序追加的，倒过来就是最新在前。
+    std::ranges::reverse(shown);
+  } else if (g_locker_sort == 1 || g_locker_sort == 2) {
+    SortByName(shown, g_locker_sort == 1,
+               [](int idx) { return CachedItemName(g_locker_items[idx].id); });
+  }
+  return shown;
+}
+
+// Item Inventory 当前页签要显示的下标（非空格 + 搜索 + 排序之后）。
+// maplegd 的背包格是"压缩显示"的：空格子不占位置。
+std::vector<int> ItemInvenShown() {
+  const int bucket = (g_item_inven_tab == 0) ? static_cast<int>(ItemEnum::kCash)
+                                             : static_cast<int>(ItemEnum::kDeco);
+  auto& items = PackageGameInstance::data_[bucket];
+  std::vector<int> shown;
+  const auto needle = LowerCase(g_item_inven_search);
+  for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+    if (items[i]->id.empty()) {
       continue;
     }
-    auto* icon = WzResource::LoadTexture(canvas);
-    if (icon == nullptr) {
+    if (!needle.empty() &&
+        LowerCase(CachedItemName(items[i]->id)).find(needle) ==
+            std::u16string::npos) {
       continue;
     }
+    shown.push_back(i);
+  }
+  if (g_item_inven_sort == 1 || g_item_inven_sort == 2) {
+    SortByName(shown, g_item_inven_sort == 1,
+               [&items](int idx) { return CachedItemName(items[idx]->id); });
+  }
+  return shown;
+}
+
+// 把两个滚动位置夹回当前列表范围（换页签 / 搜索 / 删除之后都要调）。
+void ClampPanelScrolls() {
+  g_locker_scroll = std::clamp(
+      g_locker_scroll, 0,
+      std::max(0, static_cast<int>(LockerShown().size()) - kLockerSlotCount));
+  g_item_inven_scroll = std::clamp(
+      g_item_inven_scroll, 0,
+      std::max(0, static_cast<int>(ItemInvenShown().size()) -
+                      kItemInvenCols * kItemInvenRows));
+}
+
+void ApplyEditChange() {
+  switch (g_edit_focus) {
+    case EditFocus::kContextSearch: {
+      g_page = 0;
+      break;
+    }
+    case EditFocus::kLockerSearch: {
+      g_locker_scroll = 0;
+      ClampPanelScrolls();
+      break;
+    }
+    case EditFocus::kInvenSearch: {
+      g_item_inven_scroll = 0;
+      ClampPanelScrolls();
+      break;
+    }
+    default: {
+      break;
+    }
+  }
+}
+
+void RenderSelectedFrame(float cell_x, float cell_y) {
+  auto* node = FindUi(u"slotEntity/selected");
+  auto* tex = node == nullptr ? nullptr : WzResource::LoadTexture(node);
+  if (tex == nullptr) {
+    return;
+  }
+  SDL_FRect sel{cell_x - 2.0f, cell_y - 2.0f, static_cast<float>(tex->w),
+                static_cast<float>(tex->h)};
+  Window::Render(tex, nullptr, &sel);
+}
+
+// 画一个格子：图标居中 + 现金角标 + 数量。
+// 暂存区只在数量 > 1 时画数量，Item Inventory 每格都画（maplegd 的
+// hide_single_count）。
+void RenderItemSlot(const std::u16string& id, int count, float cell_x,
+                    float cell_y, bool always_count) {
+  wz::Node* info = nullptr;
+  if (!EquipGameInstance::LoadEquipType(id).empty()) {
+    info = EquipGameInstance::LoadEquipInfo(id);
+  } else {
+    info = ItemGameInstance::LoadItemInfo(id, 0);
+  }
+  auto* canvas = info == nullptr ? nullptr : info->get_child(u"icon");
+  auto* icon = canvas == nullptr ? nullptr : WzResource::LoadTexture(canvas);
+  if (icon != nullptr) {
     SDL_FRect dst{
         std::floor(cell_x + (kSlotW - static_cast<float>(icon->w)) / 2.0f),
         std::floor(cell_y + (kSlotW - static_cast<float>(icon->h)) / 2.0f),
         static_cast<float>(icon->w), static_cast<float>(icon->h)};
     Window::Render(icon, nullptr, &dst);
-    RenderCashMark(cell_x, cell_y, kSlotW, kSlotW);
+  }
+  RenderCashMark(cell_x, cell_y, kSlotW, kSlotW);
+  // Basic.img/ItemNo 缺失时 RenderNumber 会解空指针，先探一下再调。
+  if ((count > 1 || always_count) && WzResource::ui_ != nullptr &&
+      WzResource::ui_->find(u"Basic.img/ItemNo") != nullptr) {
+    PackageUiSystem::RenderNumber(static_cast<uint32_t>(std::max(0, count)),
+                                  static_cast<int>(cell_x) +
+                                      (always_count ? 1 : 0),
+                                  static_cast<int>(cell_y) + 19);
   }
 }
 
+// maplegd 的 vector:noResultText；WZ 里没有就退回格子区中心。
+SDL_FPoint NoResultAt(int panel) {
+  const std::u16string base = (panel == 0) ? u"cashLocker/" : u"itemInven/";
+  auto* node = FindUi(base + u"vector:noResultText");
+  if (node != nullptr && node->type == wz::Type::Vector2D) {
+    auto v = static_cast<wz::Property<wz::WzVec2D>*>(node)->get();
+    return SDL_FPoint{g_cash_shop_pos.x + static_cast<float>(v.x),
+                      g_cash_shop_pos.y + static_cast<float>(v.y)};
+  }
+  const float top = (panel == 0) ? kLockerItemY : kItemInvenY;
+  const float rows =
+      static_cast<float>((panel == 0) ? kLockerRows : kItemInvenRows);
+  return SDL_FPoint{g_cash_shop_pos.x + kLockerItemX + kSlotStride * 3.0f,
+                    g_cash_shop_pos.y + top + rows * kSlotStride / 2.0f};
+}
+
+// "No items found." 覆盖画面（maplegd 的 _show_no_result）：只在"有搜索词且
+// 匹配不到"时盖，空面板照常显示空格子。
+void RenderPanelNoResult(int panel) {
+  const bool locker = (panel == 0);
+  const std::u16string canvas =
+      locker ? u"cashLocker/canvas_noResult" : u"itemInven/canvas_noResult";
+  DrawUiAt(canvas, g_cash_shop_pos.x + kLockerItemX,
+           g_cash_shop_pos.y + (locker ? kLockerItemY : kItemInvenY));
+  const auto at = NoResultAt(panel);
+  TextCenterAt(u"No items found.", at.x, at.y, kFontSize,
+               SDL_Color{49, 85, 115, 255});
+}
+
+void RenderLockerItems(const std::vector<int>& shown) {
+  for (int i = 0; i < kLockerSlotCount; ++i) {
+    const int at = g_locker_scroll + i;
+    if (at < 0 || at >= static_cast<int>(shown.size())) {
+      continue;
+    }
+    const auto& item = g_locker_items[shown[at]];
+    const float cell_x = g_cash_shop_pos.x + kLockerItemX +
+                         static_cast<float>(i % kLockerCols) * kSlotStride;
+    const float cell_y = g_cash_shop_pos.y + kLockerItemY +
+                         static_cast<float>(i / kLockerCols) * kSlotStride;
+    if (g_locker_sel.contains(item.serial)) {
+      RenderSelectedFrame(cell_x, cell_y);
+    }
+    RenderItemSlot(item.id, item.count, cell_x, cell_y, false);
+  }
+}
+
+// destroy 已上膛：在格子区上盖一层问句，再点一次 destroy 才真删
+// （maplegd 用 SP 540 的模态框；sdlMS 没有通用 yes/no 弹窗，这里就地确认）。
+void RenderDeleteConfirm() {
+  SDL_FRect box{g_cash_shop_pos.x + kLockerItemX,
+                g_cash_shop_pos.y + kLockerItemY,
+                static_cast<float>(kLockerCols) * kSlotStride,
+                static_cast<float>(kLockerRows) * kSlotStride};
+  SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 170);
+  Window::FillRect(&box);
+  TextCenterBox(u"The selected item will be deleted.", box.x, box.x + box.w,
+                box.y + 12.0f, box.y + 32.0f, kFontSize, kTextWhite);
+  TextCenterBox(u"Press DELETE again to confirm.", box.x, box.x + box.w,
+                box.y + 34.0f, box.y + 54.0f, kFontSize, kTextWhite);
+}
+
 void RenderCashLocker() {
+  const auto shown = LockerShown();
+  const bool filtered_empty = shown.empty() && !g_locker_search.empty();
   DrawUi(u"cashLocker/layer:searchBack");
-  RenderCombo(294.0f, 436.0f, u"Newest");
-  RenderButton(u"cashLocker/button:moveToInven");
-  RenderButton(u"cashLocker/button:destroy");
-  DrawUi(u"cashLocker/canvas:itemSlot");
-  RenderLockerItems(g_locker_scroll);
-  MakeScroll(g_locker_scroll, static_cast<int>(g_locker_items.size()),
+  RenderPanelSearchText(g_locker_search,
+                        g_edit_focus == EditFocus::kLockerSearch, 203.0f,
+                        437.0f, 75.0f, 15.0f);
+  RenderCombo(0);
+  RenderButtonState(u"cashLocker/button:moveToInven", g_locker_sel.empty());
+  RenderButtonState(u"cashLocker/button:destroy", g_locker_sel.empty());
+  if (filtered_empty) {
+    RenderPanelNoResult(0);
+  } else {
+    DrawUi(u"cashLocker/canvas:itemSlot");
+    RenderLockerItems(shown);
+  }
+  if (g_delete_armed) {
+    RenderDeleteConfirm();
+  }
+  MakeScroll(g_locker_scroll, static_cast<int>(shown.size()),
              kLockerCols * kLockerRows, kLockerScrollX, kLockerScrollY,
              kLockerScrollLength)
       .Render();
 }
 
-void RenderInventoryItems(float origin_x, float origin_y, int col_count,
-                          int row_count, int tab_index, int scroll) {
-  if (tab_index < 0 || tab_index > 1) {
-    return;
-  }
-  int data_index = (tab_index == 0) ? static_cast<int>(ItemEnum::kCash)
-                                    : static_cast<int>(ItemEnum::kDeco);
-  auto& items = PackageGameInstance::data_[data_index];
-  int capacity = col_count * row_count;
+void RenderInventoryItems(const std::vector<int>& shown) {
+  const int bucket = (g_item_inven_tab == 0) ? static_cast<int>(ItemEnum::kCash)
+                                             : static_cast<int>(ItemEnum::kDeco);
+  auto& items = PackageGameInstance::data_[bucket];
+  const int capacity = kItemInvenCols * kItemInvenRows;
   for (int i = 0; i < capacity; ++i) {
-    int slot_index = scroll + i;
-    if (slot_index < 0 || slot_index >= static_cast<int>(items.size())) {
+    const int at = g_item_inven_scroll + i;
+    if (at < 0 || at >= static_cast<int>(shown.size())) {
       continue;
     }
-    if (items[slot_index]->id.empty()) {
+    const int slot = shown[at];
+    if (slot < 0 || slot >= static_cast<int>(items.size())) {
       continue;
     }
-    const std::u16string& id = items[slot_index]->id;
-    wz::Node* info = (tab_index == 1) ? EquipGameInstance::LoadEquipInfo(id)
-                                      : ItemGameInstance::LoadItemInfo(id, 0);
-    if (info == nullptr) {
-      continue;
+    const float cell_x = g_cash_shop_pos.x + kItemInvenX +
+                         static_cast<float>(i % kItemInvenCols) * kSlotStride;
+    const float cell_y = g_cash_shop_pos.y + kItemInvenY +
+                         static_cast<float>(i / kItemInvenCols) * kSlotStride;
+    if (g_item_inven_sel.contains(slot)) {
+      RenderSelectedFrame(cell_x, cell_y);
     }
-    auto* canvas = info->get_child(u"icon");
-    if (canvas == nullptr) {
-      continue;
-    }
-    auto* icon = WzResource::LoadTexture(canvas);
-    if (icon == nullptr) {
-      continue;
-    }
-    int col = i % col_count;
-    int row = i / col_count;
-    float cell_x = g_cash_shop_pos.x + origin_x +
-                   static_cast<float>(col) * kSlotStride;
-    float cell_y = g_cash_shop_pos.y + origin_y +
-                   static_cast<float>(row) * kSlotStride;
-    SDL_FRect dst{std::floor(cell_x + (kSlotW - icon->w) / 2.0f),
-                  std::floor(cell_y + (kSlotW - icon->h) / 2.0f),
-                  static_cast<float>(icon->w), static_cast<float>(icon->h)};
-    Window::Render(icon, nullptr, &dst);
-    RenderCashMark(cell_x, cell_y, kSlotW, kSlotW);
-    // 选中的格子叠 slotEntity/selected（只对当前页签生效）。
-    if (tab_index == g_item_inven_tab &&
-        slot_index == g_item_inven_selected) {
-      auto* sel_node = FindUi(u"slotEntity/selected");
-      auto* sel_tex = sel_node == nullptr ? nullptr
-                                          : WzResource::LoadTexture(sel_node);
-      if (sel_tex != nullptr) {
-        SDL_FRect sel{cell_x - 2.0f, cell_y - 2.0f,
-                      static_cast<float>(sel_tex->w),
-                      static_cast<float>(sel_tex->h)};
-        Window::Render(sel_tex, nullptr, &sel);
-      }
-    }
+    // 装备类（Deco 页）不堆叠，数量恒为 1；只有现金道具才读 num。
+    const int count =
+        (g_item_inven_tab == 1)
+            ? 1
+            : static_cast<int>(static_cast<GameCashItem&>(*items[slot]).num);
+    RenderItemSlot(items[slot]->id, count, cell_x, cell_y, true);
   }
 }
 
@@ -2151,13 +2543,21 @@ void RenderItemInvenPanel() {
       Window::Render(texture, nullptr, &dst);
     }
   }
+  const auto shown = ItemInvenShown();
+  const bool filtered_empty = shown.empty() && !g_item_inven_search.empty();
   DrawUi(u"itemInven/layer:searchBack");
-  RenderCombo(316.0f, 616.0f, u"Default");
-  RenderButton(u"itemInven/button:moveToLocker");
-  DrawUi(u"itemInven/canvas:itemSlot");
-  RenderInventoryItems(kItemInvenX, kItemInvenY, kItemInvenCols, kItemInvenRows,
-                       g_item_inven_tab, g_item_inven_scroll);
-  MakeScroll(g_item_inven_scroll, kInvenSlotCount,
+  RenderPanelSearchText(g_item_inven_search,
+                        g_edit_focus == EditFocus::kInvenSearch, 203.0f, 617.0f,
+                        75.0f, 15.0f);
+  RenderCombo(1);
+  RenderButtonState(u"itemInven/button:moveToLocker", g_item_inven_sel.empty());
+  if (filtered_empty) {
+    RenderPanelNoResult(1);
+  } else {
+    DrawUi(u"itemInven/canvas:itemSlot");
+    RenderInventoryItems(shown);
+  }
+  MakeScroll(g_item_inven_scroll, static_cast<int>(shown.size()),
              kItemInvenCols * kItemInvenRows, kItemInvenScrollX,
              kItemInvenScrollY, kItemInvenScrollLength)
       .Render();
@@ -2457,7 +2857,8 @@ void RenderContextPanel() {
       // 文字左对齐到放大镜右边，不水平居中。
       Freetype::DrawLine(g_search_text, area_x, text_y);
     }
-    if (g_search_focus && (SDL_GetTicks() / 500) % 2 == 0) {
+    if (g_edit_focus == EditFocus::kContextSearch &&
+        (SDL_GetTicks() / 500) % 2 == 0) {
       const float caret_x = area_x + text_w;
       // 光标在搜索框里垂直居中。
       const float caret_h = line_h;
@@ -2483,6 +2884,7 @@ bool AddPurchasedItem(const LockerItem& locker_item) {
     GameCashItem cash;
     cash.id = locker_item.id;
     cash.expire = locker_item.expire;
+    cash.num = static_cast<uint32_t>(std::max(1, locker_item.count));
     std::polymorphic<GameItem> item(cash);
     return PackageGameInstance::AddNewItem(item).has_value();
   } else {
@@ -2494,49 +2896,137 @@ bool AddPurchasedItem(const LockerItem& locker_item) {
   }
 }
 
-// 把暂存区第 idx 件移进 Item Inventory，并把 Item Inventory 切到对应页签
-// （装备进 Deco 页，其余进 Cash 页）。
-void MoveLockerItemToInventory(int idx) {
-  if (idx < 0 || idx >= static_cast<int>(g_locker_items.size())) {
-    return;
+// 道具的 info 节点（装备在 .img/info 底下，道具的 LoadItemInfo 直接就是 info）。
+wz::Node* LoadItemInfoNode(const std::u16string& id) {
+  if (!EquipGameInstance::LoadEquipType(id).empty()) {
+    auto* root = EquipGameInstance::LoadEquipInfo(id);
+    return root == nullptr ? nullptr : root->get_child(u"info");
   }
-  const LockerItem locker_item = g_locker_items[idx];
+  return ItemGameInstance::LoadItemInfo(id, 0);
+}
+
+// maplegd 的 `item.info.noRemove != 0`：这种道具不允许删除。
+bool IsNoRemove(const std::u16string& id) {
+  return ReadIntChild(LoadItemInfoNode(id), u"noRemove", 0) != 0;
+}
+
+// 把暂存区某一 serial 移进 Item Inventory，并把 Item Inventory 切到对应页签
+// （装备进 Deco 页，其余进 Cash 页）。
+// 返回 false 表示没搬成（背包满，已提示）。
+bool MoveLockerItemToInventory(uint64_t serial) {
+  auto it = std::ranges::find_if(g_locker_items, [serial](const LockerItem& item) {
+    return item.serial == serial;
+  });
+  if (it == g_locker_items.end()) {
+    return false;
+  }
+  const LockerItem locker_item = *it;
   // 暂存区道具取出时检查过期。
   const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
   if (locker_item.expire > 0 && locker_item.expire <= now_ms) {
-    g_locker_items.erase(g_locker_items.begin() + idx);
-    g_locker_selected = -1;
+    g_locker_items.erase(it);
+    g_locker_sel.erase(serial);
     ShowCashShopNotice(u"Item has expired.");
-    return;
+    return true;
   }
   const bool is_equip = !EquipGameInstance::LoadEquipType(locker_item.id).empty();
   if (!AddPurchasedItem(locker_item)) {
     ShowCashShopNotice(u"Your inventory is full.");
-    return;
+    return false;
   }
-  g_locker_items.erase(g_locker_items.begin() + idx);
-  g_locker_selected = -1;
+  g_locker_items.erase(it);
+  g_locker_sel.erase(serial);
   g_item_inven_tab = is_equip ? 1 : 0;
-  g_item_inven_selected = -1;
+  g_item_inven_sel.clear();
   g_item_inven_scroll = 0;
-  const int max_scroll =
-      std::max(0, static_cast<int>(g_locker_items.size()) - kLockerSlotCount);
-  g_locker_scroll = std::clamp(g_locker_scroll, 0, max_scroll);
+  ClampPanelScrolls();
+  return true;
 }
 
-// 把 Item Inventory 当前页签第 idx 件移回 Cash Inventory 暂存区。
-void MoveInventoryItemToLocker(int idx) {
+// 把暂存区所有选中项按当前显示顺序搬进背包（maplegd 一次发一个，失败就停）。
+void MoveSelectedLockerToInventory() {
+  std::vector<uint64_t> serials;
+  for (const int idx : LockerShown()) {
+    const auto& item = g_locker_items[idx];
+    if (g_locker_sel.contains(item.serial)) {
+      serials.push_back(item.serial);
+    }
+  }
+  for (const uint64_t serial : serials) {
+    if (!MoveLockerItemToInventory(serial)) {
+      break;
+    }
+  }
+  ClampPanelScrolls();
+}
+
+// 把 Item Inventory 当前页签第 slot 格移回 Cash Inventory 暂存区。
+bool MoveInventoryItemToLocker(int slot) {
   const int bucket = (g_item_inven_tab == 0) ? static_cast<int>(ItemEnum::kCash)
                                              : static_cast<int>(ItemEnum::kDeco);
   auto& items = PackageGameInstance::data_[bucket];
-  if (idx < 0 || idx >= static_cast<int>(items.size()) ||
-      items[idx]->id.empty()) {
+  if (slot < 0 || slot >= static_cast<int>(items.size()) ||
+      items[slot]->id.empty()) {
+    return false;
+  }
+  // 装备类（Deco 页）不堆叠，数量恒为 1；只有现金道具才读 num。
+  const int count =
+      (g_item_inven_tab == 1)
+          ? 1
+          : static_cast<int>(static_cast<GameCashItem&>(*items[slot]).num);
+  g_locker_items.push_back(LockerItem{items[slot]->id, items[slot]->expire,
+                                      std::max(1, count),
+                                      g_locker_next_serial++});
+  items[slot]->id.clear();
+  items[slot]->expire = 0;
+  g_item_inven_sel.erase(slot);
+  return true;
+}
+
+// 把背包里所有选中项搬回暂存区。
+void MoveSelectedInventoryToLocker() {
+  std::vector<int> picked;
+  for (const int slot : ItemInvenShown()) {
+    if (g_item_inven_sel.contains(slot)) {
+      picked.push_back(slot);
+    }
+  }
+  for (const int slot : picked) {
+    MoveInventoryItemToLocker(slot);
+  }
+  g_item_inven_sel.clear();
+  ClampPanelScrolls();
+}
+
+// destroy：先拦 noRemove（maplegd 的 SP 694），再要一次确认（SP 540）。
+// sdlMS 没有通用的 yes/no 弹窗，所以确认做成"按钮点两次"：第一次只是上膛，
+// 选中项一变、或点了别的地方就复位。
+void AskDeleteLockerItems() {
+  if (g_locker_sel.empty()) {
+    g_delete_armed = false;
     return;
   }
-  g_locker_items.push_back(LockerItem{items[idx]->id, items[idx]->expire});
-  items[idx]->id.clear();
-  g_item_inven_selected = -1;
-  g_locker_selected = -1;
+  if (!g_delete_armed) {
+    // noRemove 的道具直接拒绝（第二次点击前也要再过一遍，防止选中项变了）。
+    for (const int idx : LockerShown()) {
+      const auto& item = g_locker_items[idx];
+      if (g_locker_sel.contains(item.serial) && IsNoRemove(item.id)) {
+        ShowCashShopNotice(u"This item cannot be deleted.");
+        g_delete_armed = false;
+        return;
+      }
+    }
+    // 只是"上膛"，确认文案画在面板上（不弹 notice —— 否则第二次点击会被
+    // notice 抢走）。
+    g_delete_armed = true;
+    return;
+  }
+  std::erase_if(g_locker_items, [](const LockerItem& item) {
+    return g_locker_sel.contains(item.serial);
+  });
+  g_locker_sel.clear();
+  g_delete_armed = false;
+  ClampPanelScrolls();
 }
 
 // 按钮的绘制区域（和 RenderButton 一致，用于命中判定）。
@@ -2556,15 +3046,19 @@ SDL_FRect PreviewButtonRect(const std::u16string& base) {
                    static_cast<float>(texture->h)};
 }
 
-// REVERT：回到刚进 Cash Shop 时的样子（装备 + 点装全部还原）。
+// REVERT（maplegd button_default）：回到刚进 Cash Shop 时的样子（装备 + 点装
+// 全部还原），宠物也回到自己的那只。
 void PreviewRevert() {
   RestoreDecoSnapshot();
   g_preview_items.clear();
   g_preview_offset = 0;
   g_preview_pet = std::nullopt;
+  g_pet_greeting = false;
+  g_pet_removed = false;
 }
 
-// REMOVE ALL：脱掉所有装备和点装。
+// REMOVE ALL（maplegd button_takeoff）：脱掉所有装备和点装，**宠物也一起拿掉**
+// （maplegd 的 `preview_pet = 0`），只剩底子（发型/脸型/身体动不到）。
 void PreviewRemoveAll() {
   auto& s = CharacterGameInstance::self_;
   s.weapon = std::nullopt;
@@ -2596,6 +3090,8 @@ void PreviewRemoveAll() {
   g_preview_items.clear();
   g_preview_offset = 0;
   g_preview_pet = std::nullopt;
+  g_pet_greeting = false;
+  g_pet_removed = true;
 }
 
 // BUY ALL：把 preview 里选中的装扮一起放进 Check Out。
@@ -2614,13 +3110,44 @@ void PreviewBuyAll() {
   }
   g_checkout_entries = std::move(entries);
   g_checkout_leaf = false;
+  g_open_combo = -1;
   g_checkout_open = true;
 }
 
-bool HandleCashShopClick(float mx, float my) {
+bool HandleCashShopClick(float mx, float my, bool double_click) {
   SDL_FPoint p{mx, my};
 
-  // Cash Inventory 暂存区格子：第一次点选中，再点一次移进 Item Inventory。
+  // 展开的排序列表盖在面板上，先处理它（点空处收起）。
+  if (g_open_combo >= 0) {
+    const int panel = g_open_combo;
+    const auto list = ComboListRect(panel);
+    if (SDL_PointInRectFloat(&p, &list)) {
+      const auto& options = ComboOptions(panel);
+      const int row = static_cast<int>((my - list.y - 1.0f) / kComboRowH);
+      if (row >= 0 && row < static_cast<int>(options.size())) {
+        ComboValue(panel) = row;
+        if (panel == 0) {
+          g_locker_scroll = 0;
+        } else {
+          g_item_inven_scroll = 0;
+        }
+      }
+      g_open_combo = -1;
+      return true;
+    }
+    g_open_combo = -1;
+  }
+
+  // 两个排序下拉的按钮：点一下展开 / 收起。
+  for (int panel = 0; panel < 2; ++panel) {
+    const auto btn = ComboButtonRect(panel);
+    if (SDL_PointInRectFloat(&p, &btn)) {
+      g_open_combo = (g_open_combo == panel) ? -1 : panel;
+      return true;
+    }
+  }
+
+  // Cash Inventory 暂存区格子：单击切换选中（可多选），双击搬进 Item Inventory。
   {
     const float grid_left = g_cash_shop_pos.x + kLockerItemX;
     const float grid_top = g_cash_shop_pos.y + kLockerItemY;
@@ -2631,22 +3158,25 @@ bool HandleCashShopClick(float mx, float my) {
       const int col = static_cast<int>((mx - grid_left) / kSlotStride);
       const int row = static_cast<int>((my - grid_top) / kSlotStride);
       const int cell = row * kLockerCols + col;
-      const int idx = g_locker_scroll + cell;
-      if (idx >= 0 && idx < static_cast<int>(g_locker_items.size())) {
-        if (g_locker_selected == idx) {
-          MoveLockerItemToInventory(idx);
+      const int at = g_locker_scroll + cell;
+      const auto shown = LockerShown();
+      if (at >= 0 && at < static_cast<int>(shown.size())) {
+        const uint64_t serial = g_locker_items[shown[at]].serial;
+        if (double_click && !g_checkout_open) {
+          g_locker_sel.insert(serial);
+          MoveLockerItemToInventory(serial);
+        } else if (g_locker_sel.contains(serial)) {
+          g_locker_sel.erase(serial);
         } else {
-          g_locker_selected = idx;
+          g_locker_sel.insert(serial);
         }
-      } else {
-        g_locker_selected = -1;
+        g_delete_armed = false;
       }
       return true;
     }
-    g_locker_selected = -1;
   }
 
-  // Item Inventory 格子：第一次点选中，再点一次移回 Cash Inventory。
+  // Item Inventory 格子：单击切换选中，双击搬回 Cash Inventory。
   {
     const float grid_left = g_cash_shop_pos.x + kItemInvenX;
     const float grid_top = g_cash_shop_pos.y + kItemInvenY;
@@ -2657,48 +3187,71 @@ bool HandleCashShopClick(float mx, float my) {
       const int col = static_cast<int>((mx - grid_left) / kSlotStride);
       const int row = static_cast<int>((my - grid_top) / kSlotStride);
       const int cell = row * kItemInvenCols + col;
-      const int idx = g_item_inven_scroll + cell;
-      const int bucket =
-          (g_item_inven_tab == 0) ? static_cast<int>(ItemEnum::kCash)
-                                  : static_cast<int>(ItemEnum::kDeco);
-      auto& items = PackageGameInstance::data_[bucket];
-      if (idx >= 0 && idx < static_cast<int>(items.size()) &&
-          !items[idx]->id.empty()) {
-        if (g_item_inven_selected == idx) {
-          MoveInventoryItemToLocker(idx);
+      const int at = g_item_inven_scroll + cell;
+      const auto shown = ItemInvenShown();
+      if (at >= 0 && at < static_cast<int>(shown.size())) {
+        const int slot = shown[at];
+        if (double_click && !g_checkout_open) {
+          g_item_inven_sel.insert(slot);
+          MoveInventoryItemToLocker(slot);
+        } else if (g_item_inven_sel.contains(slot)) {
+          g_item_inven_sel.erase(slot);
         } else {
-          g_item_inven_selected = idx;
+          g_item_inven_sel.insert(slot);
         }
-      } else {
-        g_item_inven_selected = -1;
+        g_delete_armed = false;
       }
       return true;
     }
-    g_item_inven_selected = -1;
   }
 
   // 面板上的三个按钮：>> 移入背包、<< 移回暂存区、删除暂存区道具。
   {
     auto to_inven = PreviewButtonRect(u"cashLocker/button:moveToInven");
     if (to_inven.w > 0.0f && SDL_PointInRectFloat(&p, &to_inven)) {
-      MoveLockerItemToInventory(g_locker_selected);
+      MoveSelectedLockerToInventory();
+      g_delete_armed = false;
       return true;
     }
     auto to_locker = PreviewButtonRect(u"itemInven/button:moveToLocker");
     if (to_locker.w > 0.0f && SDL_PointInRectFloat(&p, &to_locker)) {
-      MoveInventoryItemToLocker(g_item_inven_selected);
+      MoveSelectedInventoryToLocker();
+      g_delete_armed = false;
       return true;
     }
     auto destroy = PreviewButtonRect(u"cashLocker/button:destroy");
     if (destroy.w > 0.0f && SDL_PointInRectFloat(&p, &destroy)) {
-      if (g_locker_selected >= 0 &&
-          g_locker_selected < static_cast<int>(g_locker_items.size())) {
-        g_locker_items.erase(g_locker_items.begin() + g_locker_selected);
-        g_locker_selected = -1;
-        const int max_scroll = std::max(
-            0, static_cast<int>(g_locker_items.size()) - kLockerSlotCount);
-        g_locker_scroll = std::clamp(g_locker_scroll, 0, max_scroll);
-      }
+      AskDeleteLockerItems();
+      return true;
+    }
+  }
+
+  // 两块面板的搜索框。
+  {
+    SDL_FRect locker_box{g_cash_shop_pos.x + 203.0f, g_cash_shop_pos.y + 437.0f,
+                         75.0f, 15.0f};
+    if (SDL_PointInRectFloat(&p, &locker_box)) {
+      FocusEdit(EditFocus::kLockerSearch);
+      return true;
+    }
+    SDL_FRect inven_box{g_cash_shop_pos.x + 203.0f, g_cash_shop_pos.y + 617.0f,
+                        75.0f, 15.0f};
+    if (SDL_PointInRectFloat(&p, &inven_box)) {
+      FocusEdit(EditFocus::kInvenSearch);
+      return true;
+    }
+  }
+
+  // 宠物开/关按钮（maplegd button_petOn / button_petOff）：有宠物时才响应，
+  // 没有宠物时 petOff 相当于置灰（点了也不动）。
+  {
+    const bool has_pet = HasShownPet();
+    // 命中区和画出来的一致：petOn 的矩形和 petOff 相同（同一位置），所以随便取哪个都行。
+    auto pet_button = PreviewButtonRect(PetVisible() ? u"preview/button:petOn"
+                                                     : u"preview/button:petOff");
+    if (has_pet && pet_button.w > 0.0f &&
+        SDL_PointInRectFloat(&p, &pet_button)) {
+      g_pet_hidden = !g_pet_hidden;
       return true;
     }
   }
@@ -2725,9 +3278,7 @@ bool HandleCashShopClick(float mx, float my) {
   // preview 聊天输入框和 ENTER 按钮。
   if (MouseIn(g_cash_shop_pos.x + kChatBoxL, g_cash_shop_pos.y + kChatBoxT,
               kChatBoxW, kChatBoxH)) {
-    g_chat_focus = true;
-    g_search_focus = false;
-    SDL_StartTextInput(Window::win_);
+    FocusEdit(EditFocus::kChat);
     return true;
   }
   if (MouseIn(g_cash_shop_pos.x + kChatEnterL, g_cash_shop_pos.y + kChatEnterT,
@@ -2736,7 +3287,9 @@ bool HandleCashShopClick(float mx, float my) {
     return true;
   }
   // 点其它地方取消聊天输入焦点。
-  g_chat_focus = false;
+  if (g_edit_focus == EditFocus::kChat) {
+    FocusEdit(EditFocus::kNone);
+  }
 
   // Check Out 弹窗是模态的：先处理它自己的按钮。
   if (g_checkout_open) {
@@ -2813,14 +3366,18 @@ bool HandleCashShopClick(float mx, float my) {
                 ? now_ms + static_cast<uint64_t>(commodity.period) * 86400000ULL
                 : 0;
         for (int i = 0; i < std::max(1, entry.count); ++i) {
-          g_locker_items.push_back(LockerItem{commodity.id, expire});
+          g_locker_items.push_back(
+              LockerItem{commodity.id, expire, std::max(1, commodity.count),
+                         g_locker_next_serial++});
         }
         // 记录购买。
         auto& rec = g_purchase_records[entry.commodity_index];
         rec.bought += std::max(1, entry.count);
         rec.last_buy_ms = now_ms;
       }
-      g_locker_selected = -1;
+      g_locker_sel.clear();
+      g_delete_armed = false;
+      ClampPanelScrolls();
       g_checkout_open = false;
       g_checkout_entries.clear();
       return true;
@@ -2832,45 +3389,25 @@ bool HandleCashShopClick(float mx, float my) {
     }
     const float bx = layout.x;
     const float by = layout.bottom_y();
-    if (MouseIn(bx + 80.0f, by + 21.0f, 82.0f, 14.0f)) {
+    // Leaf Point 勾选框：弹窗打开时 g_hover_blocked 为真，MouseIn() 恒返回
+    // false，所以这里必须直接判矩形（和上面 buy/gift/cancel 的写法一致）。
+    SDL_FRect leaf_rect{bx + 80.0f, by + 21.0f, 82.0f, 14.0f};
+    if (SDL_PointInRectFloat(&p, &leaf_rect)) {
       g_checkout_leaf = !g_checkout_leaf;
       return true;
     }
-    for (int i = 0; i < layout.rows; ++i) {
-      const float row_x = bx + 2.0f;
-      const float row_top = layout.row_y(i);
-      if (my < row_top || my >= row_top + kCheckoutRowH) {
-        continue;
-      }
-      if (i >= static_cast<int>(g_checkout_entries.size())) {
-        return false;
-      }
-      if (MouseIn(row_x + 79.0f, row_top + 33.0f, 19.0f, 19.0f)) {
-        g_checkout_entries[i].count =
-            std::max(1, g_checkout_entries[i].count - 1);
-        return true;
-      }
-      if (MouseIn(row_x + 131.0f, row_top + 33.0f, 19.0f, 19.0f)) {
-        g_checkout_entries[i].count =
-            std::min(99, g_checkout_entries[i].count + 1);
-        return true;
-      }
-      return false;
-    }
+    // 行内的 +/- 已在上面那一轮处理过；这里只剩「点在弹窗里但没点到任何
+    // 控件」的情况，吞掉即可（弹窗是模态的）。
     return false;
   }
 
   auto search_bar = SearchBarRect();
   if (search_bar.w > 0.0f && SDL_PointInRectFloat(&p, &search_bar)) {
-    if (!g_search_focus) {
-      g_search_focus = true;
-      SDL_StartTextInput(Window::win_);
-    }
+    FocusEdit(EditFocus::kContextSearch);
     return true;
   }
-  if (g_search_focus) {
-    g_search_focus = false;
-    SDL_StopTextInput(Window::win_);
+  if (g_edit_focus == EditFocus::kContextSearch) {
+    FocusEdit(EditFocus::kNone);
   }
 
   SDL_FRect exit_rect{g_cash_shop_pos.x + 1026.0f, g_cash_shop_pos.y + 707.0f,
@@ -2902,9 +3439,8 @@ bool HandleCashShopClick(float mx, float my) {
       if (g_active_tab != i) {
         // 切换分类时清空搜索栏并退出输入状态。
         g_search_text.clear();
-        if (g_search_focus) {
-          g_search_focus = false;
-          SDL_StopTextInput(Window::win_);
+        if (g_edit_focus == EditFocus::kContextSearch) {
+          FocusEdit(EditFocus::kNone);
         }
       }
       g_active_tab = i;
@@ -2928,17 +3464,18 @@ bool HandleCashShopClick(float mx, float my) {
   }
 
   if (InScrollBar(kLockerScrollX, kLockerScrollY, kLockerScrollLength)) {
+    const int locker_count = static_cast<int>(LockerShown().size());
     g_locker_scroll = static_cast<int>(
-        MakeScroll(g_locker_scroll, static_cast<int>(g_locker_items.size()),
-                   kLockerCols * kLockerRows,
+        MakeScroll(g_locker_scroll, locker_count, kLockerCols * kLockerRows,
                    kLockerScrollX, kLockerScrollY, kLockerScrollLength)
             .Click(p));
     return true;
   }
   if (InScrollBar(kItemInvenScrollX, kItemInvenScrollY,
                   kItemInvenScrollLength)) {
+    const int inven_count = static_cast<int>(ItemInvenShown().size());
     g_item_inven_scroll = static_cast<int>(
-        MakeScroll(g_item_inven_scroll, kInvenSlotCount,
+        MakeScroll(g_item_inven_scroll, inven_count,
                    kItemInvenCols * kItemInvenRows, kItemInvenScrollX,
                    kItemInvenScrollY, kItemInvenScrollLength)
             .Click(p));
@@ -2959,7 +3496,8 @@ bool HandleCashShopClick(float mx, float my) {
                 g_cash_shop_pos.y + 586.0f, 37.0f, 23.0f};
     if (SDL_PointInRectFloat(&p, &r)) {
       g_item_inven_tab = i;
-      g_item_inven_selected = -1;
+      g_item_inven_sel.clear();
+      ClampPanelScrolls();
       return true;
     }
   }
@@ -3004,6 +3542,7 @@ bool HandleCashShopClick(float mx, float my) {
       const auto& commodity = g_commodities[filtered[idx]];
       // 卡片右下角的购买按钮 -> 打开 Check Out（尺寸取按钮贴图，和绘制一致）。
       if (MouseIn(pos.x + 90.0f, pos.y + 55.0f, buy_w, buy_h)) {
+        g_open_combo = -1;
         g_checkout_open = true;
         g_checkout_entries = {CheckoutEntry{filtered[idx], 1}};
         g_checkout_leaf = false;
@@ -3014,7 +3553,20 @@ bool HandleCashShopClick(float mx, float my) {
         return true;
       }
       // 宠物商品：在预览场景里放一只宠物跟着人物（不换装）。
+      // maplegd _try_one 的语义：同一只**再点一次 = 取下**（回到自己的宠物），
+      // 换一只是替换 —— 试穿行里面永远只留一只宠物。
       if (PetGameInstance::IsPetItem(commodity.id)) {
+        if (g_preview_pet.has_value() &&
+            g_preview_pet->id == commodity.id) {
+          g_preview_pet = std::nullopt;
+          g_pet_greeting = false;
+          g_pet_removed = false;
+          std::erase(g_preview_items, commodity.id);
+          const int max_offset = std::max(
+              0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
+          g_preview_offset = std::clamp(g_preview_offset, 0, max_offset);
+          return true;
+        }
         auto& self = CharacterGameInstance::self_;
         GamePet pet;
         pet.id = commodity.id;
@@ -3024,15 +3576,23 @@ bool HandleCashShopClick(float mx, float my) {
         pet.ani_time = 0;
         pet.page = self.page;
         pet.flip = self.flip == 1;
+        // 站在预览台的假地面上（id 1、page 0），否则 RunFollow 会先让它掉一段。
+        pet.fh = 1;
+        pet.fall = false;
         pet.pos = {self.pos.x + (self.flip == 1 ? -34.0f : 34.0f),
                    self.pos.y};
         g_preview_pet = pet;
-        if (std::ranges::find(g_preview_items, commodity.id) ==
-            g_preview_items.end()) {
-          g_preview_items.push_back(commodity.id);
-          g_preview_offset = std::max(
-              0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
-        }
+        // 选中试用宠物：显示时冒一次 "Hello!"（maplegd CashShopStage._pet_greeting）。
+        g_pet_greeting = true;
+        g_pet_hidden = false;
+        g_pet_removed = false;
+        // 试穿行里先去掉别的宠物商品，再补上这一只。
+        std::erase_if(g_preview_items, [](const std::u16string& id) {
+          return PetGameInstance::IsPetItem(id);
+        });
+        g_preview_items.push_back(commodity.id);
+        g_preview_offset = std::max(
+            0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
         return true;
       }
       TryOnItem(commodity.id);
@@ -3060,9 +3620,39 @@ void OpenImmediate() {
   g_hforce = 0.0f;
   g_phys_page = 0;
   g_fh = 1;
+  // 预览台当作一块"地图"：foothold 换成 PreviewFootholds() 那条假地面
+  // （宠物走的是地图同一套 RunFollow，它读 FootholdGameInstance::data_），
+  // 边界也换成舞台范围（否则矮地图上舞台坐标会一直触发"掉出底边"的跟丢拉回）。
+  // 退出时 SceneSystemInstance::Enter 会按 map_id 重新 Load 回来。
+  FootholdGameInstance::data_ = PreviewFootholds();
+  PetLogicSystem::SetPreviewBorder(PreviewBorder());
+  // 假地面只有 page 0，人物和宠物都按这一页算（退出时还原 self.page）。
+  g_saved_self_page = self.page;
+  self.page = 0;
+  // RunFollow 对"自己的宠物"读这两个（is_self 分支）：主人在梯子上 / 在空中的状态。
+  CharacterLogicSystem::self_fh_ = static_cast<int32_t>(g_fh);
+  CharacterLogicSystem::self_lr_ = 0;
   self.pos.x = (kStandLeft + kStandRight) / 2.0f;
   self.pos.y = kStandFloor;
   self.flip = 0;
+  // 预览台的坐标和地图完全不同：把在场的宠物直接贴到人物身边，否则
+  // RunFollow 会让它从地图坐标一路滑过来（跟随速度有限，要滑好几秒）。
+  for (auto& pet : PetGameInstance::data_) {
+    pet.pos = {self.pos.x + (self.flip == 1 ? -34.0f : 34.0f), self.pos.y};
+    pet.page = self.page;
+    pet.fall = false;
+    pet.fh = 1;
+    pet.hspeed = 0.0f;
+    pet.vspeed = 0.0f;
+    pet.hang_back = false;
+    pet.flip = self.flip == 1;
+    pet.following = false;
+    // 地图上正在追的掉落物目标（drop_x）在商城里没有意义，清掉。
+    pet.drop_x = std::numeric_limits<float>::quiet_NaN();
+    pet.chatballoon = std::nullopt;
+    // 地图上正在播的特效（比如跟丢拉回的 PetEff warp）不该带进预览台。
+    pet.effect.clear();
+  }
   // 试穿角色固定用默认混合（不透明度/颜色 255），避免带出地图上的受击闪白等状态。
   self.color = SDL_Color{255, 255, 255, 255};
   self.face.action = u"default";
@@ -3092,16 +3682,25 @@ void OpenImmediate() {
   g_sub_category = 0;
   g_page = 0;
   g_search_text.clear();
-  g_search_focus = false;
   g_preview_items.clear();
+  g_preview_pet = std::nullopt;
+  g_pet_hidden = false;
+  g_pet_removed = false;
+  g_pet_greeting = false;
   g_preview_offset = 0;
   g_checkout_open = false;
   g_checkout_entries.clear();
   g_checkout_leaf = false;
   g_chat_input.clear();
-  g_chat_focus = false;
-  g_locker_selected = -1;
-  g_item_inven_selected = -1;
+  FocusEdit(EditFocus::kNone);
+  g_locker_sel.clear();
+  g_item_inven_sel.clear();
+  g_locker_search.clear();
+  g_item_inven_search.clear();
+  g_locker_sort = 0;
+  g_item_inven_sort = 0;
+  g_open_combo = -1;
+  g_delete_armed = false;
   CharacterGameInstance::self_.chatballoon = std::nullopt;
   g_item_inven_tab = 0;
   g_locker_scroll = 0;
@@ -3172,6 +3771,11 @@ void RenderCommodityTooltip(int index) {
 }
 
 void RenderHoverTooltip() {
+  // 下拉列表展开 / 删除确认盖住格子时，不给下层出 tooltip。
+  if (g_open_combo >= 0 || g_delete_armed) {
+    return;
+  }
+
   // preview 面板下方的试穿格子：悬浮显示对应点装的 tooltip。
   const int hover_start = g_preview_offset;
   for (int i = 0; i < kPreviewSlotCount; ++i) {
@@ -3202,33 +3806,39 @@ void RenderHoverTooltip() {
 
 
   // Cash Inventory 暂存区格子：悬浮显示道具 tooltip。
-  for (int i = 0; i < kLockerSlotCount; ++i) {
-    const int idx = g_locker_scroll + i;
-    if (idx < 0 || idx >= static_cast<int>(g_locker_items.size())) {
-      continue;
-    }
-    const float cell_x = g_cash_shop_pos.x + kLockerItemX +
-                         static_cast<float>(i % kLockerCols) * kSlotStride;
-    const float cell_y = g_cash_shop_pos.y + kLockerItemY +
-                         static_cast<float>(i / kLockerCols) * kSlotStride;
-    if (!MouseIn(cell_x, cell_y, kSlotW, kSlotW)) {
-      continue;
-    }
-    const SDL_FPoint tip{Window::mouse_pos_.x + 15.0f,
-                         Window::mouse_pos_.y + 15.0f};
-    const auto& id = g_locker_items[idx].id;
-    if (EquipGameInstance::LoadEquipType(id).empty()) {
-      GameCashItem cash;
-      cash.id = id;
-      if (HasItemString(id)) {
-        TooltipUiSystem::RenderItem(cash, tip.x, tip.y);
+  {
+    const auto shown = LockerShown();
+    for (int i = 0; i < kLockerSlotCount; ++i) {
+      const int at = g_locker_scroll + i;
+      if (at < 0 || at >= static_cast<int>(shown.size())) {
+        continue;
       }
-    } else {
-      GameDecoItem deco;
-      deco.id = id;
-      TooltipUiSystem::RenderDeco(deco, tip.x, tip.y);
+      const float cell_x = g_cash_shop_pos.x + kLockerItemX +
+                           static_cast<float>(i % kLockerCols) * kSlotStride;
+      const float cell_y = g_cash_shop_pos.y + kLockerItemY +
+                           static_cast<float>(i / kLockerCols) * kSlotStride;
+      if (!MouseIn(cell_x, cell_y, kSlotW, kSlotW)) {
+        continue;
+      }
+      const SDL_FPoint tip{Window::mouse_pos_.x + 15.0f,
+                           Window::mouse_pos_.y + 15.0f};
+      const auto& item = g_locker_items[shown[at]];
+      if (EquipGameInstance::LoadEquipType(item.id).empty()) {
+        GameCashItem cash;
+        cash.id = item.id;
+        cash.expire = item.expire;
+        cash.num = static_cast<uint32_t>(std::max(1, item.count));
+        if (HasItemString(item.id)) {
+          TooltipUiSystem::RenderItem(cash, tip.x, tip.y);
+        }
+      } else {
+        GameDecoItem deco;
+        deco.id = item.id;
+        deco.expire = item.expire;
+        TooltipUiSystem::RenderDeco(deco, tip.x, tip.y);
+      }
+      return;
     }
-    return;
   }
 
   auto filtered = FilterCommodities();
@@ -3242,9 +3852,11 @@ void RenderHoverTooltip() {
     }
   }
 
-  int data_index = (g_item_inven_tab == 0) ? static_cast<int>(ItemEnum::kCash)
-                                           : static_cast<int>(ItemEnum::kDeco);
+  const int data_index =
+      (g_item_inven_tab == 0) ? static_cast<int>(ItemEnum::kCash)
+                              : static_cast<int>(ItemEnum::kDeco);
   auto& items = PackageGameInstance::data_[data_index];
+  const auto shown = ItemInvenShown();
   for (int i = 0; i < kItemInvenCols * kItemInvenRows; ++i) {
     float cell_x = g_cash_shop_pos.x + kItemInvenX +
                    static_cast<float>(i % kItemInvenCols) * kSlotStride;
@@ -3253,18 +3865,21 @@ void RenderHoverTooltip() {
     if (!MouseIn(cell_x, cell_y, kSlotW, kSlotW)) {
       continue;
     }
-    int slot_index = g_item_inven_scroll + i;
-    if (slot_index < 0 || slot_index >= static_cast<int>(items.size()) ||
-        items[slot_index]->id.empty()) {
+    const int at = g_item_inven_scroll + i;
+    if (at < 0 || at >= static_cast<int>(shown.size())) {
+      return;
+    }
+    const int slot = shown[at];
+    if (slot < 0 || slot >= static_cast<int>(items.size())) {
       return;
     }
     const SDL_FPoint pos{Window::mouse_pos_.x + 15.0f,
                          Window::mouse_pos_.y + 15.0f};
     if (g_item_inven_tab == 1) {
-      TooltipUiSystem::RenderDeco(
-          static_cast<GameDecoItem&>(*items[slot_index]), pos.x, pos.y);
-    } else if (HasItemString(items[slot_index]->id)) {
-      TooltipUiSystem::RenderItem(*items[slot_index], pos.x, pos.y);
+      TooltipUiSystem::RenderDeco(static_cast<GameDecoItem&>(*items[slot]),
+                                  pos.x, pos.y);
+    } else if (HasItemString(items[slot]->id)) {
+      TooltipUiSystem::RenderItem(*items[slot], pos.x, pos.y);
     }
     return;
   }
@@ -3432,13 +4047,42 @@ bool CashShopUiSystem::Run() {
     }
   }
 
-  // 预览里的试用宠物：跟随人物并播放 move/stand 动画。
-  if (g_preview_pet.has_value()) {
-    g_preview_pet->page = self.page;
-    PetLogicSystem::RunPreview(*g_preview_pet, self);
-    // 预览宠物和人物一样限制在场景内，走到边缘时不会被裁掉（看不见）。
-    g_preview_pet->pos.x = std::clamp(g_preview_pet->pos.x, kSceneX + 4.0f,
-                                      kSceneX + kSceneW - 4.0f);
+  // 商城里的宠物：饥饿/寿命/药剂袋这些与地形无关的部分照跑
+  // （PetLogicSystem::RunCashShopTick），跟随**直接走地图那一套** RunFollow
+  // （PetLogicSystem::RunFollowOne）—— 预览台已经有假 foothold，物理/起跳/
+  // 挂背/跟丢拉回 warp 全部按普通地图跑。
+  // 主人在梯子上的状态要让 RunFollow 的 is_self 分支看得到。
+  CharacterLogicSystem::self_lr_ = g_on_ladder ? 1 : 0;
+  CharacterLogicSystem::self_fh_ = static_cast<int32_t>(g_fh);
+  PetLogicSystem::RunCashShopTick();
+  // 显示中的那只宠物：试用宠物顶替自己的宠物（maplegd preview_pet 的语义），
+  // petOn/petOff 藏起来时两只都不动。
+  constexpr float kPetMinX = kSceneX + 4.0f;
+  const float kPetMaxX = kSceneX + kSceneW - 4.0f;
+  auto run_shown_pet = [&](GamePet& pet) {
+    PetLogicSystem::RunFollowOne(pet);
+    // 预览台左右是有墙的（假 foothold 比画面宽），这里把宠物夹回场景内，
+    // 否则它会走到 clip 外面看不见。挂背时 pos 就是主人坐标，钳一下是空操作。
+    pet.pos.x = std::clamp(pet.pos.x, kPetMinX, kPetMaxX);
+    // 气泡到期消失（地图里由 ChatballoonLogicSystem 做同样的事）。
+    if (pet.chatballoon.has_value() &&
+        pet.chatballoon->destroy <= Window::dt_now_) {
+      pet.chatballoon = std::nullopt;
+    }
+  };
+  if (PetVisible()) {
+    if (g_preview_pet.has_value()) {
+      run_shown_pet(*g_preview_pet);
+      // 刚选中它：冒一次 Hello!（maplegd CashShopStage._pet_greeting）。
+      if (g_pet_greeting) {
+        g_pet_greeting = false;
+        PetGameInstance::Say(*g_preview_pet, kPetHello);
+      }
+    } else {
+      for (auto& pet : PetGameInstance::data_) {
+        run_shown_pet(pet);
+      }
+    }
   }
 
   CharacterLogicSystem::RunAnimate(self);
@@ -3482,18 +4126,36 @@ void CashShopUiSystem::RenderAvatar() {
   const float saved_camera_y = camera.y;
   camera.x = -g_cash_shop_pos.x;
   camera.y = -g_cash_shop_pos.y;
-  // 试用宠物：临时把 PetGameInstance 的列表换成这一只，复用地图的宠物渲染。
-  if (g_preview_pet.has_value()) {
-    auto saved = std::move(PetGameInstance::data_);
+  // 宠物：在场宠物（或试用宠物）都走地图同一套 PetRenderSystem；
+  // 地面跟随的画在角色之前（在主人身后）、挂背的画在角色之后（和地图一致）。
+  // petOn/petOff 藏起来、或 takeoff 拿掉时不画。
+  {
+    // 先决定这一帧要画哪些宠物，再临时替换全局列表（PetRenderSystem 读它）。
+    // 注意不能"只把 data_ move 走"就完事：那样"画自己的宠物"这一支拿到的
+    // 是空列表，宠物在商城里直接消失；而且下一帧 RunTimers 看到 data_ 空
+    // 就会 Refresh() 重建，宠物的动作/跟随状态每帧都被重置。
+    std::vector<GamePet> draw;
+    if (PetVisible()) {
+      if (g_preview_pet.has_value()) {
+        // 试用宠物顶替自己的宠物（maplegd preview_pet 的语义）。
+        draw.push_back(*g_preview_pet);
+      } else {
+        draw = PetGameInstance::data_;
+      }
+    }
+    auto saved_pets = std::move(PetGameInstance::data_);
     auto saved_others = std::move(PetGameInstance::others_);
-    PetGameInstance::data_.clear();
+    PetGameInstance::data_ = std::move(draw);
     PetGameInstance::others_.clear();
-    PetGameInstance::data_.push_back(*g_preview_pet);
-    PetRenderSystem::Render(self.page, false);
-    PetGameInstance::data_ = std::move(saved);
+    // 和地图一样分两趟（scene_system_instance.cpp:159 / 199）：
+    // 地面跟随的宠物画在角色之前（在主人身后），挂背上的画在角色之后。
+    // 预览台只有 page 0（假 foothold / self.page 都归 0）。
+    PetRenderSystem::Render(0, false);
+    CharacterRenderSystem::RenderCharacter(self);
+    PetRenderSystem::Render(0, true);
+    PetGameInstance::data_ = std::move(saved_pets);
     PetGameInstance::others_ = std::move(saved_others);
   }
-  CharacterRenderSystem::RenderCharacter(self);
   // 名片和聊天气泡直接用普通地图的渲染函数，保证样式/位置一致。
   CharacterRenderSystem::RenderNametag(self);
   CharacterRenderSystem::RenderChatballoon(self);
@@ -3517,6 +4179,9 @@ bool CashShopUiSystem::Render() {
   RenderWallet();
   RenderAvatar();
   RenderHoverTooltip();
+  // 展开的排序列表压在面板之上、tooltip 之下。
+  RenderComboList(0);
+  RenderComboList(1);
   // 弹窗自己的按钮需要 hover，恢复命中检测。
   g_hover_blocked = false;
   RenderCheckout();
@@ -3534,17 +4199,14 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
   };
   switch (event->type) {
     case SDL_EVENT_TEXT_INPUT: {
-      if (g_chat_focus) {
-        if (g_chat_input.size() < 40) {
-          g_chat_input += Utf8ToU16(event->text.text);
-        }
-        return false;
-      }
-      if (!g_search_focus) {
+      auto* text = FocusedText();
+      if (text == nullptr) {
         return true;
       }
-      g_search_text += Utf8ToU16(event->text.text);
-      g_page = 0;
+      if (static_cast<int>(text->size()) < FocusedTextLimit(g_edit_focus)) {
+        *text += Utf8ToU16(event->text.text);
+        ApplyEditChange();
+      }
       return false;
     }
     case SDL_EVENT_KEY_DOWN: {
@@ -3555,46 +4217,35 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
           g_checkout_entries.clear();
           return false;
         }
-        // 输入状态下先退出输入，再按一次才关商城。
-        if (g_chat_focus) {
-          g_chat_focus = false;
-          SDL_StopTextInput(Window::win_);
+        if (g_open_combo >= 0) {
+          g_open_combo = -1;
           return false;
         }
-        if (g_search_focus) {
-          g_search_focus = false;
-          SDL_StopTextInput(Window::win_);
+        // 输入状态下先退出输入，再按一次才关商城。
+        if (g_edit_focus != EditFocus::kNone) {
+          FocusEdit(EditFocus::kNone);
           return false;
         }
         AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         Close();
         return false;
       }
-      if (g_chat_focus) {
+      if (g_edit_focus != EditFocus::kNone) {
+        auto* text = FocusedText();
         if (event->key.scancode == SDL_SCANCODE_BACKSPACE) {
-          if (!g_chat_input.empty()) {
-            g_chat_input.pop_back();
+          if (text != nullptr && !text->empty()) {
+            text->pop_back();
+            ApplyEditChange();
           }
           return false;
         }
         if (event->key.scancode == SDL_SCANCODE_RETURN ||
             event->key.scancode == SDL_SCANCODE_KP_ENTER) {
-          SubmitChatMessage();
-          return false;
-        }
-      }
-      if (g_search_focus) {
-        if (event->key.scancode == SDL_SCANCODE_BACKSPACE) {
-          if (!g_search_text.empty()) {
-            g_search_text.pop_back();
-            g_page = 0;
+          if (g_edit_focus == EditFocus::kChat) {
+            SubmitChatMessage();
+          } else {
+            FocusEdit(EditFocus::kNone);
           }
-          return false;
-        }
-        if (event->key.scancode == SDL_SCANCODE_RETURN ||
-            event->key.scancode == SDL_SCANCODE_KP_ENTER) {
-          g_search_focus = false;
-          SDL_StopTextInput(Window::win_);
           return false;
         }
       }
@@ -3610,19 +4261,25 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
       return true;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
-      const int step = event->wheel.y > 0.0f ? -kItemInvenCols : kItemInvenCols;
-      auto scroll = [step](int val) {
-        return std::clamp(val + step, 0,
-                          kInvenSlotCount - kItemInvenCols * kItemInvenRows);
+      // 两个面板都是 6 列，滚一格 = 一行。
+      const int step = event->wheel.y > 0.0f ? -kLockerCols : kLockerCols;
+      // 上限必须按各自面板当前显示的条数算（搜索/排序之后会变），共用或写死
+      // 都会让面板滚到越界、一格都画不出来。
+      auto scroll = [step](int val, int count, int visible) {
+        return std::clamp(val + step, 0, std::max(0, count - visible));
       };
       if (MouseIn(g_cash_shop_pos.x + 170.0f, g_cash_shop_pos.y + 400.0f,
                   269.0f, 146.0f)) {
-        g_locker_scroll = scroll(g_locker_scroll);
+        g_locker_scroll = scroll(g_locker_scroll,
+                                 static_cast<int>(LockerShown().size()),
+                                 kLockerCols * kLockerRows);
         return false;
       }
       if (MouseIn(g_cash_shop_pos.x + 170.0f, g_cash_shop_pos.y + 550.0f,
                   269.0f, 214.0f)) {
-        g_item_inven_scroll = scroll(g_item_inven_scroll);
+        g_item_inven_scroll = scroll(g_item_inven_scroll,
+                                     static_cast<int>(ItemInvenShown().size()),
+                                     kItemInvenCols * kItemInvenRows);
         return false;
       }
       return true;
@@ -3632,8 +4289,12 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
       if (event->button.button == SDL_BUTTON_LEFT) {
+        // clicks 由 SDL 判好双击（500ms 内同一目标），和 maplegd 的
+        // DoubleClick 一致，不用自己记时间。
+        const bool double_click = event->button.clicks >= 2;
         // 和其他 UI 一致：点到商城里的可交互元素就播按钮点击音。
-        if (HandleCashShopClick(Window::mouse_pos_.x, Window::mouse_pos_.y)) {
+        if (HandleCashShopClick(Window::mouse_pos_.x, Window::mouse_pos_.y,
+                                double_click)) {
           AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         }
       }
@@ -3678,13 +4339,17 @@ void CashShopUiSystem::Close() {
   SceneSystemInstance::on_prepare_cb_ = [] {
     RestoreDecoSnapshot();
     g_preview_pet = std::nullopt;
+    g_pet_hidden = false;
+    g_pet_removed = false;
+    g_pet_greeting = false;
     g_preview_items.clear();
     g_preview_offset = 0;
+    // 预览台把 self.page 归 0 了（假 foothold 只有 page 0），回地图要还原，
+    // 否则多图层地图上人物的前后景顺序会串。
+    CharacterGameInstance::self_.page = g_saved_self_page;
   };
-  if (g_search_focus) {
-    g_search_focus = false;
-    SDL_StopTextInput(Window::win_);
-  }
+  FocusEdit(EditFocus::kNone);
+  g_open_combo = -1;
 
   SceneSystemInstance::EnterCashShopReturn(SceneSystemInstance::map_id_,
                                            g_return_pos);

@@ -1159,6 +1159,12 @@ void StatusbarUiSystem::EventChatSend() {
 
   // 095
   // CPet::ParseCommand：聊天框里输入宠物命令时由宠物响应，不再当作聊天发出。
+  // /pet <台词>（maplegd PetClient.run_command，宠物等级 15 以上）要排在
+  // 命令解析前面：它不是 interact 里的命令，而是让宠物复述一句话。
+  if (PetGameInstance::RunSpeakCommand(chat_.text)) {
+    Reset();
+    return;
+  }
   if (PetGameInstance::RunCommand(chat_.text)) {
     Reset();
     return;

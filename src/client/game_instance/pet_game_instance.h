@@ -5,6 +5,7 @@
 
 #include <wz/Node.h>
 
+#include <array>
 #include <cstdint>
 #include <flat_map>
 #include <string>
@@ -51,12 +52,58 @@ class PetGameInstance {
     kAbilityConsumeMP = 1u << 6,     // info/consumeMP
     kAbilityIgnoreItems = 1u << 7,   // info/ignoreItems
   };
+
+  // 宠物技能位（maplegd pets.gd 的 Pets.SKILL_*，位值与参考实现一致）。
+  // 来源：宠物模板 info 的同名键给默认位（LoadTemplateSkill），
+  //       Item.wz/Cash/0519.img 宠物技能道具的 info 叠加（LoadSkillItemFlag）。
+  enum PetSkillFlag : uint32_t {
+    kSkillPickupItem = 0x1,   // Item Pouch
+    kSkillLongRange = 0x2,    // Expanded Auto Move
+    kSkillDropSweep = 0x4,    // Auto Move
+    kSkillIgnoreItem = 0x8,   // Ignore Item
+    kSkillPickupAll = 0x10,   // Compulsory Meso Magnet & Item Pouch
+    kSkillConsumeHP = 0x20,   // Auto HP Potion Pouch
+    kSkillConsumeMP = 0x40,   // Auto MP Potion Pouch
+    kSkillAutoBuff = 0x80,    // Auto Buff
+    kSkillSmart = 0x100,      // Auto Feed and Movement Skill
+    kSkillGiant = 0x200,      // Fatten Up
+    kSkillShop = 0x400,       // Pet Shop Skill
+  };
+
   // 解析宠物装备的 info 节点（095 RegisterEquipItemInfo 的读法）。
   static uint32_t ParsePetAbility(wz::Node* info);
-  // 当前宠物实际生效的能力：宠物装备的能力位；没有装备时退回模板 info/pickupItem 的默认。
-  static uint32_t LoadPetAbility(const std::u16string& pet_id);
-  // 095 consumeHP/consumeMP：主人 HP/MP 低时从背包自动用一瓶药。
+  // 当前宠物实际生效的能力：宠物技能位优先（maplegd），没有时退回
+  // 095 的宠物装备 info 能力位，再退回模板 info/pickupItem 的默认。
+  static uint32_t LoadPetAbility(const GamePet& pet);
+  // 模板 info 里的默认技能位（maplegd Pets.get_template_skills）：
+  // pickupItem/longRange/sweepForDrop(/dropSweep)/ignorePickup/pickupAll/
+  // consumeHP/consumeMP/autoBuff/smartPet/giantPet/shop。
+  static uint32_t LoadTemplateSkill(const std::u16string& pet_id);
+  // 宠物技能道具给的位（maplegd Pets.get_skill_flag）：读
+  // Item.wz/Cash/<前4位>.img/<id>/info 的 pickupItem/longRange/dropSweep/
+  // consumeHP/consumeMP；不是技能道具返回 0。
+  static uint32_t LoadSkillItemFlag(const std::u16string& item_id);
+  // 宠物能不能吃这个技能（maplegd Pets.can_take_skill）：没有该位、
+  // 模板 info/noScroll=0、不在娃娃状态；Auto Move 依赖 Item Pouch，
+  // Expanded Auto Move 依赖 Auto Move。
+  static bool CanTakeSkill(const std::u16string& pet_id, uint32_t skill,
+                           uint32_t flag);
+  // 当前激活宠物的技能位（没有宠物时 0）。
+  static uint32_t ActivePetSkill();
+  // 095 consumeHP/consumeMP：主人 HP/MP 低时用宠物药剂槽里的药。
   static bool UseAutoPotion(bool need_hp, bool need_mp);
+
+  // 宠物药剂槽（maplegd EquipmentWindow.pet_potions / KeySettings.pet_potions）：
+  // [0] = HP 药、[1] = MP 药的道具 id（空 = 没设置）。存档随角色走。
+  static inline std::array<std::u16string, 2> pet_potion_{};
+  // 设置/清空药剂槽（kind：0 = HP、1 = MP；空 id = 清空）。
+  // 返回 false 表示这种道具不能当该槽的药。
+  static bool SetPetPotion(int kind, const std::u16string& item_id);
+  // 这种道具能不能当宠物药剂（maplegd ItemData.fits_pet_potion）：消耗栏、
+  // 回复该种数值（flat 或百分比 > 0 且没有负值）、不是变身药。
+  static bool IsPetPotionItem(const std::u16string& item_id, bool mp);
+  // 消耗栏里该道具的总数量（药剂槽显示用）。
+  static int CountConsumeItem(const std::u16string& item_id);
   // 收到 ServerCharacterPet（或其他玩家离场）。
   static void HandleRemote(uint64_t client_id, const PetSaveData& state);
   static void RemoveRemote(uint64_t client_id);
@@ -70,9 +117,13 @@ class PetGameInstance {
   static void Toggle(const std::u16string& item_id);
 
   // maplegd pets.gd：
-  // 5170000 命名牌 → 改名当前激活宠物。
+  // 5170000 命名牌 → 弹出输入框（PetNameDlgUiSystem）改名当前激活宠物。
   static void UseNameTag(std::polymorphic<GameItem>& itm);
-  // 5180000 生命之水 → 复活死亡宠物（饱食度恢复 100）。
+  // 名字能不能用（maplegd Pets.is_valid_name）：非空、≤12 字、最多 1 个空格。
+  static bool IsValidPetName(const std::u16string& name);
+  // 改当前激活宠物的名字（存档 + 广播）；名字不合法或没有宠物时返回 false。
+  static bool RenameActive(const std::u16string& name);
+  // 5180000 生命之水 → 复活变娃娃的宠物（模板 info/life 重新计时）。
   static void UseLifeWater(std::polymorphic<GameItem>& itm);
   // 519xxxx 宠物技能道具 → 给当前宠物加能力标志。
   static void UsePetSkillItem(std::polymorphic<GameItem>& itm);
@@ -92,6 +143,11 @@ class PetGameInstance {
   // 播放一次性动作并用 PetDialog 的台词冒泡。命中命令返回 true。
   static bool RunCommand(const std::u16string& text);
 
+  // maplegd PetClient.run_command："/pet <台词>"——宠物把台词复述一遍（只在自己
+  // 屏幕上冒泡 + 本地聊天栏），宠物等级要 15 级以上（PetClient.SPEAK_LEVEL）。
+  // 命中（含"有 /pet 前缀但条件不满足"）返回 true，调用方吞掉这次聊天。
+  static bool RunSpeakCommand(const std::u16string& text);
+
   // 095 CPet::AutoSpeakingByEvent（事件索引与 095 客户端一致）：
   //   0=golevelup(角色升级)   1=goprelevelup(EXP≥90%催升级)
   //   2=gorest(长时间未动)    3=noHPAlert(自动喝HP药)
@@ -107,6 +163,9 @@ class PetGameInstance {
 
   // 095 CPetTemplate::nChatBalloon：模板 info/chatBalloon（ChatBalloon.img 的样式号）。
   static int32_t LoadPetChatBalloonIndex(const std::u16string& id);
+  // 让宠物冒一句气泡（maplegd PetClient.say 的最小版）：不广播、不写聊天栏，
+  // 5 秒后由调用方按 chatballoon.destroy 清掉。商城预览的 "Hello!" 用它。
+  static void Say(GamePet& pet, const std::u16string& text, uint64_t life = 5000);
 
 
   // 按当前激活状态重建宠物列表；在场宠物保留位置/动作状态。
@@ -123,6 +182,21 @@ class PetGameInstance {
   static int32_t LoadPetNameTagIndex(const std::u16string& id);
   // 095 CPetTemplate::bPickUpItem：模板 info/pickupItem，宠物会不会帮捡东西。
   static bool LoadPetCanPickItem(const std::u16string& id);
+
+  // 095 CPetTemplate::Load 的 info/life（天；0 = 永久）。
+  static int32_t LoadPetLifeDays(const std::u16string& id);
+  // 095 CPetTemplate::Load 的 info/hungry（每次饥饿检查掉多少饱食度，最少 1）。
+  static int32_t LoadPetHunger(const std::u16string& id);
+  // maplegd ServerPets.tick：掉一次饱食度；掉到回家阈值（5）以下时回满到
+  // 15 并回家（收宠 + SP 431）。PetLogicSystem 每 60 秒调一次。
+  static void DecayHungerOnce();
+  // maplegd Pets.is_dead：到期（expire 已过）的宠物是娃娃，不能召唤。
+  static bool IsPetDead(const PetSaveData& state);
+  // 当前激活的宠物是不是娃娃。
+  static bool ActivePetDead();
+  // 在场宠物到期的检查（095 SP 432）：到期就收回并返回 true。
+  // PetLogicSystem::Run 每秒调一次。
+  static bool ValidateExpire();
 
   static GamePet* FindPet(int32_t index);
   // 当前激活宠物的存档状态；没有激活宠物时返回 nullptr。

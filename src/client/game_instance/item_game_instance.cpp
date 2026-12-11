@@ -1012,6 +1012,15 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
     }
     // Pet name tag / life water / pet skill items are Cash-classed by prefix,
     // so they must be handled here (the Consume branch never sees them).
+    // 高级宠物食品 05249000：maplegd Pets.PREMIUM_FOOD，可把宠物喂到满，
+    // spec 里没有宠物 id 列表（任何宠物都能吃），使用音效 UseShopItem。
+    if (id_str == u"05249000") {
+      if (PetGameInstance::Feed(id_str)) {
+        AudioGameInstance::PlayNow(u"Game.img/UseShopItem");
+        DecItemNum(itm, 1);
+      }
+      return;
+    }
     if (itm->id == u"05170000") {
       PetGameInstance::UseNameTag(itm);
       return;
