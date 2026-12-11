@@ -8,6 +8,7 @@
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/chatballoon_render_system.h"
 #include "src/client/system/render/effect_render_system.h"
@@ -23,14 +24,298 @@
 #include <wz/Wz.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <flat_map>
 #include <flat_set>
+#include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
 
 namespace sdlms {
+
+namespace {
+
+// ---- 穿戴道具自带的特效（Effect/ItemEff.img/<id>） -------------------------
+// 客户端按角色当前动作选一个状态；状态的 "pos" 为 1 时挂在头部 brow 锚点，
+// 否则挂在角色脚下；"z" 为负画在人物身后，为正画在人物前面。
+// Effects Settings 的开关位：帽子 bit4、披风 bit3、武器普通 bit0。
+
+bool IsBackViewAction(const std::u16string& action) {
+  return action == u"ladder" || action == u"rope" || action == u"ladder2" ||
+         action == u"rope2";
+}
+
+wz::Node* ItemEffectRoot(const std::u16string& id) {
+  static std::flat_map<std::u16string, wz::Node*> cache;
+  if (auto it = cache.find(id); it != cache.end()) {
+    return it->second;
+  }
+  // 道具 id 是 8 位（"01107010"），ItemEff.img 的键是去掉前导零的
+  // 7 位（"1107010"）。
+  std::u16string key = id;
+  const auto first = key.find_first_not_of(u'0');
+  if (first != std::u16string::npos) {
+    key = key.substr(first);
+  }
+  wz::Node* node =
+      WzResource::effect_ == nullptr
+          ? nullptr
+          : WzResource::effect_->find(u"ItemEff.img/" + key + u"/effect");
+  cache[id] = node;
+  return node;
+}
+
+wz::Node* ItemEffectState(wz::Node* effect, const std::u16string& action) {
+  if (effect == nullptr) {
+    return nullptr;
+  }
+  if (auto* node = effect->get_child(action); node != nullptr) {
+    return node;
+  }
+  if (IsBackViewAction(action)) {
+    if (auto* node = effect->get_child(u"backDefault"); node != nullptr) {
+      return node;
+    }
+  }
+  return effect->get_child(u"default");
+}
+
+int EffectInt(wz::Node* node, const char16_t* key, int fallback) {
+  auto* child = node == nullptr ? nullptr : node->get_child(key);
+  if (child == nullptr || child->type != wz::Type::Int) {
+    return fallback;
+  }
+  return static_cast<wz::Property<int>*>(child)->get();
+}
+
+// 状态里 "0".."N" 帧的 delay（毫秒），按状态节点缓存。
+const std::vector<int>& ItemEffectDelays(wz::Node* state) {
+  static std::flat_map<wz::Node*, std::vector<int>> cache;
+  if (auto it = cache.find(state); it != cache.end()) {
+    return it->second;
+  }
+  std::vector<int> delays;
+  for (int i = 0;; ++i) {
+    auto* frame = state->get_child(std::to_string(i));
+    if (frame == nullptr) {
+      break;
+    }
+    delays.push_back(std::max(1, EffectInt(frame, u"delay", 100)));
+  }
+  return cache[state] = delays;
+}
+
+void DrawItemEffect(GameCharacter& g, const std::u16string& id, int gate,
+                    const std::u16string& action, uint32_t action_index,
+                    bool front) {
+  if (id.empty() || (gate >= 0 && (g.effect_options & (1 << gate)) == 0)) {
+    return;
+  }
+  auto* state = ItemEffectState(ItemEffectRoot(id), action);
+  if (state == nullptr) {
+    return;
+  }
+  const int z = EffectInt(state, u"z", 0);
+  if (front ? z < 0 : z >= 0) {
+    return;
+  }
+  const auto& delays = ItemEffectDelays(state);
+  if (delays.empty()) {
+    return;
+  }
+  int total = 0;
+  for (int delay : delays) {
+    total += delay;
+  }
+  int t = static_cast<int>(Window::dt_now_ % static_cast<uint64_t>(total));
+  int frame = 0;
+  for (int delay : delays) {
+    if (t < delay) {
+      break;
+    }
+    t -= delay;
+    ++frame;
+  }
+  auto* canvas = state->get_child(std::to_string(frame));
+  auto* texture = canvas == nullptr ? nullptr : WzResource::LoadTexture(canvas);
+  if (texture == nullptr) {
+    return;
+  }
+  const auto origin = WzResource::LoadFpoint(canvas->get_child(u"origin"));
+  const float scale = g.scale;
+  SDL_FPoint anchor{g.pos.x, g.pos.y};
+  if (EffectInt(state, u"pos", 0) == 1) {
+    // 挂在头部 brow 点（没有则用脸部画布的偏移兜底）。
+    if (auto brow = CharacterGameInstance::LoadFaceOrigin(g);
+        brow.has_value()) {
+      anchor.x += brow->x * scale;
+      anchor.y += brow->y * scale;
+    }
+  }
+  SDL_FRect rect{
+      anchor.x - origin.x * scale,
+      anchor.y - origin.y * scale,
+      static_cast<float>(texture->w) * scale,
+      static_cast<float>(texture->h) * scale,
+  };
+  if (g.flip == 1) {
+    rect.x = g.pos.x - (rect.x - g.pos.x) - rect.w;
+  }
+  auto& camera = CameraGameInstance::camera_;
+  const SDL_FRect screen{rect.x, rect.y, rect.w, rect.h};
+  const SDL_FRect view{camera.x, camera.y, camera.w, camera.h};
+  if (!SDL_HasRectIntersectionFloat(&screen, &view)) {
+    return;
+  }
+  rect.x -= camera.x;
+  rect.y -= camera.y;
+  SDL_SetTextureColorMod(texture, 255, 255, 255);
+  SDL_SetTextureAlphaMod(texture, 255);
+  Window::RenderRotated(texture, nullptr, &rect, 0, nullptr,
+                        static_cast<SDL_FlipMode>(g.flip));
+}
+
+// ---- 现金效果道具（501xxxx）自身的环绕特效（Item/Cash/0501.img/<id>/effect）
+// 画在人物身后（z=-1），挂在头顶：以站立第一帧的 brow 为基准跟随头部移动，
+// 右向时整体水平镜像（素材是朝左画的）；变身/骑乘时不画。
+
+wz::Node* EffectItemRoot(uint32_t item_id) {
+  static std::flat_map<uint32_t, wz::Node*> cache;
+  if (auto it = cache.find(item_id); it != cache.end()) {
+    return it->second;
+  }
+  auto text = std::format("{:08d}", item_id);
+  wz::Node* node = WzResource::item_ == nullptr
+                       ? nullptr
+                       : WzResource::item_->find(
+                             u"Cash/0501.img/" +
+                             std::u16string{text.begin(), text.end()} +
+                             u"/effect/default");
+  cache[item_id] = node;
+  return node;
+}
+
+// 站立第一帧的 brow 点（头顶基准）；角色/脸变了就重算。
+std::optional<SDL_FPoint> StandBrow(const GameCharacter& g) {
+  static std::optional<SDL_FPoint> brow;
+  static std::u16string face_id;
+  if (brow.has_value() && face_id == g.face.id) {
+    return brow;
+  }
+  GameCharacter stand = g;
+  stand.action = u"stand1";
+  stand.action_index = 0;
+  stand.flip = 0;
+  brow = CharacterGameInstance::LoadFaceOrigin(stand);
+  face_id = g.face.id;
+  return brow;
+}
+
+void DrawEffectItemLayer(GameCharacter& g) {
+  // 只画自己（其他玩家的效果道具没有同步）；变身/骑乘时不画。
+  if (&g != &CharacterGameInstance::self_ || !g.morph.empty() ||
+      !g.mount_item.empty()) {
+    return;
+  }
+  const uint32_t item_id = ItemGameInstance::GetActiveEffectItem();
+  if (item_id == 0) {
+    return;
+  }
+  auto* state = EffectItemRoot(item_id);
+  if (state == nullptr) {
+    return;
+  }
+  const auto& delays = ItemEffectDelays(state);
+  if (delays.empty()) {
+    return;
+  }
+  int total = 0;
+  for (int delay : delays) {
+    total += delay;
+  }
+  int t = static_cast<int>(Window::dt_now_ % static_cast<uint64_t>(total));
+  int frame = 0;
+  for (int delay : delays) {
+    if (t < delay) {
+      break;
+    }
+    t -= delay;
+    ++frame;
+  }
+  auto* canvas = state->get_child(std::to_string(frame));
+  auto* texture = canvas == nullptr ? nullptr : WzResource::LoadTexture(canvas);
+  if (texture == nullptr) {
+    return;
+  }
+  const auto origin = WzResource::LoadFpoint(canvas->get_child(u"origin"));
+  const float scale = g.scale;
+  // 站立时脚底 + (4,-53)；随后跟随头部 brow 的位移。
+  SDL_FPoint base{g.pos.x + 4.0f * scale, g.pos.y - 53.0f * scale};
+  const bool mirrored = g.flip != 1;  // 素材朝左，朝右时镜像
+  if (auto brow = CharacterGameInstance::LoadFaceOrigin(g); brow.has_value()) {
+    if (auto stand = StandBrow(g); stand.has_value()) {
+      float dx = (brow->x - stand->x) * scale;
+      const float dy = (brow->y - stand->y) * scale;
+      if (mirrored) {
+        dx = -dx;
+      }
+      base.x += dx;
+      base.y += dy;
+    }
+  }
+  SDL_FRect rect{
+      base.x - origin.x * scale,
+      base.y - origin.y * scale,
+      static_cast<float>(texture->w) * scale,
+      static_cast<float>(texture->h) * scale,
+  };
+  if (mirrored) {
+    // 以 base 点为中心水平镜像（Godot 的 scale.x = -1）。
+    rect.x = base.x - (rect.x - base.x) - rect.w;
+  }
+  auto& camera = CameraGameInstance::camera_;
+  const SDL_FRect screen{rect.x, rect.y, rect.w, rect.h};
+  const SDL_FRect view{camera.x, camera.y, camera.w, camera.h};
+  if (!SDL_HasRectIntersectionFloat(&screen, &view)) {
+    return;
+  }
+  rect.x -= camera.x;
+  rect.y -= camera.y;
+  SDL_SetTextureColorMod(texture, 255, 255, 255);
+  SDL_SetTextureAlphaMod(texture, 255);
+  Window::RenderRotated(texture, nullptr, &rect, 0, nullptr,
+                        mirrored ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+}
+
+void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
+                         uint32_t action_index, bool front) {
+  auto draw = [&](const std::optional<GameEquipItem>& equip,
+                  const std::optional<GameDecoItem>& deco, int gate) {
+    if (equip.has_value()) {
+      DrawItemEffect(g, equip->id, gate, action, action_index, front);
+    }
+    if (deco.has_value()) {
+      DrawItemEffect(g, deco->id, gate, action, action_index, front);
+    }
+  };
+  draw(g.cap, g.cap_deco, 4);
+  draw(g.cape, g.cape_deco, 3);
+  draw(g.weapon, g.weapon_deco, 0);
+  draw(g.coat, g.coat_deco, -1);
+  draw(g.longcoat, g.longcoat_deco, -1);
+  draw(g.pant, g.pant_deco, -1);
+  draw(g.shoes, g.shoes_deco, -1);
+  draw(g.glove, g.glove_deco, -1);
+  draw(g.shield, g.shield_deco, -1);
+  draw(g.accessory, g.accessory_deco, -1);
+  draw(g.face_accessory, g.face_accessory_deco, -1);
+  draw(g.eye_accessory, g.eye_accessory_deco, -1);
+}
+
+}  // namespace
 
 bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
   std::flat_multimap<std::u16string, const CharacterAvatar*> renders;
@@ -144,33 +429,47 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
 
   // 饰品（Af 脸饰 / Ay 眼饰 / Ae 耳饰 …）的数据由 LoadAccessoryFace 解析，
   // 这里按当前表情取出来放进 render_parts，和脸一样交给 zmap 顺序渲染。
-  std::optional<CharacterAvatarRender> accessory_part;
-  const std::u16string acc_id =
-      g_character.accessory_deco.has_value()
-          ? g_character.accessory_deco->id
-          : (g_character.accessory.has_value() ? g_character.accessory->id
-                                               : std::u16string{});
-  if (!acc_id.empty() &&
-      CharacterGameInstance::bone_data_.at(action)[action_index].face) {
+  // 脸饰、眼饰、耳饰各占一个存储槽，可以同时戴（095 的三个饰品槽）。
+  const std::array<const std::optional<GameDecoItem>*, 3> acc_decos = {
+      &g_character.face_accessory_deco, &g_character.eye_accessory_deco,
+      &g_character.accessory_deco};
+  const std::array<const std::optional<GameEquipItem>*, 3> acc_equips = {
+      &g_character.face_accessory, &g_character.eye_accessory,
+      &g_character.accessory};
+  std::array<std::optional<CharacterAvatarRender>, 3> accessory_parts;
+  for (size_t i = 0; i < accessory_parts.size(); ++i) {
+    std::u16string acc_id;
+    if (acc_decos[i]->has_value()) {
+      acc_id = acc_decos[i]->value().id;
+    } else if (acc_equips[i]->has_value()) {
+      acc_id = acc_equips[i]->value().id;
+    }
+    if (acc_id.empty() ||
+        !CharacterGameInstance::bone_data_.at(action)[action_index].face) {
+      continue;
+    }
     CharacterGameInstance::LoadAccessoryFace(acc_id);
     auto fit = CharacterGameInstance::face_data_.find(acc_id);
-    if (fit != CharacterGameInstance::face_data_.end()) {
-      auto& emotions = fit->second.data;
-      // 有些脸饰没有 blink / 其它表情帧，用 default 顶上，
-      // 否则人物眨眼的那几帧脸饰会突然消失。
-      std::u16string acc_emotion = g_character.face.action;
-      if (!emotions.contains(acc_emotion)) {
-        acc_emotion = u"default";
-      }
-      if (emotions.contains(acc_emotion)) {
-        const auto& acc = emotions.at(acc_emotion);
-        if (acc.data.contains(action) &&
-            action_index < acc.data.at(action).size()) {
-          accessory_part = acc;
-          render_parts.emplace(accessory_part->islot, &*accessory_part);
-        }
-      }
+    if (fit == CharacterGameInstance::face_data_.end()) {
+      continue;
     }
+    auto& emotions = fit->second.data;
+    // 有些脸饰没有 blink / 其它表情帧，用 default 顶上，
+    // 否则人物眨眼的那几帧脸饰会突然消失。
+    std::u16string acc_emotion = g_character.face.action;
+    if (!emotions.contains(acc_emotion)) {
+      acc_emotion = u"default";
+    }
+    if (!emotions.contains(acc_emotion)) {
+      continue;
+    }
+    const auto& acc = emotions.at(acc_emotion);
+    if (!acc.data.contains(action) ||
+        action_index >= acc.data.at(action).size()) {
+      continue;
+    }
+    accessory_parts[i] = acc;
+    render_parts.emplace(accessory_parts[i]->islot, &*accessory_parts[i]);
   }
 
   std::flat_set<std::u16string> smaps_cover;
@@ -219,6 +518,11 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
     }
   }
 
+  // 现金效果道具的环绕特效在最底层（人物身后）。
+  DrawEffectItemLayer(g_character);
+  // 穿戴道具自带的特效：z<0 的先画（人物身后），z>=0 的在人物之后画。
+  DrawWornItemEffects(g_character, action, action_index, false);
+
   for (const auto& index : CharacterGameInstance::zmap_) {
     if (renders.contains(index)) {
       auto [first, last] = renders.equal_range(index);
@@ -264,6 +568,7 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
       }
     }
   }
+  DrawWornItemEffects(g_character, action, action_index, true);
   return true;
 }
 

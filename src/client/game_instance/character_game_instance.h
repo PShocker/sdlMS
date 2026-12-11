@@ -91,6 +91,11 @@ class CharacterGameInstance {
   static void AddShield(GameCharacter& g, const std::u16string& val);
   static void AddCape(GameCharacter& g, const std::u16string& val);
   static void AddAccessory(GameCharacter& g, const std::u16string& val);
+  // 饰品的存储槽：Af 脸饰 / Ay 眼饰 / Ae 耳饰；其它饰品仍放 accessory。
+  static std::optional<GameEquipItem>* AccessoryField(
+      GameCharacter& g, const std::u16string& id);
+  static std::optional<GameDecoItem>* AccessoryDecoField(
+      GameCharacter& g, const std::u16string& id);
   static void AddGlove(GameCharacter& g, const std::u16string& val);
   static void AddLongcoat(GameCharacter& g, const std::u16string& val);
 
@@ -107,6 +112,8 @@ class CharacterGameInstance {
 
   static void AddRing0Deco(GameCharacter& g, const std::u16string& val);
   static void AddRing1Deco(GameCharacter& g, const std::u16string& val);
+  static void AddRing2Deco(GameCharacter& g, const std::u16string& val);
+  static void AddRing3Deco(GameCharacter& g, const std::u16string& val);
 
   // 当前动作帧的脸部锚点（脸画布的 origin 落在人物原点 pos 上的偏移）。
   // v95 CAvatar::GetFaceOrigin：怪物技能 affected 里 pos=1 的特效挂在这里。

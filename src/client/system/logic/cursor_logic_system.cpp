@@ -22,6 +22,7 @@
 #include "src/client/system/ui/chat_log_ui_system.h"
 #include "src/client/system/ui/context_menu_ui_system.h"
 #include "src/client/system/ui/craft_ui_system.h"
+#include "src/client/system/ui/effect_settings_ui_system.h"
 #include "src/client/system/ui/equip_ui_system.h"
 #include "src/client/system/ui/keybinding_ui_system.h"
 #include "src/client/system/ui/login_notice_ui_system.h"
@@ -166,6 +167,13 @@ bool CursorLogicSystem::RunDefault() {
       return true;
     }
   }
+  // 装备窗：悬停已穿戴的道具时也用“取道具”手型（maplegd get_cursor_state）。
+  if (CursorGameInstance::cursor_ui_ == EquipUiSystem::Render &&
+      !CursorGameInstance::modal_overlay_ &&
+      EquipUiSystem::CursorOverItem()) {
+    RunCursorAction(u"5");
+    return true;
+  }
   if (CursorGameInstance::cursor_ui_ == CharacterInfoUiSystem::Render) {
     if (RunVscrollMotion()) {
       RunCursorAction(u"9");
@@ -244,6 +252,10 @@ void CursorLogicSystem::RunCursorUi() {
       }
     } else if (fn == EquipUiSystem::Render) {
       if (EquipUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == EffectSettingsUiSystem::Render) {
+      if (EffectSettingsUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == PackageUiSystem::Render) {

@@ -31,7 +31,10 @@ class ServerMobInstance {
   static void LoadMob(ServerSceneState& scene);
 
   // ---- Mob.wz 数据查询（带缓存） ----
+  // 怪物模板本身（不跟 info/link）：info 属性、info/skill、info/attack 用它。
   static wz::Node* LoadMobNode(const std::u16string& mob_id);
+  // 动作/动画层（沿 info/link 链）：动作是否存在、时长、半宽、攻击帧用它。
+  static wz::Node* LoadMobActionNode(const std::u16string& mob_id);
   static int32_t LoadMobInfoInt(const std::u16string& mob_id,
                                 const char16_t* key, int32_t def);
   static bool HasMobAction(const std::u16string& mob_id,

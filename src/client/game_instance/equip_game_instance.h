@@ -77,6 +77,8 @@ class EquipGameInstance {
   // 由武器道具 id（如 u"01300000"）解析武器大类：
   // 大类码 = id / 10000 后取低两位（130 → SWORD_1H），供伤害公式选倍率
   static WeaponEnum LoadWeaponEnum(const std::u16string& id);
+  // 095 IsAbleToEquip：双手武器（拿盾 / 换武器时的互斥判断）。
+  static bool IsTwoHandedWeapon(const std::u16string& id);
   static wz::Node* LoadEquipInfo(const std::u16string& id);
   // 095 CUser::SetAbilityEquip：戒指槽装备 info 的 nameTag / chatBalloon
   // 字段（点装效果）。点装道具在 Item.wz/Cash/<段>.img/<id>/info，
@@ -113,8 +115,16 @@ class EquipGameInstance {
   static std::vector<GameEquipItem> LoadEquipSlot(const std::u16string& id,
                                                   GameCharacter& character);
 
+  // 点装替换时要把被顶掉的槽位取回来（返回被卸下的那几件）。
+  // slot：戒指槽 0~3；-1 = 按空槽顺位（其它类型忽略）。
   static std::vector<GameDecoItem> LoadDecoSlot(const std::u16string& id,
-                                                GameCharacter& character);
+                                                GameCharacter& character,
+                                                int slot = -1);
+
+  // 饰品按 Character.wz 的 info/islot 分槽：Af 脸饰 / Ay 眼饰 / Ae 耳饰，
+  // 其余（吊坠/腰带/勋章…）没有独立槽位。
+  enum class AccessoryPart : uint8_t { kFace, kEye, kEar, kOther };
+  static AccessoryPart LoadAccessoryPart(const std::u16string& id);
 
   static std::flat_map<IncType, int> LoadEquipInc(const std::u16string& id);
   static std::flat_map<IncType, int> LoadScrollInc(const std::u16string& id);

@@ -412,11 +412,35 @@ void CharacterGameInstance::AddCapeDeco(GameCharacter& g,
   AddAvatarCache(val, u"");
 }
 
+std::optional<GameEquipItem>* CharacterGameInstance::AccessoryField(
+    GameCharacter& g, const std::u16string& id) {
+  switch (EquipGameInstance::LoadAccessoryPart(id)) {
+    case EquipGameInstance::AccessoryPart::kFace:
+      return &g.face_accessory;
+    case EquipGameInstance::AccessoryPart::kEye:
+      return &g.eye_accessory;
+    default:
+      return &g.accessory;
+  }
+}
+
+std::optional<GameDecoItem>* CharacterGameInstance::AccessoryDecoField(
+    GameCharacter& g, const std::u16string& id) {
+  switch (EquipGameInstance::LoadAccessoryPart(id)) {
+    case EquipGameInstance::AccessoryPart::kFace:
+      return &g.face_accessory_deco;
+    case EquipGameInstance::AccessoryPart::kEye:
+      return &g.eye_accessory_deco;
+    default:
+      return &g.accessory_deco;
+  }
+}
+
 void CharacterGameInstance::AddAccessory(GameCharacter& g,
                                          const std::u16string& val) {
   GameEquipItem g_equip;
   g_equip.id = val;
-  g.accessory = g_equip;
+  *AccessoryField(g, val) = g_equip;
   AddAvatarCache(val, u"");
 }
 
@@ -424,7 +448,7 @@ void CharacterGameInstance::AddAccessoryDeco(GameCharacter& g,
                                              const std::u16string& val) {
   GameDecoItem g_deco;
   g_deco.id = val;
-  g.accessory_deco = g_deco;
+  *AccessoryDecoField(g, val) = g_deco;
   AddAvatarCache(val, u"");
 }
 
@@ -738,6 +762,20 @@ void CharacterGameInstance::AddRing1Deco(GameCharacter& g,
   GameDecoItem g_deco;
   g_deco.id = val;
   g.ring1_deco = g_deco;
+}
+
+void CharacterGameInstance::AddRing2Deco(GameCharacter& g,
+                                         const std::u16string& val) {
+  GameDecoItem g_deco;
+  g_deco.id = val;
+  g.ring2_deco = g_deco;
+}
+
+void CharacterGameInstance::AddRing3Deco(GameCharacter& g,
+                                         const std::u16string& val) {
+  GameDecoItem g_deco;
+  g_deco.id = val;
+  g.ring3_deco = g_deco;
 }
 
 void CharacterGameInstance::AddAvatarCache(const std::u16string& val,

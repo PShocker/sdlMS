@@ -190,7 +190,8 @@ FootholdAxis LoadAxis(const GameFoothold& fh) {
 // 相对怪物原点（脚底）的偏移。怪物施法特效（MobSkill effect/pos = 3）
 // 挂在身体中心，而不是脚底、也不是头顶。
 bool LoadMobBodyCenter(const ServerMob& mob, SDL_FPoint* out) {
-  auto* node = ServerMobInstance::LoadMobNode(mob.id);
+  // 动作帧可能在 info/link 指向的模板上。
+  auto* node = ServerMobInstance::LoadMobActionNode(mob.id);
   if (node == nullptr) {
     return false;
   }
@@ -559,12 +560,17 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   {
     const std::u16string prefix =
         mob.id + u".img/" + attack.action + u"/info/";
+    // 动作帧可能在 info/link 指向的模板上：存在性检查按动作节点做相对
+    // 路径，下发给客户端的 path 仍带 <id>.img/ 前缀（客户端按 Files
+    // 路径解析，两种都认）。
+    auto* action_mob = ServerMobInstance::LoadMobActionNode(mob.id);
+    const std::u16string rel_prefix = attack.action + u"/info/";
     for (int32_t layer = -1; layer < 8; ++layer) {
       const std::u16string name =
           layer < 0 ? u"effect" : u"effect" + NumToU16(layer);
       const std::u16string path = prefix + name;
-      auto* node = ServerMobInstance::LoadMobNode(mob.id);
-      if (node == nullptr || node->find(path) == nullptr) {
+      if (action_mob == nullptr ||
+          action_mob->find(rel_prefix + name) == nullptr) {
         if (layer < 0 && attack.effect_path.empty()) {
           continue;
         }
@@ -2269,7 +2275,14 @@ void ServerMobSystem::RunDot(ServerMob& mob) {
     }
     // DOT 伤害由客户端按“基础魔法攻击 + WZ dot”计算后传入数据库结算。
     // 只扣 HP，不进入 hit 队列，因此不会触发受击动作或击退。
-    mob.hp -= damage;
+    // 对齐 maplegd ServerMob.damage()：伤害夹到剩余 HP 并记到施法者名下，
+    // 这样 DoT 也算贡献者的伤害（经验分成 / MVP），原实现只扣 HP 不给经验。
+    const int64_t dealt =
+        std::min<int64_t>(damage, std::max<int64_t>(mob.hp, 0));
+    mob.hp -= dealt;
+    if (dealt > 0) {
+      mob.damage[sd.client_id] += dealt;
+    }
 
     // DoT 伤害数字：广播给同图所有客户端（含 host），由客户端
     // HandleSAttack 统一画红字。原来直接写本地 EffectGameInstance::data_[7]，
@@ -2302,13 +2315,20 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
 
   // 1) 在 RunHitting 内结算本帧累积伤害（main 分支语义，int64_t 防溢出）。
   int64_t total_damage = 0;
+  int64_t hp_left = std::max<int64_t>(mob.hp, 0);
   for (auto& b : mob.hits | std::views::values) {
-    if (b.hit_num != 0) {
-      total_damage += b.hit_num;
-      // 095 takenDamage：按攻击者累计伤害，死亡时结算经验分成。
-      mob.damage[b.hit_id] += b.hit_num;
-      b.hit_num = 0;
+    if (b.hit_num == 0) {
+      continue;
     }
+    // 对齐 maplegd ServerMob.damage()：只记实际扣掉的 HP，溢出伤害不算经验，
+    // 否则经验池 = 累计伤害/maxHP×exp 会超过怪物自身经验（一击秒低血怪可拿
+    // 数倍）。
+    const int64_t dealt = std::clamp<int64_t>(b.hit_num, 0, hp_left);
+    hp_left -= dealt;
+    total_damage += dealt;
+    // 095 takenDamage：按攻击者累计伤害，死亡时结算经验分成。
+    mob.damage[b.hit_id] += dealt;
+    b.hit_num = 0;
   }
   mob.hp -= total_damage;
 
@@ -2442,8 +2462,25 @@ void ServerMobSystem::DistributeMobExp(ServerMob& mob,
     e->bonus = static_cast<uint32_t>(std::llround(std::max(0.0, bonus)));
   };
 
+  // 经验按 伤害/maxHP × 模板经验 结算。命中伤害已经按剩余 HP 截断（见
+  // RunHitting），正常情况下累计伤害不会超过 maxHP；但怪物技能回血、以及
+  // 回血后继续挨打时仍可能超出。这里再兜一层：把本图参与者的伤害按比例压到
+  // maxHP 以内，保证所有条目加起来正好是这一只怪的经验；离场者原本就不分成，
+  // 不计入分母。
+  int64_t eligible_damage = 0;
+  for (const auto& [cid, dmg] : mob.damage) {
+    if (dmg > 0 && in_map.contains(cid)) {
+      eligible_damage += dmg;
+    }
+  }
+  const double damage_scale =
+      eligible_damage > mob.max_hp
+          ? static_cast<double>(mob.max_hp) /
+                static_cast<double>(eligible_damage)
+          : 1.0;
+
   for (const auto& [cid, dmg] : solo) {
-    push(cid, static_cast<double>(dmg) * exp_per_dmg, 0);
+    push(cid, static_cast<double>(dmg) * damage_scale * exp_per_dmg, 0);
   }
 
   for (const auto& [party_id, party] : parties) {
@@ -2482,7 +2519,8 @@ void ServerMobSystem::DistributeMobExp(ServerMob& mob,
         mvp = cid;
       }
     }
-    const double pool = static_cast<double>(party_damage) * exp_per_dmg;
+    const double pool =
+        static_cast<double>(party_damage) * damage_scale * exp_per_dmg;
     const size_t n = members.size();
     const double bonus_mod = n > 1 ? 0.05 * static_cast<double>(n) : 0.0;
 
@@ -2504,6 +2542,19 @@ void ServerMobSystem::DistributeMobExp(ServerMob& mob,
       }
       push(member, base, bonus);
     }
+  }
+
+  // 每条都 llround，合计最多会多出 0.5×条目数；按预算把超出模板经验的部分
+  // 从后往前扣掉，保证这一只怪发出去的基础经验永远不超过 info/exp。
+  int64_t awarded = 0;
+  for (const auto& e : smd.exp) {
+    awarded += e->exp;
+  }
+  for (auto it = smd.exp.rbegin(); it != smd.exp.rend() && awarded > mob_exp;
+       ++it) {
+    const int64_t take = std::min<int64_t>(awarded - mob_exp, (*it)->exp);
+    (*it)->exp -= static_cast<uint32_t>(take);
+    awarded -= take;
   }
 }
 

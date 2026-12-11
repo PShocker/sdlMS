@@ -79,7 +79,9 @@ std::u16string MobGameInstance::LoadMobName(const std::u16string& id) {
 wz::Node* MobGameInstance::LoadMobInfo(const std::u16string& id) {
   static std::flat_map<std::u16string, wz::Node*> cache;
   if (!cache.contains(id)) {
-    auto mob_node = LoadLinkMobNode(id);
+    // info 取怪物自己的 img（对齐 maplegd 的 MobData：link 目标只提供动作/
+    // 动画，等级/HP/exp/eva 等属性以本模板为准）。
+    auto mob_node = WzResource::mob_->find(id + u".img");
     // 本地图没加载过这个怪物模板时 mob_node 可能为空，不能让空指针往下传。
     cache[id] = mob_node != nullptr ? mob_node->get_child(u"info") : nullptr;
   }

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "src/client/system/ui/component/ui_component.h"
 #include "src/client/game/game_item.h"
+#include "src/client/system/ui/component/ui_component.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
+#include <wz/Node.h>
 
 #include <cstdint>
 #include <optional>
@@ -27,31 +28,55 @@ enum class EquipMouseIndex {
   kRing1,
   kRing2,
   kRing3,
-  // 宠物装备槽（095 CPet::GetItemSlot：宠物装备挂在角色身上）
+  // 现金页的 faceacc / eyeacc：095 的饰品只有一个存储字段，画的时候按 islot 归位。
+  kEyeAcc,
+  kFaceAcc,
+  // 宠物装备槽：数据里在现金页 petwear（101,188）。
   kPetEquip,
-  // 宠物药剂槽（maplegd EquipmentWindow：pethp / petmp）
+  // 宠物药剂槽（pethp / petmp）。
   kPetHpPotion,
   kPetMpPotion,
 };
 
 class EquipUiSystem : public UiComponentHost<EquipUiSystem> {
  private:
+  // 一格在窗口里怎么画：
+  //   kEquip    普通装备（装备页）
+  //   kDeco     点装（现金页）
+  //   kPetEquip 宠物装备（现金页 petwear，存储上是 GameEquipItem）
+  //   kPotion   宠物药剂槽（现金页 pethp / petmp）
+  enum class SlotKind : uint8_t { kEquip, kDeco, kPetEquip, kPotion };
+
+  struct SlotView {
+    EquipMouseIndex index;
+    SlotKind kind;
+    // 相对 Equipment.img 子窗口左上角（vector:childwnd_lt = (3,45)）的槽位。
+    SDL_FPoint lt;
+  };
+
+  // 当前页的槽位表：从 Equipment.img/<page>/slots 的 vector 读出来，
+  // 槽名到字段的映射见 kParts（和 maplegd EquipmentWindow.PARTS 一致）。
+  static const std::vector<SlotView>& Slots(int page);
+  static SDL_FPoint SlotPos(const SlotView& slot);
+  static bool IsCashItem(const std::u16string& id);
+  static bool PantsBlocked();
+  static std::u16string PantsBlockedText();
+  static int RingOrdinal(const std::optional<EquipMouseIndex>& index);
+
   static void RenderBackgrnd();
   static void RenderBackgrnd2();
-  static void RenderEquip();
-  static void RenderDeco();
-  static void RenderDisableTexture(SDL_FPoint slot);
-  // 穿着但当前不生效的装备的红罩（maplegd 的 unusable_ids / WearDisabled）。
-  // page 是 Equipment.img 下的页名（"equip" / "cash"）。
-  static void RenderWearDisabledTexture(SDL_FPoint slot,
-                                        const char16_t* page = u"equip");
-  // 宠物药剂槽（kind：0 = HP 药、1 = MP 药）：图标 + 消耗栏总数，
-  // 宠物不在场或没有对应技能位时盖红罩。
-  static void RenderPetPotionSlot(int kind, SDL_FPoint slot, EquipMouseIndex i);
-  static void RenderEquipTexture(std::optional<GameEquipItem>& equip,
-                                 SDL_FPoint slot, EquipMouseIndex i);
-  static void RenderDecoTexture(std::optional<GameDecoItem>& deco,
-                                SDL_FPoint slot, EquipMouseIndex i);
+  static void RenderPage();
+  static void RenderBeautyPage();
+  static std::u16string BeautySlotName(int index);
+  static void EventBeautyAlbum();
+  static void EventEffects();
+  static void RenderSlot(const SlotView& slot);
+  static void RenderItemIcon(const std::u16string& id, SDL_FPoint lt);
+  static void RenderIcon(wz::Node* canvas_node, SDL_FPoint lt);
+  static void RenderShadow(SDL_FPoint lt);
+  static void RenderDisableTexture(SDL_FPoint lt);
+  static void RenderWearDisabled(SDL_FPoint lt, const char16_t* page);
+  static void RenderPetPotionSlot(int kind, SDL_FPoint lt, EquipMouseIndex i);
   static bool RenderInfo();
 
   static SDL_FPoint LoadWh();
@@ -72,7 +97,8 @@ class EquipUiSystem : public UiComponentHost<EquipUiSystem> {
 
   static inline std::optional<SDL_FPoint> drag_;
   static inline uint8_t active_tab_;
-
+  // 美容页悬停的层（0 发型 / 1 脸型 / 2 肤色），-1 为没有。
+  static inline int beauty_hover_ = -1;
 
  public:
   static UIComponents& GetComponent();
@@ -87,6 +113,9 @@ class EquipUiSystem : public UiComponentHost<EquipUiSystem> {
   static bool Event(SDL_Event* event);
 
   static bool CursorIn();
+  // 光标下的格子是否装着东西（maplegd EquipmentWindow.get_cursor_state 的
+  // ITEM_SLOT：悬停已穿戴道具时用“取道具”手型）。
+  static bool CursorOverItem();
   static void Toggle();
 };
 

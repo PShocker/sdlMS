@@ -230,6 +230,8 @@ struct DecoSnapshot {
   std::optional<GameEquipItem> eq_longcoat;
   std::optional<GameEquipItem> eq_shoes;
   std::optional<GameEquipItem> eq_accessory;
+  std::optional<GameEquipItem> eq_eye_accessory;
+  std::optional<GameEquipItem> eq_face_accessory;
   std::optional<GameDecoItem> weapon;
   std::optional<GameDecoItem> cap;
   std::optional<GameDecoItem> cape;
@@ -242,6 +244,8 @@ struct DecoSnapshot {
   std::optional<GameDecoItem> longcoat;
   std::optional<GameDecoItem> shoes;
   std::optional<GameDecoItem> accessory;
+  std::optional<GameDecoItem> eye_accessory;
+  std::optional<GameDecoItem> face_accessory;
 };
 
 DecoSnapshot g_deco_snapshot;
@@ -498,10 +502,12 @@ void SaveDecoSnapshot() {
                      s.ring0,    s.ring1,    s.ring2,
                      s.ring3,    s.shield,   s.longcoat,
                      s.shoes,    s.accessory,
+                     s.eye_accessory, s.face_accessory,
                      s.weapon_deco,  s.cap_deco,      s.cape_deco,
                      s.coat_deco,    s.glove_deco,    s.pant_deco,
                      s.ring0_deco,   s.ring1_deco,    s.shield_deco,
-                     s.longcoat_deco, s.shoes_deco,   s.accessory_deco};
+                     s.longcoat_deco, s.shoes_deco,   s.accessory_deco,
+                     s.eye_accessory_deco, s.face_accessory_deco};
 }
 
 void RestoreDecoSnapshot() {
@@ -520,6 +526,8 @@ void RestoreDecoSnapshot() {
   s.longcoat = g_deco_snapshot.eq_longcoat;
   s.shoes = g_deco_snapshot.eq_shoes;
   s.accessory = g_deco_snapshot.eq_accessory;
+  s.eye_accessory = g_deco_snapshot.eq_eye_accessory;
+  s.face_accessory = g_deco_snapshot.eq_face_accessory;
   s.weapon_deco = g_deco_snapshot.weapon;
   s.cap_deco = g_deco_snapshot.cap;
   s.cape_deco = g_deco_snapshot.cape;
@@ -532,6 +540,8 @@ void RestoreDecoSnapshot() {
   s.longcoat_deco = g_deco_snapshot.longcoat;
   s.shoes_deco = g_deco_snapshot.shoes;
   s.accessory_deco = g_deco_snapshot.accessory;
+  s.eye_accessory_deco = g_deco_snapshot.eye_accessory;
+  s.face_accessory_deco = g_deco_snapshot.face_accessory;
 }
 
 // 表情类商品（0516xxxx，例如 Wink / Queasy / Sweetness）：
@@ -739,9 +749,21 @@ void TryOnItem(const std::u16string& id) {
       toggle(s.weapon_deco, g_deco_snapshot.weapon,
              &CharacterGameInstance::AddWeaponDeco);
     } else {
-      // 脸饰（眼镜/眼罩…）走脸部的 brow 锚点叠加渲染。
-      toggle(s.accessory_deco, g_deco_snapshot.accessory,
-             &CharacterGameInstance::AddAccessoryDeco);
+      // 脸饰 / 眼饰 / 耳饰按 islot 各占一个槽（AddAccessoryDeco 也按 islot 归位）。
+      switch (EquipGameInstance::LoadAccessoryPart(id)) {
+        case EquipGameInstance::AccessoryPart::kFace:
+          toggle(s.face_accessory_deco, g_deco_snapshot.face_accessory,
+                 &CharacterGameInstance::AddAccessoryDeco);
+          break;
+        case EquipGameInstance::AccessoryPart::kEye:
+          toggle(s.eye_accessory_deco, g_deco_snapshot.eye_accessory,
+                 &CharacterGameInstance::AddAccessoryDeco);
+          break;
+        default:
+          toggle(s.accessory_deco, g_deco_snapshot.accessory,
+                 &CharacterGameInstance::AddAccessoryDeco);
+          break;
+      }
     }
   }
 }
@@ -3075,6 +3097,8 @@ void PreviewRemoveAll() {
   s.longcoat = std::nullopt;
   s.shoes = std::nullopt;
   s.accessory = std::nullopt;
+  s.eye_accessory = std::nullopt;
+  s.face_accessory = std::nullopt;
   s.weapon_deco = std::nullopt;
   s.cap_deco = std::nullopt;
   s.cape_deco = std::nullopt;
@@ -3087,6 +3111,8 @@ void PreviewRemoveAll() {
   s.longcoat_deco = std::nullopt;
   s.shoes_deco = std::nullopt;
   s.accessory_deco = std::nullopt;
+  s.eye_accessory_deco = std::nullopt;
+  s.face_accessory_deco = std::nullopt;
   g_preview_items.clear();
   g_preview_offset = 0;
   g_preview_pet = std::nullopt;

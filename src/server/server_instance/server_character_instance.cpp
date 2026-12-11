@@ -1006,6 +1006,8 @@ void ServerCharacterInstance::LoadGCharacter(
 
   g_character.ring0_deco = std::nullopt;
   g_character.ring1_deco = std::nullopt;
+  g_character.ring2_deco = std::nullopt;
+  g_character.ring3_deco = std::nullopt;
 
   g_character.shield = std::nullopt;
   g_character.shield_deco = std::nullopt;
@@ -1018,6 +1020,10 @@ void ServerCharacterInstance::LoadGCharacter(
 
   g_character.accessory = std::nullopt;
   g_character.accessory_deco = std::nullopt;
+  g_character.eye_accessory = std::nullopt;
+  g_character.eye_accessory_deco = std::nullopt;
+  g_character.face_accessory = std::nullopt;
+  g_character.face_accessory_deco = std::nullopt;
 
   g_character.pet_equip = std::nullopt;
 

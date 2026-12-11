@@ -67,6 +67,10 @@ class WzResource {
   // 如 0000002/0000008 link 到 0000001，link 目标可能再 link，限跳 8 层防环）。
   static wz::Node* LoadLinkReactorNode(const std::u16string& id);
   static SDL_Texture* LoadTexture(wz::Node* node);
+  // 同一张画布，但每个像素的 alpha 平方。装备窗的格子阴影在客户端里
+  // 相当于叠了两层 alpha（maplegd ItemSlot.shadow_alpha_twice），
+  // 背包格仍用正常版本。
+  static SDL_Texture* LoadTextureAlphaSquared(wz::Node* node);
   static SDL_FPoint LoadFpoint(wz::Node* node);
   // 按当前语言查找 String_cn.img / String_en.img，缺失时回退 String.img。
   static wz::Node* LoadMSNode(const std::u16string& key);
@@ -85,6 +89,7 @@ class WzResource {
 
   static inline WzLanguage language_ = WzLanguage::kChinese;
   static inline std::flat_map<wz::Node*, SDL_Texture*> texture_cache_;
+  static inline std::flat_map<wz::Node*, SDL_Texture*> alpha_squared_cache_;
   static inline std::flat_map<uint32_t, wz::Node*> map_node_cache_;
   static inline std::flat_map<std::u16string, wz::Node*> map_asset_cache_;
 };

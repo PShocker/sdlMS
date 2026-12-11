@@ -621,6 +621,9 @@ bool GameSaveSystemInstance::SaveGame() {
     }
     pst.storage.push_back(std::move(item));
   }
+  // Effects Settings 的 5 个开关位存进 options（key: effectOptions）。
+  save_.options[u"effectOptions"] =
+      CharacterGameInstance::self_.effect_options & 0x1F;
   for (const auto& [key, val] : save_.options) {
     fbs::OptionSaveT ost;
     ost.key = std::string{key.begin(), key.end()};

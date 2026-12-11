@@ -56,7 +56,11 @@ struct GameCharacter {
   std::optional<GameEquipItem> longcoat;
   std::optional<GameEquipItem> shoes;
 
+  // 饰品：v95 按 Character.wz 的 info/islot 分三个存储槽
+  // （Af 脸饰 / Ay 眼饰 / Ae 耳饰；其它饰品仍放 accessory）。
   std::optional<GameEquipItem> accessory;
+  std::optional<GameEquipItem> eye_accessory;
+  std::optional<GameEquipItem> face_accessory;
 
   // 宠物装备（095 CPet::GetItemSlot / UpdatePetAbility）：挂在角色的宠物装备槽上，
   // 数据来自 Character.wz/PetEquip/<id>.img/<宠物 id>/<动作>/<帧>。
@@ -69,14 +73,19 @@ struct GameCharacter {
   std::optional<GameDecoItem> glove_deco;
   std::optional<GameDecoItem> pant_deco;
 
+  // 点装戒指：现金页有 ring1~4 四个槽（Equipment.img/cash/slots/ring1..4）。
   std::optional<GameDecoItem> ring0_deco;
   std::optional<GameDecoItem> ring1_deco;
+  std::optional<GameDecoItem> ring2_deco;
+  std::optional<GameDecoItem> ring3_deco;
 
   std::optional<GameDecoItem> shield_deco;
   std::optional<GameDecoItem> longcoat_deco;
   std::optional<GameDecoItem> shoes_deco;
 
   std::optional<GameDecoItem> accessory_deco;
+  std::optional<GameDecoItem> eye_accessory_deco;
+  std::optional<GameDecoItem> face_accessory_deco;
 
   std::optional<GameChatballoon> chatballoon;
 
@@ -104,6 +113,10 @@ struct GameCharacter {
   int8_t attack_speed = 0;
 
   std::u16string morph;
+
+  // Effects Settings（maplegd EffectOptions）的 5 个开关位，默认全开：
+  // bit0 武器普通 / bit1 跳跃 / bit2 特殊 / bit3 披风 / bit4 帽子。
+  int effect_options = 0x1F;
 
   // 骑宠（095 TamingMob / SetRidingVehicle）：mount 是形态 id（如 "1000"），
   // mount_item 是坐骑道具 id（0190xxxx，状态同步/下骑回执用）。

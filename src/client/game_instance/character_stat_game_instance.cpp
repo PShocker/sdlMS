@@ -424,7 +424,7 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
   for (const auto& opt :
        {sf.weapon, sf.cap, sf.cape, sf.coat, sf.glove, sf.longcoat, sf.pant,
         sf.shoes, sf.shield, sf.ring0, sf.ring1, sf.ring2, sf.ring3,
-        sf.accessory}) {
+        sf.accessory, sf.eye_accessory, sf.face_accessory}) {
     if (!opt.has_value()) {
       continue;
     }

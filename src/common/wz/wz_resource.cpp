@@ -430,6 +430,65 @@ SDL_Texture* WzResource::LoadTexture(wz::Node* node) {
 }
 
 
+SDL_Texture* WzResource::LoadTextureAlphaSquared(wz::Node* node) {
+  if (node == nullptr) {
+    return nullptr;
+  }
+  if (auto it = alpha_squared_cache_.find(node);
+      it != alpha_squared_cache_.end()) {
+    return it->second;
+  }
+  alpha_squared_cache_[node] = nullptr;
+
+  auto* real = LoadRealNodeTexture(node);
+  if (real == nullptr || real->type != wz::Type::Canvas) {
+    return nullptr;
+  }
+  auto* canvas = static_cast<wz::Property<wz::WzCanvas>*>(real);
+  const auto info = canvas->get();
+  auto pixel = canvas->get_raw_data();
+  const int format = info.format + info.format2;
+  SDL_Texture* texture = nullptr;
+
+  if (format == 1 &&
+      pixel.size() >= static_cast<size_t>(info.width) * info.height * 2) {
+    // ARGB4444：alpha 是每个 16 位像素的高 4 位。
+    for (size_t i = 0; i + 1 < pixel.size(); i += 2) {
+      uint16_t value =
+          static_cast<uint16_t>(pixel[i] | (pixel[i + 1] << 8));
+      uint16_t alpha = static_cast<uint16_t>((value >> 12) & 0x0F);
+      alpha = static_cast<uint16_t>((alpha * alpha + 7) / 15);
+      value = static_cast<uint16_t>((value & 0x0FFF) | (alpha << 12));
+      pixel[i] = static_cast<uint8_t>(value & 0xFF);
+      pixel[i + 1] = static_cast<uint8_t>(value >> 8);
+    }
+    texture = SDL_CreateTexture(Window::renderer_, SDL_PIXELFORMAT_ARGB4444,
+                                SDL_TEXTUREACCESS_STATIC, info.width,
+                                info.height);
+    if (texture != nullptr) {
+      SDL_UpdateTexture(texture, nullptr, pixel.data(), info.width * 2);
+    }
+  } else if (format == 2 &&
+             pixel.size() >=
+                 static_cast<size_t>(info.width) * info.height * 4) {
+    // ARGB8888（小端内存序 B,G,R,A）。
+    for (size_t i = 3; i < pixel.size(); i += 4) {
+      const uint32_t alpha = pixel[i];
+      pixel[i] = static_cast<uint8_t>((alpha * alpha) / 255);
+    }
+    texture = SDL_CreateTexture(Window::renderer_, SDL_PIXELFORMAT_ARGB8888,
+                                SDL_TEXTUREACCESS_STATIC, info.width,
+                                info.height);
+    if (texture != nullptr) {
+      SDL_UpdateTexture(texture, nullptr, pixel.data(), info.width * 4);
+    }
+  }
+
+  alpha_squared_cache_[node] = texture;
+  return texture;
+}
+
+
 SDL_FPoint WzResource::LoadFpoint(wz::Node* node) {
   if (node == nullptr) {
     return SDL_FPoint{0.0f, 0.0f};

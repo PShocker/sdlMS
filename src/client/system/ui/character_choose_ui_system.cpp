@@ -340,6 +340,11 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   uint32_t portal_id;
   // 先应用角色自身数据，再按该角色计算 HP/MP 上限。
   CharacterGameInstance::self_ = character;
+  // Effects Settings 的开关位（options 里的 effectOptions；缺省全开）。
+  if (auto it = GameSaveSystemInstance::save_.options.find(u"effectOptions");
+      it != GameSaveSystemInstance::save_.options.end()) {
+    CharacterGameInstance::self_.effect_options = it->second & 0x1F;
+  }
   // load
   // 登录读档期间清理旧提示，并禁止弹已完成任务提示。
   PopupTipGameInstance::Load();

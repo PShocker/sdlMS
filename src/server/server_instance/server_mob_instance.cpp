@@ -175,12 +175,29 @@ bool IsDigits(const std::u16string& s) {
 
 }  // namespace
 
+// 怪物模板本身：只取 <id>.img，不跟 info/link。
+// 对齐 maplegd 的 MobData：info（level/maxHP/exp/skill/attack 表）取自怪物
+// 自己的 img；link 目标只是同一套动作/动画的宿主。
 wz::Node* ServerMobInstance::LoadMobNode(const std::u16string& mob_id) {
-  auto* node = WzResource::mob_->find(mob_id + u".img");
-  while (node != nullptr && node->find(u"info/link") != nullptr) {
-    auto* link_node = node->find(u"info/link");
+  return WzResource::mob_->find(mob_id + u".img");
+}
+
+// 动作/动画层：沿 info/link 链走到提供动作的那只怪（对齐 maplegd 导出器，
+// animations 取自 link 目标 img）。095 的 link 链可能不止一层，限跳 8 层防环。
+wz::Node* ServerMobInstance::LoadMobActionNode(const std::u16string& mob_id) {
+  auto* node = LoadMobNode(mob_id);
+  for (int depth = 0; node != nullptr && depth < 8; ++depth) {
+    auto* info = node->get_child(u"info");
+    auto* link_node = info == nullptr ? nullptr : info->get_child(u"link");
+    if (link_node == nullptr || link_node->type != wz::Type::String) {
+      break;
+    }
     auto link = static_cast<wz::Property<std::u16string>*>(link_node)->get();
-    node = WzResource::mob_->find(link + u".img");
+    auto* next = WzResource::mob_->find(link + u".img");
+    if (next == nullptr) {
+      break;
+    }
+    node = next;
   }
   return node;
 }
@@ -199,7 +216,7 @@ bool ServerMobInstance::HasMobAction(const std::u16string& mob_id,
   if (action.empty()) {
     return false;
   }
-  auto* node = LoadMobNode(mob_id);
+  auto* node = LoadMobActionNode(mob_id);
   return node != nullptr && node->get_child(action) != nullptr;
 }
 
@@ -226,7 +243,7 @@ uint64_t ServerMobInstance::LoadActionDelay(const std::u16string& mob_id,
     return it->second;
   }
   uint64_t total = 0;
-  auto* node = LoadMobNode(mob_id);
+  auto* node = LoadMobActionNode(mob_id);
   auto* action_node = node == nullptr ? nullptr : node->get_child(action);
   if (action_node != nullptr) {
     auto delays = ReadFrameDelays(action_node);
@@ -253,7 +270,7 @@ float ServerMobInstance::LoadMobHalfWidth(const std::u16string& mob_id) {
   }
 
   float half = 30.0f;
-  auto* node = LoadMobNode(mob_id);
+  auto* node = LoadMobActionNode(mob_id);
   if (node != nullptr) {
     for (const char16_t* action : {u"stand", u"move", u"fly"}) {
       auto* action_node = node->get_child(action);
@@ -301,12 +318,16 @@ const std::vector<MobAttack>& ServerMobInstance::LoadMobAttacks(
   }
 
   auto& attacks = it->second;
-  auto* mob_node = LoadMobNode(mob_id);
-  if (mob_node == nullptr) {
+  // 动作帧（attackN/info/range 等）从 link 目标取；服务端攻击表 info/attack
+  // 仍按本模板的 info 读（对齐 maplegd 导出器：_attacks 的动画用 link 根、
+  // info/attack 记录用自身 info）。
+  auto* mob_node = LoadMobActionNode(mob_id);
+  auto* template_node = LoadMobNode(mob_id);
+  if (mob_node == nullptr || template_node == nullptr) {
     return attacks;
   }
 
-  auto* info_node = mob_node->get_child(u"info");
+  auto* info_node = template_node->get_child(u"info");
   // v95 服务端攻击表（Mob.wz/<id>.img/info/attack/<i>）。客户端版数据里
   // <actionN>/info 常常没有 type/conMP/magic 等键，这张表是唯一来源。
   auto* table = info_node == nullptr ? nullptr : info_node->get_child(u"attack");
@@ -583,16 +604,22 @@ MobSkillLevel ServerMobInstance::LoadMobSkillLevel(int32_t skill_id,
 void ServerMobInstance::LoadDefaultMob(const std::u16string id,
                                        ServerMob& mob) {
   mob.id = id;
-  auto* mob_node = LoadMobNode(mob.id);
+  auto* template_node = LoadMobNode(mob.id);
+  // 动作能力看 link 目标（自身 img 只有 info、动作在 link 链上的怪）。
+  auto* action_node = LoadMobActionNode(mob.id);
 
   // v95 CMobTemplate::RegisterMob 的移动能力推导：
   // 有 fly -> 4；有 jump 且能 move -> 3；只能 move -> 1；否则 0
-  bool has_move = mob_node != nullptr && mob_node->get_child(u"move") != nullptr;
-  bool has_jump = mob_node != nullptr && mob_node->get_child(u"jump") != nullptr;
-  bool has_fly = mob_node != nullptr && mob_node->get_child(u"fly") != nullptr;
+  bool has_move =
+      action_node != nullptr && action_node->get_child(u"move") != nullptr;
+  bool has_jump =
+      action_node != nullptr && action_node->get_child(u"jump") != nullptr;
+  bool has_fly =
+      action_node != nullptr && action_node->get_child(u"fly") != nullptr;
   // info/escort 非 0 覆盖 fly/jump/move 推导（v95 RegisterMob 的 nEscortType）
   mob.escort_type =
-      ReadInt(mob_node == nullptr ? nullptr : mob_node->get_child(u"info"),
+      ReadInt(template_node == nullptr ? nullptr
+                                       : template_node->get_child(u"info"),
               u"escort", 0);
   if (mob.escort_type != 0) {
     mob.move_ability = 6;
@@ -618,7 +645,8 @@ void ServerMobInstance::LoadDefaultMob(const std::u16string id,
   mob.chase_end = 0;
   mob.attack_cd = Window::dt_now_;
 
-  auto* info_node = mob_node == nullptr ? nullptr : mob_node->get_child(u"info");
+  auto* info_node =
+      template_node == nullptr ? nullptr : template_node->get_child(u"info");
   mob.hp = ReadInt(info_node, u"maxHP", 1);
   mob.mp = ReadInt(info_node, u"maxMP", 100);
   // 095 takenDamage 的分母：经验按 maxHP 做单位伤害，不随战斗变化。
