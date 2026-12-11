@@ -153,6 +153,10 @@ struct ClientCharacterWeather;
 struct ClientCharacterWeatherBuilder;
 struct ClientCharacterWeatherT;
 
+struct ClientQuit;
+struct ClientQuitBuilder;
+struct ClientQuitT;
+
 struct ClientHeartbeatT : public ::flatbuffers::NativeTable {
   typedef ClientHeartbeat TableType;
 };
@@ -3235,6 +3239,62 @@ inline ::flatbuffers::Offset<ClientCharacterWeather> CreateClientCharacterWeathe
 
 ::flatbuffers::Offset<ClientCharacterWeather> CreateClientCharacterWeather(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterWeatherT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ClientQuitT : public ::flatbuffers::NativeTable {
+  typedef ClientQuit TableType;
+  uint8_t reason = 0;
+};
+
+struct ClientQuit FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientQuitT NativeTableType;
+  typedef ClientQuitBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_REASON = 4
+  };
+  uint8_t reason() const {
+    return GetField<uint8_t>(VT_REASON, 0);
+  }
+  bool mutate_reason(uint8_t _reason = 0) {
+    return SetField<uint8_t>(VT_REASON, _reason, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_REASON, 1) &&
+           verifier.EndTable();
+  }
+  ClientQuitT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientQuitT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientQuit> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientQuitT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientQuitBuilder {
+  typedef ClientQuit Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_reason(uint8_t reason) {
+    fbb_.AddElement<uint8_t>(ClientQuit::VT_REASON, reason, 0);
+  }
+  explicit ClientQuitBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientQuit> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientQuit>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientQuit> CreateClientQuit(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint8_t reason = 0) {
+  ClientQuitBuilder builder_(_fbb);
+  builder_.add_reason(reason);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientQuit> CreateClientQuit(::flatbuffers::FlatBufferBuilder &_fbb, const ClientQuitT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 inline ClientHeartbeatT *ClientHeartbeat::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ClientHeartbeatT>(new ClientHeartbeatT());
   UnPackTo(_o.get(), _resolver);
@@ -4566,6 +4626,32 @@ inline ::flatbuffers::Offset<ClientCharacterWeather> ClientCharacterWeather::Pac
       _map_id,
       _item_id,
       _message);
+}
+
+inline ClientQuitT *ClientQuit::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientQuitT>(new ClientQuitT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientQuit::UnPackTo(ClientQuitT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = reason(); _o->reason = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientQuit> CreateClientQuit(::flatbuffers::FlatBufferBuilder &_fbb, const ClientQuitT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientQuit::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientQuit> ClientQuit::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientQuitT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientQuitT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _reason = _o->reason;
+  return fbs::CreateClientQuit(
+      _fbb,
+      _reason);
 }
 
 }  // namespace fbs

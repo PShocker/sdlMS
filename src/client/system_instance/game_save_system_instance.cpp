@@ -16,6 +16,7 @@
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/quest_recurring_instance.h"
 #include "src/client/game_instance/storage_game_instance.h"
+#include "src/client/system/ui/cash_shop_ui_system.h"
 #include "src/client/system/ui/character_choose_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
@@ -290,6 +291,9 @@ bool GameSaveSystemInstance::SaveGame() {
   if (CharacterChooseUiSystem::characters_.empty()) {
     return false;
   }
+  // 商城开着（正在试穿）时存盘会把试用外观当成真的装备写进去——商城里 Alt+F4
+  // 就走这条路。先把点装/装备还原回进店前再快照。商城没开时是空操作。
+  CashShopUiSystem::RestoreTrialLook();
   // 备份旧角色数据，写盘失败时回滚，避免内存/磁盘不一致。
   std::optional<CharacterSaveData> backup;
   bool was_replacing = false;

@@ -69,6 +69,21 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       ServerHeartbeatSystem::ReceiveClientHeartbeat(client_id);
       break;
     }
+    case fbs::NetPayload_ClientQuit: {
+      // 客户端主动退出游戏（关窗口 / Alt+F4 / 菜单退到登录页）：
+      // 立刻按掉线处理——移出场景、清掉宠物/交易等全局状态，并向同图广播
+      // ServerCharacterOut。复用 ServerHeartbeatSystem 心跳超时那条清理路径，
+      // 不用再等 10 秒（那段时间角色会像木桩一样留在别人画面里）。
+      fbs::ClientQuitT r;
+      if (const auto* payload = packet->payload_as_ClientQuit()) {
+        payload->UnPackTo(&r);
+      }
+      printf("client %llu quit (reason %u)\n",
+             static_cast<unsigned long long>(client_id),
+             static_cast<unsigned>(r.reason));
+      ServerClientInstance::ClientExit(client_id);
+      break;
+    }
     case fbs::NetPayload_ClientScene: {
       auto payload = packet->payload_as_ClientScene();
       fbs::ClientSceneT r;

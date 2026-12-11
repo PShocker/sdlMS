@@ -156,4 +156,13 @@ bool ServerMain::Run() {
   return true;
 }
 
+void ServerMain::Flush(int iterations) {
+  if (loop_ == nullptr) {
+    return;
+  }
+  for (int i = 0; i < iterations; i++) {
+    uv_run(loop_, UV_RUN_NOWAIT);
+  }
+}
+
 }  // namespace sdlms

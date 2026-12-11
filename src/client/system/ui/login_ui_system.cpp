@@ -298,10 +298,18 @@ void LoginUiSystem::EventButtonHomepage() {
 }
 
 void LoginUiSystem::EventButtonQuit() {
+  // 095 ClassicIntro 的「退出」按钮：直接结束进程。
+  // 这里不自己 SDL_Quit()，而是投一个 SDL_EVENT_QUIT，让 AppEvent 返回
+  // SDL_APP_SUCCESS 走正常退出流程——AppQuit 里会先存档、再给服务端发
+  // ClientQuit（服务端立刻移除角色并广播 ServerCharacterOut），最后才 SDL_Quit()。
+  SDL_Event quit_event{};
+  quit_event.type = SDL_EVENT_QUIT;
+  SDL_PushEvent(&quit_event);
 }
 
 void LoginUiSystem::EventButtonBack() {
-  EventButtonQuit();
+  // 横幅上那块「返回」点击区域：登录首页没有上一级，什么都不做。
+  // 注意别再转发给 EventButtonQuit——那个现在会退出进程。
 }
 
 bool LoginUiSystem::EventUI(SDL_Event* event) {

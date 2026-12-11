@@ -101,11 +101,12 @@ enum NetPayload : uint8_t {
   NetPayload_ClientCharacterWeather = 75,
   NetPayload_ServerCharacterWeather = 76,
   NetPayload_ServerCharacterPartyHp = 77,
+  NetPayload_ClientQuit = 78,
   NetPayload_MIN = NetPayload_NONE,
-  NetPayload_MAX = NetPayload_ServerCharacterPartyHp
+  NetPayload_MAX = NetPayload_ClientQuit
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[78] {
+inline const NetPayload (&EnumValuesNetPayload())[79] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
@@ -184,13 +185,14 @@ inline const NetPayload (&EnumValuesNetPayload())[78] {
     NetPayload_ServerCharacterMessenger,
     NetPayload_ClientCharacterWeather,
     NetPayload_ServerCharacterWeather,
-    NetPayload_ServerCharacterPartyHp
+    NetPayload_ServerCharacterPartyHp,
+    NetPayload_ClientQuit
   };
   return values;
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[79] = {
+  static const char * const names[80] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
@@ -269,13 +271,14 @@ inline const char * const *EnumNamesNetPayload() {
     "ClientCharacterWeather",
     "ServerCharacterWeather",
     "ServerCharacterPartyHp",
+    "ClientQuit",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameNetPayload(NetPayload e) {
-  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerCharacterPartyHp)) return "";
+  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ClientQuit)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesNetPayload()[index];
 }
@@ -592,6 +595,10 @@ template<> struct NetPayloadTraits<fbs::ServerCharacterPartyHp> {
   static const NetPayload enum_value = NetPayload_ServerCharacterPartyHp;
 };
 
+template<> struct NetPayloadTraits<fbs::ClientQuit> {
+  static const NetPayload enum_value = NetPayload_ClientQuit;
+};
+
 template<typename T> struct NetPayloadUnionTraits {
   static const NetPayload enum_value = NetPayload_NONE;
 };
@@ -902,6 +909,10 @@ template<> struct NetPayloadUnionTraits<fbs::ServerCharacterWeatherT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ServerCharacterPartyHpT> {
   static const NetPayload enum_value = NetPayload_ServerCharacterPartyHp;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ClientQuitT> {
+  static const NetPayload enum_value = NetPayload_ClientQuit;
 };
 
 struct NetPayloadUnion {
@@ -1550,6 +1561,14 @@ struct NetPayloadUnion {
     return type == NetPayload_ServerCharacterPartyHp ?
       reinterpret_cast<const fbs::ServerCharacterPartyHpT *>(value) : nullptr;
   }
+  fbs::ClientQuitT *AsClientQuit() {
+    return type == NetPayload_ClientQuit ?
+      reinterpret_cast<fbs::ClientQuitT *>(value) : nullptr;
+  }
+  const fbs::ClientQuitT *AsClientQuit() const {
+    return type == NetPayload_ClientQuit ?
+      reinterpret_cast<const fbs::ClientQuitT *>(value) : nullptr;
+  }
 };
 
 template <bool B = false>
@@ -1807,6 +1826,9 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ServerCharacterPartyHp *payload_as_ServerCharacterPartyHp() const {
     return payload_type() == fbs::NetPayload_ServerCharacterPartyHp ? static_cast<const fbs::ServerCharacterPartyHp *>(payload()) : nullptr;
   }
+  const fbs::ClientQuit *payload_as_ClientQuit() const {
+    return payload_type() == fbs::NetPayload_ClientQuit ? static_cast<const fbs::ClientQuit *>(payload()) : nullptr;
+  }
   template<typename T> T *mutable_payload_as();
   fbs::ClientHeartbeat *mutable_payload_as_ClientHeartbeat() {
     return payload_type() == fbs::NetPayload_ClientHeartbeat ? static_cast<fbs::ClientHeartbeat *>(mutable_payload()) : nullptr;
@@ -2038,6 +2060,9 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   fbs::ServerCharacterPartyHp *mutable_payload_as_ServerCharacterPartyHp() {
     return payload_type() == fbs::NetPayload_ServerCharacterPartyHp ? static_cast<fbs::ServerCharacterPartyHp *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientQuit *mutable_payload_as_ClientQuit() {
+    return payload_type() == fbs::NetPayload_ClientQuit ? static_cast<fbs::ClientQuit *>(mutable_payload()) : nullptr;
   }
   void *mutable_payload() {
     return GetPointer<void *>(VT_PAYLOAD);
@@ -2671,6 +2696,14 @@ template<> inline fbs::ServerCharacterPartyHp *NetPacket::mutable_payload_as<fbs
   return mutable_payload_as_ServerCharacterPartyHp();
 }
 
+template<> inline const fbs::ClientQuit *NetPacket::payload_as<fbs::ClientQuit>() const {
+  return payload_as_ClientQuit();
+}
+
+template<> inline fbs::ClientQuit *NetPacket::mutable_payload_as<fbs::ClientQuit>() {
+  return mutable_payload_as_ClientQuit();
+}
+
 struct NetPacketBuilder {
   typedef NetPacket Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
@@ -3047,6 +3080,10 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ServerCharacterPartyHp *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case NetPayload_ClientQuit: {
+      auto ptr = reinterpret_cast<const fbs::ClientQuit *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -3375,6 +3412,10 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ServerCharacterPartyHp *>(obj);
       return ptr->UnPack(resolver);
     }
+    case NetPayload_ClientQuit: {
+      auto ptr = reinterpret_cast<const fbs::ClientQuit *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -3690,6 +3731,10 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ServerCharacterPartyHpT *>(value);
       return CreateServerCharacterPartyHp(_fbb, ptr, _rehasher).Union();
     }
+    case NetPayload_ClientQuit: {
+      auto ptr = reinterpret_cast<const fbs::ClientQuitT *>(value);
+      return CreateClientQuit(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -4002,6 +4047,10 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ServerCharacterPartyHp: {
       value = new fbs::ServerCharacterPartyHpT(*reinterpret_cast<fbs::ServerCharacterPartyHpT *>(u.value));
+      break;
+    }
+    case NetPayload_ClientQuit: {
+      value = new fbs::ClientQuitT(*reinterpret_cast<fbs::ClientQuitT *>(u.value));
       break;
     }
     default:
@@ -4393,6 +4442,11 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ServerCharacterPartyHp: {
       auto ptr = reinterpret_cast<fbs::ServerCharacterPartyHpT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ClientQuit: {
+      auto ptr = reinterpret_cast<fbs::ClientQuitT *>(value);
       delete ptr;
       break;
     }

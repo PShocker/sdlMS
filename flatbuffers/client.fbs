@@ -222,3 +222,18 @@ table ClientCharacterWeather {
     item_id:uint32;
     message:[uint16];
 }
+
+// 客户端退出游戏（关窗口 / Alt+F4 / 菜单「退出」回到登录页）：
+// 进程随时可能结束，服务端收不到后续任何包，只能等心跳超时（10s）才发现人走了，
+// 这段时间角色会像木桩一样留在同图其它玩家画面里。退出前显式发一次，
+// 服务端立刻按「掉线」处理（ServerClientInstance::ClientExit）：移出场景、
+// 清掉宠物/交易等全局状态，并向同图广播 ServerCharacterOut。
+// 095 对应 CP_Quit（CWvsContext::OnShutdown 之前由客户端发出）。
+// 注意：进商城不走这个包——进店只是离开场地，会话靠心跳续着。
+// 主机模式（本进程即服务端）退出进程时不发，服务端和自己一起结束。
+table ClientQuit {
+    // 0 = 退回登录页（进程还在，稍后可能重新进游戏）
+    // 1 = 直接退出游戏（进程即将结束）
+    // reason 只用于服务端日志，两种处理完全一致（都走 ClientExit）。
+    reason:uint8;
+}

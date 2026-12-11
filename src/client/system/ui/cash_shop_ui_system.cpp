@@ -3603,8 +3603,14 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
 }
 
 void OpenImmediate() {
-  ServerHeartbeatInstance::client_started = false;
-
+  // 进商城只是「离开场地」，会话不断：发 ClientScene{map_id=0}，服务端
+  // CleanClient 把人从 scenes_[map].clients 摘掉并广播 ServerCharacterOut，
+  // 别人立刻看不到你；但 clients_ 保留。
+  // 所以下面**不要**再停 client_started —— 心跳得照发（远程客户端由
+  // RunClientHeartbeat 发；主机模式下本来就不发心跳、也不参与超时判定），
+  // 服务端 RunServerHeartbeat 才拿不到「这人掉线了」的结论，组队/摊位/
+  // MapleChat 这些会话状态都还在。反过来，一旦停了心跳，10 秒后就会被当成
+  // 掉线 ClientExit 清干净，清不清取决于在店里逛多久。
   fbs::ClientSceneT leave_scene;
   leave_scene.fade = false;
   leave_scene.map_id = 0;
@@ -4308,9 +4314,13 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
 }
 
 void CashShopUiSystem::Open() {
-  if (g_cash_shop_visible || g_cash_shop_fading) {
-    return;
-  }
+  // 每次进入都从默认状态开始：上一次可能压根没走 Close()——服务器掉线会把
+  // 玩家直接从商城里踢回登录页——残留的 visible/fading 不该拦住这次进入。
+  // 面板、试穿、预览宠物这些数据本来就在 OpenImmediate 里整体重置，这里只
+  // 补上这两个标记（以及 Toggle/IsOpen 改成看系统列表，不再依赖它们）。
+  g_cash_shop_visible = false;
+  g_cash_shop_fading = false;
+
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it == System::render_systems_.end()) {
@@ -4355,14 +4365,31 @@ void CashShopUiSystem::Close() {
                                            g_return_pos);
 }
 
+void CashShopUiSystem::RestoreTrialLook() {
+  // 判断用 IsOpen()（系统列表），别看 g_cash_shop_visible：那个标记在
+  // "服务器掉线把人踢回登录页"之后会残留成 true，用它判断会拿上一轮的
+  // deco 快照去覆盖现在这身装备。
+  if (!IsOpen()) {
+    return;
+  }
+  RestoreDecoSnapshot();
+  CharacterGameInstance::self_.page = g_saved_self_page;
+}
+
 void CashShopUiSystem::Toggle() {
-  if (g_cash_shop_visible) {
+  // 用"商城是否真的挂在系统列表里"判断开没开，不要看 g_cash_shop_visible：
+  // 服务器掉线把玩家踢回登录页时不会有 Close()，那个标记会残留成 true，
+  // 用它判断就会把第一次点击误导成 Close()（白跑一次回图握手，还会用上一轮
+  // 的 deco 快照去还原装备）。残留状态由 Open()/OpenImmediate() 在进入时重置。
+  if (std::ranges::contains(System::logic_systems_, &CashShopUiSystem::Run)) {
     Close();
   } else {
     Open();
   }
 }
 
-bool CashShopUiSystem::IsOpen() { return g_cash_shop_visible || g_cash_shop_fading; }
+bool CashShopUiSystem::IsOpen() {
+  return std::ranges::contains(System::logic_systems_, &CashShopUiSystem::Run);
+}
 
 }  // namespace sdlms

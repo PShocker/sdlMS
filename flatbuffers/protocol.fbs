@@ -88,6 +88,8 @@ union NetPayload {
     ServerCharacterWeather,
     // 组队成员 HP 变化（追加在末尾，避免已有 union 编号变化）
     ServerCharacterPartyHp,
+    // 客户端退出游戏（追加在末尾，避免已有 union 编号变化）
+    ClientQuit,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

@@ -460,10 +460,13 @@ void SceneSystemInstance::EnterQuit() {
 void SceneSystemInstance::QuitPrepare() {
   // 退出到登录页前保存当前角色，包括任务和背包状态。
   GameSaveSystemInstance::SaveGame();
-  fbs::ClientSceneT client_scene;
-  client_scene.fade = false;
-  client_scene.map_id = 0;
-  ClientRequest::SendToHost(client_scene);
+  // 原来这里发 ClientScene{map_id=0}，服务端只会 CleanClient（把人从场景里
+  // 摘掉并广播 ServerCharacterOut），clients_/宠物/交易这些全局状态还留着，
+  // 得靠 10 秒心跳超时兜底。改用 ClientQuit 后服务端一次做完：
+  // 移出场景 + 广播 + 清全局状态（和掉线判定的路径完全一致）。
+  fbs::ClientQuitT quit;
+  quit.reason = 0;
+  ClientRequest::SendToHost(quit);
   FadeSystemInstance::EnterIn(SceneSystemInstance::EnterQuit);
 }
 
@@ -486,6 +489,9 @@ void SceneSystemInstance::EnterCashShopReturn(uint32_t map_id, SDL_FPoint pos) {
 }
 
 void SceneSystemInstance::CashShopPrepare() {
+  // 和 CashShopUiSystem::OpenImmediate 一致：进商城只是离开场地，不发 ClientQuit，
+  // 靠心跳把服务端会话续着。
+  // 注意：目前没有调用点，留在这里是为了将来接商城入口时语义能对上。
   fbs::ClientSceneT client_scene;
   client_scene.fade = false;
   client_scene.map_id = 0;

@@ -19,8 +19,12 @@ class CashShopUiSystem {
   static void Open();
   static void Close();
   static void Toggle();
-  // 商城是否已打开（含淡入/淡出中）。
+  // 商城是否真的在运行（按系统列表判断，不看 g_cash_shop_visible：
+  // 服务器掉线踢回登录页时那个标记会残留，见 Toggle 的注释）。
   static bool IsOpen();
+  // 商城开着（正在试穿）时被要求按"真实外观"处理（存盘 / 退出进程）：把试用
+  // 的点装和装备还原回进店前，self.page 也从预览台的 0 还原。没开商城时空操作。
+  static void RestoreTrialLook();
 };
 
 }  // namespace sdlms
