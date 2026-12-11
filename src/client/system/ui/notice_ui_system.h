@@ -94,6 +94,8 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
     kShopNotice,
     // 仓库：数字输入（提示文本放 notice_text_，默认值放 number_value_）。
     kStorageCount,
+    // 通用 Yes/No 确认（提示文本放 notice_text_，OK 走 on_confirm_，Cancel 丢弃）。
+    kConfirm,
   };
 
   static inline NoticeEnum type_;

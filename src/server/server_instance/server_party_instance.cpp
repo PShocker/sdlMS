@@ -176,34 +176,52 @@ bool SyncParty(std::flat_map<uint64_t, ServerParty>::iterator it) {
   }
   if (captain_offline ||
       !std::ranges::contains(party.client_ids, party.captain)) {
+    const uint64_t old_captain = party.captain;
     party.captain = next_captain != 0 ? next_captain : party.client_ids.front();
+    // 095：队长掉线由服务端转让，并广播 step 20（x=1 掉线版文案）。
+    if (party.captain != old_captain) {
+      fbs::ServerCharacterPartyT m;
+      m.step = 20;
+      m.x = 1;
+      if (ServerClientInstance::clients_.contains(party.captain)) {
+        m.player = std::make_unique<fbs::PlayerT>(
+            ServerClientInstance::clients_.at(party.captain).player_t);
+      }
+      for (auto c_id : party.client_ids) {
+        SendToClient(c_id, m);
+      }
+    }
   }
   BroadcastParty(party);
   return false;
 }
 
-// 成员离队通用：leave_client 离队并广播 12（x: 0=主动离队 1=被踢）。
-// 返回 true 表示房间已删除。
+// 成员离队通用：leave_client 离队。
+//   普通成员离队：广播 step 12（x: 0=主动离队 1=被踢）；
+//   队长离队 / 最后一人离队 = 解散：离队者收 step 12，其余成员收 step 14
+//   （客户端收到 14 就清空队伍数据）。
+// 返回 true 表示队伍已删除。
 bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
                 uint64_t leave_client, bool kicked) {
   auto& party = it->second;
   const bool is_captain = party.captain == leave_client;
+  // 095：队长退队就直接解散（不是转让），最后一人离开同样解散。
+  const bool disband = is_captain || party.client_ids.size() <= 1;
 
-  // 先广播变动（095 step 12：对方收到 "%s 离开/被退出"，本人收提示）。
   auto& clients = ServerClientInstance::clients_;
-  std::u16string leaver_name;
-  if (clients.contains(leave_client) &&
-      clients.at(leave_client).player_t.character != nullptr) {
-    leaver_name = {clients.at(leave_client)
-                       .player_t.character->name.begin(),
-                   clients.at(leave_client)
-                       .player_t.character->name.end()};
-  }
   for (auto c_id : party.client_ids) {
     fbs::ServerCharacterPartyT m;
+    m.to_id = leave_client;
+    if (disband && c_id != leave_client) {
+      // 解散：其余成员只收 14，客户端据此清空队伍并提示"队长退队"
+      m.step = 14;
+      m.x = 0;
+      SendToClient(c_id, m);
+      continue;
+    }
+    // 095 step 12：其他人收到 "%s 离开/被退出"，本人收到自己的提示。
     m.step = 12;
     m.x = kicked ? 1 : 0;
-    m.to_id = leave_client;
     if (clients.contains(leave_client)) {
       m.player = std::make_unique<fbs::PlayerT>(
           clients.at(leave_client).player_t);
@@ -215,8 +233,7 @@ bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
       pos != party.client_ids.end()) {
     EraseMember(party, static_cast<size_t>(pos - party.client_ids.begin()));
   }
-  if (party.client_ids.empty() || is_captain) {
-    // 队长离开 / 全员走光：解散（095 step 12 flag=0 分支）。
+  if (disband) {
     ServerPartyInstance::data_.erase(it);
     return true;
   }
@@ -445,14 +462,23 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
     }
     case 4: {
       auto it = FindClientParty(client_id);
-      if (it == data_.end() || it->second.captain != client_id) {
+      if (it == data_.end()) {
         fbs::ServerCharacterPartyT m;
-        m.step = 17;
+        m.step = 13;  // 没有参加的组队
+        SendToClient(client_id, m);
+        return;
+      }
+      if (it->second.captain != client_id) {
+        fbs::ServerCharacterPartyT m;
+        m.step = 23;  // 不是队长
         SendToClient(client_id, m);
         return;
       }
       if (!std::ranges::contains(it->second.client_ids, r.to_id) ||
           r.to_id == client_id) {
+        fbs::ServerCharacterPartyT m;
+        m.step = 24;  // 对方不是你的队员
+        SendToClient(client_id, m);
         return;
       }
       LeaveParty(it, r.to_id, true);
@@ -461,26 +487,49 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
     // 转让队长（095 CP 145 step6）：仅队长，必须是队员，且必须同图。
     case 5: {
       auto it = FindClientParty(client_id);
-      if (it == data_.end() || it->second.captain != client_id) {
+      if (it == data_.end()) {
         fbs::ServerCharacterPartyT m;
-        m.step = 17;
+        m.step = 13;  // 没有参加的组队
+        SendToClient(client_id, m);
+        return;
+      }
+      if (it->second.captain != client_id) {
+        fbs::ServerCharacterPartyT m;
+        m.step = 23;  // 不是队长
         SendToClient(client_id, m);
         return;
       }
       if (!std::ranges::contains(it->second.client_ids, r.to_id) ||
           r.to_id == client_id) {
+        fbs::ServerCharacterPartyT m;
+        m.step = 24;  // 对方不是你的队员
+        SendToClient(client_id, m);
         return;
       }
       // 095：转让队长必须同图（String[4089] "能转让给同一个场地的组队成员"）。
+      if (!ServerClientInstance::clients_.contains(client_id) ||
+          !ServerClientInstance::clients_.contains(r.to_id)) {
+        return;
+      }
       auto& captain_client = ServerClientInstance::clients_.at(client_id);
       auto& target_client = ServerClientInstance::clients_.at(r.to_id);
       if (captain_client.map_id != target_client.map_id) {
         fbs::ServerCharacterPartyT m;
-        m.step = 17;
+        m.step = 25;  // 无法转让队长（不同地图）
         SendToClient(client_id, m);
         return;
       }
       it->second.captain = r.to_id;
+      // 全队提示"X 成为新队长"（095 step 20 x=0），随后 step 7 刷新角色栏。
+      {
+        fbs::ServerCharacterPartyT m;
+        m.step = 20;
+        m.x = 0;
+        m.player = std::make_unique<fbs::PlayerT>(target_client.player_t);
+        for (auto c_id : it->second.client_ids) {
+          SendToClient(c_id, m);
+        }
+      }
       BroadcastParty(it->second);
       return;
     }
@@ -520,6 +569,61 @@ void ServerPartyInstance::SyncClientParty(uint64_t client_id) {
   BroadcastParty(it->second);
 }
 
+void ServerPartyInstance::SyncClientPartyHp(uint64_t client_id) {
+  auto it = FindClientParty(client_id);
+  if (it == data_.end()) {
+    return;
+  }
+  auto& party = it->second;
+  const auto pos = std::ranges::find(party.client_ids, client_id);
+  if (pos == party.client_ids.end()) {
+    return;
+  }
+  const size_t idx = static_cast<size_t>(pos - party.client_ids.begin());
+  uint32_t hp = 0;
+  uint32_t max_hp = 0;
+  auto& clients = ServerClientInstance::clients_;
+  if (clients.contains(client_id)) {
+    hp = LoadStateVal(clients.at(client_id).player_t, fbs::StateEnum_HP);
+    max_hp = LoadStateVal(clients.at(client_id).player_t, fbs::StateEnum_MAX_HP);
+  }
+  // 缓存同步更新：掉线补发（step 12/14）和全量包用的都是这份缓存。
+  if (idx < party.hp.size()) {
+    party.hp[idx] = hp;
+  }
+  if (idx < party.max_hp.size()) {
+    party.max_hp[idx] = max_hp;
+  }
+  // 只推变动者（095 组队血条），不再重发整份队伍。
+  fbs::ServerCharacterPartyHpT m;
+  m.client_id = client_id;
+  m.hp = hp;
+  m.max_hp = max_hp;
+  for (auto c_id : party.client_ids) {
+    if (ClientAlive(c_id)) {
+      ServerResponse::SendToClient(c_id, m);
+    }
+  }
+}
+
+void ServerPartyInstance::HandleServerPartyHp(uint64_t client_id,
+                                              fbs::ServerCharacterPartyHpT& r) {
+  (void)client_id;
+  auto& data = PartyGameInstance::data_;
+  if (!data.has_value()) {
+    return;
+  }
+  // 就地更新对应队员的 HP，不重建队伍（队伍窗口/血条下一帧自然刷新）。
+  for (auto& m : data->members) {
+    if (m.player.client_id != r.client_id) {
+      continue;
+    }
+    m.hp = r.hp;
+    m.max_hp = r.max_hp;
+    return;
+  }
+}
+
 void ServerPartyInstance::HandleServerParty(uint64_t client_id,
                                             fbs::ServerCharacterPartyT& r) {
   auto& data = PartyGameInstance::data_;
@@ -551,7 +655,11 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
     }
     // 全量队伍刷新。
     case 7: {
-      data = GameParty{};
+      // 解散/no party：服务端用空队伍通知时直接清空。
+      if (r.players.empty()) {
+        data = std::nullopt;
+        return;
+      }
       auto& pt = data.emplace();
       pt.captain_id = r.to_id;
       for (size_t i = 0; i < r.players.size(); ++i) {
@@ -572,29 +680,35 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
       // 队伍窗口由 PartyHpUiSystem 在渲染时自动展示（默认显示）
       return;
     }
-    // 成员变动：x 1=自己被踢 0=离队/解散；player=变动者。
+    // 成员变动：x 1=自己被踢 0=主动离队；player=变动者。
     case 12: {
       const auto leaver = name_of(r.player.get());
       const bool me = r.to_id == ServerMain::local_addr_;
       if (me) {
+        // 自己离队/被踢：清空队伍数据（队伍窗口保持打开，显示 0/6）。
+        const bool was_captain =
+            data.has_value() && data->captain_id == ServerMain::local_addr_;
+        data = std::nullopt;
         if (r.x == 1) {
           add_chat(u"从组队被退出了。");  // 095 String[324]
-        } else if (!data.has_value()) {
-          add_chat(u"队长退出，组队结束了。");  // 095 String[328]
+        } else if (was_captain) {
+          add_chat(u"队长退出，组队解散了。");  // 095 String[329]
         } else {
-          add_chat(u"组队结束。");  // 095 String[325]
+          add_chat(u"你离开了组队。");  // 095 String[325]
         }
-        data = std::nullopt;
-        // 退队只清空队伍数据，队伍窗口保持打开（显示 0/6 空列表）
+      } else if (r.x == 1) {
+        // 095 String[326]：'%s'玩家从组队被退出了。
+        add_chat(leaver + u"玩家从组队被退出了。");
       } else {
-        if (r.x == 1) {
-          // 095 String[326]：'%s'玩家从组队被退出了。
-          add_chat(leaver + u"玩家从组队被退出了。");
-        } else {
-          // 095 String[327]：'%s'玩家离开组队。
-          add_chat(leaver + u"玩家离开组队。");
-        }
+        // 095 String[327]：'%s'玩家离开组队。
+        add_chat(leaver + u"玩家离开组队。");
       }
+      return;
+    }
+    // 解散（队长退队）：其余成员清空队伍。
+    case 14: {
+      data = std::nullopt;
+      add_chat(u"队长退出组队，组队结束了。");  // 095 String[328]
       return;
     }
     // 新成员加入（player=加入者；随后 step7 全量会刷新数据）。
@@ -618,9 +732,34 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
       }
       return;
     }
-    // 17：已经在其他组 / 不是队长。
+    // 17：已经在其他组。
     case 17: {
       add_chat(u"已经加入其他组。");  // 095 String[332]
+      return;
+    }
+    // 20：队长变更（x=1 队长掉线，x=0 主动转让）。
+    case 20: {
+      const auto who = name_of(r.player.get());
+      if (r.x == 1) {
+        add_chat(who + u"由于队长掉线，成为了新队长。");
+      } else {
+        add_chat(who + u"成为了新队长。");
+      }
+      return;
+    }
+    // 23：不是队长（踢人/转让等操作被拒）。
+    case 23: {
+      add_chat(u"只有队长才能执行该操作。");
+      return;
+    }
+    // 24：对方不是自己的队员。
+    case 24: {
+      add_chat(u"对方不是你的组队成员。");
+      return;
+    }
+    // 25：无法转让队长（095 String[4089]：必须同图）。
+    case 25: {
+      add_chat(u"只能转让给同一张地图的组队成员。");
       return;
     }
     // 18：组队成员已满。

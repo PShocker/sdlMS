@@ -103,7 +103,8 @@ void NoticeUiSystem::RenderBackgrnd() {
     case NoticeEnum::kMinigameRoomFull:
     case NoticeEnum::kMinigameUndo:
     case NoticeEnum::kMinigameNotice:
-    case NoticeEnum::kShopNotice: {
+    case NoticeEnum::kShopNotice:
+    case NoticeEnum::kConfirm: {
       node = WzResource::ui_->find(u"PopupWindow.img/Notice1");
 
       break;
@@ -240,7 +241,8 @@ UIComponents& NoticeUiSystem::GetComponent() {
     case NoticeEnum::kMinigameNotice:
     case NoticeEnum::kShopPrice:
     case NoticeEnum::kShopNotice:
-    case NoticeEnum::kStorageCount: {
+    case NoticeEnum::kStorageCount:
+    case NoticeEnum::kConfirm: {
       buttons_node = {
 
           WzResource::ui_->find(u"Basic.img/BtOK2"),
@@ -360,8 +362,9 @@ UIComponents& NoticeUiSystem::GetComponent() {
 
     case NoticeEnum::kShopNotice:
 
-    case NoticeEnum::kStorageCount: {
-      // 数字输入：OK 走 on_confirm_（与充值确认同模式），Cancel 丢弃。
+    case NoticeEnum::kStorageCount:
+    case NoticeEnum::kConfirm: {
+      // 数字输入 / 通用确认：OK 走 on_confirm_（与充值确认同模式），Cancel 丢弃。
       std::get<Button>(components_[0]).callback = EventButtonShopRecharge;
       std::get<Button>(components_[1]).callback = Close;
       break;
@@ -589,6 +592,12 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kShopNotice:
 
     case NoticeEnum::kStorageCount: {
+      text = notice_text_;
+      p = {20, 20};
+      break;
+    }
+    case NoticeEnum::kConfirm: {
+      // 通用 Yes/No：文本由调用方填 notice_text_。
       text = notice_text_;
       p = {20, 20};
       break;
@@ -1017,7 +1026,8 @@ SDL_FPoint NoticeUiSystem::LoadWh() {
     case NoticeEnum::kMinigameRoomFull:
     case NoticeEnum::kMinigameUndo:
     case NoticeEnum::kMinigameNotice:
-    case NoticeEnum::kShopNotice: {
+    case NoticeEnum::kShopNotice:
+    case NoticeEnum::kConfirm: {
       return {266, 116};
     }
 
@@ -1607,8 +1617,10 @@ bool NoticeUiSystem::Event(SDL_Event* event) {
 
             case NoticeEnum::kShopPrice:
 
-            case NoticeEnum::kStorageCount: {
-              // 数字输入确认：走 on_confirm_（与充值确认同模式）。
+            case NoticeEnum::kStorageCount:
+
+            case NoticeEnum::kConfirm: {
+              // 数字输入 / 通用确认：走 on_confirm_（与充值确认同模式）。
               EventButtonShopRecharge();
 
               break;

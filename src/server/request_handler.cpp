@@ -588,6 +588,13 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       ServerPartyInstance::HandleServerParty(client_id, r);
       break;
     }
+    case fbs::NetPayload_ServerCharacterPartyHp: {
+      auto payload = packet->payload_as_ServerCharacterPartyHp();
+      fbs::ServerCharacterPartyHpT r;
+      payload->UnPackTo(&r);
+      ServerPartyInstance::HandleServerPartyHp(client_id, r);
+      break;
+    }
     case fbs::NetPayload_ServerCharacterState: {
       auto payload = packet->payload_as_ServerCharacterState();
       fbs::ServerCharacterStateT r;

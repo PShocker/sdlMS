@@ -22,11 +22,18 @@ class ServerPartyInstance {
   static void HandleParty(uint64_t client_id, fbs::ClientCharacterPartyT& r);
   static void HandleServerParty(uint64_t client_id,
                                 fbs::ServerCharacterPartyT& r);
+  // 只同步某位队员的 HP（095 组队血条实时刷新）：发 ServerCharacterPartyHp，
+  // 不再重发整份队伍。
+  static void HandleServerPartyHp(uint64_t client_id,
+                                  fbs::ServerCharacterPartyHpT& r);
   // 帧循环：清理过期邀请；成员掉线由服务端判定退队（偏离 095 掉线保留），
   // 队长掉线则把队长转让给队伍中的下一个人。
   static bool Run();
-  // 指定玩家在队伍中时向全员刷新一次 HP/状态（状态变化后调用）。
+  // 队伍成员变动后向全员刷新一次全量队伍（step 7）。HP 变化不要用它，
+  // 走下面的 SyncClientPartyHp（只推变动者）。
   static void SyncClientParty(uint64_t client_id);
+  // 某位队员的 HP/MAX_HP 变化：只把这一个人推给全队（不再重发整份队伍）。
+  static void SyncClientPartyHp(uint64_t client_id);
 };
 
 }  // namespace sdlms

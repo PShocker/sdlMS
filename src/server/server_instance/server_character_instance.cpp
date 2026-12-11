@@ -1188,7 +1188,8 @@ void ServerCharacterInstance::HandleState(uint64_t client_id,
       ServerResponse::SendToClient(c, t);
     }
     if (hp_changed) {
-      ServerPartyInstance::SyncClientParty(client_id);
+      // 组队血条：只推这一个队员的 HP，不再重发整份队伍。
+      ServerPartyInstance::SyncClientPartyHp(client_id);
     }
   }
 }

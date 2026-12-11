@@ -40,7 +40,6 @@
 #include <wz/Property.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -56,50 +55,6 @@ static std::u16string selected;
 
 
 namespace {
-
-
-// 版式常量全部照 maplegd（src/ui/npc_dialog.gd）：
-//   文字原点 TEXT_AT = (158, 23)，排版宽 LAYOUT_WIDTH = 340，左右再各留 MARGIN = 8
-//   → 文字列实际是 x 166..490（列宽 324）。
-//   对话框高 = max(文字高, 110) + 106（顶部条 28 + 底部条 58 + 上下留白）。
-//   立绘：底边 = 23 + (可见高 - (立绘高 + 9)) / 2 + 立绘高，比可见高还高时贴 h - 71；
-//   名牌压在底边上 4px（超高时 1px），文字 11 号、铭牌内居中、超宽用 "..." 截断。
-constexpr float kTextOriginX = 158.0f;
-constexpr float kTextOriginY = 23.0f;
-constexpr float kLayoutWidth = 340.0f;
-constexpr float kTextMargin = 8.0f;
-constexpr float kTextColumn = kLayoutWidth - 2.0f * kTextMargin;  // 324
-constexpr float kMinTextHeight = 110.0f;
-constexpr float kHeightExtra = 106.0f;
-constexpr float kPortraitTagAllowance = 9.0f;
-constexpr float kNameTagOverlap = 4.0f;
-constexpr float kTallPortraitBottom = 71.0f;
-constexpr float kTallNameTagOverlap = 1.0f;
-constexpr float kNameTextY = 4.0f;
-constexpr float kSpeakerX = 80.0f;
-constexpr float kRevealMs = 30.0f;  // 打字机：一个字 30ms
-
-// 文字区可见高度（maplegd：至少 110）。
-float TextAreaHeight() {
-  Freetype::LoadSize(12);
-  return std::max(Freetype::LoadRh(NpcDlgUiSystem::text_, kTextColumn, 1.3,
-                                   std::nullopt),
-                  kMinTextHeight);
-}
-
-// 把 str 截到不超过 max_w 像素，被截断时以 "..." 收尾（铭牌宽度固定 121）。
-std::u16string CutToWidth(const std::u16string& str, float max_w) {
-  if (Freetype::LoadW(str) <= max_w) {
-    return str;
-  }
-  const std::u16string ellipsis = u"...";
-  const float ellipsis_w = Freetype::LoadW(ellipsis);
-  std::u16string out = str;
-  while (!out.empty() && Freetype::LoadW(out) + ellipsis_w > max_w) {
-    out.pop_back();
-  }
-  return out + ellipsis;
-}
 
 
 // 任务列表里那一行的完整文本："(Lv.10) 任务名 (Available)"
@@ -219,103 +174,51 @@ void NpcDlgUiSystem::RenderNpc() {
 
   npc.action = u"stand";
 
+  const auto& camera = CameraGameInstance::camera_;
+
+  npc.pos.x = camera.x + pos_.x + 80;
+
+  // 参考图：NPC 脚底和名牌在对话框的垂直中点（h/2），不再额外 +15。
+  npc.pos.y = camera.y + pos_.y + h / 2;
+
   npc.ani_index = 0;
 
   npc.id = npc_id_;
-
-  static auto bar = WzResource::LoadTexture(
-
-      WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/bar"));
-
-  // 立绘的原图高度（stand 首帧），用来照 maplegd 的公式摆竖直位置。
-  float portrait_h = 0.0f;
-
-  if (auto* npc_node = NpcGameInstance::LoadLinkNpcNode(npc_id_);
-
-      npc_node != nullptr) {
-    auto* action = npc_node->get_child(u"stand");
-
-    auto* frame = action == nullptr ? nullptr : action->get_child(u"0");
-
-    if (frame != nullptr && frame->type == wz::Type::UOL) {
-      frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
-    }
-
-    if (auto* texture = WzResource::LoadTexture(frame)) {
-      portrait_h = static_cast<float>(texture->h);
-    }
-  }
-
-  const float visible = TextAreaHeight();
-
-  // 立绘底边：文字区里垂直居中（扣掉名牌那 9px）；立绘 + 名牌比文字区还高时
-  // 贴到窗口底部 71px 处（maplegd 的高个子分支）。
-  float bottom = pos_.y + h / 2;
-
-  float tag_overlap = kNameTagOverlap;
-
-  const float tag_h = static_cast<float>(bar->h);
-
-  if (portrait_h > 0.0f) {
-    if (portrait_h + tag_h > visible) {
-      bottom = pos_.y + h - kTallPortraitBottom;
-
-      tag_overlap = kTallNameTagOverlap;
-
-    } else {
-      bottom = pos_.y + kTextOriginY +
-               static_cast<int>((visible - (portrait_h + kPortraitTagAllowance)) /
-                                2.0f) +
-               portrait_h;
-    }
-  }
-
-  const auto& camera = CameraGameInstance::camera_;
-
-  npc.pos.x = camera.x + pos_.x + kSpeakerX;
-
-  npc.pos.y = camera.y + bottom;
 
   NpcRenderSystem::RenderNpc(npc);
 
 
   //   render bar
 
-  const float tag_x = pos_.x + kSpeakerX - bar->w / 2;
+  static auto t = WzResource::LoadTexture(
 
-  const float tag_y = bottom - tag_overlap;
+      WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/bar"));
 
   SDL_FRect pos_rect{
 
-      tag_x,
+      pos_.x + 80 - t->w / 2,
 
-      tag_y,
+      pos_.y + h / 2,
 
-      static_cast<float>(bar->w),
+      static_cast<float>(t->w),
 
-      static_cast<float>(bar->h),
+      static_cast<float>(t->h),
 
   };
 
-  Window::Render(bar, nullptr, &pos_rect);
+  Window::Render(t, nullptr, &pos_rect);
 
 
-  // 名字：12 号白色，在 121 宽的铭牌里居中，超宽用 "..." 截断。
-  // （maplegd 的 NAME_FONT_SIZE 是 11，这里按项目要求保留 12。）
   Freetype::LoadSize(12);
 
 
   Freetype::LoadColor(255, 255, 255, 255);
 
-  auto npc_name =
-      CutToWidth(NpcGameInstance::LoadNpcText(npc.id, u"name"),
-                 static_cast<float>(bar->w));
+  auto npc_name = NpcGameInstance::LoadNpcText(npc.id, u"name");
 
-  const float name_w = Freetype::LoadW(npc_name);
+  w = Freetype::LoadW(npc_name);
 
-  Freetype::DrawLine(npc_name,
-                     tag_x + std::floor((static_cast<float>(bar->w) - name_w) / 2.0f),
-                     tag_y + kNameTextY);
+  Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y);
 
 }
 
@@ -345,7 +248,7 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
         WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtClose"));
 
-    buttons_rect.push_back(SDL_FRect{10, h - 26, 85, 18});
+    buttons_rect.push_back(SDL_FRect{10, h - 25, 85, 18});
 
     callbacks.push_back(EventButtonClose);
   }
@@ -357,7 +260,7 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtYes"));
 
-      buttons_rect.push_back(SDL_FRect{w - 108, h - 26, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 108, h - 25, 46, 18});
 
       callbacks.push_back(EventButtonYes);
 
@@ -366,12 +269,12 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNo"));
 
-      buttons_rect.push_back(SDL_FRect{w - 54, h - 26, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 56, h - 25, 46, 18});
 
       callbacks.push_back(EventButtonNo);
 
     } else {
-      auto w0 = w - 78;
+      auto w0 = w - 72;
 
       if (buttons_ == NpcDlgButton::kDefault) {
         if (index_ < max_index_) {
@@ -379,11 +282,11 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
               WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
 
-          buttons_rect.push_back(SDL_FRect{w0, h - 77, 46, 18});
+          buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
 
           callbacks.push_back(EventButtonNext);
 
-          w0 -= 50;
+          w0 -= 52;
         }
 
         if (index_ > 0) {
@@ -391,7 +294,7 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
               WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtPrev"));
 
-          buttons_rect.push_back(SDL_FRect{w0, h - 77, 46, 18});
+          buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
 
           callbacks.push_back(EventButtonPrev);
         }
@@ -401,24 +304,24 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtOK"));
 
-      buttons_rect.push_back(SDL_FRect{w - 54, h - 26, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 56, h - 25, 46, 18});
 
       callbacks.push_back(EventButtonOk);
     }
 
   } else {
-    auto w0 = w - 78;
+    auto w0 = w - 72;
 
     if (index_ < max_index_) {
       buttons_node.push_back(
 
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
 
-      buttons_rect.push_back(SDL_FRect{w0, h - 77, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
 
       callbacks.push_back(EventButtonNext);
 
-      w0 -= 50;
+      w0 -= 52;
     }
 
     if (index_ > 0) {
@@ -426,7 +329,7 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
 
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtPrev"));
 
-      buttons_rect.push_back(SDL_FRect{w0, h - 77, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
 
       callbacks.push_back(EventButtonPrev);
     }
@@ -436,14 +339,14 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
         type_ == NpcDlgEnum::kQuestAvaliable) {
       buttons_node.push_back(WzResource::ui_->find(u"UIWindow.img/Quest/BtOK"));
 
-      buttons_rect.push_back(SDL_FRect{w - 130, h - 26, 57, 17});
+      buttons_rect.push_back(SDL_FRect{w - 128, h - 25, 57, 17});
 
       callbacks.push_back(EventButtonQuestYes);
 
 
       buttons_node.push_back(WzResource::ui_->find(u"UIWindow.img/Quest/BtNo"));
 
-      buttons_rect.push_back(SDL_FRect{w - 65, h - 26, 57, 17});
+      buttons_rect.push_back(SDL_FRect{w - 66, h - 25, 57, 17});
 
       callbacks.push_back(EventButtonQuestNo);
 
@@ -451,14 +354,14 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
       // 选择页：右下角是 NEXT ▶（参考图），点击执行 cb_ 确认当前选项。
       buttons_node.push_back(
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
-      buttons_rect.push_back(SDL_FRect{w - 78, h - 77, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 72, h - 76, 46, 18});
       callbacks.push_back(EventButtonOk);
     } else {
       buttons_node.push_back(
 
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtOK"));
 
-      buttons_rect.push_back(SDL_FRect{w - 54, h - 26, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 56, h - 25, 46, 18});
 
       callbacks.push_back(EventButtonOk);
     }
@@ -499,7 +402,7 @@ void NpcDlgUiSystem::RenderText() {
   int visible_count = std::numeric_limits<int>::max();
 
   if (time_ != UINT64_MAX) {
-    visible_count = static_cast<int>(dt / kRevealMs);
+    visible_count = static_cast<int>(dt * 0.05);
   }
 
   switch (type_) {
@@ -533,8 +436,7 @@ void NpcDlgUiSystem::RenderText() {
 
       select_mouse_ =
 
-          Freetype::DrawRstr(text_, pos_.x + kTextOriginX + kTextMargin,
-                             pos_.y + kTextOriginY, kTextColumn, 1.3,
+          Freetype::DrawRstr(text_, pos_.x + 163, pos_.y + 30, 336, 1.3,
 
                              std::nullopt, select_, false, visible_count)
 
@@ -673,7 +575,7 @@ void NpcDlgUiSystem::RenderList() {
     y += 12;
   };
 
-  auto y = Freetype::LoadCh(text_, kTextColumn, 1.3) + 40;
+  auto y = Freetype::LoadCh(text_, 330, 1.3) + 40;
 
   render_q(t2, progress_complete_quest, y,
 
@@ -769,7 +671,7 @@ void NpcDlgUiSystem::RenderObtain() {
 
       WzResource::LoadTexture(WzResource::ui_->find(u"QuestIcon.img/4/0"));
 
-  auto y = Freetype::LoadRh(text_, kTextColumn, 1.3, std::nullopt) + 40;
+  auto y = Freetype::LoadRh(text_, 330, 1.3, std::nullopt) + 40;
 
   SDL_FRect pos_rect{
 
@@ -945,15 +847,11 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
   // 对话/任务/脚本文字放不下时把对话框加宽（最宽 900）。
   float need_w = 529.0f;
 
-  // 高度照 maplegd：文字区（至少 110）+ 106。
-  const float text_h = Freetype::LoadRh(text_, kTextColumn, 1.3, std::nullopt);
+  auto h = Freetype::LoadRh(text_, 330, 1.3, std::nullopt);
 
-  float h = std::max(text_h, kMinTextHeight) + kHeightExtra;
+  h = h + 130;
 
   if (type_ == NpcDlgEnum::kQuest && index_ == 0) {
-    // 任务列表页是 sdlMS 独有的附加内容：在文字区下面自己撑高，并保留下边距，
-    // 免得列表被底部按钮压住。
-    h = std::max(h, text_h + 130.0f);
     auto avaliable_quest = NpcGameInstance::LoadAvaliableQuest(npc_id_);
 
     auto progress_quest = NpcGameInstance::LoadProgressQuest(npc_id_);
@@ -1028,9 +926,6 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     }
 
   } else if (type_ == NpcDlgEnum::kQuestComplete && index_ == max_index_) {
-    // 交任务奖励页同样是 sdlMS 独有的附加内容，保留旧下边距。
-    h = std::max(h, text_h + 130.0f);
-
     if (act_exp_ != 0) {
       h += 22;
     }
@@ -1050,8 +945,7 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     }
   }
 
-  // maplegd 的最小高就是 110 + 106 = 216，这里只留一个更低的兜底。
-  h = std::max(h, kMinTextHeight + kHeightExtra);
+  h = std::max((int)h, 190);
 
 
   return {std::min(need_w, 900.0f), h};

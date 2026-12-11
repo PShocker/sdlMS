@@ -100,11 +100,12 @@ enum NetPayload : uint8_t {
   NetPayload_ServerCharacterMessenger = 74,
   NetPayload_ClientCharacterWeather = 75,
   NetPayload_ServerCharacterWeather = 76,
+  NetPayload_ServerCharacterPartyHp = 77,
   NetPayload_MIN = NetPayload_NONE,
-  NetPayload_MAX = NetPayload_ServerCharacterWeather
+  NetPayload_MAX = NetPayload_ServerCharacterPartyHp
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[77] {
+inline const NetPayload (&EnumValuesNetPayload())[78] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
@@ -182,13 +183,14 @@ inline const NetPayload (&EnumValuesNetPayload())[77] {
     NetPayload_ClientCharacterMessenger,
     NetPayload_ServerCharacterMessenger,
     NetPayload_ClientCharacterWeather,
-    NetPayload_ServerCharacterWeather
+    NetPayload_ServerCharacterWeather,
+    NetPayload_ServerCharacterPartyHp
   };
   return values;
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[78] = {
+  static const char * const names[79] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
@@ -266,13 +268,14 @@ inline const char * const *EnumNamesNetPayload() {
     "ServerCharacterMessenger",
     "ClientCharacterWeather",
     "ServerCharacterWeather",
+    "ServerCharacterPartyHp",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameNetPayload(NetPayload e) {
-  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerCharacterWeather)) return "";
+  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerCharacterPartyHp)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesNetPayload()[index];
 }
@@ -585,6 +588,10 @@ template<> struct NetPayloadTraits<fbs::ServerCharacterWeather> {
   static const NetPayload enum_value = NetPayload_ServerCharacterWeather;
 };
 
+template<> struct NetPayloadTraits<fbs::ServerCharacterPartyHp> {
+  static const NetPayload enum_value = NetPayload_ServerCharacterPartyHp;
+};
+
 template<typename T> struct NetPayloadUnionTraits {
   static const NetPayload enum_value = NetPayload_NONE;
 };
@@ -891,6 +898,10 @@ template<> struct NetPayloadUnionTraits<fbs::ClientCharacterWeatherT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ServerCharacterWeatherT> {
   static const NetPayload enum_value = NetPayload_ServerCharacterWeather;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ServerCharacterPartyHpT> {
+  static const NetPayload enum_value = NetPayload_ServerCharacterPartyHp;
 };
 
 struct NetPayloadUnion {
@@ -1531,6 +1542,14 @@ struct NetPayloadUnion {
     return type == NetPayload_ServerCharacterWeather ?
       reinterpret_cast<const fbs::ServerCharacterWeatherT *>(value) : nullptr;
   }
+  fbs::ServerCharacterPartyHpT *AsServerCharacterPartyHp() {
+    return type == NetPayload_ServerCharacterPartyHp ?
+      reinterpret_cast<fbs::ServerCharacterPartyHpT *>(value) : nullptr;
+  }
+  const fbs::ServerCharacterPartyHpT *AsServerCharacterPartyHp() const {
+    return type == NetPayload_ServerCharacterPartyHp ?
+      reinterpret_cast<const fbs::ServerCharacterPartyHpT *>(value) : nullptr;
+  }
 };
 
 template <bool B = false>
@@ -1785,6 +1804,9 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ServerCharacterWeather *payload_as_ServerCharacterWeather() const {
     return payload_type() == fbs::NetPayload_ServerCharacterWeather ? static_cast<const fbs::ServerCharacterWeather *>(payload()) : nullptr;
   }
+  const fbs::ServerCharacterPartyHp *payload_as_ServerCharacterPartyHp() const {
+    return payload_type() == fbs::NetPayload_ServerCharacterPartyHp ? static_cast<const fbs::ServerCharacterPartyHp *>(payload()) : nullptr;
+  }
   template<typename T> T *mutable_payload_as();
   fbs::ClientHeartbeat *mutable_payload_as_ClientHeartbeat() {
     return payload_type() == fbs::NetPayload_ClientHeartbeat ? static_cast<fbs::ClientHeartbeat *>(mutable_payload()) : nullptr;
@@ -2013,6 +2035,9 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   fbs::ServerCharacterWeather *mutable_payload_as_ServerCharacterWeather() {
     return payload_type() == fbs::NetPayload_ServerCharacterWeather ? static_cast<fbs::ServerCharacterWeather *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterPartyHp *mutable_payload_as_ServerCharacterPartyHp() {
+    return payload_type() == fbs::NetPayload_ServerCharacterPartyHp ? static_cast<fbs::ServerCharacterPartyHp *>(mutable_payload()) : nullptr;
   }
   void *mutable_payload() {
     return GetPointer<void *>(VT_PAYLOAD);
@@ -2638,6 +2663,14 @@ template<> inline fbs::ServerCharacterWeather *NetPacket::mutable_payload_as<fbs
   return mutable_payload_as_ServerCharacterWeather();
 }
 
+template<> inline const fbs::ServerCharacterPartyHp *NetPacket::payload_as<fbs::ServerCharacterPartyHp>() const {
+  return payload_as_ServerCharacterPartyHp();
+}
+
+template<> inline fbs::ServerCharacterPartyHp *NetPacket::mutable_payload_as<fbs::ServerCharacterPartyHp>() {
+  return mutable_payload_as_ServerCharacterPartyHp();
+}
+
 struct NetPacketBuilder {
   typedef NetPacket Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
@@ -3010,6 +3043,10 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ServerCharacterWeather *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case NetPayload_ServerCharacterPartyHp: {
+      auto ptr = reinterpret_cast<const fbs::ServerCharacterPartyHp *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -3334,6 +3371,10 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ServerCharacterWeather *>(obj);
       return ptr->UnPack(resolver);
     }
+    case NetPayload_ServerCharacterPartyHp: {
+      auto ptr = reinterpret_cast<const fbs::ServerCharacterPartyHp *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -3645,6 +3686,10 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ServerCharacterWeatherT *>(value);
       return CreateServerCharacterWeather(_fbb, ptr, _rehasher).Union();
     }
+    case NetPayload_ServerCharacterPartyHp: {
+      auto ptr = reinterpret_cast<const fbs::ServerCharacterPartyHpT *>(value);
+      return CreateServerCharacterPartyHp(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -3953,6 +3998,10 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ServerCharacterWeather: {
       value = new fbs::ServerCharacterWeatherT(*reinterpret_cast<fbs::ServerCharacterWeatherT *>(u.value));
+      break;
+    }
+    case NetPayload_ServerCharacterPartyHp: {
+      value = new fbs::ServerCharacterPartyHpT(*reinterpret_cast<fbs::ServerCharacterPartyHpT *>(u.value));
       break;
     }
     default:
@@ -4339,6 +4388,11 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ServerCharacterWeather: {
       auto ptr = reinterpret_cast<fbs::ServerCharacterWeatherT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ServerCharacterPartyHp: {
+      auto ptr = reinterpret_cast<fbs::ServerCharacterPartyHpT *>(value);
       delete ptr;
       break;
     }

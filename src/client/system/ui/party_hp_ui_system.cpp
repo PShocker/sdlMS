@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <ranges>
 #include <string>
 
@@ -27,165 +28,183 @@ namespace sdlms {
 
 namespace {
 
-// 参考图量取（窗口坐标，含 7px 边框）：
-//   名字字形第一行 y=17，行距 24 → 17/41/65/89
-//   HP 条外框 y=16（13 高），红色内层从 19 起
-//   图标 ✚ y=17..23，★ 15x14 居中于名字行
-constexpr float kRowH = 24;       // 行距
-constexpr float kTopPad = 3;      // 顶部留白
-constexpr float kBottomPad = 8;   // 底部留白（含下边框）
-constexpr float kIconX = 8;       // 图标左边缘
-constexpr float kNameX = 29;      // 名字左边缘
-constexpr float kBarGap = 10;     // 名字与 HP 条之间的间距
-constexpr float kBarW = 93;       // HP 条宽度
-constexpr float kBarH = 13;
-constexpr float kBarRight = 8;    // HP 条距窗口右边
-constexpr float kMinW = 150;      // 窗口最小宽度
+using std::u16string;
+
+// 版式常量全部照 maplegd（src/ui/party_hp_window.gd）：
+//   窗口 = max(150, 最宽名字 + 100) × (成员数 × 17 + 5)，最多 6 行。
+//   一行的坐标都相对行顶（rowY = 行号 × 17）：
+//     名字 (22, 5)、队长图标 (4, 4)、队员图标 (8, 8)、
+//     血条 GaugeBar/bar (W-72, 8) 63x7、填充 gauge 同位置最多 64 宽、
+//     外框 GaugeBar/graduation (W-75, 5) 69x13。
+constexpr float kRowH = 17.0f;
+constexpr float kRowGap = 5.0f;  // 窗口高 = 行数 × 17 + 5
+constexpr float kMinW = 150.0f;
+constexpr float kNameMargin = 100.0f;
+constexpr float kNameX = 22.0f;
+constexpr float kNameY = 5.0f;
+constexpr float kLeaderX = 4.0f;
+constexpr float kLeaderY = 4.0f;
+constexpr float kMemberX = 8.0f;
+constexpr float kMemberY = 8.0f;
+constexpr float kBarFromRight = 72.0f;
+constexpr float kBarY = 8.0f;
+constexpr float kGradFromRight = 75.0f;
+constexpr float kGradY = 5.0f;
+constexpr int kFillWidth = 64;
+constexpr size_t kMaxRows = 6;
+// UiColors.AWAY_COLOR：不在同一张地图的成员用 #404040
+constexpr uint8_t kAwayColor = 0x40;
+// 首次出现的默认位置：屏幕右下角往回 (174, 218)。
+constexpr float kDefaultFromCornerX = 174.0f;
+constexpr float kDefaultFromCornerY = 218.0f;
+
+SDL_Texture* LoadTex(const u16string& path) {
+  auto* node = WzResource::ui_->find(path);
+  return node != nullptr ? WzResource::LoadTexture(node) : nullptr;
+}
+
+void Blit(SDL_Texture* tex, float x, float y, float w = 0.0f, float h = 0.0f) {
+  if (tex == nullptr) {
+    return;
+  }
+  SDL_FRect r{x, y, w > 0.0f ? w : static_cast<float>(tex->w),
+              h > 0.0f ? h : static_cast<float>(tex->h)};
+  Window::Render(tex, nullptr, &r);
+}
+
+// PartyHP.img 九宫格：四角原样，n/s 横向拉伸，w/e/c 纵向拉伸。
+// 实测图块尺寸：nw 5x7、n 1x7、ne 144x7、w 5x1、c 1x1、e 144x1、sw 5x7、s 1x7、se 144x7。
+void RenderFrame(float x, float y, float w, float h) {
+  static auto nw = LoadTex(u"PartyHP.img/nw");
+  static auto n = LoadTex(u"PartyHP.img/n");
+  static auto ne = LoadTex(u"PartyHP.img/ne");
+  static auto wst = LoadTex(u"PartyHP.img/w");
+  static auto c = LoadTex(u"PartyHP.img/c");
+  static auto est = LoadTex(u"PartyHP.img/e");
+  static auto sw = LoadTex(u"PartyHP.img/sw");
+  static auto s = LoadTex(u"PartyHP.img/s");
+  static auto se = LoadTex(u"PartyHP.img/se");
+  if (nw == nullptr || ne == nullptr || sw == nullptr) {
+    return;
+  }
+  const float left = static_cast<float>(nw->w);
+  const float right = static_cast<float>(ne->w);
+  const float top = static_cast<float>(nw->h);
+  const float bottom = static_cast<float>(sw->h);
+  // 窗口比四角还小时中间那一段会变成负数：裁成 0，别把纹理画反。
+  const float mid_w = std::max(0.0f, w - left - right);
+  const float mid_h = std::max(0.0f, h - top - bottom);
+  Blit(nw, x, y);
+  Blit(n, x + left, y, mid_w, static_cast<float>(n->h));
+  Blit(ne, x + w - right, y);
+  Blit(wst, x, y + top, static_cast<float>(wst->w), mid_h);
+  Blit(c, x + left, y + top, mid_w, mid_h);
+  Blit(est, x + w - right, y + top, static_cast<float>(est->w), mid_h);
+  Blit(sw, x, y + h - bottom);
+  Blit(s, x + left, y + h - bottom, mid_w, static_cast<float>(s->h));
+  Blit(se, x + w - right, y + h - bottom);
+}
+
+// 血条填充宽度（maplegd PartyHpWindow.get_fill）：
+//   自己按 HP 比例直取，别人先取整数百分比再换算（都是满格 64 像素）。
+int FillWidth(uint32_t hp, uint32_t max_hp, bool own) {
+  if (max_hp == 0) {
+    return 0;
+  }
+  const uint32_t clamped = std::clamp(hp, 0u, max_hp);
+  if (own) {
+    return kFillWidth * static_cast<int>(clamped) / static_cast<int>(max_hp);
+  }
+  const int percent = 100 * static_cast<int>(clamped) / static_cast<int>(max_hp);
+  return kFillWidth * percent / 100;
+}
+
+// 一行：图标 + 名字 + 血条 + 填充 + 外框。row_y 就是这一行的顶边。
+void RenderRow(float wx, float row_y, float win_w, const GamePartyMember& member,
+               bool leader) {
+  const bool own = member.player.client_id == ServerMain::local_addr_;
+  // 同图判断：自己在哪都在图里，别人看 others_ 里有没有（离线肯定没有）。
+  const bool in_map =
+      own || (member.online &&
+              CharacterGameInstance::others_.contains(member.player.client_id));
+
+  // 图标：队长 bossOn（在线）/ bossOff（离线）；队员 userOn（同图）/
+  // userOff（离线）；在线但在别的图不画图标（maplegd 同）。
+  const char16_t* icon = nullptr;
+  if (leader) {
+    icon = (in_map || member.online) ? u"bossOn" : u"bossOff";
+  } else if (in_map) {
+    icon = u"userOn";
+  } else if (!member.online) {
+    icon = u"userOff";
+  }
+  if (icon != nullptr) {
+    auto* tex = LoadTex(u"PartyHP.img/" + u16string(icon));
+    Blit(tex, wx + (leader ? kLeaderX : kMemberX),
+         row_y + (leader ? kLeaderY : kMemberY));
+  }
+
+  // 名字：同图成员黑色，其余 #404040。
+  u16string name;
+  if (member.player.character != nullptr) {
+    name.assign(member.player.character->name.begin(),
+                member.player.character->name.end());
+  }
+  const uint8_t color = in_map ? 0 : kAwayColor;
+  Freetype::LoadColor(color, color, color, 255);
+  Freetype::DrawLine(name, wx + kNameX, row_y + kNameY);
+
+  // 血条：底槽 → 填充（只有自己/同图成员有值）→ 外框压最上。
+  const float bar_x = wx + win_w - kBarFromRight;
+  static auto bar = LoadTex(u"PartyHP.img/GaugeBar/bar");
+  static auto gauge = LoadTex(u"PartyHP.img/GaugeBar/gauge");
+  static auto grad = LoadTex(u"PartyHP.img/GaugeBar/graduation");
+  Blit(bar, bar_x, row_y + kBarY);
+  const int fill = in_map ? FillWidth(member.hp, member.max_hp, own) : 0;
+  if (fill > 0 && gauge != nullptr) {
+    Blit(gauge, bar_x, row_y + kBarY, static_cast<float>(fill),
+         static_cast<float>(gauge->h));
+  }
+  Blit(grad, wx + win_w - kGradFromRight, row_y + kGradY);
+}
+
+void RenderMembers(float wx, float wy, float win_w) {
+  auto& data = PartyGameInstance::data_;
+  if (!data.has_value()) {
+    return;
+  }
+  const auto& party = data.value();
+  Freetype::LoadSize(12);
+  const size_t shown = std::min(party.members.size(), kMaxRows);
+  for (size_t i = 0; i < shown; ++i) {
+    const auto& m = party.members[i];
+    const bool leader = m.player.client_id == party.captain_id;
+    RenderRow(wx, wy + kRowH * static_cast<float>(i), win_w, m, leader);
+  }
+}
 
 }  // namespace
 
 SDL_FPoint PartyHpUiSystem::LoadWh() {
-  float name_w = 60.0f;
+  float widest = 0.0f;
   size_t count = 0;
   if (PartyGameInstance::data_.has_value()) {
     const auto& party = PartyGameInstance::data_.value();
-    count = party.members.size();
+    count = std::min(party.members.size(), kMaxRows);
     Freetype::LoadSize(12);
     for (const auto& m : party.members) {
       if (m.player.character == nullptr) {
         continue;
       }
-      std::u16string name{m.player.character->name.begin(),
-                          m.player.character->name.end()};
-      name_w = std::max(name_w, Freetype::LoadW(name));
+      const u16string name{m.player.character->name.begin(),
+                           m.player.character->name.end()};
+      widest = std::max(widest, Freetype::LoadW(name));
     }
   }
-  const float needed = kNameX + name_w + kBarGap + kBarW + kBarRight;
-  const float w = std::max(kMinW, needed);
-  const float h = kTopPad + kRowH * static_cast<float>(count) + kBottomPad;
+  const float w = std::max(kMinW, std::ceil(widest) + kNameMargin);
+  const float h = static_cast<float>(count) * kRowH + kRowGap;
   return {w, h};
 }
-
-namespace {
-
-// PartyHP.img 九宫格背景（c 中心平铺，n/s/w/e 拉伸，四角原样）
-void RenderBackgrnd(float x, float y, float w, float h) {
-  static auto nw = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/nw"));
-  static auto n = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/n"));
-  static auto ne = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/ne"));
-  static auto sw = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/sw"));
-  static auto s = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/s"));
-  static auto se = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/se"));
-  static auto wst = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/w"));
-  static auto est = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/e"));
-  static auto c = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/c"));
-  if (nw == nullptr || c == nullptr) {
-    return;
-  }
-  auto blit = [](SDL_Texture* tex, float px, float py, float pw = 0, float ph = 0) {
-    if (tex == nullptr) {
-      return;
-    }
-    SDL_FRect r{px, py, pw > 0 ? pw : static_cast<float>(tex->w),
-                ph > 0 ? ph : static_cast<float>(tex->h)};
-    Window::Render(tex, nullptr, &r);
-  };
-  const float iw = w - static_cast<float>(nw->w) - static_cast<float>(ne->w);
-  const float ih = h - static_cast<float>(nw->h) - static_cast<float>(sw->h);
-  blit(nw, x, y);
-  blit(n, x + nw->w, y, iw, static_cast<float>(n->h));
-  blit(ne, x + w - ne->w, y);
-  blit(wst, x, y + nw->h, static_cast<float>(wst->w), ih);
-  blit(c, x + nw->w, y + nw->h, iw, ih);
-  blit(est, x + w - est->w, y + ne->h, static_cast<float>(est->w), ih);
-  blit(sw, x, y + h - sw->h);
-  blit(s, x + sw->w, y + h - s->h, iw, static_cast<float>(s->h));
-  blit(se, x + w - se->w, y + h - se->h);
-}
-
-// 队员行：图标 + 名字 + GaugeBar 血条
-void RenderMembers() {
-  if (!PartyGameInstance::data_.has_value()) {
-    return;
-  }
-  const auto& party = PartyGameInstance::data_.value();
-  static auto boss_on = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/bossOn"));
-  static auto boss_off = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/bossOff"));
-  static auto user_on = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/userOn"));
-  static auto user_off = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/userOff"));
-  static auto bar = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/GaugeBar/bar"));
-  static auto gauge = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/GaugeBar/gauge"));
-  static auto grad = WzResource::LoadTexture(WzResource::ui_->find(u"PartyHP.img/GaugeBar/graduation"));
-
-  auto blit = [](SDL_Texture* tex, float px, float py, float pw = 0, float ph = 0) {
-    if (tex == nullptr) {
-      return;
-    }
-    SDL_FRect r{px, py, pw > 0 ? pw : static_cast<float>(tex->w),
-                ph > 0 ? ph : static_cast<float>(tex->h)};
-    Window::Render(tex, nullptr, &r);
-  };
-
-  Freetype::LoadSize(12);
-
-  float max_name_w = 0.0f;
-  for (const auto& mm : party.members) {
-    if (mm.player.character == nullptr) {
-      continue;
-    }
-    std::u16string n{mm.player.character->name.begin(),
-                     mm.player.character->name.end()};
-    max_name_w = std::max(max_name_w, Freetype::LoadW(n));
-  }
-  const float bar_x = PartyHpUiSystem::pos_.x + kNameX + max_name_w + kBarGap;
-  for (size_t i = 0; i < party.members.size(); ++i) {
-    const auto& m = party.members[i];
-    const float row_y = PartyHpUiSystem::pos_.y + kTopPad +
-                        kRowH * static_cast<float>(i);
-    const bool captain = m.player.client_id == party.captain_id;
-    // 星标(15x14) 和 ✚(7x7) 中心 x 对齐到同一个图标槽（宽 15）
-    const float icon_cx = PartyHpUiSystem::pos_.x + kIconX + 7.5f;
-    if (captain) {
-      auto* tex = m.online ? boss_on : boss_off;
-      const float iw = tex != nullptr ? static_cast<float>(tex->w) : 15.0f;
-      blit(tex, std::round(icon_cx - iw / 2.0f), row_y + 9);
-    } else {
-      auto* tex = m.online ? user_on : user_off;
-      const float iw = tex != nullptr ? static_cast<float>(tex->w) : 7.0f;
-      blit(tex, std::round(icon_cx - iw / 2.0f), row_y + 11);
-    }
-    std::u16string name;
-    if (m.player.character != nullptr) {
-      name.assign(m.player.character->name.begin(),
-                  m.player.character->name.end());
-    }
-    if (m.online) {
-      Freetype::LoadColor(0, 0, 0, 255);
-    } else {
-      Freetype::LoadColor(130, 130, 130, 255);
-    }
-    Freetype::DrawLine(name, PartyHpUiSystem::pos_.x + kNameX, row_y + 7);
-
-    // HP 条：bar（底槽）→ gauge（按比例）→ graduation（外框压最上）
-    const float bar_y = row_y + 8;
-    float ratio = m.max_hp > 0 ? static_cast<float>(m.hp) /
-                                     static_cast<float>(m.max_hp)
-                               : 0.0f;
-    ratio = std::clamp(ratio, 0.0f, 1.0f);
-    // 是否和自己同一张地图：不在 others_ 里说明不同地图（自己恒为同图）
-    const bool same_map =
-        m.online && (m.player.client_id == ServerMain::local_addr_ ||
-                     CharacterGameInstance::others_.contains(m.player.client_id));
-    blit(bar, bar_x + 3, bar_y + 3, kBarW - 6, 7);
-    // 同地图才画红色 gauge；不同地图只留 bar 的灰色底（095 表现）
-    if (gauge != nullptr && m.online && ratio > 0.0f && same_map) {
-      blit(gauge, bar_x + 3, bar_y + 3, (kBarW - 6) * ratio, 7);
-    }
-    blit(grad, bar_x, bar_y, kBarW, kBarH);
-  }
-}
-
-}  // namespace
 
 bool PartyHpUiSystem::Render() {
   // 队伍窗口里 Display HP 取消勾选时不显示队伍血条窗口
@@ -197,12 +216,21 @@ bool PartyHpUiSystem::Render() {
   }
   // 队友头顶的 GaugeBar2 血条（实现在 CharacterRenderSystem 里）
   CharacterRenderSystem::RenderPartyHpBars();
-  if (!PartyGameInstance::data_.has_value()) {
+  if (!PartyGameInstance::data_.has_value() ||
+      PartyGameInstance::data_->members.empty()) {
     return true;
   }
   const auto [w, h] = LoadWh();
-  RenderBackgrnd(pos_.x, pos_.y, w, h);
-  RenderMembers();
+  // 第一次出现时贴到屏幕右下角（maplegd DEFAULT_FROM_CORNER 174, 218），
+  // 之后成员增减都不动位置，只跟着拖拽走。
+  if (!placed_) {
+    placed_ = true;
+    const auto& cam = CameraGameInstance::camera_;
+    pos_ = {static_cast<float>(cam.w) - kDefaultFromCornerX,
+            static_cast<float>(cam.h) - kDefaultFromCornerY};
+  }
+  RenderFrame(pos_.x, pos_.y, w, h);
+  RenderMembers(pos_.x, pos_.y, w);
   return true;
 }
 
@@ -224,10 +252,8 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
           PartyGameInstance::data_->members.empty()) {
         break;
       }
-      // 整块面板都能拖（高度至少 60，避免成员少时拖不到）
       const auto [w, h] = LoadWh();
-      const float hit_h = std::max(h, 60.0f);
-      SDL_FRect panel{pos_.x, pos_.y, w, hit_h};
+      SDL_FRect panel{pos_.x, pos_.y, w, h};
       SDL_FPoint mp{event->button.x, event->button.y};
       if (SDL_PointInRectFloat(&mp, &panel)) {
         // 只在还没置顶时调用一次；反复 erase/insert 会破坏后续事件分发
@@ -257,7 +283,7 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
       // 鼠标悬停在面板内时也不让下层 UI 收到移动（避免它们误判 hover）
       {
         const auto [mw, mh] = LoadWh();
-        SDL_FRect area{pos_.x, pos_.y, mw, std::max(mh, 60.0f)};
+        SDL_FRect area{pos_.x, pos_.y, mw, mh};
         SDL_FPoint mp{event->motion.x, event->motion.y};
         if (SDL_PointInRectFloat(&mp, &area)) {
           return false;

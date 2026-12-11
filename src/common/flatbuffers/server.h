@@ -153,6 +153,10 @@ struct ServerCharacterParty;
 struct ServerCharacterPartyBuilder;
 struct ServerCharacterPartyT;
 
+struct ServerCharacterPartyHp;
+struct ServerCharacterPartyHpBuilder;
+struct ServerCharacterPartyHpT;
+
 struct ServerCharacterState;
 struct ServerCharacterStateBuilder;
 struct ServerCharacterStateT;
@@ -3795,6 +3799,90 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterPartyDir
 
 ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ServerCharacterPartyHpT : public ::flatbuffers::NativeTable {
+  typedef ServerCharacterPartyHp TableType;
+  uint64_t client_id = 0;
+  uint32_t hp = 0;
+  uint32_t max_hp = 0;
+};
+
+struct ServerCharacterPartyHp FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ServerCharacterPartyHpT NativeTableType;
+  typedef ServerCharacterPartyHpBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CLIENT_ID = 4,
+    VT_HP = 6,
+    VT_MAX_HP = 8
+  };
+  uint64_t client_id() const {
+    return GetField<uint64_t>(VT_CLIENT_ID, 0);
+  }
+  bool mutate_client_id(uint64_t _client_id = 0) {
+    return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  uint32_t hp() const {
+    return GetField<uint32_t>(VT_HP, 0);
+  }
+  bool mutate_hp(uint32_t _hp = 0) {
+    return SetField<uint32_t>(VT_HP, _hp, 0);
+  }
+  uint32_t max_hp() const {
+    return GetField<uint32_t>(VT_MAX_HP, 0);
+  }
+  bool mutate_max_hp(uint32_t _max_hp = 0) {
+    return SetField<uint32_t>(VT_MAX_HP, _max_hp, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           VerifyField<uint32_t>(verifier, VT_HP, 4) &&
+           VerifyField<uint32_t>(verifier, VT_MAX_HP, 4) &&
+           verifier.EndTable();
+  }
+  ServerCharacterPartyHpT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ServerCharacterPartyHpT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ServerCharacterPartyHp> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyHpT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ServerCharacterPartyHpBuilder {
+  typedef ServerCharacterPartyHp Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_client_id(uint64_t client_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterPartyHp::VT_CLIENT_ID, client_id, 0);
+  }
+  void add_hp(uint32_t hp) {
+    fbb_.AddElement<uint32_t>(ServerCharacterPartyHp::VT_HP, hp, 0);
+  }
+  void add_max_hp(uint32_t max_hp) {
+    fbb_.AddElement<uint32_t>(ServerCharacterPartyHp::VT_MAX_HP, max_hp, 0);
+  }
+  explicit ServerCharacterPartyHpBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ServerCharacterPartyHp> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ServerCharacterPartyHp>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ServerCharacterPartyHp> CreateServerCharacterPartyHp(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t client_id = 0,
+    uint32_t hp = 0,
+    uint32_t max_hp = 0) {
+  ServerCharacterPartyHpBuilder builder_(_fbb);
+  builder_.add_client_id(client_id);
+  builder_.add_max_hp(max_hp);
+  builder_.add_hp(hp);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ServerCharacterPartyHp> CreateServerCharacterPartyHp(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyHpT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct ServerCharacterStateT : public ::flatbuffers::NativeTable {
   typedef ServerCharacterState TableType;
   uint64_t client_id = 0;
@@ -6662,6 +6750,38 @@ inline ::flatbuffers::Offset<ServerCharacterParty> ServerCharacterParty::Pack(::
       _player,
       _players,
       _x,
+      _hp,
+      _max_hp);
+}
+
+inline ServerCharacterPartyHpT *ServerCharacterPartyHp::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ServerCharacterPartyHpT>(new ServerCharacterPartyHpT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ServerCharacterPartyHp::UnPackTo(ServerCharacterPartyHpT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = client_id(); _o->client_id = _e; }
+  { auto _e = hp(); _o->hp = _e; }
+  { auto _e = max_hp(); _o->max_hp = _e; }
+}
+
+inline ::flatbuffers::Offset<ServerCharacterPartyHp> CreateServerCharacterPartyHp(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyHpT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ServerCharacterPartyHp::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ServerCharacterPartyHp> ServerCharacterPartyHp::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyHpT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterPartyHpT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _client_id = _o->client_id;
+  auto _hp = _o->hp;
+  auto _max_hp = _o->max_hp;
+  return fbs::CreateServerCharacterPartyHp(
+      _fbb,
+      _client_id,
       _hp,
       _max_hp);
 }

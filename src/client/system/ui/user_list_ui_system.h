@@ -10,12 +10,12 @@
 
 namespace sdlms {
 
-// 组队信息窗口（095 CUIPartyHP）：左上常驻，成员名 + 等级 + HP 条。
+// 好友/组队列表窗口（UI/UserList.img，maplegd 的 UserListWindow）：
+// 「MAPLE SOCIAL」标题、Buddy / Party / Blacklist 三个页签，每页自带底部面板和按钮。
+// 版式常量全部照 maplegd（src/ui/user_list_window.gd、src/ui/buddy_tab.gd）。
 class UserListUiSystem {
  private:
   static void RenderBackgrnd(float x, float y, float w, float h);
-  static void RenderMembers();
-  static void RenderButtons();
 
   static void EventTop();
   static void EventDragStart(SDL_Event* event);
@@ -33,18 +33,20 @@ class UserListUiSystem {
   // 组队系统消息（095 CHATLOG_ADD 的组队提示）。
   static inline std::vector<std::u16string> chat_log_;
 
-  // Display HP：勾选时显示队友头顶血条
+  // Display HP：勾选时显示队友头顶血条（maplegd 只在队伍里可见）
   static inline bool show_hp_ = true;
-  // 捡取模式：true=All，false=Leader
+  // 捡取模式：true=All，false=Party Leader（maplegd Parties.LOOT_ALL / LOOT_LEADER）
   static inline bool pickup_all_ = true;
-  // 0=Buddy 1=Party 2=Blacklist
+  // 0=Buddy 1=Party 2=Blacklist（页签槽位 0 / 1 / 3）
   static inline int active_tab_ = 1;
-  // 正在按下的按钮名（用于 pressed 帧）
-  static inline const char16_t* pressed_ = nullptr;
+  // 正在按下的按钮名（用于 pressed 帧），空 = 没有
+  static inline std::u16string pressed_;
   // 关闭按钮是否处于按下状态（用于 pressed 帧）
   static inline bool close_pressed_ = false;
-  // 当前选中的成员行（-1 = 没选）
+  // 当前选中的队伍成员行（-1 = 没选）
   static inline int selected_ = -1;
+  // 当前选中的好友行（-1 = 没选）
+  static inline int buddy_selected_ = -1;
   // 列表滚动位置（顶部行号）
   static inline int scroll_ = 0;
   static void Open();

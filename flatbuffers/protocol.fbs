@@ -86,6 +86,8 @@ union NetPayload {
     // 天气道具（追加在末尾）
     ClientCharacterWeather,
     ServerCharacterWeather,
+    // 组队成员 HP 变化（追加在末尾，避免已有 union 编号变化）
+    ServerCharacterPartyHp,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

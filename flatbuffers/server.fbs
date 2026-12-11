@@ -237,18 +237,29 @@ table ServerCharacterFc {
 // 组队状态同步（095 CP 145 / SP 146 PartyResult）。
 table ServerCharacterParty {
     step:uint8;    // 5=邀请弹窗(to_id=邀请人)
-                   // 7=全量队伍(players 含自己，队长在首位)
-                   // 内部字段复用：x=1 被踢 / 0 主动离队（step12）
-                   // 12=成员变动(x:1=自己被踢 0=离队/解散; player=变动者)
+                   // 7=全量队伍(players 含自己，队长在首位；x=在线位掩码)
+                   // 12=成员变动(x:1=自己被踢 0=主动离队; player=变动者)
+                   // 14=队伍解散(队长退队；客户端清空队伍)
                    // 15=新成员加入(player=加入者)
                    // 16=已邀请提示(player=被邀请人)
                    // 17=已在其它队 18=队伍已满 19=对方拒绝(to_id=拒绝者)
+                   // 20=队长变更(x:1=队长掉线 0=主动转让; player=新队长)
+                   // 21=只有队长才能邀请 23=不是队长 24=对方不是你的队员
+                   // 25=无法转让队长(不同地图)
     to_id:uint64;
     player:Player;
     players:[Player];
     x:uint8;
-    hp:[uint32];   // 与 players 对齐的当前 HP（全量/变动包）
-    max_hp:[uint32];
+    hp:[uint32];   // 与 players 对齐的当前 HP（只在 step7 全量包里用；实时变化
+    max_hp:[uint32]; // 走下面的 ServerCharacterPartyHp，不再重发整份队伍）
+}
+
+// 组队成员 HP 变化（095 组队血条实时刷新）。
+// 只带变动者的 client_id/hp/max_hp，客户端就地更新对应队员，不重建队伍。
+table ServerCharacterPartyHp {
+    client_id:uint64;
+    hp:uint32;
+    max_hp:uint32;
 }
 
 table ServerCharacterState {
