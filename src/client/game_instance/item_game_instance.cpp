@@ -17,6 +17,7 @@
 #include "src/client/system/ui/minigame_omok_ui_system.h"
 #include "src/client/system/ui/minigame_setup_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/player_shop_ui_system.h"
 #include "src/client/system/ui/weather_dlg_ui_system.h"
 #include "src/client/system/ui/megaphone_dlg_ui_system.h"
@@ -36,8 +37,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <flat_map>
+#include <format>
 #include <ranges>
 #include <string>
+#include <utility>
 
 
 namespace sdlms {
@@ -101,6 +104,16 @@ std::u16string ItemGameInstance::LoadItemText(const std::u16string& id,
     return u"\u4f7f\u7528\u540e\u9a91\u4e58\uff1b\u518d\u6b21\u4f7f\u7528\u4e0b\u9a91\u3002";
   }
   auto item_type = LoadItemType(id);
+  // 装备/点装的文字在 String.wz/Eqp.img（EquipGameInstance 已封装），
+  // 不走 Item 的 String/<类型>.img。
+  if (item_type == u"Equip" || item_type == u"Deco") {
+    auto equip_id = id;
+    if (equip_id.size() < 8) {
+      equip_id.insert(0, 8 - equip_id.size(), u'0');
+    }
+    return val == u"desc" ? EquipGameInstance::LoadEquipDesc(equip_id)
+                          : EquipGameInstance::LoadEquipName(equip_id);
+  }
   // 小游戏桌（0408）的使用类型是 Ins，但名称在 String.wz/Etc.img 下。
   auto str_type = IsMinigameTable(id) ? u"Etc" : item_type;
   auto str_node = WzResource::LoadStringNode(str_type + u".img");
@@ -151,6 +164,12 @@ std::u16string ItemGameInstance::LoadItemType(const std::u16string& id) {
     // 095：坐骑道具（190xxxxx：Hog/猪猪等），使用=上骑/下骑。
     return u"TamingMob";
   }
+  // 装备（01 开头）和普通道具共用一个 id 段：Character.wz 的 info/cash 为
+  // 点装（装饰栏 Deco），其余是普通装备（装备栏 Equip）。maplegd
+  // ItemData.get_tab 就是按这个标记把现金装备分到 Deco 栏的。
+  if (str.starts_with(u"01")) {
+    return EquipGameInstance::IsCashEquip(str) ? u"Deco" : u"Equip";
+  }
   if (auto it = types.find(r); it != types.end()) {
     // 宠物道具（05000000~）在现金栏里，但数据放在 Item.wz/Pet/<7 位 id>.img，
     // 名字在 String.wz/Pet.img 下，这里单独区分，避免按 Cash 找图/文字时崩。
@@ -194,6 +213,15 @@ wz::Node* ItemGameInstance::LoadItemInfo(const std::u16string& id,
     return node;
   }
   auto type = LoadItemType(id);
+  if (type == u"Equip" || type == u"Deco") {
+    // 装备的 info 在 Character.wz/<类别>/<id>.img/info（EquipGameInstance
+    // 负责按 8 位 id 查表），点装同理。
+    auto equip_id = id;
+    if (equip_id.size() < 8) {
+      equip_id.insert(0, 8 - equip_id.size(), u'0');
+    }
+    return EquipGameInstance::LoadEquipInfo(equip_id);
+  }
   if (type == u"Ins") {
     type = u"Install";
   }
@@ -299,9 +327,19 @@ bool ItemGameInstance::LoadItemWeather(const std::u16string& id,
 std::polymorphic<GameItem> ItemGameInstance::LoadItem(const std::u16string& id,
                                                       uint32_t num) {
   auto item_type = ItemGameInstance::LoadItemType(id);
+  if (item_type == u"Equip" || item_type == u"Deco") {
+    // 普通装备 → GameEquipItem，点装 → GameDecoItem，由 EquipGameInstance
+    // 按 info/cash 统一决定（避免拾取/交易/任务奖励把点装塞进装备栏）。
+    auto equip_id = id;
+    if (equip_id.size() < 8) {
+      equip_id.insert(0, 8 - equip_id.size(), u'0');
+    }
+    return EquipGameInstance::LoadItem(equip_id);
+  }
   if (item_type == u"Cash") {
     GameCashItem cash;
     cash.id = id;
+    cash.num = std::max<uint32_t>(1, num);
     return std::polymorphic<GameItem>(cash);
   } else if (item_type == u"Consume") {
     GameConsumeItem consume;
@@ -335,12 +373,115 @@ std::polymorphic<GameItem> ItemGameInstance::LoadItem(const std::u16string& id,
 }
 
 int ItemGameInstance::LoadSlotMax(const std::u16string& id) {
+  // 宠物道具（0500xxxx）必须一格一只，不能和普通现金道具一起堆叠。
+  if (id.starts_with(u"0500")) {
+    return 1;
+  }
   int r = 200;
   auto info = LoadItemInfo(id, 0);
   if (info != nullptr && info->get_child(u"slotMax")) {
     r = static_cast<wz::Property<int>*>(info->get_child(u"slotMax"))->get();
   }
   return r;
+}
+
+bool ItemGameInstance::IsRechargeable(const std::u16string& id) {
+  auto text = id;
+  if (text.length() < 8) {
+    text.insert(0, 8 - text.size(), u'0');
+  }
+  return text.starts_with(u"0207") || text.starts_with(u"0233");
+}
+
+namespace {
+
+// 物品使用冷却：key 是 useCooldownSharedItemID（没有就是 item id），
+// value = {结束时刻, 总时长}，单位 ms（与 Window::dt_now_ 一致）。
+std::flat_map<std::u16string, std::pair<uint64_t, uint64_t>>
+    g_item_cooldowns;
+// 背包每帧都会问冷却组；缓存 id → 组 key / 秒数，避免反复走 WZ。
+std::flat_map<std::u16string, std::u16string> g_cooldown_group_cache;
+std::flat_map<std::u16string, int> g_cooldown_seconds_cache;
+
+int LoadInfoInt(wz::Node* info, const char16_t* key) {
+  if (info == nullptr) {
+    return 0;
+  }
+  auto* node = info->get_child(key);
+  return node != nullptr && node->type == wz::Type::Int
+             ? static_cast<wz::Property<int>*>(node)->get()
+             : 0;
+}
+
+std::u16string CooldownGroup(const std::u16string& id) {
+  if (auto it = g_cooldown_group_cache.find(id);
+      it != g_cooldown_group_cache.end()) {
+    return it->second;
+  }
+  auto* info = ItemGameInstance::LoadItemInfo(id, 0);
+  const int shared = LoadInfoInt(info, u"useCooldownSharedItemID");
+  std::u16string group = id;
+  if (shared > 0) {
+    auto text = std::format("{:08d}", shared);
+    group = {text.begin(), text.end()};
+  }
+  g_cooldown_group_cache[id] = group;
+  return group;
+}
+
+}  // namespace
+
+void ItemGameInstance::StartItemCooldown(const std::u16string& id) {
+  int seconds = 0;
+  if (auto it = g_cooldown_seconds_cache.find(id);
+      it != g_cooldown_seconds_cache.end()) {
+    seconds = it->second;
+  } else {
+    auto* info = LoadItemInfo(id, 0);
+    seconds = LoadInfoInt(info, u"useCooldown");
+    g_cooldown_seconds_cache[id] = seconds;
+  }
+  if (seconds <= 0) {
+    return;
+  }
+  const uint64_t duration = static_cast<uint64_t>(seconds) * 1000;
+  g_item_cooldowns[CooldownGroup(id)] = {Window::dt_now_ + duration, duration};
+}
+
+bool ItemGameInstance::IsItemCoolingDown(const std::u16string& id) {
+  const auto key = CooldownGroup(id);
+  auto it = g_item_cooldowns.find(key);
+  if (it == g_item_cooldowns.end()) {
+    return false;
+  }
+  if (it->second.first <= Window::dt_now_) {
+    g_item_cooldowns.erase(it);
+    return false;
+  }
+  return true;
+}
+
+int ItemGameInstance::GetItemCooldownFrame(const std::u16string& id) {
+  const auto key = CooldownGroup(id);
+  auto it = g_item_cooldowns.find(key);
+  if (it == g_item_cooldowns.end()) {
+    return -1;
+  }
+  const uint64_t now = Window::dt_now_;
+  const uint64_t end = it->second.first;
+  const uint64_t total = it->second.second;
+  if (end <= now) {
+    g_item_cooldowns.erase(it);
+    return -1;
+  }
+  if (total == 0) {
+    return -1;
+  }
+  const uint64_t remaining = end - now;
+  // maplegd ItemWindow._get_cooldown_frame：15 帧，按“已过去比例”取帧。
+  const int frame = std::clamp(
+      static_cast<int>((total - remaining) * 15 / total), 0, 14);
+  return frame;
 }
 
 int ItemGameInstance::LoadItemNum(std::polymorphic<GameItem>& itm) {
@@ -354,6 +495,11 @@ int ItemGameInstance::LoadItemNum(std::polymorphic<GameItem>& itm) {
     case ItemEnum::kEtc: {
       auto& etc = static_cast<GameEtcItem&>(*itm);
       num = etc.num;
+      break;
+    }
+    case ItemEnum::kCash: {
+      auto& cash = static_cast<GameCashItem&>(*itm);
+      num = static_cast<int>(cash.num);
       break;
     }
     default: {
@@ -375,6 +521,11 @@ void ItemGameInstance::SetItemNum(std::polymorphic<GameItem>& itm, int num) {
       etc.num = num;
       break;
     }
+    case ItemEnum::kCash: {
+      auto& cash = static_cast<GameCashItem&>(*itm);
+      cash.num = static_cast<uint32_t>(std::max(0, num));
+      break;
+    }
     default: {
       break;
     }
@@ -393,6 +544,11 @@ void ItemGameInstance::AddItemNum(std::polymorphic<GameItem>& item, int num) {
     case ItemEnum::kEtc: {
       auto& etc = static_cast<GameEtcItem&>(*item);
       etc.num += num;
+      break;
+    }
+    case ItemEnum::kCash: {
+      auto& cash = static_cast<GameCashItem&>(*item);
+      cash.num += static_cast<uint32_t>(std::max(0, num));
       break;
     }
     default: {
@@ -436,7 +592,12 @@ void ItemGameInstance::DecItemNum(std::polymorphic<GameItem>& item, int num) {
       break;
     }
     case ItemEnum::kCash: {
-      item = std::polymorphic<GameItem>(GameCashItem{});
+      auto& cash = static_cast<GameCashItem&>(*item);
+      cash.num = static_cast<uint32_t>(
+          std::max(0, static_cast<int>(cash.num) - std::max(0, num)));
+      if (cash.num == 0) {
+        item = std::polymorphic<GameItem>(GameCashItem{});
+      }
       break;
     }
     default: {
@@ -868,6 +1029,13 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   if (now < item_use_cooldown_) {
     return;
   }
+  // maplegd ItemWindow：物品/共享组冷却中，走 “You cannot use that item yet.”
+  if (IsItemCoolingDown(itm->id)) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"You cannot use that item yet.";
+    NoticeUiSystem::Open();
+    return;
+  }
   // 095 的请求间隔按类型区分：药水 200ms，其余道具（状态/卷轴类）600ms。
   int64_t use_cooldown = 600;
   if (item_type == u"Consume") {
@@ -897,6 +1065,21 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   if (CharacterLogicSystem::LoadActionType(g_character) ==
       CharacterLogicSystem::ActionEnum::kDead) {
     return;
+  }
+  // maplegd ItemWindow._try_use：恢复 HP/MP 的药水在地图 fieldLimit bit10
+  //（NO_POTIONS）禁用。
+  if (item_type == u"Consume" && MapInfoGameInstance::IsPotionDisabled(map_id)) {
+    auto* info = LoadItemInfo(itm->id, 0);
+    auto* spec = info != nullptr ? info->find(u"../spec") : nullptr;
+    auto* fields = spec != nullptr ? spec : info;
+    if (fields != nullptr &&
+        (fields->get_child(u"hp") != nullptr ||
+         fields->get_child(u"hpR") != nullptr ||
+         fields->get_child(u"mp") != nullptr ||
+         fields->get_child(u"mpR") != nullptr)) {
+      cannot_here();
+      return;
+    }
   }
   // 095 CheckUseRequirement：reqLevel 等级门槛（错误码 2）、reqField
   // 地图限定列表（错误码 3，如传送卷只能指定地图用）。字段缺失时跳过。
@@ -950,6 +1133,8 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
 
   // 所有校验通过后，才设置使用冷却（095：请求间隔只在有效操作后生效）。
   item_use_cooldown_ = now + use_cooldown;
+  // 物品自己的 useCooldown（秒）从此刻开始，背包里画 cooltime 遮罩。
+  StartItemCooldown(itm->id);
 
   // 095 HiredShop：雇佣商人执照 0503000x → 摆摊设置窗（雇佣模式）。
   if (item_type == u"Cash" && itm->id.starts_with(u"0503")) {
@@ -1360,6 +1545,12 @@ void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
 // 脚本道具 568xxxx：发送服务端执行（give/random/choose/points/storage/slots/read/journal）。
 // 095 ServerScriptItems：道具必须在 Cash 背包，服务端校验后执行对应逻辑。
 void ItemGameInstance::UseScriptItem(std::polymorphic<GameItem>& itm) {
+  // Selective 5-slot Coupon（5680001）：maplegd 是页签菜单；sdlMS 用
+  // kConfirm 依次询问 Equip/Use/Set-up/Etc，选 Yes 的页 +5 格并消耗一张。
+  if (itm->id == u"05680001") {
+    PackageUiSystem::BeginSlotCoupon();
+    return;
+  }
   auto& sf = CharacterGameInstance::self_;
   fbs::StateT st;
   st.state = fbs::StateEnum_ITEM_USE;

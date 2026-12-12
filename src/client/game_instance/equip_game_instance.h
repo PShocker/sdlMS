@@ -80,6 +80,12 @@ class EquipGameInstance {
   // 095 IsAbleToEquip：双手武器（拿盾 / 换武器时的互斥判断）。
   static bool IsTwoHandedWeapon(const std::u16string& id);
   static wz::Node* LoadEquipInfo(const std::u16string& id);
+  // 点装（现金装备）：Character.wz/<类别>/<id>.img/info 里 cash != 0。
+  // 和普通装备共用 01 开头的 id 段，只能靠这个标记区分（maplegd
+  // ItemData.get_tab：装备带 info/cash 时进 Deco 栏而不是 Equip 栏）。
+  static bool IsCashEquip(const std::u16string& id);
+  // maplegd CharacterStats.fits_gender：装备 id 千位 0/5 男、1/6 女。
+  static bool FitsGender(const std::u16string& id, uint8_t gender);
   // 095 CUser::SetAbilityEquip：戒指槽装备 info 的 nameTag / chatBalloon
   // 字段（点装效果）。点装道具在 Item.wz/Cash/<段>.img/<id>/info，
   // 普通戒指在 Character.wz/Ring/<id>.img/info。返回 0 = 无效果。

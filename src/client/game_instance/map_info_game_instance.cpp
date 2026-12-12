@@ -355,6 +355,16 @@ bool MapInfoGameInstance::IsPortalScrollDisabled(uint32_t map_id) {
   return (LoadFieldLimit(map_id) & 0x100) != 0;
 }
 
+bool MapInfoGameInstance::IsPotionDisabled(uint32_t map_id) {
+  // maplegd MapInfoData.FieldLimit.NO_POTIONS：fieldLimit bit10。
+  return (LoadFieldLimit(map_id) & 0x400) != 0;
+}
+
+bool MapInfoGameInstance::IsDropDisabled(uint32_t map_id) {
+  // maplegd MapInfoData.FieldLimit.NO_DROP：fieldLimit bit22。
+  return (LoadFieldLimit(map_id) & 0x400000) != 0;
+}
+
 bool MapInfoGameInstance::IsCashItemDisabled(uint32_t map_id) {
   // 095 SendConsumeCashItemUseRequest：fieldLimit bit18。
   return (LoadFieldLimit(map_id) & 0x40000) != 0;

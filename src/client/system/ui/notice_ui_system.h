@@ -103,10 +103,14 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static inline TextInput text_;
   static inline std::any data_;
   static inline std::function<void()> on_confirm_;
+  // 通用 Yes/No 的 Cancel 回调（Selective 5-slot Coupon 的“No=下一页”）。
+  static inline std::function<void()> on_cancel_;
   // kShopNotice 的提示文本。
   static inline std::u16string notice_text_;
   // kStorageCount 输入框的初始值。
   static inline uint64_t number_value_ = 0;
+  // 丢弃确认链：OK 关窗时保留手持物，交给 on_confirm_ 继续发包。
+  static inline bool preserve_hand_ = false;
 
   static bool Render();
 

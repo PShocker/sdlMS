@@ -6,6 +6,9 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/drop_game_instance.h"
+#include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/npc_game_instance.h"
@@ -78,8 +81,245 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sdlms {
+
+namespace {
+
+int ReadInfoInt(wz::Node* info, const char16_t* key) {
+  if (info == nullptr) {
+    return 0;
+  }
+  auto* node = info->get_child(key);
+  return node != nullptr && node->type == wz::Type::Int
+             ? static_cast<wz::Property<int>*>(node)->get()
+             : 0;
+}
+
+wz::Node* LoadDropInfo(int tab, const std::u16string& id) {
+  if (tab == static_cast<int>(ItemEnum::kEquip)) {
+    return EquipGameInstance::LoadEquipInfo(id);
+  }
+  return ItemGameInstance::LoadItemInfo(id, 0);
+}
+
+std::polymorphic<GameItem> EmptyForTab(int tab) {
+  switch (static_cast<ItemEnum>(tab)) {
+    case ItemEnum::kEquip:
+      return std::polymorphic<GameItem>(GameEquipItem{});
+    case ItemEnum::kConsume:
+      return std::polymorphic<GameItem>(GameConsumeItem{});
+    case ItemEnum::kInstall:
+      return std::polymorphic<GameItem>(GameInstallItem{});
+    case ItemEnum::kCash:
+      return std::polymorphic<GameItem>(GameCashItem{});
+    case ItemEnum::kDeco:
+      return std::polymorphic<GameItem>(GameDecoItem{});
+    default:
+      return std::polymorphic<GameItem>(GameEtcItem{});
+  }
+}
+
+bool IsHardcodedUndroppable(const std::u16string& id) {
+  auto text = id;
+  if (text.length() < 8) {
+    text.insert(0, 8 - text.size(), u'0');
+  }
+  return text == u"04032832" || text == u"04032833" ||
+         text == u"04032834" || text == u"02430559";
+}
+
+// 丢弃确认链：先 quest，再 Set-up（0301），最后 tradeBlock（maplegd
+// ItemWindow._drop_held 的顺序）。
+std::vector<std::u16string> BuildDropQuestions(int tab,
+                                               const std::u16string& id) {
+  std::vector<std::u16string> questions;
+  auto* info = LoadDropInfo(tab, id);
+  if (ReadInfoInt(info, u"quest") != 0) {
+    questions.emplace_back(
+        u"This item can't be taken back once thrown away, and the quest "
+        u"cannot be completed. Will you still drop it?");
+  }
+  if (tab == static_cast<int>(ItemEnum::kInstall) &&
+      id.starts_with(u"0301")) {
+    questions.emplace_back(
+        u"You might not get this item again after you throw it away. "
+        u"Are you sure you want to throw it away?");
+  }
+  if (ReadInfoInt(info, u"tradeBlock") != 0) {
+    questions.emplace_back(
+        u"This item can't be taken back once thrown away. Will you still "
+        u"drop it?");
+  }
+  return questions;
+}
+
+void SendHandDropPacket(int tab, int slot, int count) {
+  auto& bag = PackageGameInstance::data_;
+  if (tab < 0 || tab >= static_cast<int>(bag.size()) || slot < 0 ||
+      slot >= static_cast<int>(bag[tab].size()) || bag[tab][slot]->id.empty()) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    return;
+  }
+  auto& item = bag[tab][slot];
+  fbs::DropT dt;
+  if (static_cast<ItemEnum>(tab) == ItemEnum::kEquip) {
+    fbs::EquipT et;
+    et.equip_id = std::stoi(std::string{item->id.begin(), item->id.end()});
+    // 装备自己的卷轴记录跟着掉落物走，否则砸过卷的装备丢一次就变白装。
+    auto& eq = static_cast<GameEquipItem&>(*item);
+    for (const auto& scroll : eq.scroll) {
+      fbs::EquipScrollT est;
+      est.scroll_id =
+          std::stoi(std::string{scroll.id.begin(), scroll.id.end()});
+      est.success = scroll.success;
+      et.scroll.push_back(std::make_unique<fbs::EquipScrollT>(est));
+    }
+    dt.drop.Set(et);
+  } else {
+    fbs::ItemT it;
+    it.item_id = std::stoi(std::string{item->id.begin(), item->id.end()});
+    it.item_num = static_cast<uint32_t>(std::max(1, count));
+    dt.drop.Set(it);
+  }
+  dt.x1 = CharacterGameInstance::self_.pos.x;
+  dt.y1 = CharacterGameInstance::self_.pos.y;
+  dt.page = CharacterGameInstance::self_.page;
+
+  fbs::ClientCharacterDropT cct;
+  cct.map_id = SceneSystemInstance::map_id_;
+  cct.payload = std::make_unique<fbs::DropT>(dt);
+  ClientRequest::SendToHost(cct);
+
+  CursorGameInstance::cursor_hand_net_ = {
+      .type = CursorGameInstance::CursorHandNetType::kDrop};
+}
+
+struct PendingHandDrop {
+  int tab = 0;
+  int slot = 0;
+  int count = 1;
+  bool ask_count = false;
+  std::vector<std::u16string> questions;
+};
+
+std::optional<PendingHandDrop> g_pending_hand_drop;
+
+// 开始丢弃当前手持的背包物品：点装/现金道具仍然走“抛到空中淡出”的本地
+// 表现（不发给服务端），其它道具走检查 → 确认 → 数量 → 发包。
+void StartHandDrop() {
+  if (!CursorGameInstance::cursor_hand_.has_value()) {
+    return;
+  }
+  const auto hand = CursorGameInstance::cursor_hand_.value();
+  if (hand.type != CursorGameInstance::CursorHandType::kPackage) {
+    return;
+  }
+  const int tab = hand.val;
+  const int slot = hand.sub_val;
+  auto& bag = PackageGameInstance::data_;
+  if (tab < 0 || tab >= static_cast<int>(bag.size()) || slot < 0 ||
+      slot >= static_cast<int>(bag[tab].size()) || bag[tab][slot]->id.empty()) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    return;
+  }
+  auto& item = bag[tab][slot];
+
+  // 点装 / 现金道具：保留当前 sdlMS 的“抛出去空中消失”，不发服务端。
+  const bool cash_equip =
+      static_cast<ItemEnum>(tab) == ItemEnum::kEquip &&
+      EquipGameInstance::IsCashEquip(item->id);
+  if (static_cast<ItemEnum>(tab) == ItemEnum::kCash ||
+      static_cast<ItemEnum>(tab) == ItemEnum::kDeco || cash_equip) {
+    DropGameInstance::SpawnFadeItem(item);
+    const bool stackable_cash =
+        static_cast<ItemEnum>(tab) == ItemEnum::kCash &&
+        !cash_equip && ItemGameInstance::LoadItemNum(item) > 1;
+    if (stackable_cash) {
+      // 现金堆叠只消失一件，不要把整组 100 个都清掉。
+      ItemGameInstance::DecItemNum(item, 1);
+    } else {
+      item = EmptyForTab(tab);
+    }
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    return;
+  }
+
+  // 500ms 请求闸门（maplegd _can_request）：点装/现金的本地抛空已在上面的
+  // 分支直接处理，不占请求间隔。
+  if (!PackageUiSystem::CanInventoryAction()) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    return;
+  }
+  PackageUiSystem::MarkInventoryAction();
+  // 095 alert 状态禁止丢弃。
+  if (CharacterLogicSystem::IsAlert()) {    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCannotThrow;
+    NoticeUiSystem::Open();
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    return;
+  }
+  // maplegd：死亡状态不能丢东西。
+  if (CharacterStatGameInstance::GetHp() <= 0) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"You can't do it once you're dead.";
+    NoticeUiSystem::Open();
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    return;
+  }
+  const uint32_t map_id = SceneSystemInstance::map_id_;
+  if (MapInfoGameInstance::IsDropDisabled(map_id)) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"You cannot drop the item here.";
+    NoticeUiSystem::Open();
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    return;
+  }
+
+  auto* info = LoadDropInfo(tab, item->id);
+  if (ReadInfoInt(info, u"noDrop") != 0 ||
+      ReadInfoInt(info, u"cash") != 0 ||
+      IsHardcodedUndroppable(item->id)) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCannotThrow;
+    NoticeUiSystem::Open();
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    return;
+  }
+
+  int num = ItemGameInstance::LoadItemNum(item);
+  if (static_cast<ItemEnum>(tab) == ItemEnum::kEquip) {
+    num = 1;
+  }
+  const bool rechargeable = ItemGameInstance::IsRechargeable(item->id);
+  const bool ask_count =
+      num > 1 && !rechargeable && static_cast<ItemEnum>(tab) != ItemEnum::kEquip;
+  const int count = ask_count ? 1 : std::max(1, num);
+
+  auto questions = BuildDropQuestions(tab, item->id);
+  if (!questions.empty()) {
+    g_pending_hand_drop = PendingHandDrop{
+        .tab = tab,
+        .slot = slot,
+        .count = count,
+        .ask_count = ask_count,
+        .questions = std::move(questions),
+    };
+    CursorLogicSystem::ContinueHandDrop();
+    return;
+  }
+  if (ask_count) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kThrowMul;
+    NoticeUiSystem::data_ = &item;
+    NoticeUiSystem::Open();
+    return;
+  }
+  SendHandDropPacket(tab, slot, count);
+}
+
+}  // namespace
 
 std::optional<GameNpc> CursorLogicSystem::CursorNpc() {
   const auto& pos = Window::mouse_pos_;
@@ -487,90 +727,7 @@ bool CursorLogicSystem::EventCursorHand(SDL_Event* event) {
         AudioGameInstance::PlayNow(u"UI.img/DragEnd");
         break;
       }
-      // 095：alert 状态禁止丢弃物品，弹出不可丢弃提示。
-      if (CharacterLogicSystem::IsAlert()) {
-        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCannotThrow;
-        NoticeUiSystem::Open();
-        cursor_hand = std::nullopt;
-        AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-        break;
-      }
-      int active_tab = cursor_hand->val;
-      int sub_index = cursor_hand->sub_val;
-      // Deco (cash cosmetic) items are not droppable ground items: dropping one
-      // just clears the bag slot locally. No drop packet is sent, so the server
-      // never broadcasts it to the map.
-      auto& bag = PackageGameInstance::data_;
-      if (active_tab >= 0 && active_tab < static_cast<int>(bag.size()) &&
-          sub_index >= 0 && sub_index < static_cast<int>(bag[active_tab].size())) {
-        auto& held = bag[active_tab][sub_index];
-        if (!held->id.empty() && held->type == ItemEnum::kDeco) {
-          // Play the normal throw-and-fall animation locally, then fade out.
-          DropGameInstance::SpawnFadeItem(held);
-          held = std::polymorphic<GameItem>(GameDecoItem{});
-          cursor_hand = std::nullopt;
-          AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-          break;
-        }
-      }
-      // 处理装备丢弃
-      if (active_tab == static_cast<int>(ItemEnum::kEquip)) {
-        auto& equip = PackageGameInstance::data_[0][sub_index];
-        fbs::DropT dt;
-
-        fbs::EquipT et;
-        et.equip_id =
-            std::stoi(std::string(equip->id.begin(), equip->id.end()));
-        dt.drop.Set(et);
-
-        dt.x1 = CharacterGameInstance::self_.pos.x;
-        dt.y1 = CharacterGameInstance::self_.pos.y;
-        dt.page = CharacterGameInstance::self_.page;
-
-        fbs::ClientCharacterDropT cct;
-        cct.map_id = SceneSystemInstance::map_id_;
-        cct.payload = std::make_unique<fbs::DropT>(dt);
-        ClientRequest::SendToHost(cct);
-
-        cursor_hand_net = {.type =
-                               CursorGameInstance::CursorHandNetType::kDrop};
-      }
-      // 处理物品丢弃
-      else {
-        auto& itm = PackageGameInstance::data_[active_tab][sub_index];
-        int num = ItemGameInstance::LoadItemNum(itm);
-        auto itm_info = ItemGameInstance::LoadItemInfo(itm->id, 0);
-        bool unit_price = itm_info->get_child(u"unitPrice");
-        // 飞镖 0207 按整组处理，不能拆出单个丢弃。
-        bool is_star = itm->id.starts_with(u"0207");
-
-        // 数量>1且非单价物品，弹出多选对话框
-        if (num > 1 && !unit_price && !is_star) {
-          NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kThrowMul;
-          NoticeUiSystem::data_ = &itm;
-          NoticeUiSystem::Open();
-          break;  // 不执行丢弃，等待用户选择数量
-        }
-
-        // 执行物品丢弃
-        fbs::DropT dt;
-        fbs::ItemT it;
-        it.item_id = std::stoi(std::string(itm->id.begin(), itm->id.end()));
-        it.item_num = std::max(0, num);
-        dt.drop.Set(it);
-
-        dt.x1 = CharacterGameInstance::self_.pos.x;
-        dt.y1 = CharacterGameInstance::self_.pos.y;
-        dt.page = CharacterGameInstance::self_.page;
-
-        fbs::ClientCharacterDropT cct;
-        cct.map_id = SceneSystemInstance::map_id_;
-        cct.payload = std::make_unique<fbs::DropT>(dt);
-        ClientRequest::SendToHost(cct);
-
-        cursor_hand_net = {.type =
-                               CursorGameInstance::CursorHandNetType::kDrop};
-      }
+      StartHandDrop();
       break;
     }
     default: {
@@ -579,6 +736,37 @@ bool CursorLogicSystem::EventCursorHand(SDL_Event* event) {
   }
 
   return false;
+}
+
+void CursorLogicSystem::ContinueHandDrop() {
+  if (!g_pending_hand_drop.has_value()) {
+    return;
+  }
+  auto pending = g_pending_hand_drop.value();
+  if (!pending.questions.empty()) {
+    const auto question = pending.questions.front();
+    pending.questions.erase(pending.questions.begin());
+    g_pending_hand_drop = pending;
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+    NoticeUiSystem::preserve_hand_ = true;
+    NoticeUiSystem::notice_text_ = question;
+    NoticeUiSystem::on_confirm_ = [] { CursorLogicSystem::ContinueHandDrop(); };
+    NoticeUiSystem::Open();
+    return;
+  }
+  g_pending_hand_drop.reset();
+  if (pending.ask_count) {
+    auto& item = PackageGameInstance::data_[pending.tab][pending.slot];
+    if (item->id.empty()) {
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      return;
+    }
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kThrowMul;
+    NoticeUiSystem::data_ = &item;
+    NoticeUiSystem::Open();
+    return;
+  }
+  SendHandDropPacket(pending.tab, pending.slot, pending.count);
 }
 
 bool CursorLogicSystem::EventCharacter(SDL_Event* event) {

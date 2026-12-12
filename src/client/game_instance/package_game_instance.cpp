@@ -18,16 +18,20 @@
 
 namespace sdlms {
 
+namespace {
+std::array<uint16_t, 6> g_pending_slot_counts{};
+bool g_has_pending_slot_counts = false;
+}  // namespace
+
 void PackageGameInstance::Load(const CharacterSaveData& cs) {
   for (auto& d : data_) {
     d.clear();  // 先清空
   }
-  data_[(int)ItemEnum::kEquip].resize(96);
-  data_[(int)ItemEnum::kConsume].resize(96);
-  data_[(int)ItemEnum::kInstall].resize(96);
-  data_[(int)ItemEnum::kEtc].resize(96);
-  data_[(int)ItemEnum::kCash].resize(96);
-  data_[(int)ItemEnum::kDeco].resize(96);
+  // 数据槽位统一按最大 150 准备；实际可用格数由 slot_counts_ 控制。
+  for (auto& d : data_) {
+    d.resize(150);
+  }
+  slot_counts_ = {30, 30, 30, 30, 150, 150};
 
   // GameConsumeItem i;
   // i.num = 1000;
@@ -66,13 +70,67 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
     }
     data_[type][pkg.index] = std::move(item);
   }
+  // 旧存档可能把普通页用到了 30 格以后：把该页扩到能覆盖最高占用槽位，
+  // 避免 30 格默认值把旧物品裁掉。
+  for (int tab = 0; tab < 6; ++tab) {
+    for (int i = 0; i < static_cast<int>(data_[tab].size()); ++i) {
+      if (data_[tab][i]->id.empty()) {
+        continue;
+      }
+      const int need = std::min(150, ((i / 5) + 1) * 5);
+      slot_counts_[tab] = static_cast<uint16_t>(
+          std::max<int>(slot_counts_[tab], need));
+    }
+  }
+  if (g_has_pending_slot_counts) {
+    for (size_t i = 0; i < slot_counts_.size(); ++i) {
+      slot_counts_[i] = std::max(slot_counts_[i], g_pending_slot_counts[i]);
+    }
+    g_has_pending_slot_counts = false;
+  }
   meso_ = std::min<uint64_t>(cs.meso, kMesoMax);
+}
+
+uint16_t PackageGameInstance::GetSlotCount(int tab) {
+  if (tab < 0 || tab >= static_cast<int>(slot_counts_.size())) {
+    return 0;
+  }
+  return slot_counts_[tab];
+}
+
+void PackageGameInstance::SetLoadedSlotCounts(
+    const std::array<uint16_t, 6>& counts) {
+  for (size_t i = 0; i < counts.size(); ++i) {
+    g_pending_slot_counts[i] = static_cast<uint16_t>(
+        std::clamp<int>(counts[i], 30, 150));
+  }
+  g_has_pending_slot_counts = true;
+}
+
+const std::array<uint16_t, 6>& PackageGameInstance::GetSlotCounts() {
+  return slot_counts_;
+}
+
+bool PackageGameInstance::ExpandSlotCount(int tab, int amount) {
+  if (tab < 0 || tab >= static_cast<int>(slot_counts_.size()) || amount <= 0) {
+    return false;
+  }
+  const int capped = std::min(150, static_cast<int>(slot_counts_[tab]) + amount);
+  if (capped <= slot_counts_[tab]) {
+    return false;
+  }
+  slot_counts_[tab] = static_cast<uint16_t>(capped);
+  return true;
 }
 
 std::vector<int> PackageGameInstance::LoadEmptyIndex(uint32_t tab) {
   std::vector<int> r;
+  if (tab >= data_.size()) {
+    return r;
+  }
   auto& d = PackageGameInstance::data_[tab];
-  for (int32_t i = 0; i < d.size(); i++) {
+  const int count = GetSlotCount(static_cast<int>(tab));
+  for (int32_t i = 0; i < count && i < static_cast<int32_t>(d.size()); i++) {
     if (d[i]->id.empty()) {
       r.push_back(i);
     }
@@ -93,8 +151,9 @@ std::vector<int> PackageGameInstance::LoadEmptyIndex(
     return b.empty() ? std::vector<int>{} : std::vector<int>{b[0]};
   }
 
-  // 非消耗品/其他类型：直接按 type 索引
-  if (item->type != ItemEnum::kConsume && item->type != ItemEnum::kEtc) {
+  // 非消耗品/其他/现金类型：现金道具也按 slotMax 合并（maplegd add 的规则）。
+  if (item->type != ItemEnum::kConsume && item->type != ItemEnum::kEtc &&
+      item->type != ItemEnum::kCash) {
     return LoadEmptyIndex(static_cast<int>(item->type));
   }
 
@@ -139,6 +198,10 @@ std::polymorphic<GameItem>* PackageGameInstance::LoadItem(
     r = &PackageGameInstance::data_[(int)ItemEnum::kConsume];
   } else if (type == u"Ins") {
     r = &PackageGameInstance::data_[(int)ItemEnum::kInstall];
+  } else if (type == u"Equip") {
+    r = &PackageGameInstance::data_[(int)ItemEnum::kEquip];
+  } else if (type == u"Deco") {
+    r = &PackageGameInstance::data_[(int)ItemEnum::kDeco];
   } else {
     r = &PackageGameInstance::data_[(int)ItemEnum::kEtc];
   }
@@ -263,8 +326,17 @@ int PackageGameInstance::AddItemSlot(std::polymorphic<GameItem>& item, int i) {
   // 空槽位直接放入完整物品对象。只写 id 会让槽位保留默认 GameItem，
   // 后续按 num 强转时读到越界内存，保存后数量就是垃圾值。
   if (itm->id.empty()) {
-    auto add = ItemGameInstance::LoadItemNum(item);
+    // 一次只放入这一格能容纳的数量；原来把整组复制进来，超过 slotMax 的
+    // 堆叠会同时出现在多个格子里（并且源物品没有被扣减）。
+    const int add =
+        std::min(ItemGameInstance::LoadItemNum(item),
+                 std::max(1, ItemGameInstance::LoadSlotMax(item->id)));
+    if (add <= 0) {
+      return 0;
+    }
     itm = item;
+    ItemGameInstance::SetItemNum(itm, add);
+    ItemGameInstance::DecItemNum(item, add);
     return add;
   }
   if (itm->id != item->id) {
@@ -302,7 +374,8 @@ std::optional<int> PackageGameInstance::AddItem(
 
   switch (type) {
     case ItemEnum::kConsume:
-    case ItemEnum::kEtc: {
+    case ItemEnum::kEtc:
+    case ItemEnum::kCash: {
       // 逐个尝试放入空槽，直到所有物品都放完或没有空槽。
       for (const int idx : empty_slots) {
         auto added = AddItemSlot(item, idx);

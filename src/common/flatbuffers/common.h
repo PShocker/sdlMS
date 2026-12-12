@@ -689,6 +689,7 @@ struct CharacterT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<fbs::StateT>> states{};
   uint64_t id = 0;
   int8_t attack_speed = 0;
+  uint8_t gender = 0;
   CharacterT() = default;
   CharacterT(const CharacterT &o);
   CharacterT(CharacterT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -710,7 +711,8 @@ struct Character FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_DECOS = 20,
     VT_STATES = 22,
     VT_ID = 24,
-    VT_ATTACK_SPEED = 26
+    VT_ATTACK_SPEED = 26,
+    VT_GENDER = 28
   };
   const ::flatbuffers::Vector<uint16_t> *name() const {
     return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_NAME);
@@ -784,6 +786,12 @@ struct Character FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_attack_speed(int8_t _attack_speed = 0) {
     return SetField<int8_t>(VT_ATTACK_SPEED, _attack_speed, 0);
   }
+  uint8_t gender() const {
+    return GetField<uint8_t>(VT_GENDER, 0);
+  }
+  bool mutate_gender(uint8_t _gender = 0) {
+    return SetField<uint8_t>(VT_GENDER, _gender, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -810,6 +818,7 @@ struct Character FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVectorOfTables(states()) &&
            VerifyField<uint64_t>(verifier, VT_ID, 8) &&
            VerifyField<int8_t>(verifier, VT_ATTACK_SPEED, 1) &&
+           VerifyField<uint8_t>(verifier, VT_GENDER, 1) &&
            verifier.EndTable();
   }
   CharacterT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -857,6 +866,9 @@ struct CharacterBuilder {
   void add_attack_speed(int8_t attack_speed) {
     fbb_.AddElement<int8_t>(Character::VT_ATTACK_SPEED, attack_speed, 0);
   }
+  void add_gender(uint8_t gender) {
+    fbb_.AddElement<uint8_t>(Character::VT_GENDER, gender, 0);
+  }
   explicit CharacterBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -881,7 +893,8 @@ inline ::flatbuffers::Offset<Character> CreateCharacter(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Deco>>> decos = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>>> states = 0,
     uint64_t id = 0,
-    int8_t attack_speed = 0) {
+    int8_t attack_speed = 0,
+    uint8_t gender = 0) {
   CharacterBuilder builder_(_fbb);
   builder_.add_id(id);
   builder_.add_states(states);
@@ -895,6 +908,7 @@ inline ::flatbuffers::Offset<Character> CreateCharacter(
   builder_.add_fame(fame);
   builder_.add_name(name);
   builder_.add_attack_speed(attack_speed);
+  builder_.add_gender(gender);
   return builder_.Finish();
 }
 
@@ -911,7 +925,8 @@ inline ::flatbuffers::Offset<Character> CreateCharacterDirect(
     const std::vector<::flatbuffers::Offset<fbs::Deco>> *decos = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::State>> *states = nullptr,
     uint64_t id = 0,
-    int8_t attack_speed = 0) {
+    int8_t attack_speed = 0,
+    uint8_t gender = 0) {
   auto name__ = name ? _fbb.CreateVector<uint16_t>(*name) : 0;
   auto job__ = job ? _fbb.CreateString(job) : 0;
   auto equips__ = equips ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Equip>>(*equips) : 0;
@@ -930,7 +945,8 @@ inline ::flatbuffers::Offset<Character> CreateCharacterDirect(
       decos__,
       states__,
       id,
-      attack_speed);
+      attack_speed,
+      gender);
 }
 
 ::flatbuffers::Offset<Character> CreateCharacter(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -5432,7 +5448,8 @@ inline CharacterT::CharacterT(const CharacterT &o)
         appearance((o.appearance) ? new fbs::CharacterAppearanceT(*o.appearance) : nullptr),
         face((o.face) ? new fbs::FaceT(*o.face) : nullptr),
         id(o.id),
-        attack_speed(o.attack_speed) {
+        attack_speed(o.attack_speed),
+        gender(o.gender) {
   equips.reserve(o.equips.size());
   for (const auto &equips_ : o.equips) { equips.emplace_back((equips_) ? new fbs::EquipT(*equips_) : nullptr); }
   decos.reserve(o.decos.size());
@@ -5454,6 +5471,7 @@ inline CharacterT &CharacterT::operator=(CharacterT o) FLATBUFFERS_NOEXCEPT {
   std::swap(states, o.states);
   std::swap(id, o.id);
   std::swap(attack_speed, o.attack_speed);
+  std::swap(gender, o.gender);
   return *this;
 }
 
@@ -5478,6 +5496,7 @@ inline void Character::UnPackTo(CharacterT *_o, const ::flatbuffers::resolver_fu
   { auto _e = states(); if (_e) { _o->states.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->states[_i]) { _e->Get(_i)->UnPackTo(_o->states[_i].get(), _resolver); } else { _o->states[_i] = std::unique_ptr<fbs::StateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->states.resize(0); } }
   { auto _e = id(); _o->id = _e; }
   { auto _e = attack_speed(); _o->attack_speed = _e; }
+  { auto _e = gender(); _o->gender = _e; }
 }
 
 inline ::flatbuffers::Offset<Character> CreateCharacter(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -5500,6 +5519,7 @@ inline ::flatbuffers::Offset<Character> Character::Pack(::flatbuffers::FlatBuffe
   auto _states = _o->states.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->states.size(), [](size_t i, _VectorArgs *__va) { return CreateState(*__va->__fbb, __va->__o->states[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _id = _o->id;
   auto _attack_speed = _o->attack_speed;
+  auto _gender = _o->gender;
   return fbs::CreateCharacter(
       _fbb,
       _name,
@@ -5513,7 +5533,8 @@ inline ::flatbuffers::Offset<Character> Character::Pack(::flatbuffers::FlatBuffe
       _decos,
       _states,
       _id,
-      _attack_speed);
+      _attack_speed,
+      _gender);
 }
 
 inline MovementT *Movement::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

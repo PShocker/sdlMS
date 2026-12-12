@@ -7,8 +7,11 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
+#include "src/client/game_instance/foothold_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/system/ui/package_ui_system.h"
 #include "src/client/game_instance/shop_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/input/keyboard_input_system.h"
@@ -850,7 +853,22 @@ void NoticeUiSystem::Open() {
 
 
     switch (type_) {
-      case NoticeEnum::kThrowMul:
+      case NoticeEnum::kThrowMul: {
+        // maplegd NumberDialog：金币默认 10；物品默认整组数量。
+        uint64_t num = 0;
+        if (std::any_cast<std::nullptr_t>(&NoticeUiSystem::data_) != nullptr) {
+          num = 10;
+        } else {
+          auto p = std::any_cast<std::polymorphic<GameItem>*>(
+              NoticeUiSystem::data_);
+          num = static_cast<uint64_t>(
+              std::max(1, ItemGameInstance::LoadItemNum(*p)));
+        }
+        auto tmp = std::to_string(num);
+        text_.text = {tmp.begin(), tmp.end()};
+        text_.cur = text_.text.size();
+        break;
+      }
 
       case NoticeEnum::kShopbuySellMul: {
         uint64_t num = 0;
@@ -968,9 +986,17 @@ uint64_t NoticeUiSystem::LoadInputNumber() {
 }
 
 void NoticeUiSystem::Close() {
+  // 通用 Yes/No 的 Cancel：先取出来，窗口关完再执行（可能会再 Open 下一个）。
+  auto cancel = type_ == NoticeEnum::kConfirm ? std::move(on_cancel_)
+                                              : std::function<void()>{};
+  on_cancel_ = nullptr;
   // 点确定/取消（以及 X）关掉提示窗时，把光标上抓着的道具放掉：
   // 否则确认/取消完，手里还挂着刚才拿起来的道具，要再点一次才恢复。
-  CursorGameInstance::cursor_hand_ = std::nullopt;
+  // 丢弃确认链需要保留手持物到 on_confirm_ 发包，单独放行。
+  if (!preserve_hand_) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+  }
+  preserve_hand_ = false;
   // 交易拒绝提示关闭时同时关交易栏（OK / Cancel / X 三个入口都会走到这里）
   if (type_ == NoticeEnum::kShopNotice && TradeUiSystem::IsOpen()) {
     TradeUiSystem::Close();  // 交易拒绝提示关闭时同时关交易栏
@@ -980,6 +1006,9 @@ void NoticeUiSystem::Close() {
   std::erase(System::event_systems_, Event);
 
   on_confirm_ = nullptr;
+  if (cancel) {
+    cancel();
+  }
 }
 
 
@@ -1392,7 +1421,8 @@ void NoticeUiSystem::EventButtonThrowMul() {
 
   std::u16string itm_id;
 
-  if (std::any_cast<std::nullptr_t>(&NoticeUiSystem::data_)) {
+  const bool is_meso = std::any_cast<std::nullptr_t>(&NoticeUiSystem::data_) != nullptr;
+  if (is_meso) {
     itm_id = u"0";
 
     itm_num = PackageGameInstance::meso_;
@@ -1411,6 +1441,33 @@ void NoticeUiSystem::EventButtonThrowMul() {
     return;
   }
 
+  if (is_meso) {
+    // maplegd 金币丢弃：10 .. min(meso, 10000)，死亡/禁丢地图直接拒绝。
+    if (CharacterStatGameInstance::GetHp() <= 0) {
+      type_ = NoticeEnum::kShopNotice;
+      notice_text_ = u"You can't do it once you're dead.";
+      return;
+    }
+    if (MapInfoGameInstance::IsDropDisabled(SceneSystemInstance::map_id_)) {
+      type_ = NoticeEnum::kShopNotice;
+      notice_text_ = u"You cannot drop the item here.";
+      return;
+    }
+    // maplegd has_floor_below：脚下没有可站立 foothold 时金币不能丢。
+    if (!FootholdGameInstance::data_.contains(
+            CharacterLogicSystem::self_fh_)) {
+      type_ = NoticeEnum::kShopNotice;
+      notice_text_ = u"You cannot drop the item here.";
+      return;
+    }
+    const uint64_t high = std::min<uint64_t>(itm_num, 10000);
+    if (throw_num < 10 || static_cast<uint64_t>(throw_num) > high) {
+      type_ = NoticeEnum::kShopNotice;
+      notice_text_ = u"You can't drop that amount.";
+      return;
+    }
+  }
+
   if (static_cast<uint64_t>(throw_num) > itm_num) {
     type_ = NoticeEnum::kShopbuySellNoNum;
 
@@ -1419,6 +1476,8 @@ void NoticeUiSystem::EventButtonThrowMul() {
     return;
 
   } else {
+    // 真正发包时才占用 500ms 请求间隔。
+    PackageUiSystem::MarkInventoryAction();
     fbs::DropT dt;
 
     fbs::ItemT it;
@@ -1490,6 +1549,9 @@ void NoticeUiSystem::EventButtonShopRecharge() {
   auto confirm = std::move(on_confirm_);
 
   on_confirm_ = nullptr;
+
+  // OK 走确认回调，不能触发 Cancel 回调。
+  on_cancel_ = nullptr;
 
   Close();
 

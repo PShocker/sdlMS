@@ -25,7 +25,7 @@ class TooltipUiSystem {
   static float LoadEquipBottomH(GameEquipItem& equip);
 
   static void RenderDecoBottom(GameDecoItem& deco, float x, float y);
-  static float LoadDecoBottomH(const std::u16string& id);
+  static float LoadDecoBottomH(GameDecoItem& deco);
 
   static void RenderSkillBottom(const std::u16string& id, uint8_t level,
                                 float x, float y);

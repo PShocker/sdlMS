@@ -1131,14 +1131,15 @@ void StatusbarUiSystem::EventChatSend() {
       if (name.empty()) {
         name = id;
       }
-      if (!PackageGameInstance::AddNewItem(item).has_value()) {
-        say(u"- 背包已满，放不下 " + name + u"。");
-        return;
-      }
-      // 可堆叠道具（消耗/其他）数量就是 slotMax；装备、现金、安装物一槽 1 个。
+      // 先记下数量：AddNewItem 会把源 item 的堆叠数扣到 0（甚至清空类型），
+      // 之后再读就会出现“给了 200 个却提示 x1”。
       int count = ItemGameInstance::LoadItemNum(item);
       if (count <= 0) {
         count = 1;
+      }
+      if (!PackageGameInstance::AddNewItem(item).has_value()) {
+        say(u"- 背包已满，放不下 " + name + u"。");
+        return;
       }
       auto num_str = std::to_string(count);
       say(u"- 已获得 " + name + u" x" +

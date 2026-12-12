@@ -42,6 +42,8 @@ class MapInfoGameInstance {
   static bool IsShopDisabled(uint32_t map_id);       // 0x10 商店/商城迁移
   static bool IsMinigameDisabled(uint32_t map_id);   // 0x80 小游戏
   static bool IsPortalScrollDisabled(uint32_t map_id);  // 0x100 传送卷
+  static bool IsPotionDisabled(uint32_t map_id);     // 0x400 禁止药水
+  static bool IsDropDisabled(uint32_t map_id);       // 0x400000 禁止丢弃
   static bool IsCashItemDisabled(uint32_t map_id);   // 0x40000 现金道具
   static bool IsPetDisabled(uint32_t map_id);        // 0x8000 禁止带宠物
   // 095 info/town（HeavenMS setTown）：城镇地图，死亡经验惩罚减档。

@@ -161,13 +161,7 @@ SDL_FPoint EquipUiSystem::SlotPos(const SlotView& slot) {
 
 
 bool EquipUiSystem::IsCashItem(const std::u16string& id) {
-  auto* info = EquipGameInstance::LoadEquipInfo(id);
-  if (info == nullptr) {
-    return false;
-  }
-  auto* cash = info->get_child(u"cash");
-  return cash != nullptr && cash->type == wz::Type::Int &&
-         static_cast<wz::Property<int>*>(cash)->get() != 0;
+  return EquipGameInstance::IsCashEquip(id);
 }
 
 

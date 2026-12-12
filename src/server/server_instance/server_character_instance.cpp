@@ -945,6 +945,8 @@ void ServerCharacterInstance::LoadGCharacter(
   }
   const auto& appearance = c->appearance;
 
+  g_character.gender = c->gender;
+
   std::string tmp = std::format("{:08d}", appearance->body);
   CharacterGameInstance::AddBody(g_character, {tmp.begin(), tmp.end()});
 
@@ -1141,6 +1143,7 @@ fbs::CharacterT ServerCharacterInstance::LoadCharactert(
   c.level = g.level;
   c.id = g.id;
   c.attack_speed = g.attack_speed;
+  c.gender = g.gender;
 
   return c;
 }

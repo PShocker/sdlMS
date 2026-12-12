@@ -46,6 +46,28 @@ int ReadEquipInt(wz::Node* info, const char16_t* key) {
   return static_cast<wz::Property<int>*>(node)->get();
 }
 
+// maplegd CharacterStats.fits_gender：装备 id 的千位数字 0/5 男、1/6 女，
+// 其余男女通用；角色 gender 0 男、1 女。
+bool FitsGenderImpl(const std::u16string& id, uint8_t gender) {
+  int value = 0;
+  try {
+    value = std::stoi(std::string{id.begin(), id.end()});
+  } catch (...) {
+    return true;
+  }
+  if (value <= 0) {
+    return true;
+  }
+  const int digit = (value / 1000) % 10;
+  if ((digit == 0 || digit == 5) && gender != 0) {
+    return false;
+  }
+  if ((digit == 1 || digit == 6) && gender != 1) {
+    return false;
+  }
+  return true;
+}
+
 bool IsPetEquipItem(int item_id) {
   return item_id / 100000 == 18;
 }
@@ -172,6 +194,14 @@ bool EquipGameInstance::CheckEquip(const std::u16string& id) {
 std::polymorphic<GameItem> EquipGameInstance::LoadItem(
 
     const std::u16string& id) {
+  // 点装是装饰栏道具（GameDecoItem），不是普通装备；否则拾取/任务奖励会
+  // 落进装备栏（maplegd ItemData.get_tab 的 Deco 规则）。
+  if (IsCashEquip(id)) {
+    GameDecoItem deco;
+    deco.id = id;
+    return std::polymorphic<GameItem>(deco);
+  }
+
   GameEquipItem eqp;
 
   eqp.type = ItemEnum::kEquip;
@@ -367,7 +397,7 @@ wz::Node* EquipGameInstance::LoadEquipInfo(const std::u16string& id) {
   if (!cache.contains(id)) {
     auto equip_type = LoadEquipType(id);
 
-    if (equip_type.empty()) {
+    if (equip_type.empty() || WzResource::character_ == nullptr) {
       cache[id] = nullptr;
 
     } else {
@@ -378,6 +408,23 @@ wz::Node* EquipGameInstance::LoadEquipInfo(const std::u16string& id) {
   }
 
   return cache[id];
+}
+
+
+bool EquipGameInstance::IsCashEquip(const std::u16string& id) {
+  // cache 放在 LoadEquipInfo 里，这里只多做一次 info/cash 读取；背包每帧
+  // 都会问一遍，量很小。
+  auto* info = LoadEquipInfo(id);
+  if (info == nullptr) {
+    return false;
+  }
+  auto* cash = info->get_child(u"cash");
+  return cash != nullptr && cash->type == wz::Type::Int &&
+         static_cast<wz::Property<int>*>(cash)->get() != 0;
+}
+
+bool EquipGameInstance::FitsGender(const std::u16string& id, uint8_t gender) {
+  return FitsGenderImpl(id, gender);
 }
 
 // 095 CUser::SetAbilityEquip：戒指槽 info 的 nameTag/chatBalloon。
@@ -903,6 +950,11 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
   // 宠物装备走 maplegd ServerEquipment.fits_pet 那一套校验（见下）。
   const bool is_pet_equip = LoadEquipType(equip.id) == u"PetEquip";
 
+  if (!is_pet_equip && !FitsGenderImpl(equip.id, character.gender)) {
+    show(u"You cannot equip this item because your gender does not match.");
+    return false;
+  }
+
   auto require_job = ReadEquipInt(equip_info, u"reqJob");
 
   auto require_lv = ReadEquipInt(equip_info, u"reqLevel");
@@ -1098,6 +1150,11 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
     NoticeUiSystem::Open();
   };
   auto type = LoadEquipType(deco.id);
+
+  if (type != u"PetEquip" && !FitsGenderImpl(deco.id, character.gender)) {
+    show(u"You cannot equip this item because your gender does not match.");
+    return false;
+  }
 
   if (type == u"Weapon") {
     if (!character.weapon.has_value()) {
@@ -1528,11 +1585,42 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
     return false;
   }
 
+  // maplegd ItemWindow.try_scroll：死亡状态不能砸卷。
+  if (CharacterStatGameInstance::GetHp() <= 0) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"You can't do it once you're dead.";
+    NoticeUiSystem::Open();
+    return false;
+  }
+
   if (!IsCorrectUpgradeEquip(scroll_id, equip_id)) {
-    // 卷轴和装备类型不匹配：清空鼠标手上的卷轴�?
+    // 卷轴和装备类型不匹配：清空鼠标手上的卷轴。
     CursorGameInstance::cursor_hand_ = std::nullopt;
 
     return false;
+  }
+
+  // 卷轴要求的装备等级区间（maplegd reqEquipLevelMin/Max）。缺失时跳过。
+  if (auto* scroll_info = ItemGameInstance::LoadItemInfo(s.id, 0);
+      scroll_info != nullptr) {
+    auto read_int = [scroll_info](const char16_t* key) {
+      auto* node = scroll_info->get_child(key);
+      return node != nullptr && node->type == wz::Type::Int
+                 ? static_cast<wz::Property<int>*>(node)->get()
+                 : 0;
+    };
+    const int low = read_int(u"reqEquipLevelMin");
+    const int high = read_int(u"reqEquipLevelMax");
+    const int equip_level = ReadEquipInt(LoadEquipInfo(eqp.id), u"reqLevel");
+    if ((low > 0 && equip_level < low) || (high > 0 && equip_level > high)) {
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ =
+          u"Equipment level does not meet scroll requirements.";
+      NoticeUiSystem::Open();
+      return false;
+    }
   }
 
 

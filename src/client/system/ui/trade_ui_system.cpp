@@ -520,6 +520,52 @@ void TradeUiSystem::OpenTradeCount(uint8_t tab, uint32_t index,
   NoticeUiSystem::Open();
 }
 
+bool TradeUiSystem::OfferPackageItem(uint8_t tab, uint32_t index) {
+  if (my_locked_ || other_id_ == 0) {
+    return false;
+  }
+  if (tab >= PackageGameInstance::data_.size()) {
+    return false;
+  }
+  auto& vec = PackageGameInstance::data_[tab];
+  if (index >= vec.size() || vec[index]->id.empty()) {
+    return false;
+  }
+  // 同一个背包格子只能放进交易格一次。
+  const bool dup = std::ranges::any_of(
+      my_offers_, [tab, index](const TradeOffer& o) {
+        return o.tab == tab && o.index == index;
+      });
+  if (dup) {
+    return false;
+  }
+  const auto& id = vec[index]->id;
+  if (ItemGameInstance::IsTradeBlockItem(id)) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    NoticeUiSystem::Close();
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"tradeBlockItem");
+    NoticeUiSystem::Open();
+    return false;
+  }
+  int num = ItemGameInstance::LoadItemNum(vec[index]);
+  std::u16string sid = id;
+  while (!sid.empty() && sid.front() == u'0') {
+    sid.erase(sid.begin());
+  }
+  const bool whole = sid.starts_with(u"207");
+  if (num <= 1 || whole) {
+    my_offers_.push_back(
+        {tab, index, static_cast<uint32_t>(num > 0 ? num : 1)});
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    SendOffer();
+    return true;
+  }
+  OpenTradeCount(tab, index, num);
+  return true;
+}
+
 void TradeUiSystem::EventMesoInput() {
   if (my_locked_) {
     return;

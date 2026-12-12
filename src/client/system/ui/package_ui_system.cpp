@@ -5,6 +5,7 @@
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
@@ -21,6 +22,7 @@
 #include "src/client/system/ui/component/scroll.h"
 #include "src/client/system/ui/shop_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -40,7 +42,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <format>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,6 +52,165 @@
 #include <vector>
 
 namespace sdlms {
+
+namespace {
+
+// 同 id、无到期时间、非飞镖/子弹的普通堆叠才能合并（maplegd Inventory.move）：
+// 带 expire 的道具合并会丢掉一个到期时间；207/233 每组的充能数据不能混。
+bool CanMergeStacks(int tab, const GameItem& dst, const GameItem& src) {
+  if (dst.id.empty() || dst.id != src.id) {
+    return false;
+  }
+  if (tab != (int)ItemEnum::kConsume && tab != (int)ItemEnum::kEtc &&
+      tab != (int)ItemEnum::kCash) {
+    return false;
+  }
+  if (dst.expire != 0 || src.expire != 0) {
+    return false;
+  }
+  return !ItemGameInstance::IsRechargeable(src.id);
+}
+
+// 把 src 合并进 dst；返回 true 表示“同 id 已处理”（包括目标已满，不能交换）。
+bool MergeStacks(std::polymorphic<GameItem>& dst,
+                 std::polymorphic<GameItem>& src) {
+  if (!CanMergeStacks(static_cast<int>(dst->type), *dst, *src)) {
+    return false;
+  }
+  const int dst_num = ItemGameInstance::LoadItemNum(dst);
+  const int src_num = ItemGameInstance::LoadItemNum(src);
+  if (src_num <= 0) {
+    return true;
+  }
+  const int slot_max = std::max(1, ItemGameInstance::LoadSlotMax(dst->id));
+  const int add = std::min(std::max(0, slot_max - dst_num), src_num);
+  if (add <= 0) {
+    return true;
+  }
+  ItemGameInstance::AddItemNum(dst, add);
+  ItemGameInstance::DecItemNum(src, add);
+  return true;
+}
+
+// 数量数字的显示规则（maplegd ItemSlot._has_count）：Use/Set-up/Etc/Equip/
+// Deco 都画；Cash 只画 568xxxx、5180000 和 slotMax>1 的可堆叠现金道具，
+// 宠物永远不画。
+bool ShowItemCount(int tab, const GameItem& item) {
+  if (tab == (int)ItemEnum::kCash) {
+    if (item.id.starts_with(u"0500")) {
+      return false;
+    }
+    if (item.id.starts_with(u"0568") || item.id == u"05180000") {
+      return true;
+    }
+    return ItemGameInstance::LoadSlotMax(item.id) > 1;
+  }
+  return tab == (int)ItemEnum::kConsume || tab == (int)ItemEnum::kEtc ||
+         tab == (int)ItemEnum::kEquip || tab == (int)ItemEnum::kInstall ||
+         tab == (int)ItemEnum::kDeco;
+}
+
+int ItemCountForDisplay(int tab, std::polymorphic<GameItem>& item) {
+  if (tab == (int)ItemEnum::kEquip || tab == (int)ItemEnum::kInstall ||
+      tab == (int)ItemEnum::kDeco) {
+    return 1;
+  }
+  return std::max(1, ItemGameInstance::LoadItemNum(item));
+}
+
+// maplegd WindowPlacement：位置按分辨率存进本地配置，默认 (30,30)。
+constexpr const char* kPlacementPath = "./ui_windows.cfg";
+
+std::string PlacementKey(int w, int h, const char* field) {
+  return std::format("ui_{}x{}_{}", w, h, field);
+}
+
+std::map<std::string, std::string> ReadPlacementFile() {
+  std::map<std::string, std::string> values;
+  std::ifstream in(kPlacementPath);
+  std::string line;
+  while (std::getline(in, line)) {
+    const auto eq = line.find('=');
+    if (eq == std::string::npos) {
+      continue;
+    }
+    values[line.substr(0, eq)] = line.substr(eq + 1);
+  }
+  return values;
+}
+
+bool LoadWindowPlacement(int w, int h, SDL_FPoint& pos) {
+  const auto values = ReadPlacementFile();
+  const auto x = values.find(PlacementKey(w, h, "item_x"));
+  const auto y = values.find(PlacementKey(w, h, "item_y"));
+  if (x == values.end() || y == values.end()) {
+    return false;
+  }
+  try {
+    pos.x = std::stof(x->second);
+    pos.y = std::stof(y->second);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+void SaveWindowPlacement(int w, int h, SDL_FPoint pos) {
+  auto values = ReadPlacementFile();
+  values[PlacementKey(w, h, "item_x")] =
+      std::to_string(static_cast<int>(pos.x));
+  values[PlacementKey(w, h, "item_y")] =
+      std::to_string(static_cast<int>(pos.y));
+  std::ofstream out(kPlacementPath, std::ios::trunc);
+  if (!out) {
+    return;
+  }
+  for (const auto& [k, v] : values) {
+    out << k << '=' << v << '\n';
+  }
+}
+
+float SnapToEdge(float value, float max_value) {
+  constexpr float kSnap = 10.0f;
+  if (std::fabs(value) <= kSnap) {
+    return 0.0f;
+  }
+  if (std::fabs(value - max_value) <= kSnap) {
+    return max_value;
+  }
+  return value;
+}
+
+// maplegd ItemWindow.STAT_CHANGE_PREFIXES：只有这些 Use 页道具支持双击使用，
+// 204 卷轴必须拖到装备上（不能双击消耗）。
+bool IsStatChangeItem(const std::u16string& id) {
+  if (id.size() < 4) {
+    return false;
+  }
+  const auto prefix = id.substr(0, 4);
+  return prefix == u"0200" || prefix == u"0201" || prefix == u"0202" ||
+         prefix == u"0203" || prefix == u"0205" || prefix == u"0210" ||
+         prefix == u"0221" || prefix == u"0237" || prefix == u"0245";
+}
+
+bool CanUseByDoubleClick(int tab, const GameItem& item) {
+  if (tab == (int)ItemEnum::kEquip || tab == (int)ItemEnum::kDeco ||
+      tab == (int)ItemEnum::kCash) {
+    return true;
+  }
+  if (tab == (int)ItemEnum::kConsume) {
+    return IsStatChangeItem(item.id);
+  }
+  if (tab == (int)ItemEnum::kInstall) {
+    // 椅子 0301、坐骑 0190/0191/0193、小游戏桌 0408。
+    return item.id.starts_with(u"0301") || item.id.starts_with(u"0190") ||
+           item.id.starts_with(u"0191") || item.id.starts_with(u"0193") ||
+           item.id.starts_with(u"0408");
+  }
+  return false;
+}
+
+}  // namespace
 
 void PackageUiSystem::CalMouseIndex() {
   mouse_index_ = std::nullopt;
@@ -141,6 +304,10 @@ bool PackageUiSystem::RenderItemsInfo() {
   if (CursorGameInstance::modal_overlay_) {
     return true;
   }
+  // maplegd：手持物品时不显示 hover tooltip（图标已经跟着光标走）。
+  if (CursorGameInstance::cursor_hand_.has_value()) {
+    return true;
+  }
   constexpr int tooltip_offset = 15;
   auto index_opt = mouse_index_;
   if (!index_opt.has_value()) {
@@ -193,8 +360,13 @@ void PackageUiSystem::RenderItems() {
 
   const size_t start_index = static_cast<size_t>(page_) * slots_per_row;
   const size_t end_index = std::min(start_index + items_per_page, items.size());
+  const int slot_count = PackageGameInstance::GetSlotCount(active_tab_);
 
   for (size_t i = start_index; i < start_index + 30; ++i) {
+    // 只画当前页真实拥有的格数（普通页 30，Cash/Deco 150，旧档可扩）。
+    if (i >= static_cast<size_t>(slot_count)) {
+      break;
+    }
     // 计算行列
     const size_t local_index = i - start_index;
     const int row = local_index / slots_per_row;
@@ -248,11 +420,13 @@ void PackageUiSystem::RenderItems() {
     if (!icon)
       continue;
 
-    // 计算位置
-    const float x = pos_.x + slot_pos.x + col * (slot_size + slot_space_x) +
-                    (slot_size - icon->w) * 0.5f;
-    const float y = pos_.y + slot_pos.y + row * (slot_size + slot_space_y) +
-                    (slot_size - icon->h) * 0.5f;
+    // 格子左上角与图标位置。
+    const float cell_x =
+        pos_.x + slot_pos.x + col * (slot_size + slot_space_x);
+    const float cell_y =
+        pos_.y + slot_pos.y + row * (slot_size + slot_space_y);
+    const float x = cell_x + (slot_size - icon->w) * 0.5f;
+    const float y = cell_y + (slot_size - icon->h) * 0.5f;
 
     SDL_FRect pos_rect{
         std::floor(x),
@@ -261,24 +435,31 @@ void PackageUiSystem::RenderItems() {
         static_cast<float>(icon->h),
     };
 
-    // 当前激活（跟着人物）的宠物：在 Cash 页签的格子上叠一层
-    // UI/Item.img/canvas:activeIcon2 作为「使用中」标识，垫在图标下面。
-    const float cell_x =
-        pos_.x + slot_pos.x + col * (slot_size + slot_space_x);
-    const float cell_y =
-        pos_.y + slot_pos.y + row * (slot_size + slot_space_y);
+    // 装备阴影：maplegd ItemSlot 只给 Equip 页的道具画 Item.img/canvas:shadow，
+    // 其他道具的图标自带阴影。
+    if (active_tab_ == (int)ItemEnum::kEquip) {
+      if (auto* shadow = WzResource::LoadTexture(
+              WzResource::ui_->find(u"Item.img/canvas:shadow"));
+          shadow != nullptr) {
+        SDL_FRect shadow_rect{
+            std::floor(cell_x + 3.0f),
+            std::floor(cell_y + 26.0f),
+            static_cast<float>(shadow->w),
+            static_cast<float>(shadow->h),
+        };
+        Window::Render(shadow, nullptr, &shadow_rect);
+      }
+    }
+
+    // 当前在场宠物：Cash 页对应格子铺一层 #BBCCDD 底色（maplegd
+    // ItemWindow.ACTIVE_PET_FILL），不是 activeIcon2 徽章。
     if (active_tab_ == (int)ItemEnum::kCash && PetGameInstance::active_ &&
         PetGameInstance::pet_id_ == item->id) {
-      if (auto* active_icon = WzResource::LoadTexture(
-              WzResource::ui_->find(u"Item.img/canvas:activeIcon2"))) {
-        SDL_FRect badge{
-            std::floor(cell_x + (cell_w - active_icon->w) * 0.5f),
-            std::floor(cell_y + (cell_h - active_icon->h) * 0.5f),
-            static_cast<float>(active_icon->w),
-            static_cast<float>(active_icon->h),
-        };
-        Window::Render(active_icon, nullptr, &badge);
-      }
+      SDL_SetRenderDrawColor(Window::renderer_, 0xBB, 0xCC, 0xDD, 255);
+      SDL_FRect fill_rect{std::floor(cell_x), std::floor(cell_y),
+                          static_cast<float>(slot_size),
+                          static_cast<float>(slot_size)};
+      Window::FillRect(&fill_rect);
     }
 
     Window::Render(icon, nullptr, &pos_rect);
@@ -306,12 +487,8 @@ void PackageUiSystem::RenderItems() {
       auto* mark = WzResource::LoadTexture(
           WzResource::ui_->find(u"Item.img/Cash"));
       if (mark != nullptr) {
-        pos_rect.x = std::floor(pos_.x + slot_pos.x +
-                                col * (slot_size + slot_space_x) + cell_w -
-                                static_cast<float>(mark->w));
-        pos_rect.y = std::floor(pos_.y + slot_pos.y +
-                                row * (slot_size + slot_space_y) + cell_h -
-                                static_cast<float>(mark->h));
+        pos_rect.x = std::floor(cell_x + cell_w - static_cast<float>(mark->w));
+        pos_rect.y = std::floor(cell_y + cell_h - static_cast<float>(mark->h));
         pos_rect.w = static_cast<float>(mark->w);
         pos_rect.h = static_cast<float>(mark->h);
         Window::Render(mark, nullptr, &pos_rect);
@@ -328,10 +505,8 @@ void PackageUiSystem::RenderItems() {
         auto i = offset / 100;
         new_item_node = new_item_node->get_child(std::to_string(i));
         icon = WzResource::LoadTexture(new_item_node);
-        pos_rect.x =
-            (int)pos_.x + slot_pos.x + col * (slot_size + slot_space_x) - 1;
-        pos_rect.y =
-            (int)pos_.y + slot_pos.y + row * (slot_size + slot_space_y) - 2;
+        pos_rect.x = static_cast<int>(cell_x) - 1;
+        pos_rect.y = static_cast<int>(cell_y) - 2;
         pos_rect.w = icon->w;
         pos_rect.h = icon->h;
         Window::Render(icon, nullptr, &pos_rect);
@@ -343,10 +518,8 @@ void PackageUiSystem::RenderItems() {
       if (active_ball == &item) {
         auto node = WzResource::ui_->find(u"Item.img/canvas:activeIcon");
         icon = WzResource::LoadTexture(node);
-        pos_rect.x =
-            (int)pos_.x + slot_pos.x + col * (slot_size + slot_space_x) - 1;
-        pos_rect.y =
-            (int)pos_.y + slot_pos.y + row * (slot_size + slot_space_y) - 2;
+        pos_rect.x = static_cast<int>(cell_x) - 1;
+        pos_rect.y = static_cast<int>(cell_y) - 2;
         pos_rect.w = icon->w;
         pos_rect.h = icon->h;
         Window::Render(icon, nullptr, &pos_rect);
@@ -354,11 +527,33 @@ void PackageUiSystem::RenderItems() {
     }
 
     // render num
-    auto item_num = ItemGameInstance::LoadItemNum(item);
-    if (item->type == ItemEnum::kConsume || item->type == ItemEnum::kEtc) {
-      PackageUiSystem::RenderNumber(
-          item_num, pos_.x + slot_pos.x + col * (slot_size + slot_space_x) + 1,
-          pos_.y + slot_pos.y + row * (slot_size + slot_space_y) + 20);
+    if (ShowItemCount(active_tab_, *item)) {
+      PackageUiSystem::RenderNumber(ItemCountForDisplay(active_tab_, item),
+                                    static_cast<int>(cell_x) + 1,
+                                    static_cast<int>(cell_y) + 20);
+    }
+
+    // 冷却遮罩（maplegd ItemWindow._get_cooldown_frame）：Use/Cash 页，
+    // 按已过去比例从 Item.img/cooltime/0..14 取一帧，压在图标和数量上。
+    if (active_tab_ == (int)ItemEnum::kConsume ||
+        active_tab_ == (int)ItemEnum::kCash) {
+      const int frame = ItemGameInstance::GetItemCooldownFrame(item->id);
+      if (frame >= 0) {
+        const auto text = std::to_string(frame);
+        const std::u16string frame_str{text.begin(), text.end()};
+        auto* node =
+            WzResource::ui_->find(u"Item.img/cooltime/" + frame_str);
+        if (auto* cool = WzResource::LoadTexture(node); cool != nullptr) {
+          const auto origin = WzResource::LoadFpoint(node->get_child(u"origin"));
+          SDL_FRect cool_rect{
+              std::floor(cell_x - origin.x),
+              std::floor(cell_y - origin.y),
+              static_cast<float>(cool->w),
+              static_cast<float>(cool->h),
+          };
+          Window::Render(cool, nullptr, &cool_rect);
+        }
+      }
     }
   }
 }
@@ -395,7 +590,8 @@ UIComponents& PackageUiSystem::GetComponent() {
     rect.y = (int)rect.y;
     Button button{.node = buttons_nodes[i],
                   .rect = rect,
-                  .enable = true,
+                  // Gather/Sort 和 maplegd 一样死亡时禁用；Coin/Close 保持可点。
+                  .enable = i < 2 || CharacterStatGameInstance::GetHp() > 0,
                   .focused = CursorGameInstance::cursor_ui_ == Render &&
                              !CursorGameInstance::modal_overlay_};
     components_.push_back(button);
@@ -416,8 +612,8 @@ UIComponents& PackageUiSystem::GetComponent() {
 
   const SDL_FPoint vscr_lt{188, 51};
   const uint32_t vscr_length = 202;
-  const auto& r = PackageGameInstance::data_[active_tab_];
-  auto size = static_cast<size_t>(std::ceil(r.size() / 5.0));
+  auto size = static_cast<size_t>(std::ceil(
+      PackageGameInstance::GetSlotCount(active_tab_) / 5.0));
   auto cursor_in = CursorGameInstance::cursor_ui_;
   bool top = cursor_in == Render && !CursorGameInstance::modal_overlay_;
   Scroll scroll(page_, static_cast<uint32_t>(size), vscr_length, 6);
@@ -440,6 +636,17 @@ void PackageUiSystem::RenderMeso() {
 
 bool PackageUiSystem::Render() {
   CalMouseIndex();
+  // 整理/丢弃后页签里的行数可能变少：把滚动位置夹回最大页，避免停在空白页。
+  {
+    const int slot_count = PackageGameInstance::GetSlotCount(active_tab_);
+    const int max_page = std::max(
+        0, static_cast<int>(std::ceil(
+               std::max(0, slot_count - 30) / 5.0)));
+    if (page_ > max_page) {
+      page_ = static_cast<uint8_t>(max_page);
+      tab_rows_[active_tab_] = page_;
+    }
+  }
   RenderBackgrnd();
   RenderUI();
   RenderTab();
@@ -459,11 +666,28 @@ void PackageUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    pos_ = last_pos_;
+    const bool placed = LoadWindowPlacement(
+        static_cast<int>(camera.w), static_cast<int>(camera.h), pos_);
+    if (!placed) {
+      // sdlMS 的小地图占着左上角，不能照搬 maplegd 的 (30,30)；
+      // 没有存档时沿用原来的居中位置，拖动后再按分辨率记住。
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
+    pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, camera.w - wh.x));
+    pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, camera.h - wh.y));
+    last_pos_ = pos_;
 
-    active_tab_ = 0;
-    page_ = 0;
+    active_tab_ = last_tab_;
+    page_ = tab_rows_[active_tab_];
+    const int max_page = std::max(
+        0, static_cast<int>(std::ceil(
+               std::max(0, static_cast<int>(
+                                   PackageGameInstance::GetSlotCount(active_tab_)) -
+                               30) /
+               5.0)));
+    page_ = std::min<uint8_t>(page_, static_cast<uint8_t>(max_page));
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -482,6 +706,14 @@ void PackageUiSystem::Close() {
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
+  last_pos_ = pos_;
+  SaveWindowPlacement(static_cast<int>(CameraGameInstance::camera_.w),
+                      static_cast<int>(CameraGameInstance::camera_.h), pos_);
+  // 关窗时把手持物放回格子（数据一直都在原位，清掉手持状态即可）。
+  // 网络丢弃还没回包时先别清，等服务端用光标槽位扣物品。
+  if (!CursorGameInstance::cursor_hand_net_.has_value()) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+  }
   new_itm_ = std::nullopt;
   if (was_open) {
     AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
@@ -531,6 +763,10 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
         .val = active_tab_,
         .sub_val = index.value(),
     };
+    pick_time_ = Window::dt_now_;
+    pick_pos_ = {event->button.x, event->button.y};
+    pick_tab_ = active_tab_;
+    pick_index_ = index.value();
     AudioGameInstance::PlayNow(u"UI.img/DragStart");
     return true;
   }
@@ -543,6 +779,40 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
     AudioGameInstance::PlayNow(u"UI.img/DragEnd");
     CursorGameInstance::cursor_hand_ = std::nullopt;
     return false;
+  }
+  // maplegd DoubleClick：第二次按压必须在拾起后的 500ms 内、且离第一次
+  // 按压位置不超过 4px，否则只是把物品放回原格（不会使用）。
+  const bool same_slot =
+      hand.type == CursorGameInstance::CursorHandType::kPackage &&
+      hand.val == active_tab_ && hand.sub_val == index.value();
+  if (same_slot) {
+    const bool double_click =
+        Window::dt_now_ - pick_time_ <= 500 &&
+        std::fabs(event->button.x - pick_pos_.x) <= 4.0f &&
+        std::fabs(event->button.y - pick_pos_.y) <= 4.0f;
+    // 交易窗口打开时，双击背包格 = 把该物品放进自己的交易栏（maplegd）。
+    if (double_click && TradeUiSystem::IsOpen()) {
+      const auto tab = hand.val;
+      const auto slot = hand.sub_val;
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      TradeUiSystem::OfferPackageItem(tab, slot);
+      return true;
+    }
+    auto& it = PackageGameInstance::data_[hand.val][hand.sub_val];
+    if (!double_click || !CanUseByDoubleClick(hand.val, *it)) {
+      AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      return true;
+    }
+  }
+  // 移动/换位/跨页使用卷轴：500ms 请求闸门（maplegd _can_request）。
+  if (!same_slot) {
+    if (!CanInventoryAction()) {
+      AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      return true;
+    }
+    MarkInventoryAction();
   }
   switch ((CursorGameInstance::CursorHandType)hand.type) {
     case CursorGameInstance::CursorHandType::kEquipment: {
@@ -594,9 +864,9 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
           if (hand.val == active_tab_) {
             AudioGameInstance::PlayNow(u"UI.img/DragEnd");
             if (hand.sub_val == index.value()) {
-              if (EquipGameInstance::UseEquip(index.value()) != 0) {
-                CursorGameInstance::cursor_hand_ = std::nullopt;
-              }
+              // 双击成功判定后先放手：穿戴失败时也不要把物品挂在光标上。
+              CursorGameInstance::cursor_hand_ = std::nullopt;
+              EquipGameInstance::UseEquip(index.value());
               return true;
             } else {
               auto& equips = r;
@@ -626,12 +896,13 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
         }
         case ItemEnum::kCash: {
           // 现金栏：宠物/天气/戒指等，双击（拾起后再点同格）= 使用；
-          // 不同格之间允许换位。现金道具无堆叠数量，不能走合并逻辑
-          //（DecItemNum 对 kCash 会清空格子）。
+          // 同 id 的现金道具按 slotMax 合并，其余情况换位。
           AudioGameInstance::PlayNow(u"UI.img/DragEnd");
           auto& cash = PackageGameInstance::data_[hand.val];
           if (hand.sub_val != index.value()) {
-            std::swap(cash.at(hand.sub_val), cash.at(index.value()));
+            if (!MergeStacks(cash.at(index.value()), cash.at(hand.sub_val))) {
+              std::swap(cash.at(hand.sub_val), cash.at(index.value()));
+            }
           } else {
             ItemGameInstance::UseItem(cash.at(index.value()));
           }
@@ -656,17 +927,10 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
             return true;
           }
           if (hand.sub_val != index.value()) {
-            // 是否可堆叠，尝试合并
+            // 可堆叠道具合并（带到期时间 / 207、233 的不合并），否则换位。
             auto& itm0 = r.at(index.value());
             auto& itm1 = r.at(hand.sub_val);
-            if (itm0->id == itm1->id && !itm0->id.starts_with(u"0207")) {
-              auto itm_num0 = ItemGameInstance::LoadItemNum(itm0);
-              auto itm_num1 = ItemGameInstance::LoadItemNum(itm1);
-              auto slot_max = ItemGameInstance::LoadSlotMax(itm0->id);
-              auto add_num = std::min(slot_max - itm_num0, itm_num1);
-              ItemGameInstance::AddItemNum(itm0, add_num);
-              ItemGameInstance::DecItemNum(itm1, add_num);
-            } else {
+            if (!MergeStacks(itm0, itm1)) {
               std::swap(r.at(hand.sub_val), r.at(index.value()));
             }
           } else {
@@ -701,6 +965,10 @@ void PackageUiSystem::EventDragStart(SDL_Event* event) {
 }
 
 void PackageUiSystem::EventDragEnd() {
+  if (drag_.has_value()) {
+    SaveWindowPlacement(static_cast<int>(CameraGameInstance::camera_.w),
+                        static_cast<int>(CameraGameInstance::camera_.h), pos_);
+  }
   drag_ = std::nullopt;
   return;
 }
@@ -710,8 +978,11 @@ void PackageUiSystem::EventDragMove(SDL_Event* event) {
     pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
     auto& camera = CameraGameInstance::camera_;
     auto [w, h] = LoadWh();
+    pos_.x = SnapToEdge(pos_.x, camera.w - w);
+    pos_.y = SnapToEdge(pos_.y, camera.h - h);
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
+    last_pos_ = pos_;
   }
   return;
 }
@@ -737,24 +1008,148 @@ void PackageUiSystem::EventClose() {
 }
 
 void PackageUiSystem::EventButtonCoin() {
+  // maplegd：死亡状态点 Coin 先弹提示，不打开数量框。
+  if (CharacterStatGameInstance::GetHp() <= 0) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = u"You can't do it once you're dead.";
+    NoticeUiSystem::Open();
+    return;
+  }
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kThrowMul;
   NoticeUiSystem::data_ = nullptr;
   // notice_ui_system::close();
   NoticeUiSystem::Open();
 }
 
-void PackageUiSystem::EventButtonGather() {}
+void PackageUiSystem::BeginSlotCoupon() {
+  coupon_tab_ = 0;
+  ContinueSlotCoupon();
+}
 
-void PackageUiSystem::EventButtonSort() {
-  const auto cmp = [](const std::polymorphic<GameItem>& a,
-                      const std::polymorphic<GameItem>& b) {
-    bool a_empty = a->id.empty();
-    bool b_empty = b->id.empty();
-    if (a_empty != b_empty)
-      return b_empty;
-    return a->id < b->id;
+bool PackageUiSystem::CanInventoryAction() {
+  return Window::dt_now_ - last_action_ms_ >= 500;
+}
+
+void PackageUiSystem::MarkInventoryAction() {
+  last_action_ms_ = Window::dt_now_;
+}
+
+void PackageUiSystem::ContinueSlotCoupon() {
+  static constexpr const char16_t* kTabNames[] = {u"Equip", u"Use", u"Set-up",
+                                                  u"Etc"};
+  if (coupon_tab_ >= 4) {
+    coupon_tab_ = 4;
+    return;
+  }
+  const uint8_t tab = coupon_tab_;
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::notice_text_ =
+      std::u16string(u"Expand your ") + kTabNames[tab] +
+      u" inventory by 5 slots?";
+  NoticeUiSystem::on_confirm_ = [tab] {
+    if (PackageGameInstance::ExpandSlotCount(tab, 5)) {
+      ItemGameInstance::DecItemById(u"05680001");
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ = u"Inventory expanded by 5 slots.";
+      NoticeUiSystem::Open();
+    } else {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ =
+          u"This inventory is already at maximum.";
+      NoticeUiSystem::Open();
+    }
+    coupon_tab_ = 4;
   };
-  std::ranges::sort(PackageGameInstance::data_[active_tab_], cmp);
+  // No = 问下一个页签；四个都不要就不消耗券。
+  NoticeUiSystem::on_cancel_ = [] {
+    ++coupon_tab_;
+    PackageUiSystem::ContinueSlotCoupon();
+  };
+  NoticeUiSystem::Open();
+}
+
+
+
+void PackageUiSystem::EventButtonGather() { ArrangeCurrentTab(false); }
+
+void PackageUiSystem::EventButtonSort() { ArrangeCurrentTab(true); }
+
+void PackageUiSystem::ArrangeCurrentTab(bool sorted) {
+  // 死亡状态下 maplegd 不允许整理（Gather/Sort 按钮禁用；这里再兜一层，
+  // 防止通过其它路径触发）。
+  if (CharacterStatGameInstance::GetHp() <= 0) {
+    return;
+  }
+  // maplegd ItemWindow._arrange：整理前先把手持物放回。
+  if (CursorGameInstance::cursor_hand_.has_value() &&
+      !CursorGameInstance::cursor_hand_net_.has_value()) {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+  }
+  auto& slots = PackageGameInstance::data_[active_tab_];
+  std::vector<std::polymorphic<GameItem>> stacks;
+  stacks.reserve(slots.size());
+
+  // Gathering merges same-id plain stacks into the first stack of that id,
+  // in slot order (maplegd Inventory.arrange). Expiring items, equips and
+  // rechargeables keep their own slot.
+  for (auto& item : slots) {
+    if (item->id.empty()) {
+      continue;
+    }
+    if (CanMergeStacks(active_tab_, *item, *item)) {
+      for (auto& stack : stacks) {
+        if (!CanMergeStacks(active_tab_, *stack, *item)) {
+          continue;
+        }
+        const int dst_num = ItemGameInstance::LoadItemNum(stack);
+        const int src_num = ItemGameInstance::LoadItemNum(item);
+        const int slot_max = std::max(1, ItemGameInstance::LoadSlotMax(stack->id));
+        const int add = std::min(std::max(0, slot_max - dst_num), src_num);
+        if (add > 0) {
+          ItemGameInstance::AddItemNum(stack, add);
+          ItemGameInstance::DecItemNum(item, add);
+        }
+        if (item->id.empty() || ItemGameInstance::LoadItemNum(item) <= 0) {
+          break;
+        }
+      }
+    }
+    if (!item->id.empty()) {
+      stacks.push_back(item);
+    }
+  }
+
+  if (sorted) {
+    // 同 id 的多组（例如带过期时间不能合并的）保持原来的先后顺序。
+    std::stable_sort(stacks.begin(), stacks.end(),
+                     [](const std::polymorphic<GameItem>& a,
+                        const std::polymorphic<GameItem>& b) {
+                       return a->id < b->id;
+                     });
+  }
+
+  const auto make_empty = []() -> std::polymorphic<GameItem> {
+    switch (active_tab_) {
+      case (int)ItemEnum::kEquip:
+        return std::polymorphic<GameItem>(GameEquipItem{});
+      case (int)ItemEnum::kConsume:
+        return std::polymorphic<GameItem>(GameConsumeItem{});
+      case (int)ItemEnum::kInstall:
+        return std::polymorphic<GameItem>(GameInstallItem{});
+      case (int)ItemEnum::kCash:
+        return std::polymorphic<GameItem>(GameCashItem{});
+      case (int)ItemEnum::kDeco:
+        return std::polymorphic<GameItem>(GameDecoItem{});
+      default:
+        return std::polymorphic<GameItem>(GameEtcItem{});
+    }
+  };
+  for (auto& slot : slots) {
+    slot = make_empty();
+  }
+  for (size_t i = 0; i < stacks.size() && i < slots.size(); ++i) {
+    slots[i] = stacks[i];
+  }
 }
 
 bool PackageUiSystem::EventUI(SDL_Event* event) {
@@ -763,12 +1158,32 @@ bool PackageUiSystem::EventUI(SDL_Event* event) {
   for (auto& component : components) {
     if (auto* tab = std::get_if<Tab>(&component)) {
       if (auto i = tab->Click()) {
+        // maplegd：手持物品时页签不切换。例外是 sdlMS 的卷轴跨页用法
+        //（Use 页的 0204 卷轴需要切到装备页才能拖到装备上）。
+        bool scroll_to_equip = false;
+        if (CursorGameInstance::cursor_hand_.has_value()) {
+          const auto hand = CursorGameInstance::cursor_hand_.value();
+          scroll_to_equip =
+              hand.type ==
+                  CursorGameInstance::CursorHandType::kPackage &&
+              hand.val == (int)ItemEnum::kConsume &&
+              hand.sub_val <
+                  PackageGameInstance::data_[hand.val].size() &&
+              PackageGameInstance::data_[hand.val][hand.sub_val]
+                  ->id.starts_with(u"0204") &&
+              *i == (int)ItemEnum::kEquip;
+          if (!scroll_to_equip) {
+            return false;
+          }
+        }
         if (active_tab_ != *i) {
           if (new_itm_.has_value() && (int)new_itm_->type == active_tab_) {
             new_itm_ = std::nullopt;
           }
-          page_ = 0;
+          tab_rows_[active_tab_] = page_;
           active_tab_ = *i;
+          last_tab_ = *i;
+          page_ = tab_rows_[active_tab_];
           // components 是按旧 tab 的 page 构建的；这里直接结束本次点击，
           // 避免下面的 Scroll::Click() 把 page_ 写回旧页。
           return false;
@@ -782,6 +1197,7 @@ bool PackageUiSystem::EventUI(SDL_Event* event) {
   for (auto& component : components) {
     if (auto* scroll = std::get_if<Scroll>(&component)) {
       page_ = scroll->Click();
+      tab_rows_[active_tab_] = page_;
     }
   }
   return false;
@@ -808,14 +1224,14 @@ void PackageUiSystem::EventWheel(SDL_Event* event) {
     }
   } else {
     // down
-    auto& items = PackageGameInstance::data_[active_tab_];
-    const int item_count = static_cast<int>(items.size());
+    const int item_count = PackageGameInstance::GetSlotCount(active_tab_);
     auto size = static_cast<int>(std::ceil(std::max(0, item_count - 30) / 5.0));
     size = std::max(0, size);
     if (page_ < size) {
       page_++;
     }
   }
+  tab_rows_[active_tab_] = page_;
 }
 
 void PackageUiSystem::EventMotionBtAudio(SDL_Event* event) {
@@ -835,6 +1251,16 @@ bool PackageUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
+          // maplegd：手持物品时 Esc 只把物品放回，不关窗口。
+          if (CursorGameInstance::cursor_hand_.has_value() &&
+              !CursorGameInstance::cursor_hand_net_.has_value()) {
+            AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+            CursorGameInstance::cursor_hand_ = std::nullopt;
+            return false;
+          }
+          if (CursorGameInstance::cursor_hand_.has_value()) {
+            return false;
+          }
           Toggle();
           return false;
           break;
@@ -873,6 +1299,7 @@ bool PackageUiSystem::Event(SDL_Event* event) {
         if (DispatchScrollDragMove(GetComponent(), vscroll_drag,
                                    {event->motion.x, event->motion.y}, val)) {
           page_ = static_cast<uint8_t>(val);
+          tab_rows_[active_tab_] = page_;
         }
       }
       EventMotion(event);

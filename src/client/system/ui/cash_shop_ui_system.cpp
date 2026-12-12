@@ -621,6 +621,15 @@ void TryOnItem(const std::u16string& id) {
     return vslot.find(code) != std::u16string::npos;
   };
   auto& s = CharacterGameInstance::self_;
+  // maplegd CashShopStage.WRONG_GENDER：性别不符的点装不能试穿。
+  if (!EquipGameInstance::FitsGender(id, s.gender)) {
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ =
+        u"You cannot try on that item because the character's gender does not "
+        u"match.";
+    NoticeUiSystem::Open();
+    return;
+  }
   auto toggle = [&](std::optional<GameDecoItem>& slot,
                     const std::optional<GameDecoItem>& origin,
                     void (*add)(GameCharacter&, const std::u16string&)) {

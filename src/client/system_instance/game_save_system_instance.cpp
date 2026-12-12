@@ -27,9 +27,11 @@
 
 #include <SDL3/SDL_filesystem.h>
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <flat_map>
 #include <format>
 #include <memory>
@@ -40,6 +42,28 @@ namespace sdlms {
 bool GameSaveSystemInstance::LoadSave(const std::string& login) {
   save_ = {};
   save_.username = login;
+  // 背包格数（扩充券/旧存档自动扩展）单独存一个旁路文件，避免改
+  // flatbuffer 存档结构；读失败就保持默认 30/150。
+  {
+    PackageGameInstance::SetLoadedSlotCounts(
+        {30, 30, 30, 30, 150, 150});
+    std::ifstream slot_in("./Save/" + login + ".slots");
+    if (slot_in) {
+      std::array<uint16_t, 6> counts{};
+      bool ok = true;
+      for (auto& c : counts) {
+        int v = 0;
+        if (!(slot_in >> v)) {
+          ok = false;
+          break;
+        }
+        c = static_cast<uint16_t>(v);
+      }
+      if (ok) {
+        PackageGameInstance::SetLoadedSlotCounts(counts);
+      }
+    }
+  }
   // 目录已存在时 SDL_CreateDirectory 可能返回 false，不算致命错误；
   // 后续 SDL_LoadFile/SDL_IOFromFile 会处理文件不存在的情况。
   SDL_CreateDirectory("./Save");
@@ -82,11 +106,13 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
             if (item_type == u"Deco") {
               GameDecoItem g_deco;
               g_deco.id = equip_id;
+              g_deco.expire = item->expire;
               cs.package.emplace_back(item->index,
                                       std::polymorphic<GameItem>(g_deco));
             } else {
               GameEquipItem g_equip;
               g_equip.id = equip_id;
+              g_equip.expire = item->expire;
               for (const auto& scroll : eqp->scroll) {
                 tmp = std::format("{:08d}", scroll->scroll_id);
                 std::u16string scroll_id{tmp.begin(), tmp.end()};
@@ -522,7 +548,6 @@ bool GameSaveSystemInstance::SaveGame() {
     }
     for (auto& pkg : character_s.package) {
       fbs::PackageSaveT pst;
-      uint32_t item_num = 1;
       uint32_t item_id =
           std::stoi(std::string{pkg.val->id.begin(), pkg.val->id.end()});
       switch (pkg.val->type) {
@@ -566,7 +591,8 @@ bool GameSaveSystemInstance::SaveGame() {
         case ItemEnum::kCash: {
           fbs::ItemT it;
           it.item_id = item_id;
-          it.item_num = item_num;
+          it.item_num = static_cast<uint32_t>(std::max(
+              1, ItemGameInstance::LoadItemNum(pkg.val)));
           pst.data.Set(it);
           break;
         }
@@ -658,6 +684,16 @@ bool GameSaveSystemInstance::SaveGame() {
       }
     }
     return false;
+  }
+  // 背包格数旁路文件；扩充券结果和旧档自动扩展都靠它保留。
+  {
+    std::ofstream slot_out("./Save/" + save_.username + ".slots",
+                           std::ios::trunc);
+    if (slot_out) {
+      for (const auto count : PackageGameInstance::GetSlotCounts()) {
+        slot_out << count << '\n';
+      }
+    }
   }
   return true;
 }

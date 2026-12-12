@@ -46,6 +46,9 @@ class ItemGameInstance {
   // 读取完整天气参数；不是天气道具返回 false。
   static bool LoadItemWeather(const std::u16string& id, ItemWeatherInfo& out);
   static int LoadSlotMax(const std::u16string& id);
+  // maplegd ItemData.is_rechargeable：飞镖 207xxxx / 子弹 233xxxx 不参与普通
+  // 堆叠合并，丢弃时按整组处理。
+  static bool IsRechargeable(const std::u16string& id);
   static std::polymorphic<GameItem> LoadItem(const std::u16string& id,
                                              uint32_t num);
   static int LoadItemNum(std::polymorphic<GameItem>& itm);
@@ -64,6 +67,12 @@ class ItemGameInstance {
   static bool UseConsumeItem(std::polymorphic<GameItem>& itm);
   // 所有使用物品的入口共用 1 秒冷却。
   static inline uint64_t item_use_cooldown_ = 0;
+  // 物品自身/共享组的冷却（maplegd server ITEM_COOLDOWN）：
+  // info/useCooldown 秒；info/useCooldownSharedItemID 用于同组共享。
+  static void StartItemCooldown(const std::u16string& id);
+  static bool IsItemCoolingDown(const std::u16string& id);
+  // Item.img/cooltime 的 0..14 帧索引；-1 表示没有正在跑的冷却。
+  static int GetItemCooldownFrame(const std::u16string& id);
   static void UseItem(std::polymorphic<GameItem>& itm);
 
   // 过期系统：定时检查背包中过期道具并清理。

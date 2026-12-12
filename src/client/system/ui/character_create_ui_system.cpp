@@ -504,6 +504,7 @@ void CharacterCreateUiSystem::ResetCharacter(bool g) {
   gender_ = g;
 
   auto& g_character = CharacterCreateUiSystem::g_character_;
+  g_character.gender = g ? 1 : 0;
   g_character.job = u"000";
   g_character.level = 1;
   CharacterGameInstance::AddBody(g_character, u"00002000");
@@ -884,6 +885,7 @@ void CharacterCreateUiSystem::EventButtonOk() {
   }
 
   g_character_.name = name_text;
+  g_character_.gender = gender_ ? 1 : 0;
   characters.push_back(g_character_);
 
   CharacterSaveData cs{};

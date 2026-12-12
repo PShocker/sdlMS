@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 
@@ -40,6 +41,74 @@ static int LoadEquipReqInt(wz::Node* info, const char16_t* key) {
   return static_cast<wz::Property<int>*>(node)->get();
 }
 
+// 非装备道具的 flag / 到期 / 冷却行（maplegd ItemToolTip.FLAGS、USABLE_UNTIL、
+// COOLDOWN_LINE）。sdlMS 的 Item 提示是“描述 + 附加行”，这里把它们接在描述
+// 后面，同时让 LoadItemWh 一起量高度。
+static std::u16string BuildItemExtraText(const GameItem& item) {
+  auto* info = ItemGameInstance::LoadItemInfo(item.id, 0);
+  auto read_int = [info](const char16_t* key) {
+    if (info == nullptr) {
+      return 0;
+    }
+    auto* node = info->get_child(key);
+    return node != nullptr && node->type == wz::Type::Int
+               ? static_cast<wz::Property<int>*>(node)->get()
+               : 0;
+  };
+  std::u16string text;
+  auto append = [&text](const std::u16string& line) {
+    if (!text.empty()) {
+      text += u"\n";
+    }
+    text += line;
+  };
+  if (read_int(u"only") != 0) {
+    append(u"One-of-a-kind Item");
+  }
+  if (read_int(u"quest") != 0) {
+    append(u"Quest Item");
+  }
+  if (read_int(u"tradeBlock") != 0) {
+    append(u"Untradable");
+  }
+  if (read_int(u"onlyEquip") != 0) {
+    append(u"Unique Equipped Item");
+  }
+  if (read_int(u"accountSharable") != 0) {
+    append(u"Account-bound. Transferable within world.");
+  }
+  const int cooldown = read_int(u"useCooldown");
+  if (cooldown > 0) {
+    const auto s = std::to_string(cooldown);
+    append(u"Cooldown: " + std::u16string{s.begin(), s.end()} + u" sec");
+  }
+  if (item.expire != 0) {
+    std::time_t seconds = static_cast<std::time_t>(item.expire / 1000);
+    std::tm tm{};
+    if (auto* g = std::gmtime(&seconds); g != nullptr) {
+      tm = *g;
+    }
+    char buf[32]{};
+    std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &tm);
+    const std::string date{buf};
+    append(u"Usable Until: " + std::u16string{date.begin(), date.end()} +
+           u" UTC");
+  }
+  return text;
+}
+
+static std::u16string CombineItemText(std::u16string desc,
+                                      const GameItem& item) {
+  auto extra = BuildItemExtraText(item);
+  if (!extra.empty()) {
+    if (!desc.empty()) {
+      desc += u"\n";
+    }
+    desc += extra;
+  }
+  return desc;
+}
+
 int TooltipUiSystem::LoadEquipWidth(const std::u16string& id) {
   Freetype::LoadSize(15);
   auto equip_name = EquipGameInstance::LoadEquipName(id);
@@ -47,8 +116,9 @@ int TooltipUiSystem::LoadEquipWidth(const std::u16string& id) {
   return std::max(w + 60, 238);
 }
 
-float TooltipUiSystem::LoadDecoBottomH(const std::u16string& id) {
-  auto desc = EquipGameInstance::LoadEquipDesc(id);
+float TooltipUiSystem::LoadDecoBottomH(GameDecoItem& deco) {
+  auto id = deco.id;
+  auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(id), deco);
   if (desc.empty()) {
     return 20;
   }
@@ -69,7 +139,15 @@ float TooltipUiSystem::LoadEquipBottomH(GameEquipItem& equip) {
   }
   Freetype::LoadSize(12);
   auto h = Freetype::LoadLh();
-  return h * (equip_inc.size() + 1);
+  float desc_h = 0.0f;
+  // 装备描述 / flag / 到期行（maplegd 装备 tooltip 的描述区和 flag 行）。
+  auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(id), equip);
+  if (!desc.empty()) {
+    desc_h = Freetype::LoadRh(desc, LoadEquipWidth(id) - 24, 1.3,
+                              std::nullopt) +
+             18.0f;
+  }
+  return h * (equip_inc.size() + 1) + desc_h;
 }
 
 void TooltipUiSystem::RenderEquipBottomInc(std::u16string label,
@@ -108,7 +186,7 @@ void TooltipUiSystem::RenderDecoBottom(GameDecoItem& deco, float x, float y) {
   auto w = LoadEquipWidth(deco.id);
   Freetype::LoadSize(12);
 
-  auto desc = EquipGameInstance::LoadEquipDesc(deco.id);
+  auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(deco.id), deco);
   if (!desc.empty()) {
     x -= 10;
     y += 4;
@@ -302,6 +380,14 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   auto val_str = std::to_string(val);
   RenderEquipBottomInc(enh_str, std::u16string{val_str.begin(), val_str.end()},
                        x, y);
+
+  // 描述 + flag/到期行（之前装备 tooltip 完全没有描述区）。
+  auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(id), equip);
+  if (!desc.empty()) {
+    Freetype::LoadSize(12);
+    Freetype::DrawRstr(desc, x - 10, y + 4, LoadEquipWidth(id) - 24, 1.3,
+                       std::nullopt);
+  }
 }
 
 void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
@@ -378,7 +464,7 @@ void TooltipUiSystem::RenderEquipJob(const std::u16string& id, float x,
 void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   // backgrnd
   auto w = LoadEquipWidth(deco.id);
-  const auto h = 160 + LoadDecoBottomH(deco.id);
+  const auto h = 160 + LoadDecoBottomH(deco);
   auto p = FitHoverTooltip(x, y, w, h);
   x = p.x;
   y = p.y;
@@ -897,7 +983,8 @@ void TooltipUiSystem::RenderItem(GameItem& item, float x, float y) {
   Window::Render(item_texture, nullptr, &pos_rect);
   Freetype::LoadBold(false);
 
-  auto item_desc = ItemGameInstance::LoadItemText(item.id, u"desc");
+  auto item_desc =
+      CombineItemText(ItemGameInstance::LoadItemText(item.id, u"desc"), item);
   Freetype::LoadSize(13);
   Freetype::DrawRstr(item_desc, x + base.x + 84, y + base.y - 2, w - 112, 1.1,
                      std::nullopt);
@@ -972,7 +1059,8 @@ SDL_FPoint TooltipUiSystem::LoadItemWh(const GameItem& item) {
 
   // 说明文字按 RenderItem 里的排版参数（13 号字 / 行高 1.1 / 宽 w-112）先排一遍，
   // 说明很长时要把提示框背景撑高，否则文字会超出背景底边。
-  auto item_desc = ItemGameInstance::LoadItemText(item.id, u"desc");
+  auto item_desc =
+      CombineItemText(ItemGameInstance::LoadItemText(item.id, u"desc"), item);
   Freetype::LoadBold(false);
   Freetype::LoadSize(13);
   float desc_h = 0.0f;

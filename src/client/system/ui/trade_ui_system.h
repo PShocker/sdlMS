@@ -75,6 +75,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static void SendSay();
 
   static void OfferItem(uint8_t tab, uint32_t index);
+  // 背包双击：交易窗口打开时把该格放进自己的交易栏（maplegd 双击报价）。
+  static bool OfferPackageItem(uint8_t tab, uint32_t index);
   // 可堆叠物品：先弹输入框确认交易数量
   static void OpenTradeCount(uint8_t tab, uint32_t index, int max_num);
   // 成交结算：移除自己放出的物品，加入对方给出的物品。

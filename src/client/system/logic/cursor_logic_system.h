@@ -33,6 +33,9 @@ class CursorLogicSystem {
 
   static bool EventClickNpc(GameNpc npc);
   static bool Event(SDL_Event* event);
+  // 丢弃确认链的下一条（NoticeUiSystem 的 OK 回调）；普通情况由
+  // EventCursorHand 内部直接调用。
+  static void ContinueHandDrop();
 };
 
 }  // namespace sdlms

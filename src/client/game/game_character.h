@@ -23,6 +23,8 @@ namespace sdlms {
 
 struct GameCharacter {
   uint8_t page;
+  // 0 男，1 女（maplegd CharacterStats.gender）。
+  uint8_t gender = 0;
 
   std::u16string action;
   uint32_t action_index = 0;
