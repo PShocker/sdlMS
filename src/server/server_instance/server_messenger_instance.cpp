@@ -4,6 +4,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/system/ui/maple_chat_ui_system.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -444,6 +445,14 @@ void ServerMessengerInstance::HandleServer(
     // 邀请确认框（095 OnInvite → CUIFadeYesNo CreateMSMInvite）。
     case 3: {
       if (r.player == nullptr) {
+        return;
+      }
+      // maplegd：Chat Invites 关掉时直接拒绝（CP 143 step5，x=1）。
+      if (!OptionUiSystem::SocialEnabled(u"inviteTalk")) {
+        fbs::ClientCharacterMessengerT m;
+        m.step = 5;
+        m.to_id = r.player->client_id;
+        ClientRequest::SendToHost(m);
         return;
       }
       PopupTipGameInstance::AddMapleChatTip(r.to_id, *r.player);

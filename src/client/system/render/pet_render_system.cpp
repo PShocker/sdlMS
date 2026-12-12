@@ -5,6 +5,7 @@
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
@@ -161,9 +162,23 @@ bool RenderPet(GamePet& pet, const GameCharacter& owner, bool hanging) {
 
 bool PetRenderSystem::Render(uint8_t page, bool hanging) {
   auto& self = CharacterGameInstance::self_;
+  // maplegd PetClient（Options 的 Pets Back）：开时所有宠物都画在角色之前
+  // （即身后），关时保留 095 的挂背/地面分趟。
+  const bool pets_back = OptionUiSystem::AppliedValue(
+                             static_cast<uint8_t>(
+                                 OptionUiSystem::TabEnum::kGraphic),
+                             u"petBack") != 0;
+  auto should_draw = [&](const GamePet& pet) {
+    if (pet.page != page) {
+      return false;
+    }
+    if (pets_back) {
+      return !hanging;
+    }
+    return pet.hang_back == hanging;
+  };
   for (auto& pet : PetGameInstance::data_) {
-    // 095 HangOnBack：挂背上的宠物画在角色之后，地面跟随的宠物画在角色之前。
-    if (pet.page != page || pet.hang_back != hanging) {
+    if (!should_draw(pet)) {
       continue;
     }
     RenderPet(pet, self, hanging);
@@ -173,7 +188,7 @@ bool PetRenderSystem::Render(uint8_t page, bool hanging) {
     if (it == CharacterGameInstance::others_.end()) {
       continue;
     }
-    if (pet.page != page || pet.hang_back != hanging) {
+    if (!should_draw(pet)) {
       continue;
     }
     RenderPet(pet, it->second.g_character, hanging);

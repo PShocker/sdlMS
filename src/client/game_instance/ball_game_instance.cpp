@@ -149,6 +149,8 @@ fbs::ClientCharacterBallT BallGameInstance::CreateBallPayload(
 
   if (!cm.miss.empty()) {
     const auto impact = LoadBallTime(ccb);
+    // miss 也要上报服务端拉仇恨；本地 MISS 表现照旧。
+    SkillGameInstance::ReportMisses(cm, pos, impact);
     for (const auto& miss : cm.miss) {
       SkillGameInstance::AddMissEffect(miss, impact);
     }

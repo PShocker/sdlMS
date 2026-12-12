@@ -6,6 +6,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
@@ -13,6 +14,7 @@
 #include <wz/Property.h>
 
 #include <array>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -21,6 +23,25 @@
 namespace sdlms {
 
 namespace {
+
+// Options 的 My / Other Skill Opacity（maplegd get_skill_alpha）。渲染角色技能
+// 特效时由 RenderCharacterEffects 设置，画完恢复 255。
+uint8_t g_skill_alpha = 255;
+
+// 技能特效的贴图按 wz 节点缓存，改 alpha 之后必须还原，否则会影响下一帧。
+void DrawSkillTexture(SDL_Texture* texture, const SDL_FRect& rect,
+                      SDL_FlipMode flip) {
+  if (texture == nullptr) {
+    return;
+  }
+  if (g_skill_alpha != 255) {
+    SDL_SetTextureAlphaMod(texture, g_skill_alpha);
+  }
+  Window::RenderRotated(texture, nullptr, &rect, 0, nullptr, flip);
+  if (g_skill_alpha != 255) {
+    SDL_SetTextureAlphaMod(texture, 255);
+  }
+}
 
 // MobSkill/<id>.img/level/<lv>/affected/<frame>：怪物技能挂 debuff 时
 // 受害者头顶播的动画（affected 里除帧外还有 pos/repeat 配置项）。
@@ -161,8 +182,19 @@ void EffectRenderSystem::RenderEffect(SDL_FPoint pos, GameEffect& g_effect) {
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
-                             nullptr, flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    const auto subtype =
+        static_cast<GameEffect::EffectSubType>(g_effect.lv);
+    const bool skill_visual =
+        subtype == GameEffect::EffectSubType::kCharacter ||
+        subtype == GameEffect::EffectSubType::kSkill;
+    const SDL_FlipMode flip_mode =
+        flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+    if (skill_visual) {
+      DrawSkillTexture(texture, pos_rect, flip_mode);
+    } else {
+      Window::RenderRotated(texture, nullptr, &pos_rect, 0, nullptr,
+                            flip_mode);
+    }
   }
 }
 
@@ -336,8 +368,7 @@ void EffectRenderSystem::RenderSkiUse(SDL_FPoint pos, GameEffect& g_effect,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
-                             nullptr, (SDL_FlipMode)flip);
+    DrawSkillTexture(texture, pos_rect, (SDL_FlipMode)flip);
   }
 }
 
@@ -366,8 +397,7 @@ void EffectRenderSystem::RenderSkiAffected(SDL_FPoint pos, GameEffect& g_effect,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
-                             nullptr, (SDL_FlipMode)flip);
+    DrawSkillTexture(texture, pos_rect, (SDL_FlipMode)flip);
   }
 }
 
@@ -415,8 +445,7 @@ void EffectRenderSystem::RenderSkiHit(SDL_FPoint pos, GameEffect& g_effect,
   if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
     pos_rect.x -= camera.x;
     pos_rect.y -= camera.y;
-    Window::RenderRotated(texture, nullptr, &pos_rect, 0,
-                             nullptr, (SDL_FlipMode)flip);
+    DrawSkillTexture(texture, pos_rect, (SDL_FlipMode)flip);
   }
 }
 
@@ -505,6 +534,11 @@ bool EffectRenderSystem::RenderMobEffects(GameMob& g_mob, bool front) {
 bool EffectRenderSystem::RenderCharacterEffects(GameCharacter* g_character,
                                                 bool front) {
   auto& effect = g_character->effect;
+  // Options 的 My / Other Skill Opacity：只影响角色技能特效（见 DrawSkillTexture）。
+  const bool mine = g_character == &CharacterGameInstance::self_;
+  const uint8_t percent = OptionUiSystem::SkillAlphaPercent(mine);
+  g_skill_alpha =
+      static_cast<uint8_t>(std::max(1, 255 * static_cast<int>(percent) / 100));
   for (auto it = effect.begin(); it != effect.end();) {
     auto& e = *it;
     if (e.z.has_value() && e.z.value() == front) {
@@ -531,6 +565,7 @@ bool EffectRenderSystem::RenderCharacterEffects(GameCharacter* g_character,
     }
     ++it;
   }
+  g_skill_alpha = 255;
   return true;
 }
 

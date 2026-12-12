@@ -13,6 +13,8 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/logic/mob_logic_system.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -328,8 +330,9 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
       continue;
     }
     auto& mob = Mobs.at(a->mob_index);
-    // 死亡/渐显复活期不接受伤害；渐显判断由客户端负责。
-    if (mob.dead || mob.reviving) {
+    // 死亡 / 渐显复活 / 伤害已把 HP 打到 0：不再接受新命中。
+    // 击杀那一招的多段命中在同一个包里，早已入队，仍会按 due 落地。
+    if (mob.dead || mob.reviving || mob.killed || mob.hp <= 0) {
       continue;
     }
     auto mob_info = MobGameInstance::LoadMobInfo(mob.id);
@@ -349,8 +352,10 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
     mh.hit_id = client_id;
     mh.hit_time = a->attack->delay;
     mh.hit_num = a->attack->num;
-    // 095 ShowHitEffect：伤害 < pushed 的命中不播受击动作、不改怪物逻辑。
-    mh.hit_push = mh.hit_num >= static_cast<uint64_t>(pushed);
+    // miss（0 伤害）不播受击/不击退；伤害 < pushed 只取消击退，受击动作照播
+    //（maplegd mob.gd:717-724 的 pushed 语义）。
+    mh.hit_push = mh.hit_num > 0 &&
+                  mh.hit_num >= static_cast<int64_t>(pushed);
     mh.knockback = a->attack->knockback;
     mh.knockback_speed =
         mh.knockback > 0.0f ? a->attack->knockback_speed : 1.0f;
@@ -425,6 +430,21 @@ void ServerCharacterInstance::HandleChat(uint64_t client_id,
       ServerResponse::SendToClient(client_id, m);
       return;
     }
+    // maplegd WhisperClient：对方关闭了 Whispers 时拒收，并告知发送者。
+    // 只有目标就是本进程的本地玩家时才知道对方的选项。
+    if (to_id == ServerMain::local_addr_ &&
+        !OptionUiSystem::SocialEnabled(u"whisper")) {
+      fbs::ServerCharacterChatT m;
+      m.client_id = client_id;
+      std::u16string tag = u"[Whisper]";
+      m.name = {tag.begin(), tag.end()};
+      m.payload = std::make_unique<fbs::CharacterChatT>(*r.payload);
+      std::u16string err =
+          u"'" + target + u"' have currently disabled whispers.";
+      m.payload->payload = {err.begin(), err.end()};
+      ServerResponse::SendToClient(client_id, m);
+      return;
+    }
     send(to_id, {client_name.begin(), client_name.end()}, client_id);
     send(client_id, u"->" + target, to_id);
     return;
@@ -471,10 +491,21 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
   }
 
   if (r.payload != nullptr) {
+    // maplegd：Whispers 关闭时本客户端直接丢弃收到的私聊；服务器已经在
+    // HandleChat 里把 "[Whisper] ... disabled whispers." 回给发送者。
+    if (r.payload->type == fbs::ChatEnum_WHISPER) {
+      const std::u16string sender{r.name.begin(), r.name.end()};
+      const bool incoming =
+          !sender.starts_with(u"->") && sender != u"[Whisper]";
+      if (incoming && !OptionUiSystem::SocialEnabled(u"whisper")) {
+        return;
+      }
+    }
     ChatGameInstance::chats_.push_back({
         .type = (GameChatEnum)r.payload->type,
         .owner = {r.name.begin(), r.name.end()},
         .text = {r.payload->payload.begin(), r.payload->payload.end()},
+        .time = Window::dt_time_,
     });
   }
 }
@@ -692,7 +723,18 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
       continue;
     }
     auto& mob = Mobs[ct->mob_index].mob;
-    if (!ct->effect.empty()) {
+    // 尸体（die 动作）/ 复活渐显中：不再显示伤害数字与受击
+    //（服务端已拒绝新命中，这里挡住乱序到达的旧包）。
+    const auto mob_action = MobLogicSystem::LoadActionType(mob.action);
+    if (mob_action == MobLogicSystem::ActionEnum::kDie ||
+        mob_action == MobLogicSystem::ActionEnum::kRevive ||
+        mob.revive_time != 0) {
+      continue;
+    }
+    // miss（num == 0）：远端只飘 MISS，不播命中特效/音效
+    //（maplegd Mob._take_remote_hit：damage <= 0 只显示 Miss 后返回）。
+    const bool is_miss = ct->attack->num == 0;
+    if (!is_miss && !ct->effect.empty()) {
       std::u16string effect_id{ct->effect.begin(), ct->effect.end()};
       uint32_t effect_index = 0;
       // 允许 "parent#frame" 指定动画帧，例如 DoubleStab hit#0 / hit#1。
@@ -720,12 +762,14 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
     }
     // 声音：技能自己的 Hit 音效优先；没有时退回怪物 Damage
     //（maplegd mob.gd 的 _show_hit_effect，二者只播一个）。
-    if (!ct->sound.empty()) {
-      std::u16string tmp{ct->sound.begin(), ct->sound.end()};
-      AudioGameInstance::Play(tmp, ct->attack->delay, mob.pos);
-    } else {
-      std::u16string path = u"Mob.img/" + mob.id + u"/Damage";
-      AudioGameInstance::Play(path, ct->attack->delay, mob.pos);
+    if (!is_miss) {
+      if (!ct->sound.empty()) {
+        std::u16string tmp{ct->sound.begin(), ct->sound.end()};
+        AudioGameInstance::Play(tmp, ct->attack->delay, mob.pos);
+      } else {
+        std::u16string path = u"Mob.img/" + mob.id + u"/Damage";
+        AudioGameInstance::Play(path, ct->attack->delay, mob.pos);
+      }
     }
     // 伤害数字
     DamageData data = {

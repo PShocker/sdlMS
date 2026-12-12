@@ -7,6 +7,7 @@
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/maple_chat_ui_system.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -648,6 +649,14 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
     // 邀请弹窗（095 CUIFadeYesNo CreatePartyInvite，player=邀请人）。
     case 5: {
       if (r.player == nullptr) {
+        return;
+      }
+      // maplegd：Party Invites 关掉时直接拒绝（邀请人会收到拒绝回执）。
+      if (!OptionUiSystem::SocialEnabled(u"inviteParty")) {
+        fbs::ClientCharacterPartyT cp;
+        cp.step = 2;
+        cp.to_id = r.player->client_id;
+        ClientRequest::SendToHost(cp);
         return;
       }
       PopupTipGameInstance::AddTip(PopupTipEnums::kParty, *r.player);

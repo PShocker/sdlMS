@@ -2,15 +2,14 @@
 
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
+#include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
+#include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/chat_log_ui_system.h"
-#include "src/client/system/ui/component/button.h"
-#include "src/client/system/ui/component/check_box.h"
-#include "src/client/system/ui/component/combo_box.h"
-#include "src/client/system/ui/component/slider.h"
-#include "src/client/system/ui/component/tab.h"
+#include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/statusbar_menu_ui_system.h"
 #include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -24,8 +23,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <flat_map>
+#include <format>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,223 +36,144 @@ namespace sdlms {
 
 namespace {
 
-// 面板尺寸（Options.img/backgrnd �?canvas 大小�?
+// 面板尺寸（Options.img/backgrnd 的 canvas 大小）
 constexpr float kPanelW = 375.0f;
 constexpr float kPanelH = 495.0f;
 // tab 个数
 constexpr uint8_t kTabCount = 5;
-// 字号：标�?fType 280、说�?数�?fType 283
-constexpr uint8_t kLabelSize = 12;
-constexpr uint8_t kSmallSize = 12;
-// 行距（按字体行高倍数�?
-constexpr float kLineSpacing = 1.0f;
-// 下拉列表每项高度，也用作滑块轨道的点击高�?
-constexpr float kComboItemH = 16.0f;
-// 下拉列表最下面的留�?
-constexpr float kComboListBottomPad = 4.0f;
-// 滑块的取值范�?
-constexpr int32_t kSliderMax = 100;
-// 声音滑块的取值范围：maplegd/095 的音量是 0..19（master 默认 19，
-// 其余通道默认 15），不是百分比。
+// 下拉列表每项高度
+constexpr float kComboRowH = 16.0f;
+// 声音滑块的取值范围：maplegd/095 是 0..19（master 默认 19，其余通道默认 15）
 constexpr int32_t kVolumeMax = 19;
+// 顶部拖动区（maplegd DRAG_HEIGHT）
+constexpr float kDragHeight = 50.0f;
+// 文字提示框（maplegd UiToolTip：300 宽、每行 16px、上下留 10px）
+constexpr float kToolTipWidth = 300.0f;
+constexpr float kToolTipLineH = 16.0f;
+constexpr float kToolTipPad = 10.0f;
+// 焦点键
+constexpr char16_t kButtonOk[] = u"button:OK";
+constexpr char16_t kButtonCancel[] = u"button:Cancel";
+constexpr char16_t kButtonClose[] = u"button:Close";
+
+// maplegd ScreenResolution.RESOLUTIONS 的 10 个分辨率（顺序一致）。
+struct Resolution {
+  int32_t w;
+  int32_t h;
+};
+constexpr std::array<Resolution, 10> kResolutions = {{
+    {800, 600},   {1024, 768},  {1280, 720},  {1366, 768},  {1920, 1080},
+    {1920, 1200}, {2560, 1440}, {2560, 1600}, {2732, 1536}, {3840, 2160},
+}};
 
 bool IsVolumeName(const std::u16string& name) {
   return name == u"volMV" || name == u"volBG" || name == u"volSE" ||
          name == u"volMSE" || name == u"volSSE";
 }
 
-// Options.img 里的 combo:resolution 没有 contents（真实客户端把分辨率列表放在代码里），
-// 这里补上本客户端支持的分辨率；第一项 1366x768 是默认值。切换时窗口和画面
-// 分辨率一起改（Window::SetResolution），窗口按屏幕大小夹紧。
-struct ResolutionOption {
-  const char16_t* label;
-  int32_t w;
-  int32_t h;
-};
-constexpr std::array<ResolutionOption, 2> kResolutionOptions = {{
-    {u"1366 x 768", 1366, 768},
-    {u"1920 x 1080", 1920, 1080},
-}};
-// 分辨率下拉框的默认选中项：1366x768
-constexpr int32_t kDefaultResolution = 0;
-
-// 元素的矩形：多数�?lt/rb，部分说明文字用 pos/width/height
-SDL_FRect LoadRect(wz::Node* node) {
-  if (node->get_child(u"lt") != nullptr) {
-    auto lt =
-        static_cast<wz::Property<wz::WzVec2D>*>(node->get_child(u"lt"))->get();
-    auto rb =
-        static_cast<wz::Property<wz::WzVec2D>*>(node->get_child(u"rb"))->get();
-    return SDL_FRect{static_cast<float>(lt.x), static_cast<float>(lt.y),
-                     static_cast<float>(rb.x - lt.x),
-                     static_cast<float>(rb.y - lt.y)};
-  }
-  auto pos =
-      static_cast<wz::Property<wz::WzVec2D>*>(node->get_child(u"pos"))->get();
-  auto width = static_cast<wz::Property<int32_t>*>(node->get_child(u"width"))
-                   ->get();
-  auto height = static_cast<wz::Property<int32_t>*>(node->get_child(u"height"))
-                    ->get();
-  return SDL_FRect{static_cast<float>(pos.x), static_cast<float>(pos.y),
-                   static_cast<float>(width), static_cast<float>(height)};
-}
-
-// 画布�?origin 摆放：位�?= 锚点 - origin
-SDL_FRect LoadOriginRect(SDL_Texture* texture, SDL_FPoint origin,
-                         SDL_FPoint anchor) {
-  if (texture == nullptr) {
-    return SDL_FRect{anchor.x, anchor.y, 0, 0};
-  }
-  return SDL_FRect{
-      anchor.x - origin.x,
-      anchor.y - origin.y,
-      static_cast<float>(texture->w),
-      static_cast<float>(texture->h),
-  };
-}
-
 int32_t LoadInt(wz::Node* node, const char16_t* name, int32_t fallback) {
-  auto* child = node->get_child(name);
-  if (child == nullptr) {
+  auto* child = node == nullptr ? nullptr : node->get_child(name);
+  if (child == nullptr || child->type != wz::Type::Int) {
     return fallback;
   }
   return static_cast<wz::Property<int32_t>*>(child)->get();
 }
 
-// 单段文字的按词换行；放不下时优先在最后一个空格处断开�?
-std::vector<std::u16string> WrapParagraph(const
-std::u16string& paragraph,
-                                          float width, bool wrap) {
-  std::vector<std::u16string> lines;
-  if (!wrap) {
-    lines.emplace_back(paragraph);
-    return lines;
+int32_t LoadUShort(wz::Node* node, const char16_t* name, int32_t fallback) {
+  auto* child = node == nullptr ? nullptr : node->get_child(name);
+  if (child == nullptr || child->type != wz::Type::UnsignedShort) {
+    return fallback;
   }
-  std::u16string line;
-  size_t last_space = std::u16string::npos;
-  for (char16_t c : paragraph) {
-    if (c == u' ') {
-      last_space = line.size();
-    }
-    line.push_back(c);
-    if (width <= 0.0f || line.size() <= 1 || Freetype::LoadW(line) <= width) {
-      continue;
-    }
-    if (last_space != std::u16string::npos && last_space > 0) {
-      std::u16string rest = line.substr(last_space + 1);
-      line.resize(last_space);
-      lines.emplace_back(std::move(line));
-      line = std::move(rest);
+  return static_cast<int32_t>(
+      static_cast<wz::Property<uint16_t>*>(child)->get());
+}
+
+bool LoadBox(wz::Node* node, SDL_FRect* out) {
+  if (node == nullptr) {
+    return false;
+  }
+  auto* lt = node->get_child(u"lt");
+  auto* rb = node->get_child(u"rb");
+  if (lt != nullptr && rb != nullptr && lt->type == wz::Type::Vector2D &&
+      rb->type == wz::Type::Vector2D) {
+    auto l = static_cast<wz::Property<wz::WzVec2D>*>(lt)->get();
+    auto r = static_cast<wz::Property<wz::WzVec2D>*>(rb)->get();
+    *out = SDL_FRect{static_cast<float>(l.x), static_cast<float>(l.y),
+                     static_cast<float>(r.x - l.x),
+                     static_cast<float>(r.y - l.y)};
+    return true;
+  }
+  auto* pos = node->get_child(u"pos");
+  auto* width = node->get_child(u"width");
+  auto* height = node->get_child(u"height");
+  if (pos != nullptr && width != nullptr && height != nullptr) {
+    auto p = static_cast<wz::Property<wz::WzVec2D>*>(pos)->get();
+    *out = SDL_FRect{static_cast<float>(p.x), static_cast<float>(p.y),
+                     static_cast<float>(
+                         static_cast<wz::Property<int32_t>*>(width)->get()),
+                     static_cast<float>(
+                         static_cast<wz::Property<int32_t>*>(height)->get())};
+    return true;
+  }
+  return false;
+}
+
+std::u16string ToU16(const std::string& text) {
+  return std::u16string(text.begin(), text.end());
+}
+
+std::u16string ToU16(int32_t value) {
+  return ToU16(std::to_string(value));
+}
+
+// wz 的 ToolTip 用字面 "\n" 表示换行（maplegd 的 tooltip 也读这个）。
+std::u16string UnescapeNewlines(std::u16string text) {
+  std::u16string out;
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == u'\\' && i + 1 < text.size() && text[i + 1] == u'n') {
+      out.push_back(u'\n');
+      ++i;
     } else {
-      std::u16string rest(1, c);
-      line.pop_back();
-      lines.emplace_back(std::move(line));
-      line = std::move(rest);
+      out.push_back(text[i]);
     }
-    last_space = line.find_last_of(u' ');
   }
-  if (!line.empty() || lines.empty()) {
-    lines.emplace_back(std::move(line));
-  }
-  return lines;
+  return out;
 }
 
-// �?WZ 里的 alignHorizontal / alignVertical 排版�?// 0 = �?上，1 = �?下，2 = 中。多行文本逐行对齐�?
-std::vector<std::u16string> WrapText(const
-std::u16string& text, float width,
-                                     bool wrap) {
-  std::vector<std::u16string> lines;
-  std::u16string paragraph;
-  for (char16_t c : text) {
-    if (c == u'\r') {
-      continue;
-    }
-    if (c == u'\n') {
-      auto part = WrapParagraph(paragraph, width, wrap);
-      lines.insert(lines.end(), std::make_move_iterator(part.begin()),
-                   std::make_move_iterator(part.end()));
-      paragraph.clear();
-      continue;
-    }
-    paragraph.push_back(c);
-  }
-  auto part = WrapParagraph(paragraph, width, wrap);
-  lines.insert(lines.end(), std::make_move_iterator(part.begin()),
-               std::make_move_iterator(part.end()));
-  return lines;
-}
-
-// 单行超宽时水平压缩绘制，保持字号不变且不超出 WZ 文本框�?
-void DrawCompressedLine(const
-std::u16string& line, float x, float y,
-                        float max_w) {
-  const float total = Freetype::LoadW(line);
-  if (total <= max_w || total <= 0.0f) {
-    Freetype::DrawLine(line, x, y);
+// 单行文字裁到 width：Combo 的选中项/下拉行 12px 时会超出 221 宽的列表框，
+// 用 SDL 的裁剪矩形截掉，和 maplegd 的 clip_contents 一致。
+void DrawClippedLine(const std::u16string& text, float x, float y, float width) {
+  if (text.empty() || width <= 0.0f) {
     return;
   }
-  const float scale = max_w / total;
-  float cursor = x;
-  for (char16_t c : line) {
-    const std::u16string glyph(1, c);
-    Freetype::DrawLine(glyph, cursor, y);
-    cursor += Freetype::LoadW(glyph) * scale;
-  }
-}
-
-void DrawAlignedText(const std::u16string& text, const SDL_FRect& rect,
-                     uint8_t size, SDL_Color color, int32_t align_h,
-                     int32_t align_v, bool wrap) {
-  if (text.empty()) {
-    return;
-  }
-  Freetype::LoadSize(size);
-  Freetype::LoadColor(color.r, color.g, color.b, color.a);
-
-  const auto lines = WrapText(text, rect.w, wrap);
-  const float line_h = Freetype::LoadLh() * kLineSpacing;
-  const float block_h = line_h * static_cast<float>(lines.size());
-  float y = rect.y;
-  if (align_v == 1) {
-    y += (rect.h - block_h) / 2.0f;
-  } else if (align_v == 2) {
-    y += rect.h - block_h;
-  }
-
-  for (const auto& line : lines) {
-    const float w = Freetype::LoadW(line);
-    const float draw_w = std::min(w, rect.w);
-    float x = rect.x;
-    if (align_h == 1) {
-      x += rect.w - draw_w;
-    } else if (align_h == 2) {
-      x += (rect.w - draw_w) / 2.0f;
-    }
-    DrawCompressedLine(line, x, y, rect.w);
-    y += line_h;
-  }
-  Freetype::LoadColor(255, 255, 255, 255);
+  SDL_Rect clip{static_cast<int>(std::floor(x)),
+                static_cast<int>(std::floor(y)),
+                static_cast<int>(std::ceil(width)),
+                static_cast<int>(std::ceil(Freetype::LoadLh()))};
+  SDL_SetRenderClipRect(Window::renderer_, &clip);
+  Freetype::DrawLine(text, x, y);
+  SDL_SetRenderClipRect(Window::renderer_, nullptr);
 }
 
 }  // namespace
 
+// ---------------------------------------------------------------------------
+// 页签 / key / 值
+// ---------------------------------------------------------------------------
+
 std::u16string OptionUiSystem::LoadTabName(uint8_t tab) {
   switch (static_cast<TabEnum>(tab)) {
-    case TabEnum::kGraphic: {
+    case TabEnum::kGraphic:
       return u"graphic";
-    }
-    case TabEnum::kSound: {
+    case TabEnum::kSound:
       return u"sound";
-    }
-    case TabEnum::kGame: {
+    case TabEnum::kGame:
       return u"game";
-    }
-    case TabEnum::kSocial: {
+    case TabEnum::kSocial:
       return u"social";
-    }
-    case TabEnum::kController: {
+    case TabEnum::kController:
       return u"controller";
-    }
   }
   return u"graphic";
 }
@@ -262,8 +185,13 @@ wz::Node* OptionUiSystem::LoadTabNode(uint8_t tab) {
   return WzResource::ui_->find(u"Options.img/" + LoadTabName(tab));
 }
 
-std::u16string OptionUiSystem::MakeKey(uint8_t tab, const std::u16string& name) {
+std::u16string OptionUiSystem::MakeKey(uint8_t tab,
+                                       const std::u16string& name) {
   return LoadTabName(tab) + u"/" + name;
+}
+
+std::u16string OptionUiSystem::ElementKey(const Element& element) {
+  return element.kind_name + u":" + element.name;
 }
 
 std::flat_map<std::u16string, int32_t>& OptionUiSystem::Values() {
@@ -276,16 +204,233 @@ std::flat_map<std::u16string, int32_t>& OptionUiSystem::AppliedValues() {
   return values;
 }
 
+std::flat_map<std::u16string, int32_t>& OptionUiSystem::SnapshotValues() {
+  static std::flat_map<std::u16string, int32_t> values;
+  return values;
+}
+
+std::flat_map<std::u16string, int32_t>& OptionUiSystem::SnapshotApplied() {
+  static std::flat_map<std::u16string, int32_t> values;
+  return values;
+}
+
+int32_t OptionUiSystem::Value(uint8_t tab, const std::u16string& name) {
+  auto& values = Values();
+  auto it = values.find(MakeKey(tab, name));
+  if (it != values.end()) {
+    return it->second;
+  }
+  return DefaultValue(tab, name);
+}
+
+void OptionUiSystem::SetValue(uint8_t tab, const std::u16string& name,
+                              int32_t val) {
+  Values()[MakeKey(tab, name)] = ClampValue(tab, name, val);
+}
+
 int32_t OptionUiSystem::AppliedValue(uint8_t tab, const std::u16string& name) {
   auto& values = AppliedValues();
   auto it = values.find(MakeKey(tab, name));
   if (it != values.end()) {
     return it->second;
   }
+  // 和 maplegd GameOptions.get_value 一样：没有存过的项读默认值。
+  return DefaultValue(tab, name);
+}
+
+void OptionUiSystem::EditValue(uint8_t tab, const std::u16string& name,
+                               int32_t value) {
+  const auto key = MakeKey(tab, name);
+  const int32_t clamped = ClampValue(tab, name, value);
+  Values()[key] = clamped;
+  if (IsLiveKey(key)) {
+    AppliedValues()[key] = clamped;
+    Apply();
+  }
+}
+
+bool OptionUiSystem::IsSocialKey(const std::u16string& key) {
+  return key.starts_with(u"social/");
+}
+
+bool OptionUiSystem::IsLiveKey(const std::u16string& key) {
+  if (key == u"game/language") {
+    return false;  // maplegd: language is the one game-tab control not live
+  }
+  return key.starts_with(u"sound/") || key.starts_with(u"game/");
+}
+
+std::u16string OptionUiSystem::CharacterName() {
+  return CharacterGameInstance::self_.name;
+}
+
+std::u16string OptionUiSystem::SaveKey(const std::u16string& key) {
+  if (!IsSocialKey(key)) {
+    return key;
+  }
+  auto name = CharacterName();
+  if (name.empty()) {
+    return key;
+  }
+  return u"char/" + name + u"/" + key;
+}
+
+int32_t OptionUiSystem::DefaultValue(uint8_t tab,
+                                     const std::u16string& name) {
+  (void)tab;
+  if (IsVolumeName(name)) {
+    return name == u"volMV" ? 19 : 15;
+  }
+  if (name == u"alphaMine") {
+    return 80;
+  }
+  if (name == u"alphaOther") {
+    return 100;
+  }
+  if (name == u"damageSkin" || name == u"backGround" ||
+      name == u"effectTexture") {
+    return 3;
+  }
+  if (name == u"chatFontsize") {
+    return 0;
+  }
+  if (name == u"flashHP" || name == u"flashMP") {
+    return 10;
+  }
+  if (name == u"StickSensitivity") {
+    return 50;
+  }
+  if (name == u"memorySize") {
+    return 16;
+  }
+  if (name == u"burstCount") {
+    return 5;
+  }
+  if (name == u"resolution") {
+    return 3;  // 1366x768
+  }
+  if (name == u"monster") {
+    return 3;  // Show Name and HP
+  }
+  if (name == u"filetype") {
+    return 1;  // JPEG
+  }
+  // maplegd 默认开着的开关
+  if (name == u"vsync" || name == u"maxResolutionShortcutNotUsed" ||
+      name == u"petBack" || name == u"auto" || name == u"muteUnfocused" ||
+      name == u"inviteGuild" || name == u"whisper" || name == u"inviteTalk" ||
+      name == u"talkFriend" || name == u"inviteParty" || name == u"trade" ||
+      name == u"inviteFriend" || name == u"friendLoginAlarm") {
+    return 1;
+  }
   return 0;
 }
 
-// 解析一�?tab 下所有可交互 / 可显示的元素
+int32_t OptionUiSystem::ClampValue(uint8_t tab, const std::u16string& name,
+                                   int32_t val) {
+  (void)tab;
+  auto clamp_to = [val](int32_t lo, int32_t hi) {
+    return std::clamp(val, lo, hi);
+  };
+  if (IsVolumeName(name)) {
+    return clamp_to(0, kVolumeMax);
+  }
+  if (name == u"alphaMine") {
+    return clamp_to(0, 80);
+  }
+  if (name == u"alphaOther") {
+    return clamp_to(0, 100);
+  }
+  if (name == u"damageSkin" || name == u"backGround" ||
+      name == u"effectTexture") {
+    return clamp_to(0, 3);
+  }
+  if (name == u"chatFontsize") {
+    return clamp_to(0, 3);
+  }
+  if (name == u"flashHP" || name == u"flashMP") {
+    return clamp_to(0, 19);
+  }
+  if (name == u"StickSensitivity") {
+    return clamp_to(0, 99);
+  }
+  if (name == u"burstCount") {
+    return clamp_to(2, 10);
+  }
+  if (name == u"memorySize") {
+    return clamp_to(2, 64);
+  }
+  if (name == u"resolution") {
+    return clamp_to(0, 9);
+  }
+  if (name == u"fullscreen") {
+    return clamp_to(0, 1);
+  }
+  if (name == u"monster") {
+    return clamp_to(0, 3);
+  }
+  if (name == u"filetype") {
+    return clamp_to(1, 2);
+  }
+  if (name == u"uiResolution" || name == u"loc" || name == u"DPadSlots") {
+    return clamp_to(0, 2);
+  }
+  if (name == u"damage") {
+    return clamp_to(0, 5);
+  }
+  if (name == u"language") {
+    return 0;
+  }
+  // 开关（check）
+  return clamp_to(0, 1);
+}
+
+int32_t OptionUiSystem::SliderMax(const Element& element, uint8_t tab) {
+  (void)tab;
+  const auto& name = element.name;
+  if (IsVolumeName(name)) {
+    return kVolumeMax;
+  }
+  if (name == u"alphaMine") {
+    return 80;
+  }
+  if (name == u"alphaOther") {
+    return 100;
+  }
+  if (name == u"damageSkin" || name == u"backGround" ||
+      name == u"effectTexture") {
+    return 3;
+  }
+  if (name == u"chatFontsize") {
+    return 3;
+  }
+  if (name == u"flashHP" || name == u"flashMP") {
+    return 19;
+  }
+  if (name == u"StickSensitivity") {
+    return 99;
+  }
+  if (element.range > 0) {
+    return element.range - 1;
+  }
+  return 100;
+}
+
+// ---------------------------------------------------------------------------
+// 解析 wz
+// ---------------------------------------------------------------------------
+
+std::u16string OptionUiSystem::LoadText(const std::u16string& sid) {
+  if (sid.empty() || WzResource::string_ == nullptr) {
+    return u"";
+  }
+  auto* node = WzResource::LoadStringNode(u"StringTable.img/" + sid);
+  if (node == nullptr || node->type != wz::Type::String) {
+    return u"";
+  }
+  return static_cast<wz::Property<std::u16string>*>(node)->get();
+}
+
 std::vector<OptionUiSystem::Element> OptionUiSystem::LoadElements(uint8_t tab) {
   std::vector<Element> elements;
   auto* node = LoadTabNode(tab);
@@ -301,70 +446,75 @@ std::vector<OptionUiSystem::Element> OptionUiSystem::LoadElements(uint8_t tab) {
       continue;
     }
     Element element;
-    element.kind = key.substr(0, colon);
+    element.kind_name = key.substr(0, colon);
     element.name = key.substr(colon + 1);
     element.node = list[0];
-    if (element.kind == u"layer") {
+    if (element.kind_name == u"layer") {
       continue;  // 背景图单独画
     }
-    if (element.kind == u"staticText") {
-      // 标签�?SID �?StringTable 取文案，数值类直接�?text
+    if (element.kind_name == u"staticText") {
+      element.kind = Kind::kStaticText;
       if (auto* sid = element.node->get_child(u"SID")) {
-        element.text = LoadText(
-            static_cast<wz::Property<std::u16string>*>(sid)->get());
+        element.text =
+            LoadText(static_cast<wz::Property<std::u16string>*>(sid)->get());
       } else if (auto* text = element.node->get_child(u"text")) {
         element.text =
             static_cast<wz::Property<std::u16string>*>(text)->get();
       }
-      // 参考客户端里这些标签是固定两行；本 WZ �?StringTable 用空格代替了
-      // 换行，这里补回来，保证行数和参考图一致�?
-      const std::flat_map<std::u16string, std::u16string> kLabelLines = {
-          {u"BackgroundQualityLabel",
-           WzResource::LoadMSString(u"optionBgQuality",
-                                    u"Background\nQuality")},
-          {u"DamageSkinEffects",
-           WzResource::LoadMSString(u"optionDamageSkinEffects",
-                                    u"Damage Skin\nEffects")},
-          {u"DamageSkinDisplayLabel",
-           WzResource::LoadMSString(u"optionDamageSkinDisplay",
-                                    u"Damage Skin\nDisplay")},
-          {u"ScreenshotFileFormatLabel",
-           WzResource::LoadMSString(u"optionScreenshotFormat",
-                                    u"Screenshot File\nFormat")},
-          {u"MemoryMappedIOLabel",
-           WzResource::LoadMSString(u"optionMemoryMapped",
-                                    u"Memory-mapped\nI/O")},
-      };
-      if (auto it = kLabelLines.find(element.name); it != kLabelLines.end()) {
-        element.text = it->second;
-      }
-      element.f_type = static_cast<wz::Property<int32_t>*>(
-                           element.node->get_child(u"fType"))
-                           ->get();
+      element.f_type = LoadInt(element.node, u"fType", 283);
       element.align_h = LoadInt(element.node, u"alignHorizontal", 0);
-      element.align_v = LoadInt(element.node, u"alignVertical", 1);
-      element.rect = LoadRect(element.node);
-    } else if (element.kind == u"check") {
-      element.rect = LoadRect(element.node);
-    } else if (element.kind == u"edit") {
-      // WZ 里连续截�?checkbox �?burst 数字都叫 inarow，存档键会冲突；
-      // burst 数字单独�?burstCount�?
-if (element.name == u"inarow") {
-        element.name = u"burstCount";
+      element.align_v = LoadInt(element.node, u"alignVertical", 0);
+      element.line_margin = LoadInt(element.node, u"lineMargin", 0);
+      element.wrap = LoadUShort(element.node, u"wrap", 1) != 0;
+      element.drop_shadow = LoadUShort(element.node, u"dropShadow", 0) != 0;
+      if (!LoadBox(element.node, &element.box)) {
+        continue;
       }
-      element.rect = LoadRect(element.node);
-    } else if (element.kind == u"slider") {
-      auto lt =
-          static_cast<wz::Property<wz::WzVec2D>*>(element.node->get_child(u"lt"))
-              ->get();
-      element.width = static_cast<wz::Property<int32_t>*>(
-                          element.node->get_child(u"width"))
-                          ->get();
-      element.rect = SDL_FRect{static_cast<float>(lt.x),
-                               static_cast<float>(lt.y),
-                               static_cast<float>(element.width), kComboItemH};
-    } else if (element.kind == u"combo") {
-      element.rect = LoadRect(element.node);
+      element.rect = element.box;
+    } else if (element.kind_name == u"check") {
+      element.kind = Kind::kCheck;
+      if (!LoadBox(element.node, &element.box)) {
+        continue;
+      }
+      const int32_t h_align = LoadInt(element.node, u"horizontalAlignment", 0);
+      float x = element.box.x;
+      float y = element.box.y;
+      if (h_align == 1) {
+        // maplegd: 居中的 check 用 (rb - lt - 12) / 2，再 + CHECK_OFFSET。
+        x += std::floor((element.box.w - 12.0f) / 2.0f);
+        y += std::floor((element.box.h - 12.0f) / 2.0f);
+      }
+      element.rect = SDL_FRect{x + 2.0f, y + 1.0f, 12.0f, 12.0f};
+      if (auto* tip = element.node->get_child(u"ToolTip")) {
+        element.tooltip =
+            static_cast<wz::Property<std::u16string>*>(tip)->get();
+      }
+      // maplegd DISABLED：英文语言下不能开 itemNameEnglish；公会功能未做。
+      element.disabled =
+          element.name == u"itemNameEnglish" || element.name == u"inviteGuild";
+    } else if (element.kind_name == u"slider") {
+      element.kind = Kind::kSlider;
+      auto* lt = element.node->get_child(u"lt");
+      if (lt == nullptr || lt->type != wz::Type::Vector2D) {
+        continue;
+      }
+      auto l = static_cast<wz::Property<wz::WzVec2D>*>(lt)->get();
+      element.width = LoadInt(element.node, u"width", 0);
+      element.range = LoadInt(element.node, u"range", 0);
+      element.rect = SDL_FRect{static_cast<float>(l.x), static_cast<float>(l.y),
+                               static_cast<float>(element.width),
+                               kComboRowH};
+    } else if (element.kind_name == u"combo") {
+      element.kind = Kind::kCombo;
+      if (!LoadBox(element.node, &element.box)) {
+        continue;
+      }
+      element.rect = element.box;
+      element.text_left = LoadInt(element.node, u"textLeft", 8);
+      element.text_top = LoadInt(element.node, u"textTop", 2);
+      element.box_w = LoadInt(element.node, u"boxWidth", 221);
+      element.box_dx = LoadInt(element.node, u"boxPosX", 1);
+      element.box_dy = LoadInt(element.node, u"boxPosY", -1);
       auto* contents = element.node->get_child(u"contents");
       if (contents != nullptr && contents->get_children() != nullptr) {
         for (const auto& [group_key, group] : *contents->get_children()) {
@@ -377,173 +527,189 @@ if (element.name == u"inarow") {
             if (entry.empty() || entry[0] == nullptr) {
               continue;
             }
+            auto* string = entry[0]->get_child(u"string");
+            if (string == nullptr) {
+              continue;
+            }
             element.selects.push_back(
-                static_cast<wz::Property<std::u16string>*>(
-                    entry[0]->get_child(u"string"))
-                    ->get());
+                static_cast<wz::Property<std::u16string>*>(string)->get());
           }
         }
       }
-      // 分辨率没有 contents：换成代码里的分辨率表（第一项 1366x768）
-      if (element.selects.empty() && element.name == u"resolution") {
-        for (const auto& option : kResolutionOptions) {
-          element.selects.emplace_back(option.label);
-        }
+    } else if (element.kind_name == u"edit") {
+      element.kind = Kind::kEdit;
+      if (!LoadBox(element.node, &element.box)) {
+        continue;
       }
-    } else if (element.kind == u"button") {
-      // Game tab �?Burst / Memory 加减按钮：按钮位置由 normal/0 �?origin 给出
+      element.rect = element.box;
+      element.max_len = LoadInt(element.node, u"maxlen", 2);
+      element.number = LoadInt(element.node, u"number", 1) != 0;
+      // WZ 里连续截图的 checkbox 和 burst 数字都叫 inarow，存档键会冲突；
+      // burst 数字单独叫 burstCount（kind 还是 edit）。
+      if (element.name == u"inarow") {
+        element.name = u"burstCount";
+      }
+    } else if (element.kind_name == u"button") {
+      element.kind = Kind::kButton;
       auto* normal = element.node->get_child(u"normal");
-      auto* canvas =
-          normal == nullptr ? nullptr : normal->get_child(u"0");
+      auto* canvas = normal == nullptr ? nullptr : normal->get_child(u"0");
       if (canvas == nullptr) {
         continue;
       }
       auto* origin = canvas->get_child(u"origin");
-      if (origin == nullptr) {
+      if (origin == nullptr || origin->type != wz::Type::Vector2D) {
         continue;
       }
-      auto o =
-          static_cast<wz::Property<wz::WzVec2D>*>(origin)->get();
+      auto o = static_cast<wz::Property<wz::WzVec2D>*>(origin)->get();
       auto* texture = WzResource::LoadTexture(canvas);
+      if (texture == nullptr) {
+        continue;
+      }
       element.rect = SDL_FRect{-static_cast<float>(o.x),
                                -static_cast<float>(o.y),
                                static_cast<float>(texture->w),
                                static_cast<float>(texture->h)};
+      if (auto* tip = element.node->get_child(u"ToolTip")) {
+        element.tooltip =
+            static_cast<wz::Property<std::u16string>*>(tip)->get();
+      }
     } else {
-      continue;  // button 等没有 lt/rb 的元素
+      continue;
     }
     elements.push_back(std::move(element));
   }
   return elements;
 }
 
-// SID -> String/StringTable.img 里的文案
-std::u16string OptionUiSystem::LoadText(const std::u16string& sid) {
-  if (sid.empty() || WzResource::string_ == nullptr) {
-    return u"";
-  }
-  auto* node = WzResource::LoadStringNode(u"StringTable.img/" + sid);
-  if (node == nullptr || node->type != wz::Type::String) {
-    return u"";
-  }
-  return static_cast<wz::Property<std::u16string>*>(node)->get();
-}
+// ---------------------------------------------------------------------------
+// 读档 / 存档 / 应用
+// ---------------------------------------------------------------------------
 
-int32_t OptionUiSystem::DefaultValue(const Element& element) {
-  if (element.kind == u"slider") {
-    if (element.name == u"volMV") {
-      return 19;
-    }
-    if (IsVolumeName(element.name)) {
-      return 15;
-    }
-    // 透明度类默认全不透明，其余通道默认 50
-    if (element.name == u"alphaMine" || element.name == u"alphaOther") {
-      return 100;
-    }
-    return 50;
-  }
-  if (element.kind == u"edit") {
-    if (element.name == u"burstCount") {
-      return 5;
-    }
-    if (element.name == u"memorySize") {
-      return 16;
-    }
-  }
-  if (element.kind == u"combo") {
-    // Show Name and HP 默认 No Labels（第 0 项）
-    if (element.name == u"monster") {
+namespace {
+
+// 旧存档（没有 graphic/fullscreen 这个 key）里滑块存的是 0..100，这里换算成
+// maplegd 的原始值；新存档只做 clamp。
+int32_t MigrateLegacy(uint8_t tab, const std::u16string& name, int32_t value) {
+  (void)tab;
+  auto scale = [value](int32_t max_value) {
+    if (max_value <= 0) {
       return 0;
     }
-    // 分辨率默认 1366x768（列表第一项）
-    if (element.name == u"resolution") {
-      return kDefaultResolution;
-    }
+    return (value * max_value + 50) / 100;
+  };
+  if (IsVolumeName(name)) {
+    return value > kVolumeMax ? scale(kVolumeMax) : value;
   }
-  if (element.kind == u"check") {
-    // 失焦静音默认开（maplegd GameOptions.MUTE_UNFOCUSED）。
-    if (element.name == u"muteUnfocused") {
-      return 1;
-    }
-    // 自动截图默认开�?
-if (element.name == u"auto") {
-      return 1;
-    }
+  if (name == u"alphaMine") {
+    return value > 80 ? scale(80) : value;
   }
-  return 0;
+  if (name == u"alphaOther") {
+    return std::clamp(value, 0, 100);
+  }
+  if (name == u"damageSkin" || name == u"chatFontsize" ||
+      name == u"backGround" || name == u"effectTexture") {
+    return value > 3 ? scale(3) : value;
+  }
+  if (name == u"flashHP" || name == u"flashMP") {
+    return value > 19 ? scale(19) : value;
+  }
+  if (name == u"StickSensitivity") {
+    return std::min(value, 99);
+  }
+  if (name == u"filetype") {
+    return value + 1;  // 旧版存的是下拉下标（0=JPEG），maplegd 存 1=JPEG
+  }
+  if (name == u"monster") {
+    return value == 0 ? 3 : value;  // 旧版默认 No Labels，maplegd 默认 3
+  }
+  if (name == u"vsync" || name == u"maxResolutionShortcutNotUsed" ||
+      name == u"petBack") {
+    return 1;  // 旧版默认 0，maplegd 默认 1
+  }
+  if (name == u"resolution") {
+    // 旧版只有两项：0=1366x768、1=1920x1080。
+    return value == 0 ? 3 : (value == 1 ? 4 : std::clamp(value, 0, 9));
+  }
+  return value;
 }
 
-int32_t OptionUiSystem::Value(uint8_t tab, const std::u16string& name) {
-  auto& values = Values();
-  auto it = values.find(MakeKey(tab, name));
-  if (it != values.end()) {
-    return it->second;
-  }
-  return 0;
-}
-
-void OptionUiSystem::SetValue(uint8_t tab, const std::u16string& name,
-                              int32_t val) {
-  Values()[MakeKey(tab, name)] = val;
-}
+}  // namespace
 
 void OptionUiSystem::Load(bool apply) {
-  auto& values = Values();
   auto& saved = GameSaveSystemInstance::save_.options;
+  auto& values = Values();
+  values.clear();
+  const bool legacy = !saved.contains(u"graphic/fullscreen");
+  const auto character = CharacterName();
+
   for (uint8_t tab = 0; tab < kTabCount; ++tab) {
     for (const auto& element : LoadElements(tab)) {
-      auto key = MakeKey(tab, element.name);
-      auto it = saved.find(key);
-      if (it != saved.end()) {
-        values[key] = it->second;
-        // 旧存档把音量存成 0..100；换成 0..19 的原始值，避免打开选项时
-        // 被夹到 19 而突然变最大声。
-        if (tab == static_cast<uint8_t>(TabEnum::kSound) &&
-            IsVolumeName(element.name) && values[key] > kVolumeMax) {
-          values[key] = (values[key] * kVolumeMax + 50) / 100;
+      const auto key = MakeKey(tab, element.name);
+      int32_t value = DefaultValue(tab, element.name);
+      // 社交项按角色分开存；没有角色（选角页）时不读旧的无前缀 key，
+      // 让新角色从 maplegd 的默认值开始。
+      if (!(IsSocialKey(key) && character.empty())) {
+        auto it = saved.find(SaveKey(key));
+        if (it != saved.end()) {
+          value = it->second;
+          if (legacy) {
+            value = MigrateLegacy(tab, element.name, value);
+          }
         }
-      } else {
-        values.try_emplace(key, DefaultValue(element));
       }
+      values[key] = ClampValue(tab, element.name, value);
     }
   }
+  {
+    const std::u16string key = u"graphic/fullscreen";
+    auto it = saved.find(key);
+    values[key] = it != saved.end() ? (it->second != 0 ? 1 : 0) : 0;
+  }
+
   loaded_ = true;
+  loaded_character_ = character;
   if (apply) {
-    AppliedValues() = Values();
+    AppliedValues() = values;
     Apply();
   }
 }
 
-// 打开窗口时以音频系统的当前音量为�?(音效/音乐可能被别处改�?
-void OptionUiSystem::LoadVolumes() {
-  const auto sound = static_cast<uint8_t>(TabEnum::kSound);
-  SetValue(sound, u"volMV", AudioGameInstance::MasterVolume());
-  SetValue(sound, u"volBG", AudioGameInstance::BgmVolume());
-  SetValue(sound, u"volSE", AudioGameInstance::GeneralVolume());
-  SetValue(sound, u"volMSE", AudioGameInstance::MobVolume());
-  SetValue(sound, u"volSSE", AudioGameInstance::SkillVolume());
-}
-
 void OptionUiSystem::Save() {
   auto& saved = GameSaveSystemInstance::save_.options;
-  for (const auto& [key, val] : Values()) {
-    saved[key] = val;
+  auto& values = Values();
+  const auto character = CharacterName();
+  for (uint8_t tab = 0; tab < kTabCount; ++tab) {
+    for (const auto& element : LoadElements(tab)) {
+      const auto key = MakeKey(tab, element.name);
+      auto it = values.find(key);
+      if (it != values.end()) {
+        it->second = ClampValue(tab, element.name, it->second);
+      }
+    }
   }
-  AppliedValues() = Values();
+  for (const auto& [key, value] : values) {
+    if (IsSocialKey(key) && character.empty()) {
+      continue;  // 没有角色时不落盘，避免把某个角色的开关写成全局的
+    }
+    saved[SaveKey(key)] = value;
+  }
+  AppliedValues() = values;
   Apply();
+  // maplegd 的 OK 会立刻写 options.cfg；这里借存档系统落盘（退出时也会写）。
+  GameSaveSystemInstance::SaveGame();
 }
 
 uint8_t OptionUiSystem::HpWarnPercent() {
-  return static_cast<uint8_t>(std::clamp(
-      AppliedValue(static_cast<uint8_t>(TabEnum::kGame), u"flashHP"), 0,
-      kSliderMax));
+  // maplegd 的 hp_warning 是 0..19，宠物逻辑按 5% * 档位 比较。
+  const int32_t value = std::clamp(
+      AppliedValue(static_cast<uint8_t>(TabEnum::kGame), u"flashHP"), 0, 19);
+  return static_cast<uint8_t>(value * 5);
 }
 
 uint8_t OptionUiSystem::MpWarnPercent() {
-  return static_cast<uint8_t>(std::clamp(
-      AppliedValue(static_cast<uint8_t>(TabEnum::kGame), u"flashMP"), 0,
-      kSliderMax));
+  const int32_t value = std::clamp(
+      AppliedValue(static_cast<uint8_t>(TabEnum::kGame), u"flashMP"), 0, 19);
+  return static_cast<uint8_t>(value * 5);
 }
 
 uint8_t OptionUiSystem::EnemyInfo() {
@@ -552,22 +718,57 @@ uint8_t OptionUiSystem::EnemyInfo() {
 }
 
 uint8_t OptionUiSystem::ChatFontSize() {
-  // 滑块 0..100 映射�?10..16 号字
-  auto val = std::clamp(
+  // maplegd 只存 0..3 四档；像素值由这边定，默认档保持原来的 12px。
+  static constexpr std::array<uint8_t, 4> kSizes = {12, 13, 14, 16};
+  const int32_t level = std::clamp(
       AppliedValue(static_cast<uint8_t>(TabEnum::kSocial), u"chatFontsize"), 0,
-      kSliderMax);
-  return static_cast<uint8_t>(10 + (val * 6 + 50) / 100);
+      3);
+  return kSizes[static_cast<size_t>(level)];
 }
 
-// 把已经确认的选项推给真正使用它们的系�?
-void OptionUiSystem::Apply() {
-  // 分辨率：下拉下标换成像素尺寸，窗口和画面分辨率一起切换（没变时 SetResolution 直接返回）
+uint8_t OptionUiSystem::SkillAlphaPercent(bool mine) {
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
-  const auto resolution_index =
-      std::clamp(AppliedValue(graphic, u"resolution"), 0,
-                 static_cast<int32_t>(kResolutionOptions.size()) - 1);
-  const auto& resolution =
-      kResolutionOptions[static_cast<size_t>(resolution_index)];
+  int32_t percent =
+      AppliedValue(graphic, mine ? u"alphaMine" : u"alphaOther");
+  if (mine) {
+    percent += 20;  // maplegd MINE_ALPHA_BASE
+  }
+  return static_cast<uint8_t>(std::clamp(percent, 0, 100));
+}
+
+void OptionUiSystem::SetResolutionLocked(bool locked) {
+  resolution_locked_ = locked;
+}
+
+bool OptionUiSystem::IsResolutionLocked() {
+  return resolution_locked_;
+}
+
+void OptionUiSystem::ToggleFullscreenHotkey() {
+  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
+  const std::u16string key = u"graphic/fullscreen";
+  const int32_t next = AppliedValue(graphic, u"fullscreen") != 0 ? 0 : 1;
+  Values()[key] = next;
+  AppliedValues()[key] = next;
+  Apply();
+  // maplegd 的 Alt+Enter 会立刻走 apply_display + save；这里同步落盘。
+  GameSaveSystemInstance::SaveGame();
+}
+
+bool OptionUiSystem::SocialEnabled(const std::u16string& name) {
+  return AppliedValue(static_cast<uint8_t>(TabEnum::kSocial), name) != 0;
+}
+
+void OptionUiSystem::Apply() {
+  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
+  const auto sound = static_cast<uint8_t>(TabEnum::kSound);
+
+  // 分辨率 + 全屏 + V-Sync（maplegd apply_display）
+  const int32_t resolution_index =
+      std::clamp(AppliedValue(graphic, u"resolution"), 0, 9);
+  const bool fullscreen = AppliedValue(graphic, u"fullscreen") != 0;
+  const auto& resolution = kResolutions[static_cast<size_t>(resolution_index)];
+  Window::SetFullscreen(fullscreen);
   if (Window::logic_w_ != resolution.w || Window::logic_h_ != resolution.h) {
     Window::SetResolution(resolution.w, resolution.h);
     auto& camera = CameraGameInstance::camera_;
@@ -575,8 +776,7 @@ void OptionUiSystem::Apply() {
                              static_cast<float>(resolution.w),
                              static_cast<float>(resolution.h));
   }
-
-  const auto sound = static_cast<uint8_t>(TabEnum::kSound);
+  Window::SetVSync(AppliedValue(graphic, u"vsync") != 0);
 
   const auto volume = [sound](const std::u16string& name) {
     return std::clamp(AppliedValue(sound, name), 0, kVolumeMax);
@@ -585,14 +785,85 @@ void OptionUiSystem::Apply() {
       volume(u"volMV"), volume(u"volBG"), volume(u"volSE"), volume(u"volMSE"),
       volume(u"volSSE"));
   AudioGameInstance::SetMutes(AppliedValue(sound, u"muteMV") != 0,
-                             AppliedValue(sound, u"muteBG") != 0,
-                             AppliedValue(sound, u"muteSE") != 0,
-                             AppliedValue(sound, u"muteMSE") != 0,
-                             AppliedValue(sound, u"muteSSE") != 0,
-                             AppliedValue(sound, u"muteUnfocused") != 0);
+                              AppliedValue(sound, u"muteBG") != 0,
+                              AppliedValue(sound, u"muteSE") != 0,
+                              AppliedValue(sound, u"muteMSE") != 0,
+                              AppliedValue(sound, u"muteSSE") != 0,
+                              AppliedValue(sound, u"muteUnfocused") != 0);
 
   ChatLogUiSystem::chat_font_size_ = ChatFontSize();
 }
+
+void OptionUiSystem::RestoreSnapshot() {
+  Values() = SnapshotValues();
+  AppliedValues() = SnapshotApplied();
+  Apply();
+}
+
+// ---------------------------------------------------------------------------
+// 分辨率行
+// ---------------------------------------------------------------------------
+
+bool OptionUiSystem::FitsDisplay(int w, int h) {
+  if (Window::win_ == nullptr) {
+    return true;
+  }
+  const auto display = SDL_GetDisplayForWindow(Window::win_);
+  SDL_Rect bounds{};
+  if (display == 0 || !SDL_GetDisplayBounds(display, &bounds)) {
+    return true;
+  }
+  return w <= bounds.w && h <= bounds.h;
+}
+
+std::vector<OptionUiSystem::ResRow> OptionUiSystem::ResolutionRows() {
+  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
+  const int32_t current_res = std::clamp(
+      AppliedValue(graphic, u"resolution"), 0, 9);
+  const int32_t current_fs = AppliedValue(graphic, u"fullscreen") != 0 ? 1 : 0;
+  std::vector<ResRow> rows;
+  for (const int fs : {current_fs, 1 - current_fs}) {
+    for (int i = 0; i < static_cast<int>(kResolutions.size()); ++i) {
+      const bool is_current = (i == current_res && fs == current_fs);
+      if (is_current ||
+          FitsDisplay(kResolutions[static_cast<size_t>(i)].w,
+                      kResolutions[static_cast<size_t>(i)].h)) {
+        rows.push_back(ResRow{.index = i, .fullscreen = fs});
+      }
+    }
+  }
+  return rows;
+}
+
+std::u16string OptionUiSystem::ResolutionLabel(int index, bool fullscreen) {
+  const auto& resolution = kResolutions[static_cast<size_t>(
+      std::clamp(index, 0, static_cast<int>(kResolutions.size()) - 1))];
+  auto text = std::format("{:4d} x {:4d}", resolution.w, resolution.h);
+  if (index == 0) {
+    text += fullscreen ? " ( Full Screen, Not Recommended )"
+                       : " ( Not Recommended )";
+  } else if (fullscreen) {
+    text += " ( Full Screen )";
+  }
+  return ToU16(text);
+}
+
+std::u16string OptionUiSystem::SelectedResolutionText() {
+  const auto rows = ResolutionRows();
+  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
+  const int32_t res = std::clamp(Value(graphic, u"resolution"), 0, 9);
+  const bool fs = Value(graphic, u"fullscreen") != 0;
+  for (const auto& row : rows) {
+    if (row.index == res && (row.fullscreen != 0) == fs) {
+      return ResolutionLabel(row.index, row.fullscreen != 0);
+    }
+  }
+  return ResolutionLabel(res, fs);
+}
+
+// ---------------------------------------------------------------------------
+// 渲染
+// ---------------------------------------------------------------------------
 
 void OptionUiSystem::RenderBackgrnd() {
   static auto backgrnd =
@@ -604,8 +875,7 @@ void OptionUiSystem::RenderBackgrnd() {
     Window::Render(backgrnd, nullptr, &pos_rect);
   }
 
-  // 当前 tab 的内容区背景（layer:backgrnd�?
-auto* node = LoadTabNode(active_tab_);
+  auto* node = LoadTabNode(active_tab_);
   if (node == nullptr) {
     return;
   }
@@ -613,48 +883,260 @@ auto* node = LoadTabNode(active_tab_);
   if (layer == nullptr) {
     return;
   }
-  auto texture = WzResource::LoadTexture(layer);
+  auto* texture = WzResource::LoadTexture(layer);
+  auto* origin_node = layer->get_child(u"origin");
+  if (texture == nullptr || origin_node == nullptr) {
+    return;
+  }
   auto origin =
-      static_cast<wz::Property<wz::WzVec2D>*>(layer->get_child(u"origin"))
-          ->get();
-  auto rect = LoadOriginRect(
-      texture,
-      SDL_FPoint{static_cast<float>(origin.x), static_cast<float>(origin.y)},
-      SDL_FPoint{pos_rect.x, pos_rect.y});
+      static_cast<wz::Property<wz::WzVec2D>*>(origin_node)->get();
+  SDL_FRect rect{pos_rect.x - static_cast<float>(origin.x),
+                 pos_rect.y - static_cast<float>(origin.y),
+                 static_cast<float>(texture->w),
+                 static_cast<float>(texture->h)};
   Window::Render(texture, nullptr, &rect);
 }
 
-// 静态文字：标签/说明�?SID 取文案，数值由元素名推出来�?// 左侧标签栏是粉色底（白字），右侧是米色底（深色字）�?
+std::vector<std::u16string> OptionUiSystem::WrapParagraph(
+    const std::u16string& paragraph, float width) {
+  std::vector<std::u16string> lines;
+  if (width <= 0.0f) {
+    lines.push_back(paragraph);
+    return lines;
+  }
+  std::u16string line;
+  size_t last_space = std::u16string::npos;
+  for (char16_t c : paragraph) {
+    if (c == u' ') {
+      last_space = line.size();
+    }
+    line.push_back(c);
+    if (line.size() <= 1 || Freetype::LoadW(line) <= width) {
+      continue;
+    }
+    if (last_space != std::u16string::npos && last_space > 0) {
+      std::u16string rest = line.substr(last_space + 1);
+      line.resize(last_space);
+      lines.push_back(std::move(line));
+      line = std::move(rest);
+    } else {
+      std::u16string rest(1, c);
+      line.pop_back();
+      if (!line.empty()) {
+        lines.push_back(std::move(line));
+      }
+      line = std::move(rest);
+    }
+    last_space = line.find_last_of(u' ');
+  }
+  if (!line.empty() || lines.empty()) {
+    lines.push_back(std::move(line));
+  }
+  return lines;
+}
+
+void OptionUiSystem::DrawTextBlock(const std::u16string& text,
+                                   const SDL_FRect& rect, int32_t f_type,
+                                   bool wrap, int32_t align_h, int32_t align_v,
+                                   int32_t line_margin, bool glow) {
+  if (text.empty()) {
+    return;
+  }
+  // Options 窗口统一用 12 号字；fType 283 仍是说明文字的深蓝色。
+  constexpr uint8_t size = 12;
+  SDL_Color color{255, 255, 255, 255};
+  if (f_type == 283) {
+    color = SDL_Color{36, 71, 107, 255};  // #24476B
+  }
+  Freetype::LoadSize(size);
+  const float line_h = Freetype::LoadLh();
+  const float pitch = line_h + static_cast<float>(line_margin);
+
+  std::vector<std::u16string> lines;
+  std::u16string paragraph;
+  for (char16_t c : text) {
+    if (c == u'\r') {
+      continue;
+    }
+    if (c == u'\n') {
+      auto part = wrap ? WrapParagraph(paragraph, rect.w)
+                       : std::vector<std::u16string>{paragraph};
+      lines.insert(lines.end(), std::make_move_iterator(part.begin()),
+                   std::make_move_iterator(part.end()));
+      paragraph.clear();
+      continue;
+    }
+    paragraph.push_back(c);
+  }
+  auto part = wrap ? WrapParagraph(paragraph, rect.w)
+                   : std::vector<std::u16string>{paragraph};
+  lines.insert(lines.end(), std::make_move_iterator(part.begin()),
+               std::make_move_iterator(part.end()));
+
+  const float block = pitch * static_cast<float>(lines.size());
+  float top = rect.y;
+  if (align_v == 1) {
+    top += std::floor((rect.h - block) / 2.0f);
+  } else if (align_v == 2) {
+    top += rect.h - block;
+  }
+
+  for (size_t i = 0; i < lines.size(); ++i) {
+    const auto& line = lines[i];
+    if (line.empty()) {
+      continue;
+    }
+    const float width = Freetype::LoadW(line);
+    float x = rect.x;
+    if (align_h == 1) {
+      x += rect.w - width;
+    } else if (align_h == 2) {
+      x += std::floor((rect.w - width) / 2.0f);
+    }
+    const float y = top + pitch * static_cast<float>(i);
+    if (glow) {
+      Freetype::LoadColor(0, 0, 51, 10);
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          Freetype::DrawLine(line, x + static_cast<float>(dx),
+                             y + static_cast<float>(dy));
+        }
+      }
+    }
+    Freetype::LoadColor(color.r, color.g, color.b, color.a);
+    Freetype::DrawLine(line, x, y);
+  }
+  Freetype::LoadColor(255, 255, 255, 255);
+}
+
+void OptionUiSystem::DrawStaticText(const Element& element) {
+  SDL_FRect rect = element.rect;
+  rect.x += std::round(pos_.x);
+  rect.y += std::round(pos_.y);
+  DrawTextBlock(element.text, rect, element.f_type, true, element.align_h,
+                element.align_v, element.line_margin,
+                element.drop_shadow || element.f_type == 280);
+}
+
+void OptionUiSystem::DrawCheck(const Element& element) {
+  const int frame = (Value(active_tab_, element.name) != 0 ? 1 : 0) +
+                    (element.disabled ? 2 : 0);
+  auto* texture = WzResource::LoadTexture(
+      WzResource::ui_->find(u"Basic.img/CheckBox/0/" + ToU16(frame)));
+  if (texture == nullptr) {
+    return;
+  }
+  SDL_FRect rect{element.rect.x + std::round(pos_.x),
+                 element.rect.y + std::round(pos_.y),
+                 static_cast<float>(texture->w),
+                 static_cast<float>(texture->h)};
+  Window::Render(texture, nullptr, &rect);
+}
+
+void OptionUiSystem::DrawCombo(const Element& element, bool open) {
+  (void)open;
+  SDL_FRect rect = element.rect;
+  rect.x += std::round(pos_.x);
+  rect.y += std::round(pos_.y);
+
+  const bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &rect);
+  std::u16string state = u"normal";
+  if (element.disabled) {
+    state = u"disabled";
+  } else if (hover) {
+    state = (Window::mouse_state_ & SDL_BUTTON_LMASK) != 0 ? u"pressed"
+                                                           : u"mouseOver";
+  }
+  auto load_piece = [&state](int piece) {
+    return WzResource::LoadTexture(
+        WzResource::ui_->find(u"Basic.img/ComboBox/" + state + u"/" +
+                              ToU16(piece)));
+  };
+  SDL_Texture* left = load_piece(0);
+  SDL_Texture* center = load_piece(1);
+  SDL_Texture* right = load_piece(2);
+  if (left == nullptr || center == nullptr || right == nullptr) {
+    return;
+  }
+  SDL_FRect piece{rect.x, rect.y, static_cast<float>(left->w),
+                  static_cast<float>(left->h)};
+  Window::Render(left, nullptr, &piece);
+  piece.x += static_cast<float>(left->w);
+  piece.w = std::max(0.0f, rect.w - static_cast<float>(left->w + right->w));
+  Window::RenderTiled(center, nullptr, 1.0f, &piece);
+  piece.x += piece.w;
+  piece.w = static_cast<float>(right->w);
+  Window::Render(right, nullptr, &piece);
+
+  std::u16string label;
+  if (element.name == u"resolution") {
+    label = SelectedResolutionText();
+  } else {
+    const int offset = element.name == u"filetype" ? 1 : 0;
+    const int index = std::clamp(
+        Value(active_tab_, element.name) - offset, 0,
+        std::max(0, static_cast<int>(element.selects.size()) - 1));
+    if (!element.selects.empty()) {
+      label = element.selects[static_cast<size_t>(index)];
+    }
+  }
+  if (!label.empty()) {
+    Freetype::LoadSize(12);
+    Freetype::LoadColor(0, 0, 0, 255);
+    DrawClippedLine(
+        label, rect.x + static_cast<float>(element.text_left),
+        rect.y + static_cast<float>(element.text_top),
+        std::max(0.0f, rect.w - static_cast<float>(element.text_left) - 18.0f));
+    Freetype::LoadColor(255, 255, 255, 255);
+  }
+}
+
+void OptionUiSystem::DrawEdit(const Element& element) {
+  std::u16string text;
+  const bool focused = focus_key_ == ElementKey(element);
+  if (focused && !edit_text_.empty()) {
+    text = edit_text_;
+  } else {
+    text = ToU16(Value(active_tab_, element.name));
+  }
+  SDL_FRect rect{element.rect.x + std::round(pos_.x),
+                 element.rect.y + std::round(pos_.y),
+                 std::max(0.0f, element.rect.w), element.rect.h};
+  Freetype::LoadSize(12);
+  Freetype::LoadColor(0, 0, 0, 255);
+  Freetype::DrawLine(text, rect.x, rect.y);
+  Freetype::LoadColor(255, 255, 255, 255);
+}
+
+void OptionUiSystem::DrawElement(const Element& element, bool active) {
+  (void)active;
+  switch (element.kind) {
+    case Kind::kCheck:
+      DrawCheck(element);
+      break;
+    case Kind::kCombo:
+      DrawCombo(element, open_combo_.has_value() &&
+                             *open_combo_ == ElementKey(element));
+      break;
+    case Kind::kEdit:
+      DrawEdit(element);
+      break;
+    default:
+      break;
+  }
+}
+
 void OptionUiSystem::RenderContent() {
-  const SDL_Color label_color{255, 255, 255, 255};
-  const SDL_Color small_color{70, 60, 60, 255};
-  for (const auto& element : LoadElements(active_tab_)) {
-    SDL_FRect rect = element.rect;
-    rect.x += std::round(pos_.x);
-    rect.y += std::round(pos_.y);
-    if (element.kind == u"staticText") {
-      bool is_label = element.f_type != 283;
-      // 标签左右各留 3px，避免字号加大后被压缩到紧贴/切掉粉色条边�?
-if (is_label) {
-        rect.x += 3.0f;
-        rect.w = std::max(0.0f, rect.w - 6.0f);
-      }
-      // 说明文字和复选框同一行：把文字基线略上移，和参考图�?
-// checkbox 与文字的中心对齐一致�?
-if (!is_label && element.align_h == 0) {
-        rect.y -= 2.0f;
-      }
-      DrawAlignedText(element.text, rect, is_label ? kLabelSize : kSmallSize,
-                      is_label ? label_color : small_color, element.align_h,
-                      element.align_v, !is_label && element.align_h != 1);
-    } else if (element.kind == u"edit") {
-      auto text = std::to_string(Value(active_tab_, element.name));
-      // 编辑框里的数字靠左，和外层白色输入框的左边距一致
-      SDL_FRect text_rect = rect;
-      text_rect.x += 5.0f;
-      text_rect.w = std::max(0.0f, text_rect.w - 5.0f);
-      DrawAlignedText(std::u16string{text.begin(), text.end()}, text_rect,
-                      kLabelSize, small_color, 0, 1, false);
+  const auto elements = LoadElements(active_tab_);
+  for (const auto& element : elements) {
+    if (element.kind == Kind::kStaticText) {
+      DrawStaticText(element);
+    }
+  }
+  for (const auto& element : elements) {
+    if (element.kind == Kind::kCheck || element.kind == Kind::kCombo ||
+        element.kind == Kind::kEdit) {
+      DrawElement(element, true);
     }
   }
 }
@@ -663,29 +1145,142 @@ void OptionUiSystem::RenderComboList() {
   if (!open_combo_.has_value()) {
     return;
   }
-  for (const auto& element : LoadElements(active_tab_)) {
-    if (element.kind != u"combo" || element.name != *open_combo_) {
-      continue;
+  const auto elements = LoadElements(active_tab_);
+  const Element* open_element = nullptr;
+  for (const auto& element : elements) {
+    if (element.kind == Kind::kCombo &&
+        *open_combo_ == ElementKey(element)) {
+      open_element = &element;
+      break;
     }
-    SDL_FRect rect = element.rect;
-    rect.x = std::round(pos_.x + rect.x);
-    rect.y = std::round(pos_.y + rect.y);
+  }
+  if (open_element == nullptr) {
+    open_combo_.reset();
+    return;
+  }
+  const auto& element = *open_element;
+  SDL_FRect rect = element.rect;
+  rect.x += std::round(pos_.x);
+  rect.y += std::round(pos_.y);
 
-    // 下拉框和展开列表都交�?ComboBox 组件绘制（在 RenderUI 之后调用�?
-// 因此列表始终盖在其它控件上面）
-    ComboBox combo;
-    combo.open = true;
-    combo.w = static_cast<uint32_t>(rect.w);
-    combo.selects = element.selects;
-    combo.rect = rect;
-    if (!combo.selects.empty()) {
-      auto val = std::clamp(Value(active_tab_, element.name), 0,
-                            static_cast<int32_t>(combo.selects.size()) - 1);
-      combo.val = static_cast<uint8_t>(val);
-      combo.selected = combo.selects[static_cast<size_t>(val)];
+  std::vector<std::u16string> labels;
+  if (element.name == u"resolution") {
+    for (const auto& row : ResolutionRows()) {
+      labels.push_back(ResolutionLabel(row.index, row.fullscreen != 0));
     }
-    combo.Render();
-    break;
+  } else {
+    labels = element.selects;
+  }
+  if (labels.empty()) {
+    open_combo_.reset();
+    return;
+  }
+  const int count = static_cast<int>(labels.size());
+  const float list_x = rect.x + static_cast<float>(element.box_dx);
+  const float list_y = rect.y + static_cast<float>(kComboRowH);
+  const float list_w = static_cast<float>(element.box_w);
+  const float list_h = static_cast<float>(count) * kComboRowH;
+
+  SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderDrawColor(Window::renderer_, 0x99, 0x99, 0x99, 255);
+  SDL_FRect list{list_x, list_y, list_w, list_h + 1.0f};
+  Window::FillRect(&list);
+  SDL_SetRenderDrawColor(Window::renderer_, 0xEE, 0xEE, 0xEE, 255);
+  SDL_FRect fill{list_x + 1.0f, list_y + 1.0f, list_w - 2.0f, list_h - 1.0f};
+  Window::FillRect(&fill);
+
+  Freetype::LoadSize(12);
+  for (int i = 0; i < count; ++i) {
+    SDL_FRect row{list_x + 1.0f, list_y + 1.0f + kComboRowH * static_cast<float>(i),
+                  list_w - 2.0f, kComboRowH - 1.0f};
+    const bool highlighted = i == combo_highlight_;
+    if (highlighted) {
+      SDL_SetRenderDrawColor(Window::renderer_, 0xA5, 0xA1, 0x98, 255);
+      Window::FillRect(&row);
+    }
+    Freetype::LoadColor(highlighted ? 255 : 0, highlighted ? 255 : 0,
+                        highlighted ? 255 : 0, 255);
+    DrawClippedLine(labels[static_cast<size_t>(i)], row.x + 6.0f,
+                    row.y + 2.0f, row.w - 8.0f);
+  }
+  Freetype::LoadColor(255, 255, 255, 255);
+}
+
+void OptionUiSystem::RenderToolTip() {
+  if (!tooltip_visible_ || tooltip_text_.empty() || IsNoticeOpen()) {
+    return;
+  }
+  const auto lines = [] {
+    std::vector<std::u16string> out;
+    Freetype::LoadSize(12);
+    for (const auto& paragraph : [] {
+           std::vector<std::u16string> parts;
+           std::u16string current;
+           for (char16_t c : tooltip_text_) {
+             if (c == u'\n') {
+               parts.push_back(current);
+               current.clear();
+             } else {
+               current.push_back(c);
+             }
+           }
+           parts.push_back(current);
+           return parts;
+         }()) {
+      auto wrapped = WrapParagraph(paragraph, kToolTipWidth - 10.0f);
+      out.insert(out.end(), std::make_move_iterator(wrapped.begin()),
+                 std::make_move_iterator(wrapped.end()));
+    }
+    return out;
+  }();
+
+  const float width = kToolTipWidth;
+  const float height =
+      kToolTipPad + kToolTipLineH * static_cast<float>(lines.size());
+  const float x = tooltip_box_.x + tooltip_box_.w;
+  const float y = tooltip_box_.y;
+
+  auto piece = [](const char16_t* name) {
+    return WzResource::LoadTexture(
+        WzResource::ui_->find(u"UIToolTip.img/Skill/Frame/" + std::u16string{name}));
+  };
+  SDL_Texture* nw = piece(u"nw");
+  SDL_Texture* n = piece(u"n");
+  SDL_Texture* ne = piece(u"ne");
+  SDL_Texture* w = piece(u"w");
+  SDL_Texture* c = piece(u"c");
+  SDL_Texture* e = piece(u"e");
+  SDL_Texture* sw = piece(u"sw");
+  SDL_Texture* s = piece(u"s");
+  SDL_Texture* se = piece(u"se");
+  if (nw != nullptr && n != nullptr && ne != nullptr && w != nullptr &&
+      c != nullptr && e != nullptr && sw != nullptr && s != nullptr &&
+      se != nullptr) {
+    const float corner_w = static_cast<float>(nw->w);
+    const float corner_h = static_cast<float>(nw->h);
+    const float mid_w = std::max(0.0f, width - corner_w * 2.0f);
+    const float mid_h = std::max(0.0f, height - corner_h * 2.0f);
+    auto draw = [x, y](SDL_Texture* texture, float dx, float dy, float dw,
+                       float dh) {
+      SDL_FRect dst{x + dx, y + dy, dw, dh};
+      Window::Render(texture, nullptr, &dst);
+    };
+    draw(nw, 0, 0, corner_w, corner_h);
+    draw(n, corner_w, 0, mid_w, corner_h);
+    draw(ne, corner_w + mid_w, 0, corner_w, corner_h);
+    draw(w, 0, corner_h, corner_w, mid_h);
+    draw(c, corner_w, corner_h, mid_w, mid_h);
+    draw(e, corner_w + mid_w, corner_h, corner_w, mid_h);
+    draw(sw, 0, corner_h + mid_h, corner_w, corner_h);
+    draw(s, corner_w, corner_h + mid_h, mid_w, corner_h);
+    draw(se, corner_w + mid_w, corner_h + mid_h, corner_w, corner_h);
+  }
+
+  Freetype::LoadSize(12);
+  Freetype::LoadColor(255, 255, 255, 255);
+  for (size_t i = 0; i < lines.size(); ++i) {
+    Freetype::DrawLine(lines[i], x + 10.0f,
+                       y + 5.0f + kToolTipLineH * static_cast<float>(i));
   }
 }
 
@@ -694,24 +1289,39 @@ bool OptionUiSystem::Render() {
   RenderContent();
   RenderUI();
   RenderComboList();
+  RenderToolTip();
   return true;
 }
+
+// ---------------------------------------------------------------------------
+// 组件（按钮 / 页签 / 滑块）
+// ---------------------------------------------------------------------------
 
 UIComponents& OptionUiSystem::GetComponent() {
   components_.clear();
   const float px = std::round(pos_.x);
   const float py = std::round(pos_.y);
-  const bool top = CursorGameInstance::cursor_ui_ == Render &&
-                   !CursorGameInstance::modal_overlay_;
+  const bool top =
+      CursorGameInstance::cursor_ui_ == Render &&
+      (CursorGameInstance::modal_overlay_ == nullptr ||
+       CursorGameInstance::modal_overlay_ == &Render);
 
-  // 三个窗口按钮：位置由 wz �?normal/0 �?origin 给出
   const std::array<std::pair<const char16_t*, Button::Callback>, 3> buttons = {{
       {u"button:OK", EventButtonOk},
       {u"button:Cancel", EventButtonCancel},
       {u"button:Close", EventButtonClose},
   }};
   for (const auto& [name, callback] : buttons) {
-    auto* node = WzResource::ui_->find(u"Options.img/" + std::u16string{name});
+    const auto path = u"Options.img/" + std::u16string{name};
+    auto* node = WzResource::ui_->find(path);
+    // sdlMS.wz 的覆盖节点可能只有部分状态（button:OK 只有 pressed/0），
+    // 缺 normal 时回退到原始 Data/UI 的完整节点。
+    if (node == nullptr || node->get_child(u"normal") == nullptr) {
+      if (auto* fallback = WzResource::ui_->find_fallback(path);
+          fallback != nullptr && fallback->get_child(u"normal") != nullptr) {
+        node = fallback;
+      }
+    }
     if (node == nullptr) {
       continue;
     }
@@ -720,38 +1330,44 @@ UIComponents& OptionUiSystem::GetComponent() {
       continue;
     }
     auto* canvas = normal->get_child(u"0");
+    auto* origin_node = canvas->get_child(u"origin");
+    auto* texture = WzResource::LoadTexture(canvas);
+    if (origin_node == nullptr || texture == nullptr) {
+      continue;
+    }
     auto origin =
-        static_cast<wz::Property<wz::WzVec2D>*>(canvas->get_child(u"origin"))
-            ->get();
+        static_cast<wz::Property<wz::WzVec2D>*>(origin_node)->get();
     Button button;
     button.node = node;
-    button.rect = LoadOriginRect(
-        WzResource::LoadTexture(canvas),
-        SDL_FPoint{static_cast<float>(origin.x), static_cast<float>(origin.y)},
-        SDL_FPoint{px, py});
+    button.rect = SDL_FRect{px - static_cast<float>(origin.x),
+                            py - static_cast<float>(origin.y),
+                            static_cast<float>(texture->w),
+                            static_cast<float>(texture->h)};
     button.enable = true;
     button.focused = top;
     button.callback = callback;
     components_.push_back(button);
   }
 
-  // tab 条：绘制与命中测试都交给 Tab 组件
   auto* tab_node = WzResource::ui_->find(u"Options.img/tab");
   if (tab_node != nullptr && tab_node->get_child(u"disabled") != nullptr) {
     std::vector<SDL_FRect> tab_rects;
     for (uint8_t i = 0; i < kTabCount; ++i) {
       auto* canvas =
-          tab_node->get_child(u"disabled")->get_child(std::to_string(i));
+          tab_node->get_child(u"disabled")->get_child(ToU16(i));
       if (canvas == nullptr) {
         continue;
       }
+      auto* origin_node = canvas->get_child(u"origin");
+      auto* texture = WzResource::LoadTexture(canvas);
+      if (origin_node == nullptr || texture == nullptr) {
+        continue;
+      }
       auto origin =
-          static_cast<wz::Property<wz::WzVec2D>*>(canvas->get_child(u"origin"))
-              ->get();
-      tab_rects.push_back(LoadOriginRect(
-          WzResource::LoadTexture(canvas),
-          SDL_FPoint{static_cast<float>(origin.x), static_cast<float>(origin.y)},
-          SDL_FPoint{px, py}));
+          static_cast<wz::Property<wz::WzVec2D>*>(origin_node)->get();
+      tab_rects.push_back(SDL_FRect{
+          px - static_cast<float>(origin.x), py - static_cast<float>(origin.y),
+          static_cast<float>(texture->w), static_cast<float>(texture->h)});
     }
     if (!tab_rects.empty()) {
       components_.push_back(
@@ -759,48 +1375,22 @@ UIComponents& OptionUiSystem::GetComponent() {
     }
   }
 
-  // 控件
   for (const auto& element : LoadElements(active_tab_)) {
     SDL_FRect rect = element.rect;
     rect.x += px;
     rect.y += py;
-    if (element.kind == u"check") {
-      CheckBox box{.rect = rect,
-                   .checked = Value(active_tab_, element.name) != 0};
-      components_.push_back(box);
-    } else if (element.kind == u"slider") {
-      const int32_t max =
-          IsVolumeName(element.name) ? kVolumeMax : kSliderMax;
-      Slider slider(static_cast<uint32_t>(std::clamp(
-                        Value(active_tab_, element.name), 0, max)),
-                    static_cast<uint32_t>(max), element.width);
+    if (element.kind == Kind::kSlider) {
+      const int32_t max = SliderMax(element, active_tab_);
+      const int32_t value = std::clamp(Value(active_tab_, element.name), 0, max);
+      Slider slider(static_cast<uint32_t>(value), static_cast<uint32_t>(max),
+                    element.width);
       slider.pos = {static_cast<int>(std::lround(rect.x)),
                     static_cast<int>(std::lround(rect.y))};
       components_.push_back(slider);
-    } else if (element.kind == u"combo") {
-      // 展开中的 combo �?RenderComboList �?ComboBox::Render 画，
-      // 并且要盖在其它控件上面；这里先跳过，避免同一个框画两遍�?
-if (open_combo_.has_value() && *open_combo_ == element.name) {
-        continue;
-      }
-      ComboBox combo;
-      combo.open = false;
-      combo.w = static_cast<uint32_t>(rect.w);
-      combo.selects = element.selects;
-      if (!combo.selects.empty()) {
-        auto val = std::clamp(Value(active_tab_, element.name), 0,
-                              static_cast<int32_t>(combo.selects.size()) - 1);
-        combo.val = static_cast<uint8_t>(val);
-        combo.selected = combo.selects[static_cast<size_t>(val)];
-      }
-      combo.rect = rect;
-      components_.push_back(combo);
-    } else if (element.kind == u"button") {
-      // Game tab �?Burst / Memory 加减按钮
+    } else if (element.kind == Kind::kButton) {
       const bool up = element.name.ends_with(u"Up");
       const bool memory = element.name.starts_with(u"memory");
-      const std::u16string field =
-          memory ? u"memorySize" : u"burstCount";
+      const std::u16string field = memory ? u"memorySize" : u"burstCount";
       const int32_t low = 2;
       const int32_t high = memory ? 64 : 10;
       const int32_t step = memory ? 2 : 1;
@@ -811,9 +1401,10 @@ if (open_combo_.has_value() && *open_combo_ == element.name) {
       button.enable = up ? value < high : value > low;
       button.focused = top;
       button.callback = [field, up, low, high, step]() {
-        int32_t v = Value(active_tab_, field);
-        v = up ? std::min(high, v + step) : std::max(low, v - step);
-        SetValue(active_tab_, field, v);
+        int32_t value_now = Value(active_tab_, field);
+        value_now = up ? std::min(high, value_now + step)
+                       : std::max(low, value_now - step);
+        EditValue(active_tab_, field, value_now);
         AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
       };
       components_.push_back(button);
@@ -823,55 +1414,84 @@ if (open_combo_.has_value() && *open_combo_ == element.name) {
   return components_;
 }
 
-bool OptionUiSystem::EventUI(SDL_Event* event) {
-  auto mouse = SDL_FPoint{event->button.x, event->button.y};
-  // 合成点击/鼠标移动丢失时，按钮命中应以本次点击坐标为准
-  Window::mouse_pos_ = mouse;
-  auto& components = GetComponent();
+// ---------------------------------------------------------------------------
+// 焦点 / 键盘
+// ---------------------------------------------------------------------------
 
-  // tab 优先
-  for (auto& component : components) {
-    auto* tab = std::get_if<Tab>(&component);
-    if (tab == nullptr) {
+std::vector<std::u16string> OptionUiSystem::FocusOrder() {
+  std::vector<std::u16string> order = {kButtonOk, kButtonCancel, kButtonClose};
+  auto elements = LoadElements(active_tab_);
+  std::vector<Element> stops;
+  for (const auto& element : elements) {
+    if (element.disabled) {
       continue;
     }
-    if (auto i = tab->Click(mouse)) {
-      if (*i != active_tab_) {
-        active_tab_ = *i;
-        open_combo_ = std::nullopt;
-      }
-      return true;
+    if (element.kind == Kind::kCheck || element.kind == Kind::kCombo ||
+        element.kind == Kind::kSlider || element.kind == Kind::kEdit ||
+        element.kind == Kind::kButton) {
+      stops.push_back(element);
     }
   }
-
-  // 已经展开的下拉列表优先吃掉点�?
-if (open_combo_.has_value()) {
-    for (const auto& element : LoadElements(active_tab_)) {
-      if (element.kind != u"combo" || element.name != *open_combo_) {
-        continue;
-      }
-      if (auto i = ClickCombo(element, mouse)) {
-        SetValue(active_tab_, element.name, *i);
-        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
-      }
-      open_combo_ = std::nullopt;
-      return true;
+  std::ranges::sort(stops, [](const Element& a, const Element& b) {
+    if (a.rect.y != b.rect.y) {
+      return a.rect.y < b.rect.y;
     }
+    return a.rect.x < b.rect.x;
+  });
+  for (const auto& element : stops) {
+    order.push_back(ElementKey(element));
   }
+  return order;
+}
 
-  for (const auto& element : LoadElements(active_tab_)) {
-    SDL_FRect rect = element.rect;
-    rect.x += std::round(pos_.x);
-    rect.y += std::round(pos_.y);
-    if (!SDL_PointInRectFloat(&mouse, &rect)) {
-      continue;
+void OptionUiSystem::SetFocus(const std::u16string& key) {
+  focus_key_ = key;
+  edit_text_.clear();
+  if (key.starts_with(u"edit:")) {
+    edit_text_ = ToU16(Value(active_tab_, key.substr(5)));
+  }
+}
+
+void OptionUiSystem::CycleFocus(int step) {
+  if (focus_key_.empty()) {
+    return;  // maplegd：点过某个控件之后 Tab 才有效
+  }
+  auto order = FocusOrder();
+  if (order.empty()) {
+    return;
+  }
+  auto it = std::ranges::find(order, focus_key_);
+  int at = it == order.end() ? (step > 0 ? 0 : static_cast<int>(order.size()) - 1)
+                             : static_cast<int>(it - order.begin());
+  at = (at + step + static_cast<int>(order.size())) %
+       static_cast<int>(order.size());
+  SetFocus(order[static_cast<size_t>(at)]);
+}
+
+bool OptionUiSystem::HandleFocusKey(SDL_Keycode key) {
+  if (focus_key_.empty()) {
+    return false;
+  }
+  // 按钮：Space 按下
+  if (focus_key_ == kButtonOk || focus_key_ == kButtonCancel ||
+      focus_key_ == kButtonClose || focus_key_.starts_with(u"button:")) {
+    if (key != SDLK_SPACE) {
+      return false;
     }
-    if (element.kind == u"button") {
-      // Game tab �?Burst / Memory 加减按钮，直接按点击坐标处理
-      const bool up = element.name.ends_with(u"Up");
-      const bool memory = element.name.starts_with(u"memory");
-      const std::u16string field =
-          memory ? u"memorySize" : u"burstCount";
+    if (focus_key_ == kButtonOk) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      EventButtonOk();
+    } else if (focus_key_ == kButtonCancel) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      EventButtonCancel();
+    } else if (focus_key_ == kButtonClose) {
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      EventButtonClose();
+    } else {
+      const auto name = focus_key_.substr(7);  // "button:"
+      const bool up = name.ends_with(u"Up");
+      const bool memory = name.starts_with(u"memory");
+      const std::u16string field = memory ? u"memorySize" : u"burstCount";
       const int32_t low = 2;
       const int32_t high = memory ? 64 : 10;
       const int32_t step = memory ? 2 : 1;
@@ -879,66 +1499,255 @@ if (open_combo_.has_value()) {
       if ((up && value < high) || (!up && value > low)) {
         value = up ? std::min(high, value + step)
                    : std::max(low, value - step);
-        SetValue(active_tab_, field, value);
+        EditValue(active_tab_, field, value);
         AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      }
+    }
+    return true;
+  }
+
+  // edit：数字输入 / Backspace
+  if (focus_key_.starts_with(u"edit:")) {
+    const auto name = focus_key_.substr(5);
+    auto digit = [key]() -> int {
+      if (key >= SDLK_0 && key <= SDLK_9) {
+        return static_cast<int>(key - SDLK_0);
+      }
+      if (key >= SDLK_KP_0 && key <= SDLK_KP_9) {
+        return static_cast<int>(key - SDLK_KP_0);
+      }
+      return -1;
+    }();
+    if (digit >= 0) {
+      if (static_cast<int>(edit_text_.size()) < 2) {
+        edit_text_.push_back(static_cast<char16_t>(u'0' + digit));
+      }
+      if (!edit_text_.empty()) {
+        int32_t value = 0;
+        for (char16_t c : edit_text_) {
+          if (c >= u'0' && c <= u'9') {
+            value = value * 10 + static_cast<int32_t>(c - u'0');
+          }
+        }
+        if (name == u"burstCount") {
+          if (value >= 2 && value <= 10) {
+            EditValue(active_tab_, name, value);
+          }
+        } else if (value >= 2 && value <= 64) {
+          EditValue(active_tab_, name, value);
+        }
       }
       return true;
     }
-    if (element.kind == u"check") {
-      auto val = Value(active_tab_, element.name);
-      SetValue(active_tab_, element.name, val == 0 ? 1 : 0);
-      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    if (key == SDLK_BACKSPACE) {
+      if (!edit_text_.empty()) {
+        edit_text_.pop_back();
+      }
       return true;
     }
-    if (element.kind == u"combo") {
-      open_combo_ = element.name;
-      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
-      return true;
-    }
+    return false;
   }
 
-  // 按钮最后处理，避免被控件抢�?
-if (DispatchButtonClick(components, true)) {
+  auto elements = LoadElements(active_tab_);
+  const Element* found = nullptr;
+  for (const auto& element : elements) {
+    if (ElementKey(element) == focus_key_) {
+      found = &element;
+      break;
+    }
+  }
+  if (found == nullptr) {
+    return false;
+  }
+  const auto& element = *found;
+
+  if (element.kind == Kind::kSlider) {
+    const int32_t max = SliderMax(element, active_tab_);
+    int32_t value = Value(active_tab_, element.name);
+    switch (key) {
+      case SDLK_LEFT:
+      case SDLK_PAGEUP:
+        value -= 1;
+        break;
+      case SDLK_RIGHT:
+      case SDLK_PAGEDOWN:
+        value += 1;
+        break;
+      case SDLK_HOME:
+        value = 0;
+        break;
+      case SDLK_END:
+        value = max;
+        break;
+      default:
+        return false;
+    }
+    EditValue(active_tab_, element.name, std::clamp(value, 0, max));
     return true;
   }
+
+  if (element.kind == Kind::kCombo) {
+    std::vector<std::u16string> labels;
+    if (element.name == u"resolution") {
+      for (const auto& row : ResolutionRows()) {
+        labels.push_back(ResolutionLabel(row.index, row.fullscreen != 0));
+      }
+    } else {
+      labels = element.selects;
+    }
+    const int count = static_cast<int>(labels.size());
+    if (count <= 0) {
+      return false;
+    }
+    if (!open_combo_.has_value()) {
+      if (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_DOWN) {
+        open_combo_ = ElementKey(element);
+        const int offset = element.name == u"filetype" ? 1 : 0;
+        int index = 0;
+        if (element.name == u"resolution") {
+          const auto rows = ResolutionRows();
+          const int res = Value(active_tab_, u"resolution");
+          const bool fs = Value(active_tab_, u"fullscreen") != 0;
+          for (size_t i = 0; i < rows.size(); ++i) {
+            if (rows[i].index == res && (rows[i].fullscreen != 0) == fs) {
+              index = static_cast<int>(i);
+              break;
+            }
+          }
+        } else {
+          index = std::clamp(Value(active_tab_, element.name) - offset, 0,
+                             count - 1);
+        }
+        combo_highlight_ = index;
+        return true;
+      }
+      return false;
+    }
+    if (key == SDLK_UP || key == SDLK_DOWN) {
+      combo_highlight_ =
+          std::clamp(combo_highlight_ + (key == SDLK_UP ? -1 : 1), 0,
+                     count - 1);
+      return true;
+    }
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+      SetComboIndex(element, combo_highlight_);
+      open_combo_.reset();
+      return true;
+    }
+    return false;
+  }
+
+  // check 不响应按键（maplegd）
   return false;
 }
 
-std::optional<uint8_t> OptionUiSystem::ClickCombo(const Element& element,
-                                                  SDL_FPoint mouse) {
+// ---------------------------------------------------------------------------
+// 鼠标 / 控件交互
+// ---------------------------------------------------------------------------
+
+void OptionUiSystem::ToggleCheck(const Element& element) {
+  if (element.disabled) {
+    return;
+  }
+  EditValue(active_tab_, element.name,
+            Value(active_tab_, element.name) != 0 ? 0 : 1);
+  AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+}
+
+void OptionUiSystem::SetComboIndex(const Element& element, int index) {
+  if (element.name == u"resolution") {
+    const auto rows = ResolutionRows();
+    if (index < 0 || index >= static_cast<int>(rows.size())) {
+      return;
+    }
+    EditValue(static_cast<uint8_t>(TabEnum::kGraphic), u"resolution",
+              rows[static_cast<size_t>(index)].index);
+    EditValue(static_cast<uint8_t>(TabEnum::kGraphic), u"fullscreen",
+              rows[static_cast<size_t>(index)].fullscreen);
+  } else {
+    const int offset = element.name == u"filetype" ? 1 : 0;
+    EditValue(active_tab_, element.name, index + offset);
+  }
+  AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+}
+
+void OptionUiSystem::ClickComboList(const Element& element, SDL_FPoint mouse) {
   SDL_FRect rect = element.rect;
   rect.x += std::round(pos_.x);
   rect.y += std::round(pos_.y);
-  SDL_FRect list{rect.x, rect.y + rect.h, rect.w,
-                 static_cast<float>(element.selects.size()) * kComboItemH +
-                     kComboListBottomPad};
+  const float list_x = rect.x + static_cast<float>(element.box_dx);
+  const float list_y = rect.y + static_cast<float>(kComboRowH);
+  const int count = element.name == u"resolution"
+                        ? static_cast<int>(ResolutionRows().size())
+                        : static_cast<int>(element.selects.size());
+  const float list_w = static_cast<float>(element.box_w);
+  const float list_h = static_cast<float>(count) * kComboRowH + 1.0f;
+  SDL_FRect list{list_x, list_y, list_w, list_h};
   if (!SDL_PointInRectFloat(&mouse, &list)) {
-    return std::nullopt;
+    return;
   }
-  auto index = static_cast<size_t>((mouse.y - list.y) / kComboItemH);
-  if (index >= element.selects.size()) {
-    return std::nullopt;
+  const int slot =
+      static_cast<int>(std::floor((mouse.y - list_y - 1.0f) / kComboRowH));
+  if (slot < 0 || slot >= count) {
+    return;
   }
-  return static_cast<uint8_t>(index);
+  combo_highlight_ = slot;
+  SetComboIndex(element, slot);
 }
 
-// 拖动 / 点击滑块，边拖边更新
+void OptionUiSystem::UpdateComboHighlight(SDL_FPoint mouse) {
+  if (!open_combo_.has_value()) {
+    return;
+  }
+  for (const auto& element : LoadElements(active_tab_)) {
+    if (element.kind != Kind::kCombo ||
+        *open_combo_ != ElementKey(element)) {
+      continue;
+    }
+    SDL_FRect rect = element.rect;
+    rect.x += std::round(pos_.x);
+    rect.y += std::round(pos_.y);
+    const float list_x = rect.x + static_cast<float>(element.box_dx);
+    const float list_y = rect.y + static_cast<float>(kComboRowH);
+    const int count = element.name == u"resolution"
+                          ? static_cast<int>(ResolutionRows().size())
+                          : static_cast<int>(element.selects.size());
+    SDL_FRect list{list_x, list_y, static_cast<float>(element.box_w),
+                   static_cast<float>(count) * kComboRowH + 1.0f};
+    if (!SDL_PointInRectFloat(&mouse, &list)) {
+      return;
+    }
+    const int slot =
+        static_cast<int>(std::floor((mouse.y - list_y - 1.0f) / kComboRowH));
+    if (slot >= 0 && slot < count) {
+      combo_highlight_ = slot;
+    }
+    return;
+  }
+}
+
+void OptionUiSystem::ScrollSlider(const Element& element, int step) {
+  const int32_t max = SliderMax(element, active_tab_);
+  const int32_t value = Value(active_tab_, element.name);
+  EditValue(active_tab_, element.name,
+            std::clamp(value + step, 0, max));
+}
+
 void OptionUiSystem::EventSlider(SDL_Event* event) {
   const bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-  auto mouse = SDL_FPoint{event->motion.x, event->motion.y};
+  SDL_FPoint mouse{event->motion.x, event->motion.y};
   if (down) {
     mouse = SDL_FPoint{event->button.x, event->button.y};
     dragging_slider_ = false;
-    dragging_slider_name_ = std::nullopt;
+    dragging_slider_key_ = std::nullopt;
   }
-
   for (const auto& element : LoadElements(active_tab_)) {
-    if (element.kind != u"slider") {
+    if (element.kind != Kind::kSlider) {
       continue;
     }
-    // 鼠标移动时只更新按下时捕获的那个滑块，不能按当前悬停位置切换对象。
-    if (!down && (!dragging_slider_name_.has_value() ||
-                  element.name != *dragging_slider_name_)) {
+    if (!down &&
+        (!dragging_slider_key_.has_value() ||
+         *dragging_slider_key_ != ElementKey(element))) {
       continue;
     }
     SDL_FRect rect = element.rect;
@@ -949,82 +1758,83 @@ void OptionUiSystem::EventSlider(SDL_Event* event) {
     }
     if (down) {
       dragging_slider_ = true;
-      dragging_slider_name_ = element.name;
+      dragging_slider_key_ = ElementKey(element);
+      SetFocus(ElementKey(element));
       AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
     }
-    // 与 Slider 的 thumb 纹理行程一致：左侧内缩 2px，右侧留 5px
     const float track_x = rect.x + 2.0f;
     const float track_w = std::max(1.0f, rect.w - 7.0f);
-    auto percent =
+    const float percent =
         std::clamp((mouse.x - track_x) / track_w, 0.0f, 1.0f);
-    const int32_t max =
-        IsVolumeName(element.name) ? kVolumeMax : kSliderMax;
-    const int32_t value =
-        static_cast<int32_t>(std::round(percent * max));
-    SetValue(active_tab_, element.name, value);
+    const int32_t max = SliderMax(element, active_tab_);
+    EditValue(active_tab_, element.name,
+              static_cast<int32_t>(std::lround(percent * max)));
     return;
   }
 }
 
-SDL_FPoint OptionUiSystem::LoadWh() {
-  return {kPanelW, kPanelH};
-}
-
-void OptionUiSystem::Open() {
-  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
-  auto it =
-      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
-  if (it == System::render_systems_.end()) {
+void OptionUiSystem::EventWheel(SDL_Event* event) {
+  if (open_combo_.has_value()) {
     return;
   }
-  if (!loaded_) {
-    // 打开窗口只读取存档到临时值，不在这里 Apply；否则会改变当前音量
-    Load(false);
-  }
-  LoadVolumes();
-  auto wh = LoadWh();
-  auto& camera = CameraGameInstance::camera_;
-  pos_.x = std::round((camera.w - wh.x) / 2);
-  pos_.y = std::round((camera.h - wh.y) / 2);
-  open_combo_ = std::nullopt;
-  dragging_slider_ = false;
-  dragging_slider_name_ = std::nullopt;
-
-  System::render_systems_.insert(it, Render);
-  System::event_systems_.insert(System::event_systems_.begin(), Event);
-  if (!was_open) {
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  for (const auto& element : LoadElements(active_tab_)) {
+    if (element.kind != Kind::kSlider) {
+      continue;
+    }
+    SDL_FRect rect = element.rect;
+    rect.x += std::round(pos_.x);
+    rect.y += std::round(pos_.y);
+    if (!SDL_PointInRectFloat(&Window::mouse_pos_, &rect)) {
+      continue;
+    }
+    ScrollSlider(element, event->wheel.y > 0 ? 1 : -1);
+    return;
   }
 }
 
-void OptionUiSystem::Close() {
-  const bool was_open = std::ranges::contains(System::render_systems_, &Render);
-  std::erase(System::render_systems_, Render);
-  std::erase(System::event_systems_, Event);
-  open_combo_ = std::nullopt;
-  dragging_slider_ = false;
-  dragging_slider_name_ = std::nullopt;
-  // 未按 OK 的改动不生效；下次打开时重新从存档载入
-  loaded_ = false;
-  if (was_open) {
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+void OptionUiSystem::UpdateToolTip() {
+  tooltip_visible_ = false;
+  tooltip_text_.clear();
+  if (open_combo_.has_value() || IsNoticeOpen()) {
+    return;
+  }
+  for (const auto& element : LoadElements(active_tab_)) {
+    if (element.tooltip.empty()) {
+      continue;
+    }
+    if (element.kind != Kind::kCheck && element.kind != Kind::kButton) {
+      continue;
+    }
+    SDL_FRect rect = element.rect;
+    rect.x += std::round(pos_.x);
+    rect.y += std::round(pos_.y);
+    if (!SDL_PointInRectFloat(&Window::mouse_pos_, &rect)) {
+      continue;
+    }
+    tooltip_text_ = UnescapeNewlines(element.tooltip);
+    tooltip_box_ = rect;
+    tooltip_visible_ = true;
+    return;
   }
 }
 
-void OptionUiSystem::EventTop() {
-  std::erase(System::render_systems_, Render);
-  std::erase(System::event_systems_, Event);
-  auto it =
-      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
-  if (it != System::render_systems_.end()) {
-    System::render_systems_.insert(it, Render);
-    System::event_systems_.insert(System::event_systems_.begin(), Event);
+void OptionUiSystem::HideToolTip() {
+  tooltip_visible_ = false;
+  tooltip_text_.clear();
+}
+
+void OptionUiSystem::EventMotionBtAudio(SDL_Event* event) {
+  (void)event;
+  static int8_t hover = -1;
+  int8_t now = static_cast<int8_t>(ButtonHoverIndex(GetComponent()));
+  if (now != -1 && hover != now) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseOver");
   }
+  hover = now;
 }
 
 void OptionUiSystem::EventDragStart(SDL_Event* event) {
-  auto wh = LoadWh();
-  SDL_FRect pos_rect{pos_.x, pos_.y, wh.x, 20};
+  SDL_FRect pos_rect{pos_.x, pos_.y, kPanelW, kDragHeight};
   SDL_FPoint mouse_pos{event->button.x, event->button.y};
   if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
     drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
@@ -1040,96 +1850,421 @@ void OptionUiSystem::EventDragMove(SDL_Event* event) {
     return;
   }
   auto& camera = CameraGameInstance::camera_;
-  auto wh = LoadWh();
-  pos_.x = std::clamp(event->motion.x + drag_->x, 0.0f, camera.w - wh.x);
-  pos_.y = std::clamp(event->motion.y + drag_->y, 0.0f, camera.h - wh.y);
+  pos_.x = std::clamp(event->motion.x + drag_->x, 0.0f, camera.w - kPanelW);
+  pos_.y = std::clamp(event->motion.y + drag_->y, 0.0f, camera.h - kPanelH);
 }
 
-void OptionUiSystem::EventButtonOk() {
-  Save();
-  Close();
-}
+bool OptionUiSystem::EventUI(SDL_Event* event) {
+  auto mouse = SDL_FPoint{event->button.x, event->button.y};
+  Window::mouse_pos_ = mouse;
+  auto& components = GetComponent();
 
-void OptionUiSystem::EventButtonCancel() {
-  // 丢弃本次改动，不 Apply
-  Close();
-}
+  // 页签在按下时处理（maplegd 的 tab 是 ACTION_MODE_BUTTON_PRESS）。
+  // 这里不再处理页签，避免抬起时再切一次、再播一次音效。
 
-void OptionUiSystem::EventButtonClose() {
-  // 右上角关闭等同取消：不保存、不 Apply
-  Close();
-}
-
-void OptionUiSystem::EventMotionBtAudio(SDL_Event* event) {
-  (void)event;
-  static int8_t hover = -1;
-  int8_t now = static_cast<int8_t>(ButtonHoverIndex(GetComponent()));
-  if (now != -1 && hover != now) {
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseOver");
+  // 展开的下拉列表
+  if (open_combo_.has_value()) {
+    for (const auto& element : LoadElements(active_tab_)) {
+      if (element.kind != Kind::kCombo ||
+          *open_combo_ != ElementKey(element)) {
+        continue;
+      }
+      ClickComboList(element, mouse);
+      open_combo_.reset();
+      return true;
+    }
   }
-  hover = now;
+
+  for (const auto& element : LoadElements(active_tab_)) {
+    SDL_FRect rect = element.rect;
+    rect.x += std::round(pos_.x);
+    rect.y += std::round(pos_.y);
+    if (!SDL_PointInRectFloat(&mouse, &rect)) {
+      continue;
+    }
+    if (element.kind == Kind::kButton) {
+      const bool up = element.name.ends_with(u"Up");
+      const bool memory = element.name.starts_with(u"memory");
+      const std::u16string field = memory ? u"memorySize" : u"burstCount";
+      const int32_t low = 2;
+      const int32_t high = memory ? 64 : 10;
+      const int32_t step = memory ? 2 : 1;
+      int32_t value = Value(active_tab_, field);
+      if ((up && value < high) || (!up && value > low)) {
+        value = up ? std::min(high, value + step)
+                   : std::max(low, value - step);
+        EditValue(active_tab_, field, value);
+        AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      }
+      return true;
+    }
+    if (element.kind == Kind::kCheck) {
+      if (!element.disabled) {
+        SetFocus(ElementKey(element));
+      }
+      ToggleCheck(element);
+      return true;
+    }
+    if (element.kind == Kind::kCombo) {
+      SetFocus(ElementKey(element));
+      open_combo_ = ElementKey(element);
+      const int offset = element.name == u"filetype" ? 1 : 0;
+      if (element.name == u"resolution") {
+        const auto rows = ResolutionRows();
+        const int res = Value(active_tab_, u"resolution");
+        const bool fs = Value(active_tab_, u"fullscreen") != 0;
+        combo_highlight_ = 0;
+        for (size_t i = 0; i < rows.size(); ++i) {
+          if (rows[i].index == res && (rows[i].fullscreen != 0) == fs) {
+            combo_highlight_ = static_cast<int>(i);
+            break;
+          }
+        }
+      } else {
+        combo_highlight_ = std::clamp(
+            Value(active_tab_, element.name) - offset, 0,
+            std::max(0, static_cast<int>(element.selects.size()) - 1));
+      }
+      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      return true;
+    }
+    if (element.kind == Kind::kEdit) {
+      SetFocus(ElementKey(element));
+      return true;
+    }
+  }
+
+  // maplegd：点按钮也会把焦点移过去，之后的 Tab / Space 从这里继续。
+  {
+    int button_index = 0;
+    for (auto& component : components) {
+      auto* button = std::get_if<Button>(&component);
+      if (button == nullptr) {
+        continue;
+      }
+      if (button->Hover()) {
+        if (button_index == 0) {
+          SetFocus(kButtonOk);
+        } else if (button_index == 1) {
+          SetFocus(kButtonCancel);
+        } else if (button_index == 2) {
+          SetFocus(kButtonClose);
+        }
+      }
+      ++button_index;
+    }
+  }
+
+  if (DispatchButtonClick(components, true)) {
+    return true;
+  }
+  return false;
+}
+
+bool OptionUiSystem::IsNoticeOpen() {
+  return std::ranges::contains(System::render_systems_, &NoticeUiSystem::Render);
+}
+
+bool OptionUiSystem::EventKey(SDL_Event* event) {
+  const SDL_Keycode key = event->key.key;
+  const bool repeat = event->key.repeat;
+
+  if (IsNoticeOpen()) {
+    // 让最上层的确认框处理；剩下的按键一律吞掉。
+    return false;
+  }
+
+  if (key == SDLK_ESCAPE && !repeat) {
+    Cancel();
+    return false;
+  }
+  if (key == SDLK_TAB && !repeat) {
+    CycleFocus((event->key.mod & SDL_KMOD_SHIFT) != 0 ? -1 : 1);
+    return false;
+  }
+  if (!focus_key_.empty() && HandleFocusKey(key)) {
+    return false;
+  }
+  if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !repeat) {
+    Confirm();
+    return false;
+  }
+
+  // 允许配置成 "option" 的键继续传下去，让 InputSystem 关掉本窗口。
+  auto it = KeyboardGameInstance::data_.find(event->key.scancode);
+  if (it != KeyboardGameInstance::data_.end() && it->second.type == "ui" &&
+      it->second.val == "option") {
+    return true;
+  }
+  // 模态：其余按键全部吞掉，角色不会移动/攻击。
+  return false;
 }
 
 bool OptionUiSystem::Event(SDL_Event* event) {
-  bool r = true;
+  // 确认框（保存询问 / 分辨率提示）在最上层时，本窗口不处理任何输入，
+  // 但仍然吞掉事件，避免穿透到下面的界面。
+  if (IsNoticeOpen()) {
+    return false;
+  }
   switch (event->type) {
-    case SDL_EVENT_KEY_DOWN: {
-      if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
-        Close();
+    case SDL_EVENT_KEY_DOWN:
+      return EventKey(event);
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      if (event->button.button != SDL_BUTTON_LEFT) {
         return false;
       }
-      break;
-    }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-      if (event->button.button == SDL_BUTTON_LEFT &&
-          CursorGameInstance::cursor_ui_ == Render) {
-        EventTop();
-        EventDragStart(event);
-        EventSlider(event);
-        r = false;
+      const SDL_FPoint mouse{event->button.x, event->button.y};
+      Window::mouse_pos_ = mouse;
+      pressed_inside_ = false;
+      press_on_tab_ = false;
+      SDL_FRect panel{pos_.x, pos_.y, kPanelW, kPanelH};
+      if (!SDL_PointInRectFloat(&mouse, &panel)) {
+        // 模态：窗外点击不落到游戏，同时收起展开的下拉列表（maplegd 的行为）。
+        if (open_combo_.has_value()) {
+          open_combo_.reset();
+          HideToolTip();
+        }
+        return false;
       }
-      break;
+      pressed_inside_ = true;
+      EventTop();
+      // 页签在顶部拖动区内：先给页签，避免点页签变成拖窗口。
+      auto& components = GetComponent();
+      for (auto& component : components) {
+        auto* tab = std::get_if<Tab>(&component);
+        if (tab == nullptr) {
+          continue;
+        }
+        if (auto i = tab->Click(mouse)) {
+          press_on_tab_ = true;
+          if (*i != active_tab_) {
+            active_tab_ = *i;
+            open_combo_.reset();
+            focus_key_.clear();
+            HideToolTip();
+          }
+          return false;
+        }
+      }
+      EventDragStart(event);
+      EventSlider(event);
+      if (drag_.has_value()) {
+        return false;
+      }
+      // 点击控件时设置焦点；点空白处只清掉 edit 的焦点。
+      bool hit = false;
+      for (const auto& element : LoadElements(active_tab_)) {
+        SDL_FRect rect = element.rect;
+        rect.x += std::round(pos_.x);
+        rect.y += std::round(pos_.y);
+        if (!SDL_PointInRectFloat(&mouse, &rect)) {
+          continue;
+        }
+        if (element.kind == Kind::kCheck || element.kind == Kind::kCombo ||
+            element.kind == Kind::kSlider || element.kind == Kind::kEdit ||
+            element.kind == Kind::kButton) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit && focus_key_.starts_with(u"edit:")) {
+        focus_key_.clear();
+        edit_text_.clear();
+      }
+      return false;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-      if (event->button.button == SDL_BUTTON_LEFT) {
-        dragging_slider_ = false;
-        dragging_slider_name_ = std::nullopt;
-        if (CursorGameInstance::cursor_ui_ == Render) {
-          r = !EventUI(event);
-        }
-        EventDragEnd();
+      if (event->button.button != SDL_BUTTON_LEFT) {
+        return false;
       }
-      break;
+      dragging_slider_ = false;
+      dragging_slider_key_ = std::nullopt;
+      if (pressed_inside_ && !press_on_tab_) {
+        EventUI(event);
+      }
+      pressed_inside_ = false;
+      press_on_tab_ = false;
+      EventDragEnd();
+      return false;
     }
     case SDL_EVENT_MOUSE_MOTION: {
       EventMotionBtAudio(event);
       EventDragMove(event);
-      if (dragging_slider_ && (Window::mouse_state_ & SDL_BUTTON_LMASK)) {
+      if (dragging_slider_ &&
+          (Window::mouse_state_ & SDL_BUTTON_LMASK) != 0) {
         EventSlider(event);
       }
-      break;
+      UpdateComboHighlight({event->motion.x, event->motion.y});
+      UpdateToolTip();
+      return false;
     }
-    default: {
-      break;
+    case SDL_EVENT_MOUSE_WHEEL: {
+      EventWheel(event);
+      return false;
     }
+    default:
+      return true;
   }
-  return r;
+}
+
+// ---------------------------------------------------------------------------
+// 打开 / 关闭 / 确认
+// ---------------------------------------------------------------------------
+
+bool OptionUiSystem::CursorIn() {
+  auto& mouse = Window::mouse_pos_;
+  SDL_FRect pos_rect{pos_.x, pos_.y, kPanelW, kPanelH};
+  return SDL_PointInRectFloat(&mouse, &pos_rect);
+}
+
+void OptionUiSystem::ShowNotice(const std::u16string& text) {
+  if (IsNoticeOpen()) {
+    NoticeUiSystem::on_confirm_ = nullptr;
+    NoticeUiSystem::on_cancel_ = nullptr;
+    NoticeUiSystem::Close();
+  }
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ = text;
+  NoticeUiSystem::on_confirm_ = nullptr;
+  NoticeUiSystem::on_cancel_ = nullptr;
+  NoticeUiSystem::Open();
+}
+
+void OptionUiSystem::AskSave() {
+  if (IsNoticeOpen()) {
+    NoticeUiSystem::on_confirm_ = nullptr;
+    NoticeUiSystem::on_cancel_ = nullptr;
+    NoticeUiSystem::Close();
+  }
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::notice_text_ = u"Save changes before exit?";
+  NoticeUiSystem::on_confirm_ = [] { OptionUiSystem::Confirm(); };
+  NoticeUiSystem::on_cancel_ = [] { OptionUiSystem::Cancel(); };
+  NoticeUiSystem::Open();
+}
+
+void OptionUiSystem::Confirm() {
+  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
+  const int32_t pending_res =
+      std::clamp(Value(graphic, u"resolution"), 0, 9);
+  const int32_t pending_fs = Value(graphic, u"fullscreen") != 0 ? 1 : 0;
+  const int32_t applied_res =
+      std::clamp(AppliedValue(graphic, u"resolution"), 0, 9);
+  const int32_t applied_fs = AppliedValue(graphic, u"fullscreen") != 0 ? 1 : 0;
+  const bool resolution_changed =
+      pending_res != applied_res || pending_fs != applied_fs;
+
+  if (resolution_changed && resolution_locked_) {
+    RestoreSnapshot();
+    CloseNow();
+    ShowNotice(u"You cannot change your\nresolution in this map.");
+    return;
+  }
+  if (resolution_changed &&
+      !FitsDisplay(kResolutions[static_cast<size_t>(pending_res)].w,
+                   kResolutions[static_cast<size_t>(pending_res)].h)) {
+    const auto& resolution = kResolutions[static_cast<size_t>(pending_res)];
+    const auto message = std::format(
+        "At {}x{} resolution, this PC\ncannot support {}.", resolution.w,
+        resolution.h, pending_fs != 0 ? "full screen mode" : "windowed mode");
+    SetValue(graphic, u"resolution", applied_res);
+    SetValue(graphic, u"fullscreen", applied_fs);
+    Save();
+    CloseNow();
+    ShowNotice(ToU16(message));
+    return;
+  }
+  Save();
+  CloseNow();
+}
+
+void OptionUiSystem::Cancel() {
+  RestoreSnapshot();
+  CloseNow();
+}
+
+void OptionUiSystem::EventButtonOk() {
+  Confirm();
+}
+
+void OptionUiSystem::EventButtonCancel() {
+  AskSave();
+}
+
+void OptionUiSystem::EventButtonClose() {
+  AskSave();
+}
+
+void OptionUiSystem::CloseNow() {
+  std::erase(System::render_systems_, Render);
+  std::erase(System::event_systems_, Event);
+  open_combo_.reset();
+  drag_.reset();
+  dragging_slider_ = false;
+  dragging_slider_key_.reset();
+  focus_key_.clear();
+  edit_text_.clear();
+  HideToolTip();
+  pressed_inside_ = false;
+  press_on_tab_ = false;
+  loaded_ = false;  // 下次打开重新读存档
+}
+
+void OptionUiSystem::Close() {
+  CloseNow();
+}
+
+void OptionUiSystem::EventTop() {
+  std::erase(System::render_systems_, Render);
+  std::erase(System::event_systems_, Event);
+  auto it =
+      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
+  if (it != System::render_systems_.end()) {
+    System::render_systems_.insert(it, Render);
+    System::event_systems_.insert(System::event_systems_.begin(), Event);
+  }
+}
+
+void OptionUiSystem::Open() {
+  if (std::ranges::contains(System::render_systems_, &Render)) {
+    return;
+  }
+  auto it =
+      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
+  if (it == System::render_systems_.end()) {
+    return;
+  }
+  if (!loaded_ || CharacterName() != loaded_character_) {
+    Load(false);
+  }
+  SnapshotValues() = Values();
+  SnapshotApplied() = AppliedValues();
+  pos_.x = std::round((CameraGameInstance::camera_.w - kPanelW) / 2);
+  pos_.y = std::round((CameraGameInstance::camera_.h - kPanelH) / 2);
+  active_tab_ = 0;
+  focus_key_.clear();
+  edit_text_.clear();
+  open_combo_.reset();
+  drag_.reset();
+  dragging_slider_ = false;
+  dragging_slider_key_.reset();
+  HideToolTip();
+  pressed_inside_ = false;
+  press_on_tab_ = false;
+  System::render_systems_.insert(it, Render);
+  System::event_systems_.insert(System::event_systems_.begin(), Event);
 }
 
 void OptionUiSystem::Toggle() {
-  auto fn = &Render;
-  if (std::ranges::contains(System::render_systems_, fn)) {
-    Close();
-  } else {
-    Open();
+  if (std::ranges::contains(System::render_systems_, &Render)) {
+    EventButtonClose();
+    return;
   }
-}
-
-bool OptionUiSystem::CursorIn() {
-  auto wh = LoadWh();
-  auto& mouse = Window::mouse_pos_;
-  SDL_FRect pos_rect{pos_.x, pos_.y, wh.x, wh.y};
-  return SDL_PointInRectFloat(&mouse, &pos_rect);
+  if (!std::ranges::contains(System::render_systems_,
+                             &StatusbarMenuUiSystem::Render)) {
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+  }
+  Open();
 }
 
 }  // namespace sdlms

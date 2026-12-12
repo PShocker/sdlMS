@@ -27,6 +27,11 @@ class WzResource {
 
     wz::Node* find(const std::u16string& path) const;
     wz::Node* find(const std::string& path) const;
+    // 只查原始 Data/UI/UI*.wz（跳过 sdlMS.wz 的覆盖层）。sdlMS.wz 里的
+    // 覆盖节点可能只带了部分状态（例如 Options 的 button:OK 只有 pressed），
+    // 缺 normal 时用它补全。
+    wz::Node* find_fallback(const std::u16string& path) const;
+    wz::Node* find_fallback(const std::string& path) const;
 
    private:
     wz::Files* fallback_;

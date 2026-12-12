@@ -112,6 +112,9 @@ class SkillGameInstance {
   static bool IsInfinityActive();
 
   static void AddMissEffect(const CheckMobs::Mobs& mob, uint64_t delay);
+  // 把 miss（num = 0）上报给服务端：怪要因此拉仇恨（maplegd 的 miss 也会
+  // provoke）。本地 MISS 表现仍由 AddMissEffect 负责。
+  static void ReportMisses(const CheckMobs& cm, SDL_FPoint pos, uint64_t delay);
   // 按本次攻击包的实际伤害，给命中怪物挂"累计 dot% 伤害"的持续伤害。
   // 服务端 RunDot 读 db.val=每跳伤害、db.val2=间隔毫秒，因此打包到 sub_val。
   static void ApplyDotFromPayload(CheckMobs& cm,

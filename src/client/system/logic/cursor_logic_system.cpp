@@ -619,6 +619,9 @@ void CursorLogicSystem::RunCursorUi() {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == OptionUiSystem::Render) {
+      // 选项窗口是模态的（maplegd：show_modal + 顶层吞键）：打开期间下层
+      // 界面不接受输入/hover，窗外点击也不会落到游戏。
+      CursorGameInstance::modal_overlay_ = fn;
       if (OptionUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }

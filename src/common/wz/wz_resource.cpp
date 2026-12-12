@@ -114,6 +114,17 @@ wz::Node* WzResource::UiFiles::find(const std::string& path) const {
 }
 
 
+wz::Node* WzResource::UiFiles::find_fallback(
+    const std::u16string& path) const {
+  return fallback_ != nullptr ? fallback_->find(path) : nullptr;
+}
+
+
+wz::Node* WzResource::UiFiles::find_fallback(const std::string& path) const {
+  return find_fallback(std::u16string{path.begin(), path.end()});
+}
+
+
 std::string WzResource::LoadMapPath(uint32_t map_id) {
   auto s = std::to_string(map_id);
 

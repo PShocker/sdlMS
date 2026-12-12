@@ -7,6 +7,7 @@
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/scroll.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -17,6 +18,8 @@
 #include <SDL3/SDL_render.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <ctime>
 #include <flat_map>
 #include <format>
 #include <vector>
@@ -55,12 +58,31 @@ static std::vector<std::u16string> WrapChatLine(const std::u16string& str) {
 
 std::vector<std::u16string> ChatLogUiSystem::LoadChatLines() {
   Freetype::LoadSize(chat_font_size_);
+  const bool timed = OptionUiSystem::AppliedValue(
+                         static_cast<uint8_t>(
+                             OptionUiSystem::TabEnum::kSocial),
+                         u"chatTimeStamp") != 0;
   std::vector<std::u16string> lines;
   for (const auto& chat : ChatGameInstance::chats_) {
     // 系统提示（095 CHATLOG_ADD type 7）没有发送者，不带“名字:”前缀。
     auto str = chat.type == GameChatEnum::kSystem
                    ? chat.text
                    : chat.owner + u":" + chat.text;
+    if (timed && chat.time != 0) {
+      // maplegd chat_log.gd:101 的格式："[%02d:%02d] "。
+      const std::time_t seconds =
+          static_cast<std::time_t>(chat.time / 1000);
+      const std::tm* local = std::localtime(&seconds);
+      if (local != nullptr) {
+        char buffer[16] = {};
+        const int length =
+            std::snprintf(buffer, sizeof buffer, "[%02d:%02d] ", local->tm_hour,
+                          local->tm_min);
+        if (length > 0) {
+          str = std::u16string(buffer, buffer + length) + str;
+        }
+      }
+    }
     auto wrapped = WrapChatLine(str);
     lines.insert(lines.end(), wrapped.begin(), wrapped.end());
   }
@@ -69,9 +91,11 @@ std::vector<std::u16string> ChatLogUiSystem::LoadChatLines() {
 
 void ChatLogUiSystem::RenderChats() {
   const auto lines = LoadChatLines();
-  constexpr int kVisibleLines = 5;
+  // 行高跟字号走（maplegd 是字高 + 2）；面板固定 80px 高，字号越大行数越少。
+  const float row_height = static_cast<float>(chat_font_size_) + 2.0f;
+  const int visible_lines = std::max(1, static_cast<int>(80.0f / row_height));
   const int total = static_cast<int>(lines.size());
-  const int max_page = std::max(0, total - kVisibleLines);
+  const int max_page = std::max(0, total - visible_lines);
   page_ = std::clamp(page_, 0, max_page);
 
   auto screen_w = CameraGameInstance::camera_.w;
@@ -80,12 +104,11 @@ void ChatLogUiSystem::RenderChats() {
   auto base_y = (screen_h - 73);
 
   const int end = total - page_;
-  const int start = std::max(0, end - kVisibleLines);
+  const int start = std::max(0, end - visible_lines);
   Freetype::LoadSize(chat_font_size_);
   Freetype::LoadColor(255, 255, 255, 255);
-  constexpr float kRowHeight = 15.0f;
   for (int i = start; i < end; i++) {
-    const float y = base_y - 75 + 2 + (i - start) * kRowHeight;
+    const float y = base_y - 75 + 2 + (i - start) * row_height;
     if (i == selected_line_) {
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
       SDL_SetRenderDrawColor(Window::renderer_, 70, 110, 180, 150);
@@ -93,7 +116,7 @@ void ChatLogUiSystem::RenderChats() {
           static_cast<float>(base_x + 8),
           y,
           550.0f,
-          kRowHeight,
+          row_height,
       };
       Window::FillRect(&select_rect);
     }

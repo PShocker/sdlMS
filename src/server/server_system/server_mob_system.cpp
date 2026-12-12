@@ -246,6 +246,7 @@ void ServerMobSystem::RunSetAction(ServerMob& mob,
   mob.one_shot = false;
   mob.action_end = 0;
   mob.attack_hit = 0;
+  mob.hit_action_end = 0;
 }
 
 void ServerMobSystem::RunMoveAction(ServerMob& mob) {
@@ -386,6 +387,18 @@ void ServerMobSystem::RunInput(ServerMob& mob) {
     // 原地怪没有水平输入；飞行怪的方向在 RunFly 里处理
     mob.input_x = 0;
     return;
+  }
+  // 迷惑 / 被迷惑怪撞到后的反击：走向 target_mob。
+  // 只在没有玩家目标时接管，避免盖掉正常仇恨。
+  if (mob.target_id == 0 && mob.target_mob != 0) {
+    SDL_FPoint target{};
+    if (LoadMobTargetPos(mob, &target)) {
+      const float dx = target.x - mob.pos.x;
+      mob.input_x = dx > 0.0f ? 1 : (dx < 0.0f ? -1 : 0);
+      mob.think = now + kWanderMinMs;
+      return;
+    }
+    mob.target_mob = 0;  // 目标已消失
   }
   // 无目标：每 330~990ms 随机掷一次方向（-1 / 0 / 1），窗口内保持不变
   if (now < mob.think) {
@@ -1234,7 +1247,8 @@ void ServerMobSystem::RunSkillHeal(ServerMob& mob, const MobSkillLevel& level) {
     for (auto other_it = mobs_->begin(); other_it != mobs_->end();
          ++other_it) {
       ServerMob& other = other_it->second;
-      if (other.index == mob.index || other.dead || other.reviving) {
+      if (other.index == mob.index || other.dead || other.reviving ||
+          other.killed || other.hp <= 0) {
         continue;
       }
       const SDL_FRect target = LoadMobRect(other);
@@ -1696,6 +1710,18 @@ void ServerMobSystem::RunDazzleTarget(ServerMob& mob) {
   mob.target_mob = best;
 }
 
+bool ServerMobSystem::LoadMobTargetPos(const ServerMob& mob, SDL_FPoint* out) {
+  if (mobs_ == nullptr || mob.target_mob == 0 || out == nullptr) {
+    return false;
+  }
+  auto it = mobs_->find(mob.target_mob);
+  if (it == mobs_->end() || it->second.hp <= 0 || it->second.dead) {
+    return false;
+  }
+  *out = it->second.pos;
+  return true;
+}
+
 void ServerMobSystem::RunInterruptStart(ServerMob& mob, int32_t type,
                                         float end_x, float end_y,
                                         uint32_t t_elapse) {
@@ -2015,8 +2041,8 @@ void ServerMobSystem::RunTryJump(ServerMob& mob) {
   const float speed = std::max(std::fabs(mob.hspeed), base_speed * 0.6f);
   mob.hspeed = static_cast<float>(dir) * speed;
   mob.fh = 0;
-  mob.action = ServerMobInstance::LoadFineAction(mob.id, u"jump");
-  mob.one_shot = false;
+  // 统一走 RunSetAction：清掉 one_shot/attack_hit/hit_action_end，避免状态残留
+  RunSetAction(mob, ServerMobInstance::LoadFineAction(mob.id, u"jump"));
 }
 
 void ServerMobSystem::RunWalk(ServerMob& mob) {
@@ -2041,12 +2067,15 @@ void ServerMobSystem::RunWalk(ServerMob& mob) {
     return;
   }
 
-  // 撞墙或走到地形尽头：有跳跃能力的怪起跳，否则掉头
-  if (mob.move_ability == 3) {
+  // 撞墙或走到地形尽头：有跳跃能力的怪起跳，否则掉头。
+  // 但受击 / 一次性动作期间不能起跳：RunWalk 是物理层每帧调用的，起跳会把
+  // 正在播的 hit 动作改写成 jump，下一帧命中队列又会重新触发 hit，形成
+  // "hit ↔ jump" 的原地跳死循环。
+  const bool busy = mob.dead || mob.one_shot || mob.action.starts_with(u"hit");
+  if (mob.move_ability == 3 && !busy) {
     RunTryJump(mob);
-  } else if (mob.target_id != 0) {
-    // 追击时被墙/悬崖挡住：保持当前 move 动作，只停止位移，
-    // 不要清空 input_x 切换到 stand。
+  } else if (mob.target_id != 0 || busy) {
+    // 追击/受击时被墙或悬崖挡住：只停止位移，不清 input_x、不切 stand。
     mob.hspeed = 0;
   } else {
     mob.input_x = static_cast<int8_t>(-mob.input_x);
@@ -2109,11 +2138,24 @@ void ServerMobSystem::RunFly(ServerMob& mob) {
   const auto now = Window::dt_now_;
 
   auto& clients = ServerClientInstance::clients_;
-  if (mob.target_id != 0 && clients.contains(mob.target_id) &&
-      clients.at(mob.target_id).player_t.character != nullptr) {
+  // 追击点：优先 target_mob（迷惑 / 被怪撞后的反击），否则 target_id 玩家。
+  SDL_FPoint chase{};
+  bool has_chase = false;
+  if (mob.target_id == 0 && mob.target_mob != 0) {
+    if (LoadMobTargetPos(mob, &chase)) {
+      has_chase = true;
+    } else {
+      mob.target_mob = 0;
+    }
+  } else if (mob.target_id != 0 && clients.contains(mob.target_id) &&
+             clients.at(mob.target_id).player_t.character != nullptr) {
     const auto& state = *clients.at(mob.target_id).player_t.character->state;
-    float dx = state.x - mob.pos.x;
-    float dy = state.y - mob.pos.y;
+    chase = SDL_FPoint{state.x, state.y};
+    has_chase = true;
+  }
+  if (has_chase) {
+    const float dx = chase.x - mob.pos.x;
+    const float dy = chase.y - mob.pos.y;
     if (std::fabs(dx) >= kFlyDeadZone) {
       mob.pos.x += (dx > 0 ? speed : -speed) * dt;
       mob.flip = dx > 0;
@@ -2231,29 +2273,43 @@ void ServerMobSystem::RunPhysicsInternal(ServerMob& mob) {
   RunWalk(mob);
 }
 
-void ServerMobSystem::RunHitAction(ServerMob& mob) {
-  mob.action = ServerMobInstance::LoadFineAction(mob.id, u"hit1");
-  // 受击动作由 RunHitCheck 按 hit1 动画总 delay 结束，不走 one_shot 计时
+bool ServerMobSystem::RunHitAction(ServerMob& mob) {
+  // maplegd Mob._roll_hit_action：hit1..hit3 等概率随机（遇到第一个缺失就停），
+  // 一个受击动作都没有时不播动作。
+  int32_t count = 0;
+  while (count < 3 &&
+         ServerMobInstance::HasMobAction(mob.id,
+                                         u"hit" + NumToU16(count + 1))) {
+    ++count;
+  }
+  if (count == 0) {
+    return false;
+  }
+  std::uniform_int_distribution<int32_t> dist(1, count);
+  mob.hit_action = u"hit" + NumToU16(dist(RandomGameInstance::gen_));
+  mob.action = mob.hit_action;
+  // 受击动作由 RunHitCheck 按所选 hitN 动画总 delay 结束，不走 one_shot 计时
   mob.one_shot = false;
   mob.action_end = 0;
   mob.attack_hit = 0;
-}
-
-bool ServerMobSystem::RunHitCheck(ServerMob& mob) {
-  // 调用方仅在 mob.hits 非空时进入；这里直接处理队首。
-  const auto it = mob.hits.begin();
-  const uint64_t hit_time = it->first;
-
-  auto delay = ServerMobInstance::LoadActionDelay(mob.id, u"hit1");
+  uint64_t delay = ServerMobInstance::LoadActionDelay(mob.id, mob.hit_action);
   if (delay == 0) {
     delay = 300;
   }
-  // 受击状态时长为 hit1 动画总 delay（v95 的 max(delay,1000) 属于
+  mob.hit_action_end = Window::dt_time_ + delay;
+  return true;
+}
+
+bool ServerMobSystem::RunHitCheck(ServerMob& mob) {
+  // 受击状态时长为所选 hitN 动画的总 delay（v95 的 max(delay,1000) 属于
   // GenerateMovePath 的移动挂起，不是受击动画时长，不能套用在这里）。
-  if (hit_time + delay > Window::dt_time_) {
+  const uint64_t now = Window::dt_time_;
+  if (mob.hit_action_end > now) {
     return false;
   }
-  mob.hits.erase(it);
+  // 动作结束：丢掉已经到时刻的命中（未到时刻的后续段继续排队）。
+  std::erase_if(mob.hits,
+                [now](const auto& entry) { return entry.first <= now; });
   return true;
 }
 
@@ -2311,104 +2367,99 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   if (mob.hits.empty()) {
     return false;
   }
-  const auto current_time = Window::dt_time_;
+  const uint64_t current_time = Window::dt_time_;
 
-  // 1) 在 RunHitting 内结算本帧累积伤害（main 分支语义，int64_t 防溢出）。
+  // 1) 只结算已经到时刻的命中：多段伤害各按自己的 hit_time 落地，
+  //    不能一帧把整条队列扣完（maplegd mob.gd::_take_hits 的 due 语义）。
   int64_t total_damage = 0;
   int64_t hp_left = std::max<int64_t>(mob.hp, 0);
-  for (auto& b : mob.hits | std::views::values) {
-    if (b.hit_num == 0) {
+  uint64_t last_damage_id = 0;
+  for (auto&& [hit_time, hit] : mob.hits) {
+    if (hit_time > current_time) {
+      break;  // flat_map 按时刻有序，后面都还没到
+    }
+    if (hit.settled) {
       continue;
+    }
+    hit.settled = true;
+    // 每一条落地命中都拉仇恨（miss 也算；maplegd 每条命中都会 provoke）。
+    mob.target_id = hit.hit_id;
+    mob.chase_end = Window::dt_now_ + kChaseMs;
+    if (hit.hit_num <= 0) {
+      continue;  // miss：只参与仇恨
     }
     // 对齐 maplegd ServerMob.damage()：只记实际扣掉的 HP，溢出伤害不算经验，
     // 否则经验池 = 累计伤害/maxHP×exp 会超过怪物自身经验（一击秒低血怪可拿
     // 数倍）。
-    const int64_t dealt = std::clamp<int64_t>(b.hit_num, 0, hp_left);
+    const int64_t dealt = std::clamp<int64_t>(hit.hit_num, 0, hp_left);
     hp_left -= dealt;
     total_damage += dealt;
     // 095 takenDamage：按攻击者累计伤害，死亡时结算经验分成。
-    mob.damage[b.hit_id] += dealt;
-    b.hit_num = 0;
+    mob.damage[hit.hit_id] += dealt;
+    if (dealt > 0) {
+      last_damage_id = hit.hit_id;
+    }
   }
   mob.hp -= total_damage;
 
-  // 2) 095 的 hit 状态同时是受击冷却：这期间到达的后续攻击只结算伤害，
-  // 不能再触发第二次 hit 动作或击退。
-  if (mob.action.starts_with(u"hit")) {
-    // 特例：最新一次攻击已经致死，且它的攻击 delay 已到，
-    // 不再等当前 hit1 播完，强制转入死亡。
-    const auto& latest = mob.hits.rbegin()->second;
-    if (mob.hp <= 0 && latest.hit_time <= current_time) {
-      const auto killer_id = latest.hit_id;
+  // 2) 死亡：打到 0 后先锁定，等"击杀时已排队"的最后一段落地再死。
+  //    新来的命中由 HandleAttack 直接拒绝，不能把死亡时间往后拖。
+  if (mob.hp <= 0) {
+    if (!mob.killed) {
+      mob.killed = true;
+      mob.killed_by = last_damage_id != 0 ? last_damage_id : mob.target_id;
+      mob.killed_until = mob.hits.rbegin()->first;
+    }
+    if (current_time >= mob.killed_until) {
+      const uint64_t killer_id = mob.killed_by;
       mob.hits.clear();
       RunDie(mob, killer_id);
       return true;
     }
-    for (auto& b : mob.hits | std::views::values) {
-      if (b.hit_time <= current_time) {
-        b.hit_reaction = false;
-        b.hit_push = false;
-        b.knockback = 0.0f;
-      }
-    }
+    return true;  // 等已排队的最后一段
+  }
+
+  // 3) 受击动作进行中：后续命中只结算伤害，不再触发第二次受击/击退。
+  if (mob.action.starts_with(u"hit")) {
     return true;
   }
 
-  // 清除已经错过 hit 反应窗口、只结算过伤害的队列项。
-  while (!mob.hits.empty()) {
-    const auto it = mob.hits.begin();
-    if (it->second.hit_reaction) {
-      break;
-    }
-    mob.hits.erase(it);
+  // 4) 队首命中还没到时刻
+  auto first_it = mob.hits.begin();
+  if (first_it->first > current_time) {
+    return false;
   }
-  if (mob.hits.empty()) {
+  const MobHit& first = first_it->second;
+
+  // 5) miss：只拉仇恨（仇恨已在结算时更新），不播受击动作、不击退
+  //    （maplegd mob.gd:697-703）。
+  if (first.hit_num <= 0) {
+    mob.hits.erase(first_it);
     return false;
   }
 
-  // 3) 取首/尾；hits 是有序容器，rbegin 是"最后一次命中"。
-  const auto& first = mob.hits.begin()->second;
-  const auto& last = mob.hits.rbegin()->second;
-
-  // 首击的 hit_time 未到，暂不推进动作（伤害已结算）。
-  if (first.hit_time > current_time) {
-    return false;
-  }
-
-  // 4) 死亡判定：HP 归零且最后一击已过期。
-  if (mob.hp <= 0 && last.hit_time < current_time) {
-    const auto killer_id = last.hit_id;  // clear 前保存
-    mob.hits.clear();
-    RunDie(mob, killer_id);
-    return true;
-  }
-
-  // 5) 095 CMob::ShowHitEffect / AddDamageInfo：本次命中伤害 < 怪物
-  //    info/pushed（GetPushedDamage）时，只结算伤害，不播受击动作、
-  //    不击退；但伤害依然会拉仇恨，怪物要进入追击（bChase）。
-  if (!first.hit_push) {
-    mob.target_id = last.hit_id;
-    mob.chase_end = Window::dt_now_ + kChaseMs;
-    mob.hits.erase(mob.hits.begin());
-    return false;
-  }
-
-  // 6) 受击目标就是攻击者：之后 AI 统一追击 target_id。
-  mob.target_id = last.hit_id;
-  mob.chase_end = Window::dt_now_ + kChaseMs;
-
-  // 7) 095：命中进入 hit 状态（伤害 >= pushed 才会走到这里）。
+  // 6) 受击动作：hit1..hit3 随机；伤害 < info/pushed 只取消击退，受击照播
+  //    （maplegd mob.gd:712-727）。模板没有受击动作时只结算伤害。
   mob.flip = !first.left;
   mob.hspeed = 0.0f;
   mob.hforce = 0.0f;
-  RunHitAction(mob);
-  if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
-    RunInterruptDistance(mob, first.knockback, first.left,
-                         first.knockback_speed);
-  } else if (mob.fh != 0 || mob.move_ability == 4) {
-    // 095 的击退距离由 RunInterrupt 的 nMoveType 0 档负责，不用 hforce。
-    const float dir = first.left ? 1.0f : -1.0f;
-    RunInterrupt(mob, 0, mob.pos.x + dir * 130.0f, mob.pos.y);
+  // 清掉受击前的移动输入：否则物理层的 RunWalk 会沿用旧方向继续撞墙，
+  // 对跳跃怪会直接起跳并覆盖 hit 动作。
+  mob.input_x = 0;
+  mob.input_y = 0;
+  if (!RunHitAction(mob)) {
+    mob.hits.erase(first_it);
+    return false;
+  }
+  if (first.hit_push) {
+    if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
+      RunInterruptDistance(mob, first.knockback, first.left,
+                           first.knockback_speed);
+    } else if (mob.fh != 0 || mob.move_ability == 4) {
+      // 095 的击退距离由 RunInterrupt 的 nMoveType 0 档负责，不用 hforce。
+      const float dir = first.left ? 1.0f : -1.0f;
+      RunInterrupt(mob, 0, mob.pos.x + dir * 130.0f, mob.pos.y);
+    }
   }
   return true;
 }
@@ -2582,6 +2633,8 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   mob.one_shot = false;
   mob.attack_hit = 0;
   mob.skill_hit = 0;
+  mob.hits.clear();
+  mob.hit_action_end = 0;
   mob.attack_timers.clear();
   mob.bullets.clear();
   mob.target_mob = 0;
@@ -2730,6 +2783,9 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.mp = ServerMobInstance::LoadMobInfoInt(mob.id, u"maxMP", 100);
       mob.action = u"";
       mob.hits.clear();
+      mob.killed = false;
+      mob.killed_until = 0;
+      mob.killed_by = 0;
       mob.target_id = 0;
       mob.one_shot = false;
       mob.action_end = 0;
@@ -2746,6 +2802,37 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.dazzle_owner = 0;
       mob.target_mob = 0;
       mob.debuffs.clear();
+      // 复活必须清掉跨死亡残留的状态（爬绳/护送/免疫/蓄力/迷惑计时等），
+      // 否则下一条命会继承上一命的 on_rope / attack_cd / pimmune_end。
+      mob.hspeed = 0.0f;
+      mob.vspeed = 0.0f;
+      mob.hforce = 0.0f;
+      mob.input_x = 0;
+      mob.input_y = 0;
+      mob.interrupt = MobInterrupt{};
+      mob.on_rope = false;
+      mob.rope_id = 0;
+      mob.rope_x = 0.0f;
+      mob.think = 0;
+      mob.chase_end = 0;
+      mob.attack_cd = 0;
+      mob.attack_index = 0;
+      mob.skill_index = 0;
+      mob.attack_ready = false;
+      mob.charge_accum = 0;
+      mob.charge_count = 0;
+      mob.pimmune_end = 0;
+      mob.fly_target = mob.spawn_pos;
+      mob.fly_next = 0;
+      mob.last_area_attack = 0;
+      mob.area_mask = 0;
+      mob.escort_index = 0;
+      mob.escort_stop = 0;
+      mob.dazzle_end = 0;
+      mob.dazzle_cd = 0;
+      mob.hit_by_mob = 0;
+      mob.hit_action.clear();
+      mob.hit_action_end = 0;
       RunNetworkSync(mob, o_mob);
     }
     return;
@@ -2784,9 +2871,9 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
     // 受击队列必须继续处理，即使 HP 已经 <= 0；死亡要等攻击 delay 到达。
     const bool hit_action = RunHitting(mob);
 
-    // main 的 hit 状态：hit1 动画总 delay 结束后才清 hit，回到 stand。
-    // 最后一击 waiting death 期间也允许清掉旧 hit，随后可以播放非 hit 动作。
-    if (!mob.dead && hit_state && (mob.hits.empty() || RunHitCheck(mob))) {
+    // 受击动作按所选 hitN 的总 delay 收尾（RunHitCheck 里判断），
+    // 收尾后丢掉已到时刻的命中，再回到 stand。
+    if (!mob.dead && hit_state && RunHitCheck(mob)) {
       RunSetAction(mob, LoadDefaultAction(mob));
       hit_state = false;
     }
@@ -2989,6 +3076,10 @@ bool ServerMobSystem::RunEscort(ServerMob& mob) {
 
 // 爬梯/绳：目标在高处、附近 ±10 内有梯绳且高度覆盖目标时吸附
 bool ServerMobSystem::RunTryRope(ServerMob& mob) {
+  // 受击动作期间不抓梯绳（会把 hit 动作直接顶掉）。
+  if (mob.action.starts_with(u"hit")) {
+    return false;
+  }
   // v95 CVecCtrlMob::IsAbleToClimbLadderOrRope 只对 nMoveAbility == 6（护送怪）
   // 返回真：普通地面怪（0/1/3）/飞行怪（4）根本不会去抓梯绳。
   // 之前这里没有这道门槛，追击中的普通怪会突然吸附到旁边 ±10px 的梯绳上，
@@ -3053,6 +3144,11 @@ void ServerMobSystem::RunRope(ServerMob& mob) {
   auto it = LadderropeGameInstance::data_.find(mob.rope_id);
   if (it == LadderropeGameInstance::data_.end()) {
     mob.on_rope = false;
+    return;
+  }
+  // 受击动作期间不要覆盖成 rope 动作：否则 hit 状态被改写，命中队列又会
+  // 重新触发 hit（与 RunWalk 的起跳是同一类死循环）。
+  if (mob.action.starts_with(u"hit")) {
     return;
   }
   const auto& lr = it->second;

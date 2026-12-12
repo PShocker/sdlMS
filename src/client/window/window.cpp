@@ -42,11 +42,39 @@ void Window::Create(const char* title, uint32_t logic_w, uint32_t logic_h,
   }
   renderer_ = SDL_CreateRenderer(win_, SDL_GPU_RENDERER);
   SDL_SetDefaultTextureScaleMode(renderer_, SDL_SCALEMODE_NEAREST);
+  // 选项默认 V-Sync 开（maplegd GameOptions.VSYNC 默认 1）。
+  SDL_SetRenderVSync(renderer_, 1);
   // 设置缩放,实际分辨率最好是窗口分辨率的整数倍
   auto logical_mode = SDL_LOGICAL_PRESENTATION_STRETCH;
   SDL_SetRenderLogicalPresentation(renderer_, logic_w, logic_h, logical_mode);
   logic_w_ = static_cast<int32_t>(logic_w);
   logic_h_ = static_cast<int32_t>(logic_h);
+}
+
+void Window::SetVSync(bool on) {
+  if (renderer_ == nullptr || vsync_ == on) {
+    return;
+  }
+  vsync_ = on;
+  SDL_SetRenderVSync(renderer_, on ? 1 : 0);
+}
+
+void Window::SetFullscreen(bool on) {
+  if (win_ == nullptr || renderer_ == nullptr || fullscreen_ == on) {
+    return;
+  }
+  fullscreen_ = on;
+  if (on) {
+    // 桌面全屏：不切换显示模式，分辨率仍由逻辑呈现缩放。
+    SDL_SetWindowFullscreenMode(win_, nullptr);
+    SDL_SetWindowFullscreen(win_, true);
+  } else {
+    SDL_SetWindowFullscreen(win_, false);
+    SDL_SetWindowSize(win_, logic_w_, logic_h_);
+    SDL_SetWindowPosition(win_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  }
+  SDL_SetRenderLogicalPresentation(renderer_, logic_w_, logic_h_,
+                                   SDL_LOGICAL_PRESENTATION_STRETCH);
 }
 
 // 切换画面分辨率：窗口客户区就是 w x h（画面 1:1，不缩放）。窗口（含边框）
@@ -63,27 +91,30 @@ void Window::SetResolution(int32_t w, int32_t h) {
   logic_w_ = w;
   logic_h_ = h;
 
-  SDL_SetWindowSize(win_, w, h);
+  // 全屏时窗口大小由显示器决定，只换逻辑呈现的分辨率。
+  if (!fullscreen_) {
+    SDL_SetWindowSize(win_, w, h);
 
-  const auto display = SDL_GetDisplayForWindow(win_);
-  SDL_Rect bounds{0, 0, w, h};
-  if (display == 0 || !SDL_GetDisplayBounds(display, &bounds)) {
-    bounds = {0, 0, w, h};
+    const auto display = SDL_GetDisplayForWindow(win_);
+    SDL_Rect bounds{0, 0, w, h};
+    if (display == 0 || !SDL_GetDisplayBounds(display, &bounds)) {
+      bounds = {0, 0, w, h};
+    }
+    int top = 0;
+    int left = 0;
+    int bottom = 0;
+    int right = 0;
+    SDL_GetWindowBordersSize(win_, &top, &left, &bottom, &right);
+    const int outer_w = w + left + right;
+    const int outer_h = h + top + bottom;
+    const int pos_x = outer_w <= bounds.w
+                          ? bounds.x + (bounds.w - outer_w) / 2 + left
+                          : bounds.x;
+    const int pos_y = outer_h <= bounds.h
+                          ? bounds.y + (bounds.h - outer_h) / 2 + top
+                          : bounds.y;
+    SDL_SetWindowPosition(win_, pos_x, pos_y);
   }
-  int top = 0;
-  int left = 0;
-  int bottom = 0;
-  int right = 0;
-  SDL_GetWindowBordersSize(win_, &top, &left, &bottom, &right);
-  const int outer_w = w + left + right;
-  const int outer_h = h + top + bottom;
-  const int pos_x = outer_w <= bounds.w
-                        ? bounds.x + (bounds.w - outer_w) / 2 + left
-                        : bounds.x;
-  const int pos_y = outer_h <= bounds.h
-                        ? bounds.y + (bounds.h - outer_h) / 2 + top
-                        : bounds.y;
-  SDL_SetWindowPosition(win_, pos_x, pos_y);
 
   SDL_SetRenderLogicalPresentation(renderer_, w, h,
                                    SDL_LOGICAL_PRESENTATION_STRETCH);

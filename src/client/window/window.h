@@ -43,6 +43,13 @@ class Window {
   // 画面仍按 w x h 渲染；和当前逻辑分辨率相同则什么都不做。
   static void SetResolution(int32_t w, int32_t h);
 
+  // maplegd apply_display：垂直同步与全屏（桌面全屏）。全屏时窗口大小不再
+  // 跟着逻辑分辨率走，交给 SDL 的逻辑呈现拉伸。
+  static void SetVSync(bool on);
+  static void SetFullscreen(bool on);
+  static inline bool vsync_ = true;
+  static inline bool fullscreen_ = false;
+
   // ---- 素材绘制 ----
   // 所有贴图 / 矩形 / 线段的绘制都走这里：目标位置取整到像素（向下取整），
   // 避免亚像素采样让像素图和文字发虚。参数和对应的 SDL 函数一一对应。

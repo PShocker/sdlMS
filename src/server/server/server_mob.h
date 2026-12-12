@@ -15,12 +15,14 @@ namespace sdlms {
 struct MobHit {
   uint64_t hit_id;  // client_id
   uint64_t hit_time;
+  // false: 伤害低于 info/pushed（只播受击、不击退）；miss（hit_num == 0）恒为 false。
   bool hit_push;
   int64_t hit_num;
   bool left;
   float knockback = 0.0f;
   float knockback_speed = 1.0f;  // Rush 等技能传 >1 的推进速度倍率
-  bool hit_reaction = true;  // false: 命中已处于 hit 状态，只结算伤害
+  // 伤害已按 hit_time 结算：多段命中要逐段推进，不能一次把整条队列扣完。
+  bool settled = false;
 };
 
 // 对应 v95 CVecCtrlMob 的"被打断位移"状态（UpdateActiveInterrupted）
@@ -187,6 +189,11 @@ struct ServerMob {
   int64_t max_hp = 1;  // 模板 maxHP（expPerDmg 的分母，不随战斗变化）
   // 已执行 RunDie：避免重复死亡事件，并让死亡动画期间停止物理下落
   bool dead = false;
+  // 伤害已把 HP 打到 0（还没播完死亡）：不再接受新命中；死亡等
+  // killed_until —— 击杀时"已在队列里"的最后一段命中时刻。
+  bool killed = false;
+  uint64_t killed_until = 0;
+  uint64_t killed_by = 0;  // 打出最后一击的 client_id（经验/掉落归属）
 
   // 095 takenDamage：各攻击者的累计伤害（RunHitting 结算时累计），
   // 死亡时 distributeExperience 按此结算经验分成。
@@ -209,6 +216,9 @@ struct ServerMob {
   float hforce = 0;
 
   std::flat_map<uint64_t, MobHit> hits;
+  // 本次受击动作（hit1..hit3 随机，maplegd Mob._roll_hit_action）与结束时刻。
+  std::u16string hit_action;
+  uint64_t hit_action_end = 0;
 
   std::flat_map<GameDebuff::DebuffType, ServerDebuff> debuffs;
 

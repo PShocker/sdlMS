@@ -760,6 +760,30 @@ void SkillGameInstance::AddMissEffect(const CheckMobs::Mobs& mob,
   effect.index = 0;
   EffectGameInstance::data_[7].push_back(std::move(effect));
 }
+
+void SkillGameInstance::ReportMisses(const CheckMobs& cm, SDL_FPoint pos,
+                                     uint64_t delay) {
+  if (cm.miss.empty()) {
+    return;
+  }
+  // miss 单独发一个攻击包（num = 0，type = kMiss）：服务端按 hit_time 结算，
+  // 只拉仇恨、不扣血（RunHitting 的 miss 分支），远端也只飘 MISS。
+  fbs::ClientCharacterAttackT cat;
+  for (const auto& miss : cm.miss) {
+    fbs::CharacterAttackT ct;
+    ct.mob_index = miss.mob.index;
+    ct.attack = std::make_unique<fbs::AttackT>();
+    ct.attack->num = 0;
+    ct.attack->type = static_cast<uint8_t>(DamageData::DamageColor::kMiss);
+    ct.attack->delay = delay + miss.delay;
+    ct.attack->x = miss.x;
+    ct.attack->y = miss.y;
+    ct.left = pos.x < miss.mob.pos.x;
+    cat.payload.push_back(
+        std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+  }
+  ClientRequest::SendToHost(cat);
+}
 // 偷窃（4211003，侠盗）：攻击命中时按 WZ prop 掉落金币。
 void TriggerPickpocket() {
   const bool active =
@@ -994,6 +1018,8 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       break;
     }
   }
+  // miss 也要上报服务端（拉仇恨）；本地 MISS 表现仍走 AddMissEffect。
+  ReportMisses(cm, pos, delay);
   for (const auto& miss : cm.miss) {
     AddMissEffect(miss, delay + miss.delay);
   }

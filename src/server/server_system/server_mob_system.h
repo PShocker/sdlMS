@@ -87,6 +87,8 @@ class ServerMobSystem {
   static void RunDazzleBodyAttack(ServerMob& mob);
   // 迷惑怪的追击目标改为最近的怪（v95 TryFirstAttack 的迷惑分支）
   static void RunDazzleTarget(ServerMob& mob);
+  // 取 target_mob（迷惑目标 / 被迷惑怪撞到后的反击目标）的当前位置。
+  static bool LoadMobTargetPos(const ServerMob& mob, SDL_FPoint* out);
   static void RunSendHitMob(ServerMob& mob, const ServerMob& victim,
                             int64_t damage, uint8_t color = 0);
 
@@ -134,7 +136,8 @@ class ServerMobSystem {
   // ---- 受击 / 死亡 ----
   static bool RunHitting(ServerMob& mob);
   static bool RunHitCheck(ServerMob& mob);
-  static void RunHitAction(ServerMob& mob);
+  // 随机播 hit1..hit3；模板一个受击动作都没有时返回 false。
+  static bool RunHitAction(ServerMob& mob);
   static void RunDot(ServerMob& mob);
   static void RunDie(ServerMob& mob, uint64_t client_id);
   // 095 distributeExperience：把经验分成填进 ServerMobDie（随事件广播）。

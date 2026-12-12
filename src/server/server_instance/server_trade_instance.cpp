@@ -3,6 +3,7 @@
 #include "src/client/game/game_popup_tip.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/flatbuffers/server.h"
@@ -217,6 +218,14 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       // 收到邀请：弹出交易提示条，由玩家点击接受后才建立交易。
       if (r.player == nullptr) {
         return;
+      }
+      // maplegd：Trade Requests 关掉时直接拒绝，发起方的窗口会被关掉。
+      if (!OptionUiSystem::SocialEnabled(u"trade")) {
+        fbs::ClientCharacterTradeT ct;
+        ct.to_id = r.player->client_id;
+        ct.step = 9;
+        ClientRequest::SendToHost(ct);
+        break;
       }
       PopupTipGameInstance::AddTip(PopupTipEnums::kTrade, *r.player);
       break;
