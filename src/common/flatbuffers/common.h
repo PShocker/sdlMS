@@ -119,6 +119,14 @@ struct MobDebuff;
 struct MobDebuffBuilder;
 struct MobDebuffT;
 
+struct MobDot;
+struct MobDotBuilder;
+struct MobDotT;
+
+struct MobDotSet;
+struct MobDotSetBuilder;
+struct MobDotSetT;
+
 struct APSave;
 struct APSaveBuilder;
 struct APSaveT;
@@ -907,8 +915,8 @@ inline ::flatbuffers::Offset<Character> CreateCharacter(
   builder_.add_job(job);
   builder_.add_fame(fame);
   builder_.add_name(name);
-  builder_.add_attack_speed(attack_speed);
   builder_.add_gender(gender);
+  builder_.add_attack_speed(attack_speed);
   return builder_.Finish();
 }
 
@@ -3401,6 +3409,219 @@ inline ::flatbuffers::Offset<MobDebuff> CreateMobDebuff(
 }
 
 ::flatbuffers::Offset<MobDebuff> CreateMobDebuff(::flatbuffers::FlatBufferBuilder &_fbb, const MobDebuffT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct MobDotT : public ::flatbuffers::NativeTable {
+  typedef MobDot TableType;
+  uint64_t caster_id = 0;
+  uint32_t skill_id = 0;
+  uint8_t skill_lv = 0;
+  int64_t damage = 0;
+  uint32_t interval_ms = 0;
+  int32_t ticks = 0;
+};
+
+struct MobDot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef MobDotT NativeTableType;
+  typedef MobDotBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CASTER_ID = 4,
+    VT_SKILL_ID = 6,
+    VT_SKILL_LV = 8,
+    VT_DAMAGE = 10,
+    VT_INTERVAL_MS = 12,
+    VT_TICKS = 14
+  };
+  uint64_t caster_id() const {
+    return GetField<uint64_t>(VT_CASTER_ID, 0);
+  }
+  bool mutate_caster_id(uint64_t _caster_id = 0) {
+    return SetField<uint64_t>(VT_CASTER_ID, _caster_id, 0);
+  }
+  uint32_t skill_id() const {
+    return GetField<uint32_t>(VT_SKILL_ID, 0);
+  }
+  bool mutate_skill_id(uint32_t _skill_id = 0) {
+    return SetField<uint32_t>(VT_SKILL_ID, _skill_id, 0);
+  }
+  uint8_t skill_lv() const {
+    return GetField<uint8_t>(VT_SKILL_LV, 0);
+  }
+  bool mutate_skill_lv(uint8_t _skill_lv = 0) {
+    return SetField<uint8_t>(VT_SKILL_LV, _skill_lv, 0);
+  }
+  int64_t damage() const {
+    return GetField<int64_t>(VT_DAMAGE, 0);
+  }
+  bool mutate_damage(int64_t _damage = 0) {
+    return SetField<int64_t>(VT_DAMAGE, _damage, 0);
+  }
+  uint32_t interval_ms() const {
+    return GetField<uint32_t>(VT_INTERVAL_MS, 0);
+  }
+  bool mutate_interval_ms(uint32_t _interval_ms = 0) {
+    return SetField<uint32_t>(VT_INTERVAL_MS, _interval_ms, 0);
+  }
+  int32_t ticks() const {
+    return GetField<int32_t>(VT_TICKS, 0);
+  }
+  bool mutate_ticks(int32_t _ticks = 0) {
+    return SetField<int32_t>(VT_TICKS, _ticks, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_CASTER_ID, 8) &&
+           VerifyField<uint32_t>(verifier, VT_SKILL_ID, 4) &&
+           VerifyField<uint8_t>(verifier, VT_SKILL_LV, 1) &&
+           VerifyField<int64_t>(verifier, VT_DAMAGE, 8) &&
+           VerifyField<uint32_t>(verifier, VT_INTERVAL_MS, 4) &&
+           VerifyField<int32_t>(verifier, VT_TICKS, 4) &&
+           verifier.EndTable();
+  }
+  MobDotT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(MobDotT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<MobDot> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct MobDotBuilder {
+  typedef MobDot Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_caster_id(uint64_t caster_id) {
+    fbb_.AddElement<uint64_t>(MobDot::VT_CASTER_ID, caster_id, 0);
+  }
+  void add_skill_id(uint32_t skill_id) {
+    fbb_.AddElement<uint32_t>(MobDot::VT_SKILL_ID, skill_id, 0);
+  }
+  void add_skill_lv(uint8_t skill_lv) {
+    fbb_.AddElement<uint8_t>(MobDot::VT_SKILL_LV, skill_lv, 0);
+  }
+  void add_damage(int64_t damage) {
+    fbb_.AddElement<int64_t>(MobDot::VT_DAMAGE, damage, 0);
+  }
+  void add_interval_ms(uint32_t interval_ms) {
+    fbb_.AddElement<uint32_t>(MobDot::VT_INTERVAL_MS, interval_ms, 0);
+  }
+  void add_ticks(int32_t ticks) {
+    fbb_.AddElement<int32_t>(MobDot::VT_TICKS, ticks, 0);
+  }
+  explicit MobDotBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<MobDot> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<MobDot>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<MobDot> CreateMobDot(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t caster_id = 0,
+    uint32_t skill_id = 0,
+    uint8_t skill_lv = 0,
+    int64_t damage = 0,
+    uint32_t interval_ms = 0,
+    int32_t ticks = 0) {
+  MobDotBuilder builder_(_fbb);
+  builder_.add_damage(damage);
+  builder_.add_caster_id(caster_id);
+  builder_.add_ticks(ticks);
+  builder_.add_interval_ms(interval_ms);
+  builder_.add_skill_id(skill_id);
+  builder_.add_skill_lv(skill_lv);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<MobDot> CreateMobDot(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct MobDotSetT : public ::flatbuffers::NativeTable {
+  typedef MobDotSet TableType;
+  uint32_t mob_index = 0;
+  std::vector<std::unique_ptr<fbs::MobDotT>> dots{};
+  MobDotSetT() = default;
+  MobDotSetT(const MobDotSetT &o);
+  MobDotSetT(MobDotSetT&&) FLATBUFFERS_NOEXCEPT = default;
+  MobDotSetT &operator=(MobDotSetT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct MobDotSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef MobDotSetT NativeTableType;
+  typedef MobDotSetBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MOB_INDEX = 4,
+    VT_DOTS = 6
+  };
+  uint32_t mob_index() const {
+    return GetField<uint32_t>(VT_MOB_INDEX, 0);
+  }
+  bool mutate_mob_index(uint32_t _mob_index = 0) {
+    return SetField<uint32_t>(VT_MOB_INDEX, _mob_index, 0);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDot>> *dots() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDot>> *>(VT_DOTS);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDot>> *mutable_dots() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDot>> *>(VT_DOTS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
+           VerifyOffset(verifier, VT_DOTS) &&
+           verifier.VerifyVector(dots()) &&
+           verifier.VerifyVectorOfTables(dots()) &&
+           verifier.EndTable();
+  }
+  MobDotSetT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(MobDotSetT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<MobDotSet> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotSetT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct MobDotSetBuilder {
+  typedef MobDotSet Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_mob_index(uint32_t mob_index) {
+    fbb_.AddElement<uint32_t>(MobDotSet::VT_MOB_INDEX, mob_index, 0);
+  }
+  void add_dots(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDot>>> dots) {
+    fbb_.AddOffset(MobDotSet::VT_DOTS, dots);
+  }
+  explicit MobDotSetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<MobDotSet> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<MobDotSet>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<MobDotSet> CreateMobDotSet(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t mob_index = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDot>>> dots = 0) {
+  MobDotSetBuilder builder_(_fbb);
+  builder_.add_dots(dots);
+  builder_.add_mob_index(mob_index);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<MobDotSet> CreateMobDotSetDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t mob_index = 0,
+    const std::vector<::flatbuffers::Offset<fbs::MobDot>> *dots = nullptr) {
+  auto dots__ = dots ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDot>>(*dots) : 0;
+  return fbs::CreateMobDotSet(
+      _fbb,
+      mob_index,
+      dots__);
+}
+
+::flatbuffers::Offset<MobDotSet> CreateMobDotSet(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotSetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct APSaveT : public ::flatbuffers::NativeTable {
   typedef APSave TableType;
@@ -6452,6 +6673,88 @@ inline ::flatbuffers::Offset<MobDebuff> MobDebuff::Pack(::flatbuffers::FlatBuffe
       _fbb,
       _mob_index,
       _payload);
+}
+
+inline MobDotT *MobDot::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<MobDotT>(new MobDotT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void MobDot::UnPackTo(MobDotT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = caster_id(); _o->caster_id = _e; }
+  { auto _e = skill_id(); _o->skill_id = _e; }
+  { auto _e = skill_lv(); _o->skill_lv = _e; }
+  { auto _e = damage(); _o->damage = _e; }
+  { auto _e = interval_ms(); _o->interval_ms = _e; }
+  { auto _e = ticks(); _o->ticks = _e; }
+}
+
+inline ::flatbuffers::Offset<MobDot> CreateMobDot(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return MobDot::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<MobDot> MobDot::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MobDotT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _caster_id = _o->caster_id;
+  auto _skill_id = _o->skill_id;
+  auto _skill_lv = _o->skill_lv;
+  auto _damage = _o->damage;
+  auto _interval_ms = _o->interval_ms;
+  auto _ticks = _o->ticks;
+  return fbs::CreateMobDot(
+      _fbb,
+      _caster_id,
+      _skill_id,
+      _skill_lv,
+      _damage,
+      _interval_ms,
+      _ticks);
+}
+
+inline MobDotSetT::MobDotSetT(const MobDotSetT &o)
+      : mob_index(o.mob_index) {
+  dots.reserve(o.dots.size());
+  for (const auto &dots_ : o.dots) { dots.emplace_back((dots_) ? new fbs::MobDotT(*dots_) : nullptr); }
+}
+
+inline MobDotSetT &MobDotSetT::operator=(MobDotSetT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(mob_index, o.mob_index);
+  std::swap(dots, o.dots);
+  return *this;
+}
+
+inline MobDotSetT *MobDotSet::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<MobDotSetT>(new MobDotSetT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void MobDotSet::UnPackTo(MobDotSetT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = mob_index(); _o->mob_index = _e; }
+  { auto _e = dots(); if (_e) { _o->dots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->dots[_i]) { _e->Get(_i)->UnPackTo(_o->dots[_i].get(), _resolver); } else { _o->dots[_i] = std::unique_ptr<fbs::MobDotT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->dots.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<MobDotSet> CreateMobDotSet(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotSetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return MobDotSet::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<MobDotSet> MobDotSet::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MobDotSetT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MobDotSetT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _mob_index = _o->mob_index;
+  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDot>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDot(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return fbs::CreateMobDotSet(
+      _fbb,
+      _mob_index,
+      _dots);
 }
 
 inline APSaveT *APSave::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

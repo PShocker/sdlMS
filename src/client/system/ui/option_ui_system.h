@@ -23,9 +23,11 @@ namespace sdlms {
 //   saved, and pushes the values other systems read on Apply();
 // * the sound and game tabs apply while the window is open (LIVE_TABS);
 //   the other tabs only on OK, and Cancel restores the values from opening;
-// * resolution/fullscreen are picked from one combo (windowed rows first,
-//   then full-screen rows), a map may lock the resolution, and a mode the
-//   display cannot show is refused with a notice (maplegd SP 4691 / 4387);
+// * resolution is picked from a combo of windowed resolutions (1366x768 起)；
+//   客户端只做窗口化：全屏档位与 Alt+Enter 全屏都已移除，"窗口模式"那一行
+//   保留但勾选框禁用；
+//   a map may lock the resolution, and a mode the display cannot show is
+//   refused with a notice (maplegd SP 4691 / 4387);
 // * Cancel/Close ask "Save changes before exit?" (maplegd SP 6051);
 // * keyboard: Tab / Shift+Tab focus, arrows/Home/End on sliders, arrows/Enter
 //   on combos, Space on buttons, Enter = OK, Esc = cancel; the mouse wheel
@@ -78,9 +80,6 @@ class OptionUiSystem : public UiComponentHost<OptionUiSystem> {
   // 地图级开关，先留入口；OK 时按 maplegd 的 SP 4691 处理。
   static void SetResolutionLocked(bool locked);
   static bool IsResolutionLocked();
-
-  // Alt+Enter 切换全屏（maplegd ScreenScaler._input，受 Windowed 开关控制）。
-  static void ToggleFullscreenHotkey();
 
   // Social 页的开关（whisper / inviteParty / trade / ...）；没有存过的项
   // 按 maplegd 的默认值（默认开）处理。
@@ -188,13 +187,12 @@ class OptionUiSystem : public UiComponentHost<OptionUiSystem> {
   static bool IsLiveKey(const std::u16string& key);
   static bool IsNoticeOpen();
 
-  // resolution / fullscreen
+  // 分辨率下拉：只有窗口化档位（全屏档位与全屏开关已移除）。
   struct ResRow {
     int index;
-    int fullscreen;
   };
   static std::vector<ResRow> ResolutionRows();
-  static std::u16string ResolutionLabel(int index, bool fullscreen);
+  static std::u16string ResolutionLabel(int index);
   static std::u16string SelectedResolutionText();
   static bool FitsDisplay(int w, int h);
 

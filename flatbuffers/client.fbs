@@ -30,6 +30,11 @@ table ClientCharacterBall {
 
 table ClientMobAttack {
     map_id:uint32;
+    // 伤害来源：攻击的怪 index 与其 attack 序号（1 基，0 = 触碰/DoT/未知）。
+    // 服务端据此读 Mob.wz/<id>.img/info/attack/<n>/disease 并给玩家挂疾病
+    //（maplegd server_field.apply_attack_disease）。
+    mob_index:uint32;
+    attack_index:int32 = -1;
     payload:Attack;
 }
 
@@ -164,6 +169,8 @@ table ClientRSkill {
 table ClientMobDebuff {
     map_id:uint32;
     payload:[MobDebuff];
+    // DoT 列表（与 stat 分开，maplegd MOB_STAT_SET.dots）。
+    dots:[MobDotSet];
 }
 
 table ClientCreateDrop {

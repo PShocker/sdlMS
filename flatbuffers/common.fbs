@@ -243,6 +243,22 @@ table MobDebuff{
     payload:State;
 }
 
+// 怪物身上的持续伤害（maplegd MOB_STAT_SET 的 dots 列表）：每 (caster, skill)
+// 一条，服务端按 interval_ms 结算 ticks 次；ticks == 0 表示移除该条。
+table MobDot {
+    caster_id:uint64;
+    skill_id:uint32;
+    skill_lv:uint8;
+    damage:int64;
+    interval_ms:uint32;
+    ticks:int32;
+}
+
+table MobDotSet {
+    mob_index:uint32;
+    dots:[MobDot];
+}
+
 table APSave{
     hp_ap:uint32;
     mp_ap:uint32;

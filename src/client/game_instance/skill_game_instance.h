@@ -36,6 +36,10 @@ class SkillGameInstance {
     static std::flat_map<std::u16string, GameSkill> instance;
     return instance;
   }
+  // 正在跑的技能冷却还剩多久（毫秒）与总时长：没有冷却时返回 false。
+  // 快捷栏据此画冷却遮罩（maplegd KeySlot.cooldowns 的 [end, length]）。
+  static bool LoadSkillCooldown(const std::u16string& id, int64_t* left_ms,
+                                int64_t* total_ms);
   // 清掉所有技能的运行时状态（冷却/动画），但保留技能定义本身。
   // Skis() 是各 game_skill/*.cpp 在静态初始化时写入的技能表（use/passive
   // 回调都在里面），不是"当前角色已学技能"列表，因此不能 clear。
@@ -132,6 +136,18 @@ class SkillGameInstance {
   static void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
                              uint64_t delay, uint64_t duration,
                              int64_t sub_val = 0);
+  // maplegd MobDebuffs：boss 免疫 stun / slow / freeze 与所有 DoT。
+  static bool MobDebuffAllowed(const GameMob& mob,
+                               GameDebuff::DebuffType type);
+  // 给 mob debuff 包写 reason（skill id | level<<16），服务端据此改用服务端
+  // 权威数值，并忽略客户端重复上报的同一技能。
+  static void TagMobDebuff(fbs::StateT& st);
+  // 当前正在释放的技能 id / 等级（0 表示不在技能里）。
+  static std::pair<uint32_t, uint8_t> CurrentSkillReason();
+  // 往 ClientMobDebuff 里追加一条 DoT（caster=本机角色，skill=当前技能）。
+  static void AddMobDot(fbs::ClientMobDebuffT& cmb, uint32_t mob_index,
+                        int64_t per_tick, uint32_t interval_ms,
+                        int32_t ticks);
   // 发送区域技能（RSkill）：神秘之门 / 毒雾等留在场上的实体。
   static void SendRegionSkill(uint32_t ski_id, uint8_t ski_lv,
                               SDL_FPoint pos, uint8_t page, bool flip,

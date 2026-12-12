@@ -73,6 +73,10 @@ class ItemGameInstance {
   static bool IsItemCoolingDown(const std::u16string& id);
   // Item.img/cooltime 的 0..14 帧索引；-1 表示没有正在跑的冷却。
   static int GetItemCooldownFrame(const std::u16string& id);
+  // 正在跑的使用冷却还剩多久（毫秒）与总时长；没有冷却时返回 false。
+  // 快快捷栏画冷却遮罩/剩余秒数用（maplegd KeySlot.item_cooldowns）。
+  static bool LoadItemCooldown(const std::u16string& id, int64_t* left_ms,
+                               int64_t* total_ms);
   static void UseItem(std::polymorphic<GameItem>& itm);
 
   // 过期系统：定时检查背包中过期道具并清理。

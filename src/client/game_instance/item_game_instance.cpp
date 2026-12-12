@@ -484,6 +484,29 @@ int ItemGameInstance::GetItemCooldownFrame(const std::u16string& id) {
   return frame;
 }
 
+bool ItemGameInstance::LoadItemCooldown(const std::u16string& id,
+                                        int64_t* left_ms,
+                                        int64_t* total_ms) {
+  if (left_ms == nullptr || total_ms == nullptr) {
+    return false;
+  }
+  const auto key = CooldownGroup(id);
+  auto it = g_item_cooldowns.find(key);
+  if (it == g_item_cooldowns.end()) {
+    return false;
+  }
+  const uint64_t now = Window::dt_now_;
+  const uint64_t end = it->second.first;
+  const uint64_t total = it->second.second;
+  if (end <= now || total == 0) {
+    g_item_cooldowns.erase(it);
+    return false;
+  }
+  *left_ms = static_cast<int64_t>(end - now);
+  *total_ms = static_cast<int64_t>(total);
+  return true;
+}
+
 int ItemGameInstance::LoadItemNum(std::polymorphic<GameItem>& itm) {
   int num = 0;
   switch (itm->type) {

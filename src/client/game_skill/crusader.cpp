@@ -377,13 +377,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     if (it == MobGameInstance::data_.end()) {
       continue;
     }
-    if (it->second.mob.debuffs.contains(type)) {
+    if (!SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -421,8 +422,7 @@ int64_t PayloadDamageForMob(const fbs::ClientCharacterAttackT& cat,
 }
 
 // 施加"累计造成 dot% 攻击伤害、持续 duration 秒"的流血/中毒。
-// 服务端 RunDot 读 db.val=每跳伤害、db.val2=间隔（毫秒），
-// 因此 sub_val 打包成 (damage & 0xFFFF) | (interval << 16)。
+// 伤害结算走 dots 列表（caster/skill/damage/interval/ticks），state 只保留表现。
 void ApplyBleedDot(CheckMobs& cm, const fbs::ClientCharacterAttackT& cat,
                    uint64_t delay, int dot_percent, int duration_ms,
                    int interval_ms) {
@@ -435,7 +435,8 @@ void ApplyBleedDot(CheckMobs& cm, const fbs::ClientCharacterAttackT& cat,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(GameDebuff::DebuffType::kPoison)) {
+        !SkillGameInstance::MobDebuffAllowed(
+            mob.mob, GameDebuff::DebuffType::kPoison)) {
       continue;
     }
     const int64_t total = PayloadDamageForMob(cat, mob.mob.index);
@@ -445,14 +446,17 @@ void ApplyBleedDot(CheckMobs& cm, const fbs::ClientCharacterAttackT& cat,
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(GameDebuff::DebuffType::kPoison);
-    md->payload->sub_val =
-        (per_tick & 0xFFFF) | ((static_cast<int64_t>(interval_ms) & 0xFFFF)
-                               << 16);
+    SkillGameInstance::TagMobDebuff(*md->payload);
+    // DoT 结算走 dots 列表；state 只保留表现。
+    md->payload->sub_val = 0;
     md->payload->delay = delay;
     md->payload->time = delay + duration_ms;
     cmb.payload.push_back(std::move(md));
+    SkillGameInstance::AddMobDot(
+        cmb, mob.mob.index, per_tick,
+        static_cast<uint32_t>(std::max(1, interval_ms)), ticks);
   }
-  if (!cmb.payload.empty()) {
+  if (!cmb.payload.empty() || !cmb.dots.empty()) {
     ClientRequest::SendToHost(cmb);
   }
 }

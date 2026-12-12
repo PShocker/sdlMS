@@ -70,6 +70,8 @@ struct GameSkill {
   uint64_t destroy = 0;
   uint64_t duration = 0;
   uint64_t cd = 0;
+  // cd 的总时长（毫秒）：快捷栏按这个画冷却扇形（maplegd KeySlot 的 [end, length]）。
+  uint64_t cd_length = 0;
   uint64_t start = 0;
   uint8_t lv = 0;
 };

@@ -80,13 +80,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     if (it == MobGameInstance::data_.end()) {
       continue;
     }
-    if (it->second.mob.debuffs.contains(type)) {
+    if (!SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     if (type == GameDebuff::DebuffType::kBurn ||
         type == GameDebuff::DebuffType::kPoison) {
       // MeowDB：DoT 对高于自身等级的目标使用与普通命中相同的等级差
@@ -104,8 +105,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
           CharacterStatGameInstance::GetLevelGapScale(
               static_cast<uint32_t>(std::max<int32_t>(1, mob_lv))));
       // DOT：低 16 位为每跳伤害（已按等级差缩放），高 16 位为间隔。
-      md->payload->sub_val =
-          (scaled & 0xFFFF) | ((dot_interval & 0xFFFF) << 16);
+      // 旧式打包（sub_val）只留给未迁移的路径；DoT 结算统一走 dots 列表。
+      md->payload->sub_val = 0;
+      const int ticks = std::max(
+          1, static_cast<int>(duration) /
+                 static_cast<int>(std::max<int64_t>(1, dot_interval)));
+      SkillGameInstance::AddMobDot(
+          cmb, mob.mob.index, scaled,
+          static_cast<uint32_t>(std::max<int64_t>(1, dot_interval)), ticks);
     } else {
       md->payload->sub_val = sub_val;
     }
@@ -479,6 +486,7 @@ void FpElementalResistance() {
 void FpElementAmplification() {
   GameSkill g_skill;
   g_skill.id = u"2111000";
+  g_skill.climb = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.damage_rate += std::max(0, SkillInt(u"2111000", lv, u"y", 5));
     stat.mp_cost_rate += std::max(0, SkillInt(u"2111000", lv, u"x", 20));
@@ -538,24 +546,36 @@ void Explosion() {
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
-      // 描述：若目标处于中毒状态，立即结算剩余持续伤害并解除中毒。
-      // 客户端镜像里有服务端下发的 GameDebuff（val=每跳伤害，val2=间隔，
-      // destroy=结束时刻），据此计算剩余伤害。
+      // 描述：若目标处于中毒 DoT，立即结算剩余持续伤害并解除。
+      // 客户端镜像里服务端下发的 dots 列表（每跳伤害 × 剩余跳数）。
       std::vector<std::pair<uint32_t, int64_t>> detonated;
+      fbs::ClientMobDebuffT remove_cmb;
+      remove_cmb.map_id = SceneSystemInstance::map_id_;
       const uint64_t now = Window::dt_time_;
       for (const auto& mob : cm.data) {
-        auto it = mob.mob.debuffs.find(GameDebuff::DebuffType::kPoison);
-        if (it == mob.mob.debuffs.end() || it->second.val <= 0) {
+        int64_t total = 0;
+        auto set = std::make_unique<fbs::MobDotSetT>();
+        set->mob_index = mob.mob.index;
+        for (const auto& dot : mob.mob.dots) {
+          const bool poison = dot.skill_id == 2101005 ||
+                              dot.skill_id == 2111002 ||
+                              dot.skill_id == 2111006;
+          if (!poison || dot.damage <= 0 || dot.ticks <= 0) {
+            continue;
+          }
+          total += std::min<int64_t>(dot.damage * dot.ticks, 99999);
+          auto rm = std::make_unique<fbs::MobDotT>();
+          rm->caster_id = dot.caster_id;
+          rm->skill_id = dot.skill_id;
+          rm->ticks = 0;
+          set->dots.push_back(std::move(rm));
+        }
+        if (total <= 0) {
           continue;
         }
-        const int64_t interval = std::max<int64_t>(1, it->second.val2);
-        const int64_t ticks =
-            it->second.destroy > now
-                ? std::max<int64_t>(1, (it->second.destroy - now) / interval)
-                : 1;
         detonated.push_back(
-            {mob.mob.index,
-             std::min<int64_t>(it->second.val * ticks, 99999)});
+            {mob.mob.index, std::min<int64_t>(total, 99999)});
+        remove_cmb.dots.push_back(std::move(set));
       }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       for (const auto& [index, damage] : detonated) {
@@ -571,8 +591,6 @@ void Explosion() {
       }
       ClientRequest::SendToHost(cat);
       if (!detonated.empty()) {
-        fbs::ClientMobDebuffT cmb;
-        cmb.map_id = SceneSystemInstance::map_id_;
         for (const auto& [index, damage] : detonated) {
           auto md = std::make_unique<fbs::MobDebuffT>();
           md->mob_index = index;
@@ -581,10 +599,10 @@ void Explosion() {
               static_cast<int64_t>(GameDebuff::DebuffType::kPoison);
           md->payload->sub_val = 0;
           md->payload->delay = now;
-          md->payload->time = now;
-          cmb.payload.push_back(std::move(md));
+          md->payload->time = 0;  // reset：移除中毒的美术状态
+          remove_cmb.payload.push_back(std::move(md));
         }
-        ClientRequest::SendToHost(cmb);
+        ClientRequest::SendToHost(remove_cmb);
       }
     }
     SendSkill(2111001, lv, cat);
@@ -701,6 +719,7 @@ int mage_booster_base_speed = -1;
 void SpellBooster() {
   GameSkill g_skill;
   g_skill.id = u"2111005";
+  g_skill.climb = true;
   // 三转技能不再消耗魔法石。
   g_skill.use = [](uint64_t, int lv) {
     auto& sf = CharacterGameInstance::self_;

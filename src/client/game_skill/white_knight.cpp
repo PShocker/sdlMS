@@ -92,13 +92,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -172,6 +173,7 @@ void ChargedBlow() {
 void ChargeSkill(const char16_t* id, int numeric_id) {
   GameSkill g_skill;
   g_skill.id = id;
+  g_skill.climb = true;
   g_skill.buff_stat = [id](int lv, SkillBuffStat& stat) {
     // WZ x=2..20 是"伤害+2%..20%"（h1 明确写"伤害+2%"）。
     stat.damage_rate += std::max(0, SkillValue(id, lv, u"x", 0));

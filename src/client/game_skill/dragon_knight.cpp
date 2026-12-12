@@ -69,13 +69,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -254,6 +255,7 @@ void PowerCrash() {
 void DragonBlood() {
   GameSkill g_skill;
   g_skill.id = u"1311004";
+  g_skill.climb = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.pad += std::max(0, SkillValue(u"1311004", lv, u"indiePad", 0));
   };
@@ -312,6 +314,7 @@ void DragonBlood() {
 void HyperBody() {
   GameSkill g_skill;
   g_skill.id = u"1311005";
+  g_skill.climb = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.hp_rate += std::max(0, SkillValue(u"1311005", lv, u"indieMhpR", 0));
   };

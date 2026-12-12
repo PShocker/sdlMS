@@ -165,6 +165,17 @@ struct MobEscortNode {
   uint64_t stop_ms = 0;  // nStopDuration：到点后停留多久
 };
 
+// 怪物身上的 DoT（maplegd MOB_STAT_SET 的 dots 列表）
+struct ServerMobDot {
+  uint64_t caster_id = 0;
+  int32_t skill_id = 0;
+  uint8_t skill_lv = 0;
+  int64_t damage = 0;       // 每跳伤害
+  uint64_t interval = 1000; // 跳间隔
+  int32_t ticks = 0;        // 剩余跳数
+  uint64_t next = 0;        // 下一跳时刻
+};
+
 struct ServerMob {
   uint32_t index = 0;
   std::u16string id;
@@ -221,6 +232,8 @@ struct ServerMob {
   uint64_t hit_action_end = 0;
 
   std::flat_map<GameDebuff::DebuffType, ServerDebuff> debuffs;
+  // DoT 列表：与 debuff 状态分开，按 (caster, skill) 唯一。
+  std::vector<ServerMobDot> dots;
 
   bool create = false;  // 是否是道具召唤的
 

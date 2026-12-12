@@ -14,6 +14,18 @@
 
 namespace sdlms {
 
+// 怪物身上的 DoT（maplegd MOB_STAT_SET.dots）：客户端只保存用于表现/提示，
+// 结算在服务端。
+struct GameMobDot {
+  uint64_t caster_id = 0;
+  int32_t skill_id = 0;
+  uint8_t skill_lv = 0;
+  int64_t damage = 0;
+  uint64_t interval = 1000;
+  int32_t ticks = 0;
+  uint64_t end = 0;
+};
+
 struct GameMob {
   uint32_t index = 0;
   std::u16string id;
@@ -52,6 +64,9 @@ struct GameMob {
   std::optional<GameGauge> gauge;
 
   std::flat_map<GameDebuff::DebuffType, GameDebuff> debuffs;
+
+  // DoT 列表：按 (caster, skill) 唯一；ticks == 0 表示已移除。
+  std::vector<GameMobDot> dots;
 
   // 武器免疫（MobSkill 140 PImmune）到期时刻：期间物理伤害固定为 1。
   uint64_t pimmune_end = 0;

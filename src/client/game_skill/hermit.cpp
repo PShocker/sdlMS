@@ -184,13 +184,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     if (type == GameDebuff::DebuffType::kPoison) {
       auto* mob_info = MobGameInstance::LoadMobInfo(it->second.mob.id);
       int32_t mob_lv = 1;
@@ -203,8 +204,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
           static_cast<double>(dot_damage) *
           CharacterStatGameInstance::GetLevelGapScale(
               static_cast<uint32_t>(std::max<int32_t>(1, mob_lv))));
-      md->payload->sub_val =
-          (scaled & 0xFFFF) | ((dot_interval & 0xFFFF) << 16);
+      // 旧式打包（sub_val）只留给未迁移的路径；DoT 结算统一走 dots 列表。
+      md->payload->sub_val = 0;
+      const int ticks = std::max(
+          1, static_cast<int>(duration) /
+                 static_cast<int>(std::max<int64_t>(1, dot_interval)));
+      SkillGameInstance::AddMobDot(
+          cmb, mob.mob.index, scaled,
+          static_cast<uint32_t>(std::max<int64_t>(1, dot_interval)), ticks);
     } else {
       md->payload->sub_val = sub_val;
     }

@@ -71,12 +71,19 @@ void SendSkill(uint32_t id, int lv, const fbs::ClientCharacterAttackT& cat,
 }
 
 void StunMob(uint32_t mob_index, uint64_t delay, uint64_t duration) {
+  if (auto it = MobGameInstance::data_.find(mob_index);
+      it != MobGameInstance::data_.end() &&
+      !SkillGameInstance::MobDebuffAllowed(
+          it->second.mob, GameDebuff::DebuffType::kDizz)) {
+    return;
+  }
   fbs::ClientMobDebuffT cmb;
   cmb.map_id = SceneSystemInstance::map_id_;
   auto md = std::make_unique<fbs::MobDebuffT>();
   md->mob_index = mob_index;
   md->payload = std::make_unique<fbs::StateT>();
   md->payload->val = static_cast<int64_t>(GameDebuff::DebuffType::kDizz);
+  SkillGameInstance::TagMobDebuff(*md->payload);
   md->payload->delay = delay;
   md->payload->time = delay + duration;
   cmb.payload.push_back(std::move(md));
@@ -148,6 +155,7 @@ void EndBooster() {
 void DaggerBooster() {
   GameSkill g_skill;
   g_skill.id = u"4201000";
+  g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
     // 前置（短刀精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。

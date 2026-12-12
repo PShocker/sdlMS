@@ -128,6 +128,7 @@ void EndClawBooster() {
 static void ClawBooster() {
   GameSkill g_skill;
   g_skill.id = u"4101000";
+  g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
     // 前置（爪精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。

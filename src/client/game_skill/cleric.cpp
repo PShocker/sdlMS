@@ -155,10 +155,11 @@ void Teleport() {
 }
 
 // 2301001 Heal：范围恢复队伍 HP，并对范围内 undead 怪物造成治疗量伤害。
+// maplegd player_combat._try_heal：绳/梯上不能用（climb 保持 false），
+// 所以在绳子上按 Heal 会被 RunSkill 直接拒绝。
 void Heal() {
   GameSkill g_skill;
   g_skill.id = u"2301001";
-  g_skill.climb = true;
   g_skill.can_use = [](int) {
     return IsMagicWeapon(CharacterGameInstance::self_);
   };

@@ -78,13 +78,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -143,6 +144,7 @@ void EndBooster() {
 void BowBooster() {
   GameSkill g_skill;
   g_skill.id = u"3101001";
+  g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
     // 前置（弓精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
@@ -338,8 +340,11 @@ void ApplyAmazonJudgement(GameMob& mob, uint64_t delay) {
     return;
   }
   auto it = MobGameInstance::data_.find(mob.index);
-  if (it == MobGameInstance::data_.end() ||
-      it->second.mob.debuffs.contains(GameDebuff::DebuffType::kSlow)) {
+  if (it == MobGameInstance::data_.end()) {
+    return;
+  }
+  if (!SkillGameInstance::MobDebuffAllowed(
+          it->second.mob, GameDebuff::DebuffType::kSlow)) {
     return;
   }
   const int speed = std::max(0, SkillInt(u"3100001", lv, u"speed", 0));

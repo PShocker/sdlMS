@@ -76,13 +76,14 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     if (it == MobGameInstance::data_.end()) {
       continue;
     }
-    if (it->second.mob.debuffs.contains(type)) {
+    if (!SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    SkillGameInstance::TagMobDebuff(*md->payload);
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -401,6 +402,7 @@ void IlElementalResistance() {
 void IlElementAmplification() {
   GameSkill g_skill;
   g_skill.id = u"2211000";
+  g_skill.climb = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.damage_rate += std::max(0, SkillInt(u"2211000", lv, u"y", 5));
     stat.mp_cost_rate += std::max(0, SkillInt(u"2211000", lv, u"x", 20));
@@ -584,6 +586,7 @@ int il_booster_base_speed = -1;
 void IlSpellBooster() {
   GameSkill g_skill;
   g_skill.id = u"2211005";
+  g_skill.climb = true;
   // 三转技能不再消耗魔法石。
   g_skill.use = [](uint64_t, int lv) {
     auto& sf = CharacterGameInstance::self_;

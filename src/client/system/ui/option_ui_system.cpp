@@ -66,6 +66,10 @@ constexpr std::array<Resolution, 10> kResolutions = {{
     {1920, 1200}, {2560, 1440}, {2560, 1600}, {2732, 1536}, {3840, 2160},
 }};
 
+// 最小分辨率 1366x768（下标 3）：比它小的档位（800x600 / 1024x768 / 1280x720）
+// 不再出现在分辨率下拉框里，旧存档存到小档位时也按 1366x768 处理。
+constexpr int32_t kMinResolutionIndex = 3;
+
 bool IsVolumeName(const std::u16string& name) {
   return name == u"volMV" || name == u"volBG" || name == u"volSE" ||
          name == u"volMSE" || name == u"volSSE";
@@ -307,7 +311,7 @@ int32_t OptionUiSystem::DefaultValue(uint8_t tab,
     return 5;
   }
   if (name == u"resolution") {
-    return 3;  // 1366x768
+    return kMinResolutionIndex;  // 1366x768（最小分辨率）
   }
   if (name == u"monster") {
     return 3;  // Show Name and HP
@@ -315,8 +319,12 @@ int32_t OptionUiSystem::DefaultValue(uint8_t tab,
   if (name == u"filetype") {
     return 1;  // JPEG
   }
+  // 「启用 Alt+Enter 全屏」：全屏模式已移除，这一项固定为未选中的禁用态。
+  if (name == u"maxResolutionShortcutNotUsed") {
+    return 0;
+  }
   // maplegd 默认开着的开关
-  if (name == u"vsync" || name == u"maxResolutionShortcutNotUsed" ||
+  if (name == u"vsync" ||
       name == u"petBack" || name == u"auto" || name == u"muteUnfocused" ||
       name == u"inviteGuild" || name == u"whisper" || name == u"inviteTalk" ||
       name == u"talkFriend" || name == u"inviteParty" || name == u"trade" ||
@@ -361,10 +369,13 @@ int32_t OptionUiSystem::ClampValue(uint8_t tab, const std::u16string& name,
     return clamp_to(2, 64);
   }
   if (name == u"resolution") {
-    return clamp_to(0, 9);
+    return clamp_to(kMinResolutionIndex, 9);
   }
   if (name == u"fullscreen") {
-    return clamp_to(0, 1);
+    return 0;  // 全屏选项已移除：客户端只做窗口化
+  }
+  if (name == u"maxResolutionShortcutNotUsed") {
+    return 0;  // 「启用 Alt+Enter 全屏」固定未选中（配合禁用态）
   }
   if (name == u"monster") {
     return clamp_to(0, 3);
@@ -490,8 +501,11 @@ std::vector<OptionUiSystem::Element> OptionUiSystem::LoadElements(uint8_t tab) {
             static_cast<wz::Property<std::u16string>*>(tip)->get();
       }
       // maplegd DISABLED：英文语言下不能开 itemNameEnglish；公会功能未做。
+      // maxResolutionShortcutNotUsed（"启用 Alt+Enter 全屏"）：全屏模式已移除，
+      // 这一行保留但勾选框禁用（灰掉，点不动）。
       element.disabled =
-          element.name == u"itemNameEnglish" || element.name == u"inviteGuild";
+          element.name == u"itemNameEnglish" || element.name == u"inviteGuild" ||
+          element.name == u"maxResolutionShortcutNotUsed";
     } else if (element.kind_name == u"slider") {
       element.kind = Kind::kSlider;
       auto* lt = element.node->get_child(u"lt");
@@ -622,13 +636,15 @@ int32_t MigrateLegacy(uint8_t tab, const std::u16string& name, int32_t value) {
   if (name == u"monster") {
     return value == 0 ? 3 : value;  // 旧版默认 No Labels，maplegd 默认 3
   }
-  if (name == u"vsync" || name == u"maxResolutionShortcutNotUsed" ||
-      name == u"petBack") {
+  if (name == u"vsync" || name == u"petBack") {
     return 1;  // 旧版默认 0，maplegd 默认 1
   }
   if (name == u"resolution") {
-    // 旧版只有两项：0=1366x768、1=1920x1080。
-    return value == 0 ? 3 : (value == 1 ? 4 : std::clamp(value, 0, 9));
+    // 旧版只有两项：0=1366x768、1=1920x1080；更旧的 10 档下标里的小档位
+    // 现在统一抬到最小分辨率 1366x768。
+    return value == 0 ? 3
+                      : (value == 1 ? 4
+                                    : std::clamp(value, kMinResolutionIndex, 9));
   }
   return value;
 }
@@ -661,9 +677,9 @@ void OptionUiSystem::Load(bool apply) {
     }
   }
   {
-    const std::u16string key = u"graphic/fullscreen";
-    auto it = saved.find(key);
-    values[key] = it != saved.end() ? (it->second != 0 ? 1 : 0) : 0;
+    // 全屏选项已移除：存档里的旧值忽略，始终保持窗口化（键还留着，避免
+    // 旧存档被当作 "没有 graphic/fullscreen" 的旧版数据去走迁移）。
+    values[u"graphic/fullscreen"] = 0;
   }
 
   loaded_ = true;
@@ -744,17 +760,6 @@ bool OptionUiSystem::IsResolutionLocked() {
   return resolution_locked_;
 }
 
-void OptionUiSystem::ToggleFullscreenHotkey() {
-  const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
-  const std::u16string key = u"graphic/fullscreen";
-  const int32_t next = AppliedValue(graphic, u"fullscreen") != 0 ? 0 : 1;
-  Values()[key] = next;
-  AppliedValues()[key] = next;
-  Apply();
-  // maplegd 的 Alt+Enter 会立刻走 apply_display + save；这里同步落盘。
-  GameSaveSystemInstance::SaveGame();
-}
-
 bool OptionUiSystem::SocialEnabled(const std::u16string& name) {
   return AppliedValue(static_cast<uint8_t>(TabEnum::kSocial), name) != 0;
 }
@@ -763,12 +768,11 @@ void OptionUiSystem::Apply() {
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
   const auto sound = static_cast<uint8_t>(TabEnum::kSound);
 
-  // 分辨率 + 全屏 + V-Sync（maplegd apply_display）
+  // 分辨率 + V-Sync（maplegd apply_display）：全屏选项已移除，固定窗口化。
   const int32_t resolution_index =
-      std::clamp(AppliedValue(graphic, u"resolution"), 0, 9);
-  const bool fullscreen = AppliedValue(graphic, u"fullscreen") != 0;
+      std::clamp(AppliedValue(graphic, u"resolution"), kMinResolutionIndex, 9);
   const auto& resolution = kResolutions[static_cast<size_t>(resolution_index)];
-  Window::SetFullscreen(fullscreen);
+  Window::SetFullscreen(false);
   if (Window::logic_w_ != resolution.w || Window::logic_h_ != resolution.h) {
     Window::SetResolution(resolution.w, resolution.h);
     auto& camera = CameraGameInstance::camera_;
@@ -819,46 +823,38 @@ bool OptionUiSystem::FitsDisplay(int w, int h) {
 std::vector<OptionUiSystem::ResRow> OptionUiSystem::ResolutionRows() {
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
   const int32_t current_res = std::clamp(
-      AppliedValue(graphic, u"resolution"), 0, 9);
-  const int32_t current_fs = AppliedValue(graphic, u"fullscreen") != 0 ? 1 : 0;
+      AppliedValue(graphic, u"resolution"), kMinResolutionIndex, 9);
   std::vector<ResRow> rows;
-  for (const int fs : {current_fs, 1 - current_fs}) {
-    for (int i = 0; i < static_cast<int>(kResolutions.size()); ++i) {
-      const bool is_current = (i == current_res && fs == current_fs);
-      if (is_current ||
-          FitsDisplay(kResolutions[static_cast<size_t>(i)].w,
-                      kResolutions[static_cast<size_t>(i)].h)) {
-        rows.push_back(ResRow{.index = i, .fullscreen = fs});
-      }
+  // 只列窗口化档位：全屏档位已移除；小于 1366x768 的档位也不提供。
+  for (int i = kMinResolutionIndex;
+       i < static_cast<int>(kResolutions.size()); ++i) {
+    const bool is_current = i == current_res;
+    if (is_current ||
+        FitsDisplay(kResolutions[static_cast<size_t>(i)].w,
+                    kResolutions[static_cast<size_t>(i)].h)) {
+      rows.push_back(ResRow{.index = i});
     }
   }
   return rows;
 }
 
-std::u16string OptionUiSystem::ResolutionLabel(int index, bool fullscreen) {
+std::u16string OptionUiSystem::ResolutionLabel(int index) {
   const auto& resolution = kResolutions[static_cast<size_t>(
       std::clamp(index, 0, static_cast<int>(kResolutions.size()) - 1))];
-  auto text = std::format("{:4d} x {:4d}", resolution.w, resolution.h);
-  if (index == 0) {
-    text += fullscreen ? " ( Full Screen, Not Recommended )"
-                       : " ( Not Recommended )";
-  } else if (fullscreen) {
-    text += " ( Full Screen )";
-  }
-  return ToU16(text);
+  return ToU16(std::format("{:4d} x {:4d}", resolution.w, resolution.h));
 }
 
 std::u16string OptionUiSystem::SelectedResolutionText() {
   const auto rows = ResolutionRows();
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
-  const int32_t res = std::clamp(Value(graphic, u"resolution"), 0, 9);
-  const bool fs = Value(graphic, u"fullscreen") != 0;
+  const int32_t res =
+      std::clamp(Value(graphic, u"resolution"), kMinResolutionIndex, 9);
   for (const auto& row : rows) {
-    if (row.index == res && (row.fullscreen != 0) == fs) {
-      return ResolutionLabel(row.index, row.fullscreen != 0);
+    if (row.index == res) {
+      return ResolutionLabel(row.index);
     }
   }
-  return ResolutionLabel(res, fs);
+  return ResolutionLabel(res);
 }
 
 // ---------------------------------------------------------------------------
@@ -1166,7 +1162,7 @@ void OptionUiSystem::RenderComboList() {
   std::vector<std::u16string> labels;
   if (element.name == u"resolution") {
     for (const auto& row : ResolutionRows()) {
-      labels.push_back(ResolutionLabel(row.index, row.fullscreen != 0));
+      labels.push_back(ResolutionLabel(row.index));
     }
   } else {
     labels = element.selects;
@@ -1590,7 +1586,7 @@ bool OptionUiSystem::HandleFocusKey(SDL_Keycode key) {
     std::vector<std::u16string> labels;
     if (element.name == u"resolution") {
       for (const auto& row : ResolutionRows()) {
-        labels.push_back(ResolutionLabel(row.index, row.fullscreen != 0));
+        labels.push_back(ResolutionLabel(row.index));
       }
     } else {
       labels = element.selects;
@@ -1607,9 +1603,8 @@ bool OptionUiSystem::HandleFocusKey(SDL_Keycode key) {
         if (element.name == u"resolution") {
           const auto rows = ResolutionRows();
           const int res = Value(active_tab_, u"resolution");
-          const bool fs = Value(active_tab_, u"fullscreen") != 0;
           for (size_t i = 0; i < rows.size(); ++i) {
-            if (rows[i].index == res && (rows[i].fullscreen != 0) == fs) {
+            if (rows[i].index == res) {
               index = static_cast<int>(i);
               break;
             }
@@ -1662,8 +1657,6 @@ void OptionUiSystem::SetComboIndex(const Element& element, int index) {
     }
     EditValue(static_cast<uint8_t>(TabEnum::kGraphic), u"resolution",
               rows[static_cast<size_t>(index)].index);
-    EditValue(static_cast<uint8_t>(TabEnum::kGraphic), u"fullscreen",
-              rows[static_cast<size_t>(index)].fullscreen);
   } else {
     const int offset = element.name == u"filetype" ? 1 : 0;
     EditValue(active_tab_, element.name, index + offset);
@@ -1912,10 +1905,9 @@ bool OptionUiSystem::EventUI(SDL_Event* event) {
       if (element.name == u"resolution") {
         const auto rows = ResolutionRows();
         const int res = Value(active_tab_, u"resolution");
-        const bool fs = Value(active_tab_, u"fullscreen") != 0;
         combo_highlight_ = 0;
         for (size_t i = 0; i < rows.size(); ++i) {
-          if (rows[i].index == res && (rows[i].fullscreen != 0) == fs) {
+          if (rows[i].index == res) {
             combo_highlight_ = static_cast<int>(i);
             break;
           }
@@ -2146,13 +2138,11 @@ void OptionUiSystem::AskSave() {
 void OptionUiSystem::Confirm() {
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
   const int32_t pending_res =
-      std::clamp(Value(graphic, u"resolution"), 0, 9);
-  const int32_t pending_fs = Value(graphic, u"fullscreen") != 0 ? 1 : 0;
+      std::clamp(Value(graphic, u"resolution"), kMinResolutionIndex, 9);
   const int32_t applied_res =
-      std::clamp(AppliedValue(graphic, u"resolution"), 0, 9);
-  const int32_t applied_fs = AppliedValue(graphic, u"fullscreen") != 0 ? 1 : 0;
-  const bool resolution_changed =
-      pending_res != applied_res || pending_fs != applied_fs;
+      std::clamp(AppliedValue(graphic, u"resolution"), kMinResolutionIndex, 9);
+  // 全屏选项已移除，只需要比较分辨率本身。
+  const bool resolution_changed = pending_res != applied_res;
 
   if (resolution_changed && resolution_locked_) {
     RestoreSnapshot();
@@ -2165,10 +2155,9 @@ void OptionUiSystem::Confirm() {
                    kResolutions[static_cast<size_t>(pending_res)].h)) {
     const auto& resolution = kResolutions[static_cast<size_t>(pending_res)];
     const auto message = std::format(
-        "At {}x{} resolution, this PC\ncannot support {}.", resolution.w,
-        resolution.h, pending_fs != 0 ? "full screen mode" : "windowed mode");
+        "At {}x{} resolution, this PC\ncannot support windowed mode.",
+        resolution.w, resolution.h);
     SetValue(graphic, u"resolution", applied_res);
-    SetValue(graphic, u"fullscreen", applied_fs);
     Save();
     CloseNow();
     ShowNotice(ToU16(message));

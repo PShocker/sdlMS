@@ -74,9 +74,12 @@ void DrawDigits(wz::Node* digits, const std::string& text, float x, float y) {
   }
 }
 
+}  // namespace
+
 // 冷却遮罩：SkillIcon.img/CoolTime 的 16 帧，k = min(15, left / max(len/16, 1))
 // （maplegd buff_tray.gd 203-209）。
-void RenderCoolTime(int64_t left, int64_t length, float x, float y) {
+void BuffUiSystem::RenderCoolTime(int64_t left, int64_t length, float x,
+                                  float y) {
   if (left < 0 || length <= 0) {
     return;
   }
@@ -98,11 +101,26 @@ void RenderCoolTime(int64_t left, int64_t length, float x, float y) {
 // 剩余时间（maplegd _show_minutes / _show_seconds）：整分钟用 Basic.img/ItemNo
 // 从 (0, 20) 起贴；整秒用 QuickSlot.img/skillCooldownNumber/2，一位数字居中、
 // 两位数字居中且单位数压进十位数 2px（黄色字样）。
-void RenderLeftTime(int64_t left, float x, float y) {
+void BuffUiSystem::RenderLeftTime(int64_t left, float x, float y,
+                                  bool quick_slot) {
   if (left >= 60000) {
     static auto* minutes = WzResource::ui_->find(u"Basic.img/ItemNo");
-    DrawDigits(minutes, std::to_string(std::min<int64_t>(left / 60000, 9998)),
-               x, y + 20);
+    const std::string text =
+        std::to_string(std::min<int64_t>(left / 60000, 9998));
+    if (quick_slot) {
+      // maplegd KeySlot：整分钟右对齐到槽右上角 (MINUTES_RIGHT, MINUTES_TOP)。
+      float w = 0.0f;
+      for (char c : text) {
+        auto* t = LoadDigit(minutes, c);
+        if (t == nullptr) {
+          return;
+        }
+        w += static_cast<float>(t->w);
+      }
+      DrawDigits(minutes, text, x + 31.0f - w, y + 1.0f);
+      return;
+    }
+    DrawDigits(minutes, text, x, y + 20);
     return;
   }
   if (left < kTextFromMs) {
@@ -139,8 +157,6 @@ void RenderLeftTime(int64_t left, float x, float y) {
   dst.h = static_cast<float>(units->h);
   Window::Render(units, nullptr, &dst);
 }
-
-}  // namespace
 
 void BuffUiSystem::RenderUi(GameSkill& sk, float x, float y) {
   auto id = sk.id;

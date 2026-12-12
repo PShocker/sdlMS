@@ -170,6 +170,7 @@ static void EnergyBolt() {
 static void MagicGuard() {
   GameSkill g_skill;
   g_skill.id = u"2001000";
+  g_skill.climb = true;
   g_skill.can_use = [](int) {
     return IsMagicWeapon(CharacterGameInstance::self_);
   };
@@ -228,6 +229,7 @@ static void MagicGuard() {
 static void MagicArmor() {
   GameSkill g_skill;
   g_skill.id = u"2001001";
+  g_skill.climb = true;
   // WZ 2001001/level/<n>：indiePdd / indieMdd（Long 类型，值 40→?），
   // time 300→600 秒。以前只写了持续时间和特效，没把防御加成挂到 buff_stat，
   // 所以魔法铠甲实际不加防御。

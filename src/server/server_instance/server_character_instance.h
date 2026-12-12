@@ -15,6 +15,25 @@ class ServerCharacterInstance {
   static void HandleSaveState(const fbs::StateT& v, fbs::CharacterT& c);
 
  public:
+  // 玩家身上的 debuff（maplegd 的 TemporaryStats regular：同 type 后设覆盖）。
+  // 服务端记录并在到期时广播 time=0 的 reset；客户端仍保留本地 destroy 兜底。
+  struct PlayerDebuff {
+    int64_t val = 0;
+    uint32_t src_skill = 0;
+    uint8_t src_lv = 0;
+    uint64_t end = 0;
+  };
+  static inline std::flat_map<uint64_t,
+                              std::flat_map<int32_t, PlayerDebuff>>
+      player_debuffs_;
+  static void ApplyPlayerDebuff(uint64_t client_id, GameDebuff::DebuffType type,
+                                int64_t val, uint64_t duration_ms,
+                                uint32_t src_skill = 0, uint8_t src_lv = 0);
+  // 服务端 tick：到期 debuff 广播 reset（State.time = 0）。
+  static bool RunDebuffs();
+  // 死亡等场合一次性清空并广播 reset。
+  static void RemovePlayerDebuffs(uint64_t client_id);
+  static void ClearPlayerDebuffs(uint64_t client_id);
   static void HandleAttack(uint64_t client_id, fbs::ClientCharacterAttackT& r);
 
   static void HandleMv(uint64_t client_id, fbs::ClientCharacterMvT& m);

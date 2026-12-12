@@ -191,11 +191,33 @@ void SkillGameInstance::ResetRuntime() {
   // std::flat_map 的迭代器解引用是 pair<const Key&, T&>，只能绑到 auto&&。
   for (auto&& [id, ski] : Skis()) {
     ski.cd = 0;
+    ski.cd_length = 0;
     ski.start = 0;
     ski.duration = 0;
     ski.destroy = 0;
     ski.lv = 0;
   }
+}
+
+bool SkillGameInstance::LoadSkillCooldown(const std::u16string& id,
+                                          int64_t* left_ms,
+                                          int64_t* total_ms) {
+  if (left_ms == nullptr || total_ms == nullptr) {
+    return false;
+  }
+  auto& skills = Skis();
+  auto it = skills.find(id);
+  if (it == skills.end()) {
+    return false;
+  }
+  const auto& ski = it->second;
+  const uint64_t now = Window::dt_now_;
+  if (ski.cd <= now || ski.cd_length == 0) {
+    return false;
+  }
+  *left_ms = static_cast<int64_t>(ski.cd - now);
+  *total_ms = static_cast<int64_t>(ski.cd_length);
+  return true;
 }
 
 std::u16string SkillGameInstance::LoadSubSkillId(const std::u16string& id) {
@@ -254,7 +276,7 @@ void SkillGameInstance::ApplyDotFromPayload(
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     const int64_t total = PayloadDamageForMob(cat, mob.mob.index);
@@ -264,14 +286,27 @@ void SkillGameInstance::ApplyDotFromPayload(
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
-    md->payload->sub_val =
-        (per_tick & 0xFFFF) |
-        ((static_cast<int64_t>(interval_ms) & 0xFFFF) << 16);
+    TagMobDebuff(*md->payload);
+    // DoT 结算走 dots 列表；state 只保留表现（val 0 让旧式按 type 的 tick 跳过）。
+    md->payload->sub_val = 0;
     md->payload->delay = delay;
     md->payload->time = delay + duration_ms;
     cmb.payload.push_back(std::move(md));
+
+    auto [dot_skill, dot_lv] = CurrentSkillReason();
+    auto set = std::make_unique<fbs::MobDotSetT>();
+    set->mob_index = mob.mob.index;
+    auto dot = std::make_unique<fbs::MobDotT>();
+    dot->caster_id = CharacterGameInstance::self_.id;
+    dot->skill_id = dot_skill;
+    dot->skill_lv = dot_lv;
+    dot->damage = per_tick;
+    dot->interval_ms = static_cast<uint32_t>(interval_ms);
+    dot->ticks = ticks;
+    set->dots.push_back(std::move(dot));
+    cmb.dots.push_back(std::move(set));
   }
-  if (!cmb.payload.empty()) {
+  if (!cmb.payload.empty() || !cmb.dots.empty()) {
     ClientRequest::SendToHost(cmb);
   }
 }
@@ -894,21 +929,34 @@ void SkillGameInstance::ApplyFlatDot(CheckMobs& cm, uint64_t delay,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
-    md->payload->sub_val =
-        (std::clamp<int64_t>(per_tick, 1, 0xFFFF) & 0xFFFF) |
-        ((static_cast<int64_t>(interval_ms) & 0xFFFF) << 16);
+    TagMobDebuff(*md->payload);
+    // DoT 结算走 dots 列表；state 只保留表现。
+    md->payload->sub_val = 0;
     md->payload->delay = delay;
     md->payload->time = delay + duration_ms;
     cmb.payload.push_back(std::move(md));
+
+    auto [dot_skill, dot_lv] = CurrentSkillReason();
+    auto set = std::make_unique<fbs::MobDotSetT>();
+    set->mob_index = mob.mob.index;
+    auto dot = std::make_unique<fbs::MobDotT>();
+    dot->caster_id = CharacterGameInstance::self_.id;
+    dot->skill_id = dot_skill;
+    dot->skill_lv = dot_lv;
+    dot->damage = std::clamp<int64_t>(per_tick, 1, 1000000000);
+    dot->interval_ms = static_cast<uint32_t>(interval_ms);
+    dot->ticks = std::max(1, duration_ms / interval_ms);
+    set->dots.push_back(std::move(dot));
+    cmb.dots.push_back(std::move(set));
   }
-  if (!cmb.payload.empty()) {
+  if (!cmb.payload.empty() || !cmb.dots.empty()) {
     ClientRequest::SendToHost(cmb);
   }
 }
@@ -921,13 +969,14 @@ void SkillGameInstance::ApplyMobDebuff(GameDebuff::DebuffType type,
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end() ||
-        it->second.mob.debuffs.contains(type)) {
+        !MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
+    TagMobDebuff(*md->payload);
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -938,10 +987,87 @@ void SkillGameInstance::ApplyMobDebuff(GameDebuff::DebuffType type,
   }
 }
 
+bool SkillGameInstance::MobDebuffAllowed(const GameMob& mob,
+                                         GameDebuff::DebuffType type) {
+  // maplegd MobDebuffs.apply：技能元素被怪物抵抗/免疫时，整个 debuff 不生效
+  //（元素崩溃 1211004 会把火/冰/雷变成中性，因此仍可命中）。
+  if (!current_skill_id_.empty()) {
+    auto [element, element2] = LoadSkiElements(current_skill_id_);
+    if (element != 0 && ElementMultiplier(mob, element, element2) < 1.0) {
+      return false;
+    }
+  }
+  // maplegd MobDebuffs.BOSS_IGNORED（stun / slow）+ 所有 DoT 不上 boss；
+  // Freeze 是 095 的同类控制，按同一规则处理。
+  switch (type) {
+    case GameDebuff::DebuffType::kDizz:
+    case GameDebuff::DebuffType::kSlow:
+    case GameDebuff::DebuffType::kFreeze:
+    case GameDebuff::DebuffType::kBurn:
+    case GameDebuff::DebuffType::kPoison:
+      break;
+    default:
+      return true;
+  }
+  auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  if (info == nullptr) {
+    return true;
+  }
+  auto* boss = info->get_child(u"boss");
+  return boss == nullptr || boss->type != wz::Type::Int ||
+         static_cast<wz::Property<int32_t>*>(boss)->get() == 0;
+}
+
 bool SkillGameInstance::IsComboActive() {
   return std::ranges::any_of(ski_, [](const GameSkill& s) {
     return s.id == u"1111000";
   });
+}
+
+void SkillGameInstance::TagMobDebuff(fbs::StateT& st) {
+  auto [skill_id, level] = CurrentSkillReason();
+  if (skill_id != 0) {
+    st.src_skill = skill_id;
+    st.src_lv = level;
+  }
+}
+
+std::pair<uint32_t, uint8_t> SkillGameInstance::CurrentSkillReason() {
+  if (current_skill_id_.empty()) {
+    return {0, 0};
+  }
+  uint32_t skill_id = 0;
+  for (char16_t c : current_skill_id_) {
+    if (c < u'0' || c > u'9') {
+      return {0, 0};
+    }
+    skill_id = skill_id * 10 + static_cast<uint32_t>(c - u'0');
+  }
+  if (skill_id == 0) {
+    return {0, 0};
+  }
+  const int level = JobSkillGameInstance::LoadSkiLevel(current_skill_id_);
+  return {skill_id, static_cast<uint8_t>(std::clamp(level, 0, 255))};
+}
+
+void SkillGameInstance::AddMobDot(fbs::ClientMobDebuffT& cmb,
+                                  uint32_t mob_index, int64_t per_tick,
+                                  uint32_t interval_ms, int32_t ticks) {
+  if (per_tick <= 0 || interval_ms == 0 || ticks <= 0) {
+    return;
+  }
+  auto [skill_id, skill_lv] = CurrentSkillReason();
+  auto set = std::make_unique<fbs::MobDotSetT>();
+  set->mob_index = mob_index;
+  auto dot = std::make_unique<fbs::MobDotT>();
+  dot->caster_id = CharacterGameInstance::self_.id;
+  dot->skill_id = skill_id;
+  dot->skill_lv = skill_lv;
+  dot->damage = per_tick;
+  dot->interval_ms = interval_ms;
+  dot->ticks = ticks;
+  set->dots.push_back(std::move(dot));
+  cmb.dots.push_back(std::move(set));
 }
 
 void SkillGameInstance::AddCombo(int amount) {
@@ -1090,14 +1216,9 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
             std::make_unique<fbs::CharacterAttackT>(std::move(clone)));
       }
     }
-    // gauge
-    if (!mb.gauge.has_value()) {
-      GameGauge g;
-      g.hp_percent = (float)mob.mob.hp / mob.mob.max_hp;
-      g.hp_percent_now = g.hp_percent;
-      g.last_hit = Window::dt_now_;
-      mb.gauge = g;
-    }
+    // 血条不在这里建：攻击输入这一刻还没到出手帧，提前建会让血条在挥砍
+    // 命中之前就冒出来。改由 ServerMobInstance::HandleServerState 在 HP
+    // 真正下降（服务端按 attack->delay 的命中时刻结算）时创建。
   }
   // 1100001 Axe Mastery：装备斧且学会时，攻击有 prop% 概率让被击中的敌人流血
   //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 5→25、
@@ -1289,8 +1410,11 @@ bool RegionSkillGameInstance::Run() {
       };
       auto cm = CharacterLogicSystem::RunAttackCheck(region.pos, area, 15);
       if (!cm.data.empty()) {
+        // 区域 DoT 的归属技能是区域自己的 skill id（否则 dots 的 reason 为 0）。
+        SkillGameInstance::current_skill_id_ = region.id;
         SkillGameInstance::ApplyFlatDot(
             cm, 0, std::max<int64_t>(1, region.val), 1000, 1000);
+        SkillGameInstance::current_skill_id_.clear();
       }
       region.next_tick += 1000;
     }

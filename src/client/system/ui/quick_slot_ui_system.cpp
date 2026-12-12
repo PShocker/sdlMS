@@ -10,6 +10,7 @@
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
+#include "src/client/system/ui/buff_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/window/window.h"
@@ -163,6 +164,35 @@ void QuickSlotUiSystem::RenderInputIcon(const GameInput& i, int x, int y,
   }
 }
 
+void QuickSlotUiSystem::RenderCooldown(const GameInput& i, int x, int y) {
+  int64_t left = 0;
+  int64_t total = 0;
+  const std::u16string id{i.val.begin(), i.val.end()};
+  if (i.type == "item") {
+    if (!ItemGameInstance::LoadItemCooldown(id, &left, &total)) {
+      return;
+    }
+  } else if (i.type == "skill") {
+    if (!SkillGameInstance::LoadSkillCooldown(id, &left, &total)) {
+      return;
+    }
+    // 只显示 ≥1 秒的冷却：120~600ms 的 reuse 间隔不画，否则每次出手都会
+    // 闪一下扇形。
+    if (total < 1000) {
+      return;
+    }
+  } else {
+    return;
+  }
+  // maplegd ui/key_slot.gd：快捷栏用 SkillIcon/CoolTime 的遮罩压在图标上，
+  // 再贴剩余时间（>=60 秒整分钟、5~59 秒整秒）；遮罩和数字都盖在快捷键
+  // 字样之上（KeySlot 的 "key label 在冷却之下" 的层次）。
+  BuffUiSystem::RenderCoolTime(left, total, static_cast<float>(x),
+                               static_cast<float>(y));
+  BuffUiSystem::RenderLeftTime(left, static_cast<float>(x),
+                               static_cast<float>(y), true);
+}
+
 void QuickSlotUiSystem::RenderQuickSlot() {
   mouse_key_ = std::nullopt;
   const static std::flat_map<SDL_Scancode, SDL_Texture*> textures = {
@@ -240,6 +270,12 @@ void QuickSlotUiSystem::RenderQuickSlot() {
             static_cast<float>(texture->h),
         };
         Window::Render(texture, nullptr, &pos_rect);
+        // 冷却盖在图标与快捷键字样之上（maplegd KeySlot 的绘制顺序）。
+        if (KeyboardGameInstance::data_.contains(scode[i])) {
+          RenderCooldown(KeyboardGameInstance::data_.at(scode[i]),
+                         static_cast<int>(r[i].x) - 2,
+                         static_cast<int>(r[i].y) + 32);
+        }
       }
 
       break;

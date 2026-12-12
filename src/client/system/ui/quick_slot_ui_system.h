@@ -15,6 +15,11 @@ class QuickSlotUiSystem {
  private:
   static void RenderQuickSlot();
 
+  // 绑定项自己的冷却：道具按 info/useCooldown 的分组冷却，技能按 cooltime
+  // （只显示 ≥1 秒的，避免 120~600ms 的 reuse 间隔闪一下）；画遮罩 + 剩余
+  // 时间，对齐 maplegd ui/key_slot.gd 的 KeySlot。
+  static void RenderCooldown(const GameInput& i, int x, int y);
+
   static bool RenderInfo();
   static void EventMotion(SDL_Event* event);
 

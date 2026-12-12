@@ -56,6 +56,12 @@ class CharacterLogicSystem {
   static CheckReactors RunReactorCheck(GameCharacter& g, SDL_FRect g_r);
 
   static void RunClimbAction(GameCharacter& g_character);
+  // 绳/梯上的施法姿势：ladder2 / rope2（maplegd player_combat._try_buff）。
+  static void RunClimbCastAction(GameCharacter& g_character);
+  static bool IsClimbCastAction(const std::u16string& action);
+  // 绳/梯上按了不能用的技能时，在聊天栏打一行提示（对齐 maplegd
+  // player_combat.ROPE_MESSAGE）；同一句话 1 秒内只提示一次。
+  static void ShowRopeSkillNotice();
   static bool RunFlip(GameCharacter& g_character);
   static void RunPick(GameCharacter& g_character);
   static bool RunWalk(GameCharacter& g_character);
@@ -219,6 +225,8 @@ class CharacterLogicSystem {
   static inline bool self_jump_input_down_ = false;
 
   static inline uint64_t self_climb_animate_cooldown_;  // 绳子放技能,动作时间
+  // 绳/梯上技能被拒绝时的提示节流（maplegd player_combat.MESSAGE_GAP_MS）。
+  static inline uint64_t self_rope_notice_cooldown_;
 
   static inline float self_fall_min_;
   static inline int32_t self_fall_fh_;

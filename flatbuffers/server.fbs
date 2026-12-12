@@ -72,6 +72,9 @@ table ServerMobDrop {
 table ServerMobAttackPlayer {
     mob_index:uint32;
     client_id:uint64;
+    // 本次攻击的序号（Mob.wz info/attack 的下标，1 基）；0 = 未知。
+    // 客户端受击后原样带回 ClientMobAttack，服务端据此结算 attack 附带疾病。
+    attack_index:int32 = -1;
     payload:Attack;
     flags:uint8;
 }
@@ -298,6 +301,8 @@ table ServerRSkill {
 
 table ServerMobDebuff {
     payload:[MobDebuff];
+    // DoT 列表：新增/刷新，或 ticks=0 表示移除。
+    dots:[MobDotSet];
 }
 
 table ServerCreateDrop {

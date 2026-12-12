@@ -12,6 +12,7 @@
 #include "src/common/physic/physic.h"
 #include "src/common/response/server_response.h"
 #include "src/server/server_instance/server_client_instance.h"
+#include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_drop_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
@@ -659,6 +660,7 @@ void ServerMobSystem::RunSendMobDamage(ServerMob& mob, uint64_t client_id,
     event.flags |= 8;
   }
   event.mob_index = mob.index;
+  event.attack_index = attack.index;
   event.client_id = client_id;
   event.payload = std::make_unique<fbs::AttackT>(fbs::AttackT{
       .delay = Window::dt_time_,
@@ -1153,7 +1155,10 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
         continue;
       }
     }
-    if (level.prop > 0) {
+    // 120~126 的疾病由 maplegd _spread_disease 在"每个目标"上单独掷 prop，
+    // 不做施法前的整体门槛；其余技能仍按施法概率筛选。
+    const bool per_target_prop = ref.skill_id >= 120 && ref.skill_id <= 126;
+    if (!per_target_prop && level.prop > 0) {
       std::uniform_int_distribution<int32_t> roll(1, 100);
       if (roll(RandomGameInstance::gen_) > level.prop) {
         continue;
@@ -1396,9 +1401,19 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
     }
 
     for (auto client_id : hits) {
-      // 125 中毒 x=每秒伤害、126 减速 x=下降百分比；121 黑暗的 miss 惩罚
-      // 客户端按 095 PDamage 固定 80% 实现（val 不参与）；其余 val 无意义。
-      const int64_t val = std::clamp<int64_t>(level.x, 0, 100);
+      // maplegd _spread_disease：每个目标单独按 prop 掷骰（不是施法前一次）。
+      if (level.prop > 0) {
+        std::uniform_int_distribution<int32_t> roll(1, 100);
+        if (roll(RandomGameInstance::gen_) > level.prop) {
+          continue;
+        }
+      }
+      // maplegd MobDebuffs/_give_disease：数值只有黑暗(121)/中毒(125)/减速(126)
+      // 取 WZ 的 x，其余疾病固定 1；持续时间都是 time×1000。
+      int64_t val = 1;
+      if (ref.skill_id == 121 || ref.skill_id == 125 || ref.skill_id == 126) {
+        val = std::clamp<int64_t>(level.x, 0, 100);
+      }
       RunSendPlayerDebuff(client_id, type, val, level.duration, ref.skill_id,
                           static_cast<uint8_t>(ref.slv));
     }
@@ -1539,27 +1554,10 @@ void ServerMobSystem::RunSendPlayerDebuff(uint64_t client_id,
                                           GameDebuff::DebuffType type,
                                           int64_t val, uint64_t duration_ms,
                                           uint32_t src_skill, uint8_t src_lv) {
-  auto state = std::make_unique<fbs::StateT>();
-  state->state = fbs::StateEnum_DEBUFF;
-  state->val = static_cast<int64_t>(type);
-  state->sub_val = val;
-  state->time = Window::dt_time_ + duration_ms;
-  state->delay = Window::dt_time_;
-  // 来源怪物技能：客户端据此在人物头顶播 MobSkill/<id>/level/<lv>/affected。
-  state->src_skill = src_skill;
-  state->src_lv = src_lv;
-
-  fbs::ServerCharacterStateT t;
-  t.client_id = client_id;
-  t.payload.push_back(std::move(state));
-
-  auto it = ServerSceneInstance::scenes_.find(map_id_);
-  if (it == ServerSceneInstance::scenes_.end()) {
-    return;
-  }
-  for (auto c : it->second.clients) {
-    ServerResponse::SendToClient(c, t);
-  }
+  // 统一走 ServerCharacterInstance：服务端记录到期时间，RunDebuffs 负责
+  // 到期广播 time=0 的 reset（maplegd TEMPORARY_STAT_RESET 的语义）。
+  ServerCharacterInstance::ApplyPlayerDebuff(client_id, type, val, duration_ms,
+                                             src_skill, src_lv);
 }
 
 // v95 TryFirstSelfDestruction：nType 0 的攻击框与玩家身体矩形相交即自爆
@@ -2315,39 +2313,32 @@ bool ServerMobSystem::RunHitCheck(ServerMob& mob) {
 
 void ServerMobSystem::RunDot(ServerMob& mob) {
   const auto now = Window::dt_time_;
-  for (auto it = mob.debuffs.begin(); it != mob.debuffs.end(); ++it) {
-    const auto type = it->first;
-    auto& sd = it->second;
-    if (type != GameDebuff::DebuffType::kBurn &&
-        type != GameDebuff::DebuffType::kPoison) {
+
+  // maplegd 的 dots 列表：按 (caster, skill) 逐条 tick，服务端结算伤害与贡献。
+  std::vector<std::unique_ptr<fbs::MobDotSetT>> ended;
+  for (auto it = mob.dots.begin(); it != mob.dots.end();) {
+    if (now < it->next) {
+      ++it;
       continue;
     }
-    auto& db = sd.db;
-    const int64_t damage = std::max<int64_t>(0, db.val);
-    const int interval =
-        std::clamp<int>(static_cast<int>(db.val2), 1, 0xFFFF);
-    if (damage <= 0 || now >= db.destroy || now < db.delay) {
+    const int64_t dealt = std::min<int64_t>(
+        std::max<int64_t>(it->damage, 0), std::max<int64_t>(mob.hp, 0));
+    if (dealt <= 0) {
+      it = mob.dots.erase(it);
       continue;
     }
-    // DOT 伤害由客户端按“基础魔法攻击 + WZ dot”计算后传入数据库结算。
-    // 只扣 HP，不进入 hit 队列，因此不会触发受击动作或击退。
-    // 对齐 maplegd ServerMob.damage()：伤害夹到剩余 HP 并记到施法者名下，
-    // 这样 DoT 也算贡献者的伤害（经验分成 / MVP），原实现只扣 HP 不给经验。
-    const int64_t dealt =
-        std::min<int64_t>(damage, std::max<int64_t>(mob.hp, 0));
     mob.hp -= dealt;
-    if (dealt > 0) {
-      mob.damage[sd.client_id] += dealt;
+    mob.damage[it->caster_id] += dealt;
+    if (mob.hp <= 0) {
+      // DoT 击杀：尾刀归属给 DoT 的施法者（掉落/经验用 target_id）。
+      mob.target_id = it->caster_id;
     }
 
-    // DoT 伤害数字：广播给同图所有客户端（含 host），由客户端
-    // HandleSAttack 统一画红字。原来直接写本地 EffectGameInstance::data_[7]，
-    // 只有跑服务端 tick 的那台机器能看到。
     fbs::ServerMobAttackT dot_t;
     dot_t.client_id = 0;
     dot_t.payload = std::make_unique<fbs::AttackT>(fbs::AttackT{
-        .delay = Window::dt_time_,
-        .num = static_cast<uint64_t>(damage),
+        .delay = now,
+        .num = static_cast<uint64_t>(dealt),
         .x = mob.pos.x,
         .y = mob.pos.y,
         .type = static_cast<uint8_t>(DamageData::DamageColor::kRed),
@@ -2359,7 +2350,31 @@ void ServerMobSystem::RunDot(ServerMob& mob) {
       }
     }
 
-    db.delay = now + static_cast<uint64_t>(interval);
+    --it->ticks;
+    if (it->ticks <= 0) {
+      auto set = std::make_unique<fbs::MobDotSetT>();
+      set->mob_index = mob.index;
+      auto rm = std::make_unique<fbs::MobDotT>();
+      rm->caster_id = it->caster_id;
+      rm->skill_id = it->skill_id;
+      rm->ticks = 0;
+      set->dots.push_back(std::move(rm));
+      ended.push_back(std::move(set));
+      it = mob.dots.erase(it);
+    } else {
+      it->next = now + it->interval;
+      ++it;
+    }
+  }
+  if (!ended.empty()) {
+    fbs::ServerMobDebuffT smd;
+    smd.dots = std::move(ended);
+    if (auto scene = ServerSceneInstance::scenes_.find(map_id_);
+        scene != ServerSceneInstance::scenes_.end()) {
+      for (auto c : scene->second.clients) {
+        ServerResponse::SendToClient(c, smd);
+      }
+    }
   }
 }
 
@@ -2635,6 +2650,7 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   mob.skill_hit = 0;
   mob.hits.clear();
   mob.hit_action_end = 0;
+  mob.dots.clear();
   mob.attack_timers.clear();
   mob.bullets.clear();
   mob.target_mob = 0;
@@ -2783,6 +2799,7 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.mp = ServerMobInstance::LoadMobInfoInt(mob.id, u"maxMP", 100);
       mob.action = u"";
       mob.hits.clear();
+      mob.dots.clear();
       mob.killed = false;
       mob.killed_until = 0;
       mob.killed_by = 0;
@@ -2848,9 +2865,39 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
     return;
   }
 
-  std::erase_if(mob.debuffs, [](const auto& pair) {
-    return pair.second.db.destroy <= Window::dt_time_;
-  });
+  // 到期 debuff：服务端移除并广播 time=0 的 reset（maplegd MOB_STAT_RESET 语义）。
+  {
+    const uint64_t now = Window::dt_time_;
+    std::vector<std::unique_ptr<fbs::MobDebuffT>> expired;
+    for (auto it = mob.debuffs.begin(); it != mob.debuffs.end();) {
+      if (it->second.db.destroy > now) {
+        ++it;
+        continue;
+      }
+      auto md = std::make_unique<fbs::MobDebuffT>();
+      md->mob_index = mob.index;
+      md->payload = std::make_unique<fbs::StateT>();
+      md->payload->state = fbs::StateEnum_DEBUFF;
+      md->payload->val = static_cast<int64_t>(it->first);
+      md->payload->sub_val = 0;
+      md->payload->time = 0;  // reset：客户端据此移除
+      md->payload->delay = 0;
+      md->payload->src_skill = it->second.src_skill;
+      md->payload->src_lv = it->second.src_lv;
+      expired.push_back(std::move(md));
+      it = mob.debuffs.erase(it);
+    }
+    if (!expired.empty()) {
+      fbs::ServerMobDebuffT smd;
+      smd.payload = std::move(expired);
+      if (auto scene = ServerSceneInstance::scenes_.find(map_id_);
+          scene != ServerSceneInstance::scenes_.end()) {
+        for (auto c : scene->second.clients) {
+          ServerResponse::SendToClient(c, smd);
+        }
+      }
+    }
+  }
 
   RunDot(mob);
 

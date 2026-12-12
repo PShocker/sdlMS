@@ -178,6 +178,7 @@ void FinalAttackPassive(uint32_t id) {
 void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
+  g_skill.climb = true;
   g_skill.fall = false;
   g_skill.can_use = [sword, id](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -231,6 +232,7 @@ void Booster(uint32_t id, bool sword) {
 void IronWill() {
   GameSkill g_skill;
   g_skill.id = u"1301004";
+  g_skill.climb = true;
   g_skill.fall = false;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.pdd += SkillInt(u"1301004", lv, u"indiePdd", 0);

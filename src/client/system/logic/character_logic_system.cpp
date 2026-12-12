@@ -6,6 +6,7 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/drop_game_instance.h"
@@ -257,10 +258,13 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
     auto chance = CharacterStatGameInstance::CalcHitChance(
         static_cast<uint32_t>(mob_eva),
         static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
-    // 095 PDamage：黑暗（nDarkness）下每次攻击 20% 概率放行（独立 roll），
-    // 叠加在命中率上即 chance×0.2；MDamage 无此判定，魔法侧未区分。
-    if (g_character.debuffs.contains(GameDebuff::DebuffType::kDarkness)) {
-      chance = chance * 20 / 100;
+    // maplegd DamageFormulas._passes_darkness：黑暗值 n = 命中率下降的百分比
+    // （n/100 概率 miss），不是固定 80%。
+    if (auto dark = g_character.debuffs.find(
+            GameDebuff::DebuffType::kDarkness);
+        dark != g_character.debuffs.end()) {
+      const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
+      chance = chance * static_cast<uint32_t>(100 - d) / 100;
     }
     std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
     auto m_r_opt = MobLogicSystem::LoadRect(mob);
@@ -343,10 +347,12 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
     auto chance = CharacterStatGameInstance::CalcHitChance(
         static_cast<uint32_t>(mob_eva),
         static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
-    // 095 PDamage：黑暗（nDarkness）下每次攻击 20% 概率放行（独立 roll）。
-    if (CharacterGameInstance::self_.debuffs.contains(
-            GameDebuff::DebuffType::kDarkness)) {
-      chance = chance * 20 / 100;
+    // maplegd DamageFormulas._passes_darkness：黑暗值 n = 命中率下降的百分比。
+    if (auto dark = CharacterGameInstance::self_.debuffs.find(
+            GameDebuff::DebuffType::kDarkness);
+        dark != CharacterGameInstance::self_.debuffs.end()) {
+      const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
+      chance = chance * static_cast<uint32_t>(100 - d) / 100;
     }
     std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
     auto m_r_opt = MobLogicSystem::LoadRect(mob);
@@ -466,6 +472,43 @@ void CharacterLogicSystem::RunClimbAction(GameCharacter& g_character) {
     RunAction(g_character, u"rope");
   }
   return;
+}
+
+bool CharacterLogicSystem::IsClimbCastAction(const std::u16string& action) {
+  return action == u"ladder2" || action == u"rope2";
+}
+
+// maplegd player_combat._try_buff：人挂在绳子/梯子上时，施法动作用
+// ladder2 / rope2（00002000.img 里这两条是引用 ladder / rope 的外链动作，
+// 2 帧 × 300ms），人继续挂在原地，播完回到 ladder / rope。
+void CharacterLogicSystem::RunClimbCastAction(GameCharacter& g_character) {
+  if (self_lr_ == 0) {
+    return;
+  }
+  const auto& c_lr = LadderropeGameInstance::data_.at(self_lr_);
+  const std::u16string action = c_lr.l == 1 ? u"ladder2" : u"rope2";
+  // 没有外链动作数据时保持爬绳姿势，宁可不播施法动画也不要崩。
+  if (!CharacterGameInstance::extern_action_.contains(action)) {
+    return;
+  }
+  // 站着不动时 action_animate 是 false（RunClimbing 会置 false），这里必须
+  // 打开，否则 RunAnimate 不会推进，动作会永远停在第一帧。
+  g_character.action_animate = true;
+  RunAction(g_character, action);
+}
+
+// 对齐 maplegd player_combat.try_skill：绳/梯上放不出来的技能直接在聊天栏
+// 打一行提示（那边是 ROPE_MESSAGE），MSG_GAP 内同一句只提示一次。
+void CharacterLogicSystem::ShowRopeSkillNotice() {
+  if (Window::dt_now_ < self_rope_notice_cooldown_) {
+    return;
+  }
+  self_rope_notice_cooldown_ = Window::dt_now_ + 1000;
+  GameChat chat{};
+  chat.type = GameChatEnum::kSystem;
+  chat.text = u"在绳子或梯子上无法使用该技能。";
+  chat.time = Window::dt_time_;
+  ChatGameInstance::chats_.push_back(std::move(chat));
 }
 
 bool CharacterLogicSystem::RunAnimate(GameCharacter& g_character) {
@@ -620,12 +663,17 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
   // 095 SecondaryStat nFreeze：冰冻期间不能移动（攻击/技能不受限）。
   const bool frozen =
       g_character.debuffs.contains(GameDebuff::DebuffType::kFreeze);
-  // 095 SecondaryStat nSlow：移动速度按百分比下降。
+  // maplegd CharacterStats（TemporaryStats.SLOW）：n 是"速度变成 n%"（负数是在
+  // 现有速度上再加 n），不是"下降 n%"。游戏速度区间 30..140。
   float slow = 1.0f;
   if (auto it = g_character.debuffs.find(GameDebuff::DebuffType::kSlow);
       it != g_character.debuffs.end()) {
-    slow = std::clamp(1.0f - static_cast<float>(it->second.val) / 100.0f, 0.1f,
-                      1.0f);
+    const int64_t n = it->second.val;
+    if (n >= 0) {
+      slow = std::clamp(static_cast<float>(n), 30.0f, 140.0f) / 100.0f;
+    } else {
+      slow = std::clamp(1.0f + static_cast<float>(n) / 100.0f, 0.1f, 1.4f);
+    }
   }
   // 095 SecondaryStat nDisorder：左右输入反转。
   const bool reverse =
@@ -1011,6 +1059,10 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
         case ActionEnum::kClimb: {
           if (ski.climb) {
             use = true;
+          } else if (id != u"2301001") {
+            // maplegd player_combat.try_skill：绳/梯上不能用攻击类技能，
+            // 直接在聊天栏给一行提示（Heal 那边是静默拒绝，不提示）。
+            ShowRopeSkillNotice();
           }
           break;
         }
@@ -1056,6 +1108,20 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       SkillGameInstance::current_skill_id_ = id;
       ski.use(0, ski_lv);
       SkillGameInstance::current_skill_id_.clear();
+      // 绳/梯上的 buff：maplegd 把施法动作换成 ladder2/rope2（人留在绳上）。
+      // 技能自己的 use() 可能已经把动作设成 alert2 之类的地面动作，也可能
+      // 只标了 self_climb_animate_cooldown_（原来"站着不动"的写法），两种都
+      // 在这里统一换成绳上的施法姿势。
+      if (self_lr_ != 0) {
+        const auto after = LoadActionType(g_character);
+        const bool cast_action =
+            after == ActionEnum::kSkill || after == ActionEnum::kAttack;
+        const bool freeze_marked =
+            self_climb_animate_cooldown_ > Window::dt_now_;
+        if (cast_action || freeze_marked) {
+          RunClimbCastAction(g_character);
+        }
+      }
       if (mp_cost > 0) {
         CharacterStatGameInstance::SetMp(CharacterStatGameInstance::GetMp() -
                                          mp_cost);
@@ -1076,6 +1142,13 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       if (reuse > 0) {
         auto& used_skill = SkillGameInstance::Skis()[id];
         used_skill.cd = std::max(used_skill.cd, Window::dt_now_ + reuse);
+      }
+      // 记下这次冷却的总时长：快捷栏按它画冷却遮罩（maplegd KeySlot 需要
+      // [end, length]），太短的 reuse 间隔由快捷栏按「≥1 秒才显示」过滤。
+      {
+        auto& used_skill = SkillGameInstance::Skis()[id];
+        const uint64_t now = Window::dt_now_;
+        used_skill.cd_length = used_skill.cd > now ? used_skill.cd - now : 0;
       }
       CharacterLogicSystem::LoadSfx(g_character);
     }
@@ -2096,6 +2169,14 @@ void CharacterLogicSystem::RunStateMachine() {
     }
     case ActionEnum::kSkill:
     case ActionEnum::kAttack: {
+      // 绳/梯上的施法姿势（ladder2/rope2）：人留在绳上、不坠落，动作播完
+      // 回到 ladder / rope（maplegd 的 buff 在绳上施法）。
+      if (self_lr_ != 0 && IsClimbCastAction(g_character.action)) {
+        if (RunAnimate(g_character)) {
+          RunClimbAction(g_character);
+        }
+        break;
+      }
       bool fall = RunFall(g_character);
       if (RunAnimate(g_character)) {
         // 冷却
@@ -2317,7 +2398,7 @@ void CharacterLogicSystem::RunDebuffDamage() {
   // 095 CMob::Update：中毒每 1000ms 扣一次 nPoison；灼烧按 2000ms 结算。
   // 持续伤害不吃受击无敌期，也不触发受击动作/击退。
   const auto tick = [&](GameDebuff::DebuffType type, uint64_t interval,
-                        uint64_t& next) {
+                        uint64_t& next, bool floor_one) {
     auto it = sf.debuffs.find(type);
     if (it == sf.debuffs.end()) {
       next = 0;
@@ -2339,7 +2420,11 @@ void CharacterLogicSystem::RunDebuffDamage() {
 
     const auto damage = std::max<int32_t>(1, static_cast<int32_t>(db.val));
     const auto hp = CharacterStatGameInstance::GetHp();
-    const auto new_hp = std::max<int32_t>(0, hp - damage);
+    // maplegd _drain_poison：中毒每 1000ms 扣 n HP，但不会低于 1 HP（不会毒死）。
+    if (floor_one && hp <= 1) {
+      return;
+    }
+    const auto new_hp = std::max<int32_t>(floor_one ? 1 : 0, hp - damage);
     if (new_hp >= hp) {
       return;
     }
@@ -2364,8 +2449,8 @@ void CharacterLogicSystem::RunDebuffDamage() {
     }
   };
 
-  tick(GameDebuff::DebuffType::kPoison, 1000, self_poison_next_);
-  tick(GameDebuff::DebuffType::kBurn, 2000, self_burn_next_);
+  tick(GameDebuff::DebuffType::kPoison, 1000, self_poison_next_, true);
+  tick(GameDebuff::DebuffType::kBurn, 2000, self_burn_next_, false);
 }
 
 void CharacterLogicSystem::RunDieAction(GameCharacter& g_character) {

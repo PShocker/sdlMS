@@ -528,6 +528,7 @@ void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
   if (action_type == ActionEnum::kDie) {
     g_mob.gauge.reset();
     g_mob.debuffs.clear();
+    g_mob.dots.clear();
   }
   if (action_type == ActionEnum::kRevive) {
     return;

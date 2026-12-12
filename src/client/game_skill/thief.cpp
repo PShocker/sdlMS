@@ -273,11 +273,7 @@ static void Disorder() {
 
     if (!cm.data.empty()) {
       const auto mob_index = cm.data[0].mob.index;
-      auto it = MobGameInstance::data_.find(mob_index);
-      const bool already =
-          it != MobGameInstance::data_.end() &&
-          it->second.mob.debuffs.contains(GameDebuff::DebuffType::kDisorder);
-      if (!already) {
+      {
         fbs::ClientMobDebuffT cmb;
         cmb.map_id = SceneSystemInstance::map_id_;
         auto md = std::make_unique<fbs::MobDebuffT>();
@@ -285,6 +281,7 @@ static void Disorder() {
         md->payload = std::make_unique<fbs::StateT>();
         md->payload->val =
             static_cast<int64_t>(GameDebuff::DebuffType::kDisorder);
+        SkillGameInstance::TagMobDebuff(*md->payload);
         // 低 16 位攻击力降低，高 16 位物防降低。
         md->payload->sub_val = static_cast<int64_t>(atk_down & 0xFFFF) |
                                (static_cast<int64_t>(def_down & 0xFFFF) << 16);

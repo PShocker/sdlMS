@@ -572,6 +572,8 @@ inline ::flatbuffers::Offset<ClientCharacterBall> CreateClientCharacterBall(
 struct ClientMobAttackT : public ::flatbuffers::NativeTable {
   typedef ClientMobAttack TableType;
   uint32_t map_id = 0;
+  uint32_t mob_index = 0;
+  int32_t attack_index = -1;
   std::unique_ptr<fbs::AttackT> payload{};
   ClientMobAttackT() = default;
   ClientMobAttackT(const ClientMobAttackT &o);
@@ -584,13 +586,27 @@ struct ClientMobAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ClientMobAttackBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MAP_ID = 4,
-    VT_PAYLOAD = 6
+    VT_MOB_INDEX = 6,
+    VT_ATTACK_INDEX = 8,
+    VT_PAYLOAD = 10
   };
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
   }
   bool mutate_map_id(uint32_t _map_id = 0) {
     return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint32_t mob_index() const {
+    return GetField<uint32_t>(VT_MOB_INDEX, 0);
+  }
+  bool mutate_mob_index(uint32_t _mob_index = 0) {
+    return SetField<uint32_t>(VT_MOB_INDEX, _mob_index, 0);
+  }
+  int32_t attack_index() const {
+    return GetField<int32_t>(VT_ATTACK_INDEX, -1);
+  }
+  bool mutate_attack_index(int32_t _attack_index = -1) {
+    return SetField<int32_t>(VT_ATTACK_INDEX, _attack_index, -1);
   }
   const fbs::Attack *payload() const {
     return GetPointer<const fbs::Attack *>(VT_PAYLOAD);
@@ -602,6 +618,8 @@ struct ClientMobAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
+           VerifyField<int32_t>(verifier, VT_ATTACK_INDEX, 4) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyTable(payload()) &&
            verifier.EndTable();
@@ -617,6 +635,12 @@ struct ClientMobAttackBuilder {
   ::flatbuffers::uoffset_t start_;
   void add_map_id(uint32_t map_id) {
     fbb_.AddElement<uint32_t>(ClientMobAttack::VT_MAP_ID, map_id, 0);
+  }
+  void add_mob_index(uint32_t mob_index) {
+    fbb_.AddElement<uint32_t>(ClientMobAttack::VT_MOB_INDEX, mob_index, 0);
+  }
+  void add_attack_index(int32_t attack_index) {
+    fbb_.AddElement<int32_t>(ClientMobAttack::VT_ATTACK_INDEX, attack_index, -1);
   }
   void add_payload(::flatbuffers::Offset<fbs::Attack> payload) {
     fbb_.AddOffset(ClientMobAttack::VT_PAYLOAD, payload);
@@ -635,9 +659,13 @@ struct ClientMobAttackBuilder {
 inline ::flatbuffers::Offset<ClientMobAttack> CreateClientMobAttack(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t map_id = 0,
+    uint32_t mob_index = 0,
+    int32_t attack_index = -1,
     ::flatbuffers::Offset<fbs::Attack> payload = 0) {
   ClientMobAttackBuilder builder_(_fbb);
   builder_.add_payload(payload);
+  builder_.add_attack_index(attack_index);
+  builder_.add_mob_index(mob_index);
   builder_.add_map_id(map_id);
   return builder_.Finish();
 }
@@ -2526,6 +2554,7 @@ struct ClientMobDebuffT : public ::flatbuffers::NativeTable {
   typedef ClientMobDebuff TableType;
   uint32_t map_id = 0;
   std::vector<std::unique_ptr<fbs::MobDebuffT>> payload{};
+  std::vector<std::unique_ptr<fbs::MobDotSetT>> dots{};
   ClientMobDebuffT() = default;
   ClientMobDebuffT(const ClientMobDebuffT &o);
   ClientMobDebuffT(ClientMobDebuffT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2537,7 +2566,8 @@ struct ClientMobDebuff FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ClientMobDebuffBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MAP_ID = 4,
-    VT_PAYLOAD = 6
+    VT_PAYLOAD = 6,
+    VT_DOTS = 8
   };
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
@@ -2551,6 +2581,12 @@ struct ClientMobDebuff FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *mutable_payload() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *>(VT_PAYLOAD);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *dots() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *>(VT_DOTS);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *mutable_dots() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *>(VT_DOTS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2558,6 +2594,9 @@ struct ClientMobDebuff FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyVector(payload()) &&
            verifier.VerifyVectorOfTables(payload()) &&
+           VerifyOffset(verifier, VT_DOTS) &&
+           verifier.VerifyVector(dots()) &&
+           verifier.VerifyVectorOfTables(dots()) &&
            verifier.EndTable();
   }
   ClientMobDebuffT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2575,6 +2614,9 @@ struct ClientMobDebuffBuilder {
   void add_payload(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>>> payload) {
     fbb_.AddOffset(ClientMobDebuff::VT_PAYLOAD, payload);
   }
+  void add_dots(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>>> dots) {
+    fbb_.AddOffset(ClientMobDebuff::VT_DOTS, dots);
+  }
   explicit ClientMobDebuffBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2589,8 +2631,10 @@ struct ClientMobDebuffBuilder {
 inline ::flatbuffers::Offset<ClientMobDebuff> CreateClientMobDebuff(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t map_id = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>>> payload = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>>> payload = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>>> dots = 0) {
   ClientMobDebuffBuilder builder_(_fbb);
+  builder_.add_dots(dots);
   builder_.add_payload(payload);
   builder_.add_map_id(map_id);
   return builder_.Finish();
@@ -2599,12 +2643,15 @@ inline ::flatbuffers::Offset<ClientMobDebuff> CreateClientMobDebuff(
 inline ::flatbuffers::Offset<ClientMobDebuff> CreateClientMobDebuffDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t map_id = 0,
-    const std::vector<::flatbuffers::Offset<fbs::MobDebuff>> *payload = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::MobDebuff>> *payload = nullptr,
+    const std::vector<::flatbuffers::Offset<fbs::MobDotSet>> *dots = nullptr) {
   auto payload__ = payload ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDebuff>>(*payload) : 0;
+  auto dots__ = dots ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDotSet>>(*dots) : 0;
   return fbs::CreateClientMobDebuff(
       _fbb,
       map_id,
-      payload__);
+      payload__,
+      dots__);
 }
 
 ::flatbuffers::Offset<ClientMobDebuff> CreateClientMobDebuff(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobDebuffT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -3497,11 +3544,15 @@ inline ::flatbuffers::Offset<ClientCharacterBall> ClientCharacterBall::Pack(::fl
 
 inline ClientMobAttackT::ClientMobAttackT(const ClientMobAttackT &o)
       : map_id(o.map_id),
+        mob_index(o.mob_index),
+        attack_index(o.attack_index),
         payload((o.payload) ? new fbs::AttackT(*o.payload) : nullptr) {
 }
 
 inline ClientMobAttackT &ClientMobAttackT::operator=(ClientMobAttackT o) FLATBUFFERS_NOEXCEPT {
   std::swap(map_id, o.map_id);
+  std::swap(mob_index, o.mob_index);
+  std::swap(attack_index, o.attack_index);
   std::swap(payload, o.payload);
   return *this;
 }
@@ -3516,6 +3567,8 @@ inline void ClientMobAttack::UnPackTo(ClientMobAttackT *_o, const ::flatbuffers:
   (void)_o;
   (void)_resolver;
   { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = mob_index(); _o->mob_index = _e; }
+  { auto _e = attack_index(); _o->attack_index = _e; }
   { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::AttackT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
 }
 
@@ -3528,10 +3581,14 @@ inline ::flatbuffers::Offset<ClientMobAttack> ClientMobAttack::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientMobAttackT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _map_id = _o->map_id;
+  auto _mob_index = _o->mob_index;
+  auto _attack_index = _o->attack_index;
   auto _payload = _o->payload ? CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateClientMobAttack(
       _fbb,
       _map_id,
+      _mob_index,
+      _attack_index,
       _payload);
 }
 
@@ -4367,11 +4424,14 @@ inline ClientMobDebuffT::ClientMobDebuffT(const ClientMobDebuffT &o)
       : map_id(o.map_id) {
   payload.reserve(o.payload.size());
   for (const auto &payload_ : o.payload) { payload.emplace_back((payload_) ? new fbs::MobDebuffT(*payload_) : nullptr); }
+  dots.reserve(o.dots.size());
+  for (const auto &dots_ : o.dots) { dots.emplace_back((dots_) ? new fbs::MobDotSetT(*dots_) : nullptr); }
 }
 
 inline ClientMobDebuffT &ClientMobDebuffT::operator=(ClientMobDebuffT o) FLATBUFFERS_NOEXCEPT {
   std::swap(map_id, o.map_id);
   std::swap(payload, o.payload);
+  std::swap(dots, o.dots);
   return *this;
 }
 
@@ -4386,6 +4446,7 @@ inline void ClientMobDebuff::UnPackTo(ClientMobDebuffT *_o, const ::flatbuffers:
   (void)_resolver;
   { auto _e = map_id(); _o->map_id = _e; }
   { auto _e = payload(); if (_e) { _o->payload.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->payload[_i]) { _e->Get(_i)->UnPackTo(_o->payload[_i].get(), _resolver); } else { _o->payload[_i] = std::unique_ptr<fbs::MobDebuffT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->payload.resize(0); } }
+  { auto _e = dots(); if (_e) { _o->dots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->dots[_i]) { _e->Get(_i)->UnPackTo(_o->dots[_i].get(), _resolver); } else { _o->dots[_i] = std::unique_ptr<fbs::MobDotSetT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->dots.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<ClientMobDebuff> CreateClientMobDebuff(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobDebuffT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4398,10 +4459,12 @@ inline ::flatbuffers::Offset<ClientMobDebuff> ClientMobDebuff::Pack(::flatbuffer
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientMobDebuffT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _map_id = _o->map_id;
   auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDebuff>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDebuff(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDotSet>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDotSet(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateClientMobDebuff(
       _fbb,
       _map_id,
-      _payload);
+      _payload,
+      _dots);
 }
 
 inline ClientCreateDropT::ClientCreateDropT(const ClientCreateDropT &o)

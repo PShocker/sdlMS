@@ -14,6 +14,7 @@
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/mob_logic_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -25,6 +26,7 @@
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server/server_mob.h"
 #include "src/server/server_instance/server_client_instance.h"
+#include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_drop_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
 #include "src/server/server_main.h"
@@ -41,6 +43,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -774,6 +777,74 @@ void ServerMobInstance::HandleAttack(uint64_t client_id,
   if (it == ServerSceneInstance::scenes_.end()) {
     return;
   }
+  // maplegd server_field.apply_attack_disease：TARGETINFO 的 attack 序号由
+  // 服务端随伤害包下发，客户端受击后原样带回；这里按
+  // Mob.wz/<id>.img/info/attack/<n>/disease + level 给玩家挂疾病。
+  if (r.attack_index >= 0 && r.mob_index != 0 &&
+      it->second.mobs.contains(r.mob_index)) {
+    const auto& mob = it->second.mobs.at(r.mob_index);
+    auto* mob_node = LoadMobNode(mob.id);
+    auto* info = mob_node == nullptr ? nullptr : mob_node->get_child(u"info");
+    auto* attack_node =
+        info == nullptr ? nullptr : info->get_child(u"attack");
+    const std::string key_text = std::to_string(r.attack_index);
+    const std::u16string key(key_text.begin(), key_text.end());
+    auto* entry =
+        attack_node == nullptr ? nullptr : attack_node->get_child(key);
+    auto read_int = [](wz::Node* node, const char16_t* name,
+                       int32_t def) -> int32_t {
+      if (node == nullptr) {
+        return def;
+      }
+      auto* child = node->get_child(name);
+      if (child == nullptr || child->type != wz::Type::Int) {
+        return def;
+      }
+      return static_cast<wz::Property<int32_t>*>(child)->get();
+    };
+    const int32_t disease = read_int(entry, u"disease", 0);
+    if (disease >= 120 && disease <= 126) {
+      const int32_t level = std::max(1, read_int(entry, u"level", 1));
+      const MobSkillLevel skill = LoadMobSkillLevel(disease, level);
+      if (skill.valid) {
+        const int32_t prop = std::clamp(skill.prop, 0, 100);
+        std::uniform_int_distribution<int32_t> roll(1, 100);
+        if (prop <= 0 || roll(RandomGameInstance::gen_) <= prop) {
+          GameDebuff::DebuffType type{};
+          switch (disease) {
+            case 120:
+              type = GameDebuff::DebuffType::kSeal;
+              break;
+            case 121:
+              type = GameDebuff::DebuffType::kDarkness;
+              break;
+            case 122:
+              type = GameDebuff::DebuffType::kWeaken;
+              break;
+            case 123:
+              type = GameDebuff::DebuffType::kDizz;
+              break;
+            case 124:
+              type = GameDebuff::DebuffType::kCurse;
+              break;
+            case 125:
+              type = GameDebuff::DebuffType::kPoison;
+              break;
+            default:
+              type = GameDebuff::DebuffType::kSlow;
+              break;
+          }
+          int64_t val = 1;
+          if (disease == 121 || disease == 125 || disease == 126) {
+            val = std::clamp<int64_t>(skill.x, 0, 100);
+          }
+          ServerCharacterInstance::ApplyPlayerDebuff(
+              client_id, type, val, skill.duration, disease,
+              static_cast<uint8_t>(level));
+        }
+      }
+    }
+  }
   auto clients = it->second.clients;
   clients.erase(client_id);
   fbs::ServerMobAttackT t;
@@ -846,7 +917,22 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
   for (const auto& s : m.payload) {
     switch (s->state) {
       case fbs::StateEnum_HP: {
+        // 095 CMob：血条在真正掉血之后才出现。服务端把伤害排在
+        // attack->delay（出手帧）结算，HP 也到那一刻才下发，所以这里建
+        // 血条就等于「攻击帧打到之后才显示」；掉血前的百分比留作红色残影
+        // 的起点。
+        const int64_t old_hp = mob.hp;
         mob.hp = s->val;
+        if (!mob.gauge.has_value() && mob.max_hp > 0 && old_hp > 0 &&
+            mob.hp < old_hp) {
+          GameGauge g;
+          g.hp_percent =
+              static_cast<float>(std::clamp<int64_t>(old_hp, 0, mob.max_hp)) /
+              static_cast<float>(mob.max_hp);
+          g.hp_percent_now = g.hp_percent;
+          g.last_hit = Window::dt_now_;
+          mob.gauge = g;
+        }
         break;
       }
       case fbs::StateEnum_BUFF_SKILL: {
@@ -866,22 +952,30 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
 
 void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
   auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
+  // maplegd _award_exp：Curse（124）把本次经验（含队伍加成）减半。
+  const bool cursed = CharacterGameInstance::self_.debuffs.contains(
+      GameDebuff::DebuffType::kCurse);
   // 095 经验由服务器按 distributeExperience 结算（ServerMobDie.exp 携带
   // 各客户端的分成），本机只入账自己的条目。
   for (const auto& e : m.exp) {
     if (e == nullptr || e->client_id != ServerMain::local_addr_) {
       continue;
     }
-    if (e->exp > 0) {
-      GainLogGameInstance::Add(u"", e->exp, GainEnum::kExperience);
+    uint32_t exp = e->exp;
+    uint32_t bonus = e->bonus;
+    if (cursed) {
+      exp /= 2;
+      bonus /= 2;
+    }
+    if (exp > 0) {
+      GainLogGameInstance::Add(u"", exp, GainEnum::kExperience);
     }
     // 095 队伍加成经验单独一条（HeavenMS giveExpToCharacter 的 partyExp），
     // 客户端 gaintip 里用黄色显示（String[3805] "组队加经验(+%d)"）。
-    if (e->bonus > 0) {
-      GainLogGameInstance::Add(u"", e->bonus, GainEnum::kPartyExperience);
+    if (bonus > 0) {
+      GainLogGameInstance::Add(u"", bonus, GainEnum::kPartyExperience);
     }
-    CharacterStatGameInstance::AddExp(
-        static_cast<uint32_t>(e->exp) + e->bonus);
+    CharacterStatGameInstance::AddExp(exp + bonus);
     break;
   }
   if (m.client_id == ServerMain::local_addr_) {
@@ -1106,9 +1200,11 @@ void ServerMobInstance::HandleServerAttackPlayer(
   HandleSAttack(0, at);
 
   // maplegd player_hits.gd：怪物打中本地角色时播 Mob/<id>/CharDam<攻击序号+1>。
-  // 本项目的攻击序号只能从当前动作名（attack1..8）里取。
-  int attack_no = 1;
-  if (!g_mob.action.empty()) {
+  // 攻击序号由服务端随伤害包下发（MobAttack.index，0 基）；旧包没有该字段时
+  // 才退回从当前动作名（attack1..8）里取。
+  int32_t attack_index = m.attack_index;
+  int attack_no = attack_index >= 0 ? attack_index + 1 : 1;
+  if (attack_index < 0 && !g_mob.action.empty()) {
     const char16_t last = g_mob.action.back();
     if (last >= u'1' && last <= u'9') {
       attack_no = last - u'0';
@@ -1127,6 +1223,8 @@ void ServerMobInstance::HandleServerAttackPlayer(
   // 旁观者按 payload.type 显示同样的紫色数字。
   fbs::ClientMobAttackT cma;
   cma.map_id = SceneSystemInstance::map_id_;
+  cma.mob_index = m.mob_index;
+  cma.attack_index = attack_index;
   cma.payload = std::make_unique<fbs::AttackT>(at);
   ClientRequest::SendToHost(cma);
 }
@@ -1375,6 +1473,100 @@ struct PendingMobDebuff {
 
 std::vector<PendingMobDebuff> pending_mob_debuffs;
 
+// maplegd MobDebuffs.DEBUFFS 里与 095 对应的 slow/stun 技能：服务端按
+// skill id + level 重算数值和持续时间，客户端只负责上报命中的 mob。
+bool ComputeSkillDebuff(uint32_t skill_id, uint8_t skill_lv,
+                        GameDebuff::DebuffType type, int64_t* value,
+                        uint64_t* duration_ms) {
+  if (value == nullptr || duration_ms == nullptr) {
+    return false;
+  }
+  const std::string id_text = std::to_string(skill_id);
+  const std::u16string id(id_text.begin(), id_text.end());
+  const uint8_t lv = static_cast<uint8_t>(std::max<int32_t>(1, skill_lv));
+  auto read = [&](const char16_t* key, int32_t def) -> int32_t {
+    return SkillGameInstance::LoadSkiLevelInt(id, lv, key, def);
+  };
+  switch (skill_id) {
+    case 2101002:
+    case 2201002: {
+      if (type == GameDebuff::DebuffType::kSlow) {
+        *value = std::clamp(read(u"speed", 0), 0, 100);
+        *duration_ms = static_cast<uint64_t>(std::max(1, read(u"time", 10))) *
+                       1000;
+        return true;
+      }
+      if (type == GameDebuff::DebuffType::kAvoidDown) {
+        *value = std::max(0, read(u"x", 0));
+        *duration_ms = static_cast<uint64_t>(std::max(1, read(u"time", 10))) *
+                       1000;
+        return true;
+      }
+      return false;
+    }
+    case 2201003: {
+      if (type != GameDebuff::DebuffType::kSlow) {
+        return false;
+      }
+      *value = std::clamp(read(u"speed", 0), 0, 100);
+      *duration_ms =
+          static_cast<uint64_t>(std::max(1, read(u"time", 10))) * 1000;
+      return true;
+    }
+    case 2201004: {
+      if (type != GameDebuff::DebuffType::kDizz) {
+        return false;
+      }
+      *value = 1;  // maplegd：STUN 固定 1
+      *duration_ms = static_cast<uint64_t>(std::max(1, read(u"time", 2000)));
+      return true;
+    }
+    case 3101005: {
+      if (type != GameDebuff::DebuffType::kDizz) {
+        return false;
+      }
+      *value = 1;
+      *duration_ms =
+          static_cast<uint64_t>(std::max(1, read(u"time", 2))) * 1000;
+      return true;
+    }
+    case 4201002: {
+      if (type != GameDebuff::DebuffType::kDizz) {
+        return false;
+      }
+      *value = 1;
+      *duration_ms =
+          static_cast<uint64_t>(std::max(1, read(u"subTime", 1500)));
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// maplegd 语义：regular stat（stun 等）后设覆盖；Slow 是 indie 列表求和，
+// 单槽近似为"更慢的保留"；DoT 是 per-caster 列表，单槽近似为"每跳更高者保留"。
+bool ShouldReplaceMobDebuff(const ServerDebuff& old,
+                            const ServerDebuff& incoming, uint64_t now) {
+  if (old.db.destroy <= now) {
+    return true;
+  }
+  if (old.src_skill == incoming.src_skill && old.src_lv == incoming.src_lv) {
+    return true;  // 同一来源重放：刷新
+  }
+  switch (incoming.db.type) {
+    case GameDebuff::DebuffType::kSlow:
+      return incoming.db.val > old.db.val;  // 数值越大越慢
+    case GameDebuff::DebuffType::kBurn:
+    case GameDebuff::DebuffType::kPoison:
+      return incoming.db.val > old.db.val ||
+             (incoming.db.val == old.db.val &&
+              incoming.db.destroy > old.db.destroy);
+    default:
+      return true;  // regular：最后设置者赢
+  }
+}
+
 void ApplyMobDebuffPayload(
     uint32_t map_id, uint64_t client_id,
     std::vector<std::unique_ptr<fbs::MobDebuffT>>& payload) {
@@ -1383,15 +1575,42 @@ void ApplyMobDebuffPayload(
   }
   auto& scene = ServerSceneInstance::scenes_[map_id];
   auto& Mobs = scene.mobs;
+  std::vector<std::unique_ptr<fbs::MobDebuffT>> accepted;
   for (auto& db : payload) {
     if (Mobs.contains(db->mob_index)) {
       auto& mb = Mobs.at(db->mob_index);
       if (mb.hp <= 0) {
         continue;
       }
+      const auto type = static_cast<GameDebuff::DebuffType>(db->payload->val);
+      // 服务端权威校验（与客户端 MobDebuffAllowed 同规则）：boss 免疫
+      // stun / slow / freeze / DoT。
+      if (ServerMobInstance::LoadMobInfoInt(mb.id, u"boss", 0) != 0 &&
+          (type == GameDebuff::DebuffType::kDizz ||
+           type == GameDebuff::DebuffType::kSlow ||
+           type == GameDebuff::DebuffType::kFreeze ||
+           type == GameDebuff::DebuffType::kBurn ||
+           type == GameDebuff::DebuffType::kPoison)) {
+        continue;
+      }
+      if (db->payload->time <= Window::dt_time_) {
+        continue;  // 已过期的包不再落库
+      }
+      // maplegd 表里的 slow/stun 技能：服务端按 skill id/level 重算数值和
+      // 持续时间（客户端只决定命中了哪些 mob）。
+      {
+        int64_t override_val = 0;
+        uint64_t override_duration = 0;
+        if (ComputeSkillDebuff(db->payload->src_skill, db->payload->src_lv,
+                               type, &override_val, &override_duration) &&
+            override_duration > 0) {
+          db->payload->sub_val = override_val;
+          db->payload->time = Window::dt_time_ + override_duration;
+        }
+      }
       ServerDebuff sd;
       GameDebuff debuff;
-      debuff.type = (GameDebuff::DebuffType)db->payload->val;
+      debuff.type = type;
       const uint64_t packed =
           static_cast<uint64_t>(db->payload->sub_val);
       debuff.val = static_cast<int64_t>(packed & 0xFFFF);
@@ -1401,6 +1620,13 @@ void ApplyMobDebuffPayload(
 
       sd.client_id = client_id;
       sd.db = debuff;
+      sd.src_skill = db->payload->src_skill;
+      sd.src_lv = db->payload->src_lv;
+      auto existing = mb.debuffs.find(debuff.type);
+      if (existing != mb.debuffs.end() &&
+          !ShouldReplaceMobDebuff(existing->second, sd, Window::dt_time_)) {
+        continue;  // 旧状态更强（Slow/DoT）或同槽更晚：不覆盖
+      }
       mb.debuffs[debuff.type] = sd;
 
       // 迷惑：nDazzle_ 存施法者角色 ID，0 表示未被迷惑
@@ -1410,10 +1636,102 @@ void ApplyMobDebuffPayload(
         // v95 构造函数里 m_tLastHitDazzledMob = 出生时刻 ⇒ 前 2 秒不撞击
         mb.dazzle_cd = Window::dt_now_ + 2000;  // v95 m_tLastHitDazzledMob 的 2000ms
       }
+      accepted.push_back(std::move(db));
     }
   }
+  if (accepted.empty()) {
+    return;
+  }
   fbs::ServerMobDebuffT smd;
-  smd.payload = std::move(payload);
+  smd.payload = std::move(accepted);
+  for (auto c : scene.clients) {
+    ServerResponse::SendToClient(c, smd);
+  }
+}
+
+// DoT 列表（maplegd MOB_STAT_SET.dots）：按 (caster, skill) 唯一；ticks=0 移除。
+void ApplyMobDotsPayload(
+    uint32_t map_id, uint64_t client_id,
+    std::vector<std::unique_ptr<fbs::MobDotSetT>>& sets) {
+  if (sets.empty()) {
+    return;
+  }
+  auto& scene = ServerSceneInstance::scenes_[map_id];
+  auto& Mobs = scene.mobs;
+  const uint64_t now = Window::dt_time_;
+  std::vector<std::unique_ptr<fbs::MobDotSetT>> accepted;
+  for (auto& set : sets) {
+    if (!Mobs.contains(set->mob_index)) {
+      continue;
+    }
+    auto& mb = Mobs.at(set->mob_index);
+    if (mb.hp <= 0) {
+      continue;
+    }
+    // maplegd：boss 不吃 DoT。
+    if (ServerMobInstance::LoadMobInfoInt(mb.id, u"boss", 0) != 0) {
+      continue;
+    }
+    auto out = std::make_unique<fbs::MobDotSetT>();
+    out->mob_index = set->mob_index;
+    for (auto& d : set->dots) {
+      if (d == nullptr) {
+        continue;
+      }
+      // 统一用网络 client_id 作为归属键（与 MobHit.hit_id 一致，经验/掉落
+      // 结算都按它），客户端传的 character id 只用于它自己的 key。
+      d->caster_id = client_id;
+      if (d->ticks <= 0) {
+        std::erase_if(mb.dots, [&](const ServerMobDot& x) {
+          return x.caster_id == d->caster_id && x.skill_id == d->skill_id;
+        });
+        auto rm = std::make_unique<fbs::MobDotT>();
+        rm->caster_id = d->caster_id;
+        rm->skill_id = d->skill_id;
+        rm->ticks = 0;
+        out->dots.push_back(std::move(rm));
+        continue;
+      }
+      if (d->damage <= 0 || d->interval_ms == 0) {
+        continue;
+      }
+      ServerMobDot dot;
+      dot.caster_id = d->caster_id;
+      dot.skill_id = d->skill_id;
+      dot.skill_lv = d->skill_lv;
+      dot.damage = std::clamp<int64_t>(d->damage, 0, 1000000000);
+      dot.interval = std::clamp<uint32_t>(d->interval_ms, 100, 60000);
+      dot.ticks = std::clamp<int32_t>(d->ticks, 1, 1000);
+      dot.next = now + dot.interval;
+      bool replaced = false;
+      for (auto& old : mb.dots) {
+        if (old.caster_id == dot.caster_id && old.skill_id == dot.skill_id) {
+          old = dot;
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        mb.dots.push_back(dot);
+      }
+      auto copy = std::make_unique<fbs::MobDotT>();
+      copy->caster_id = dot.caster_id;
+      copy->skill_id = dot.skill_id;
+      copy->skill_lv = dot.skill_lv;
+      copy->damage = dot.damage;
+      copy->interval_ms = static_cast<uint32_t>(dot.interval);
+      copy->ticks = dot.ticks;
+      out->dots.push_back(std::move(copy));
+    }
+    if (!out->dots.empty()) {
+      accepted.push_back(std::move(out));
+    }
+  }
+  if (accepted.empty()) {
+    return;
+  }
+  fbs::ServerMobDebuffT smd;
+  smd.dots = std::move(accepted);
   for (auto c : scene.clients) {
     ServerResponse::SendToClient(c, smd);
   }
@@ -1434,6 +1752,7 @@ void ServerMobInstance::HandleDebuff(uint64_t client_id,
     }
   }
   ApplyMobDebuffPayload(r.map_id, client_id, due);
+  ApplyMobDotsPayload(r.map_id, client_id, r.dots);
 }
 
 void ServerMobInstance::RunPendingDebuffs() {
@@ -1463,20 +1782,64 @@ void ServerMobInstance::ClearPendingDebuffs(uint32_t map_id,
 void ServerMobInstance::HandleSDebuff(fbs::ServerMobDebuffT& r) {
   auto& Mobs = MobGameInstance::data_;
   for (const auto& db : r.payload) {
+    if (!Mobs.contains(db->mob_index)) {
+      continue;
+    }
+    auto& mb = Mobs.at(db->mob_index).mob;
+    const auto type = static_cast<GameDebuff::DebuffType>(db->payload->val);
+    // time == 0：服务端的 reset（地图 MOB_STAT_RESET 语义），直接移除。
+    if (db->payload->time == 0) {
+      mb.debuffs.erase(type);
+      continue;
+    }
     if (db->payload->time <= Window::dt_time_) {
       continue;
     }
-    if (Mobs.contains(db->mob_index)) {
-      auto& mb = Mobs.at(db->mob_index).mob;
-      GameDebuff debuff;
-      debuff.type = (GameDebuff::DebuffType)db->payload->val;
-      const uint64_t packed =
-          static_cast<uint64_t>(db->payload->sub_val);
-      debuff.val = static_cast<int64_t>(packed & 0xFFFF);
-      debuff.val2 = static_cast<int64_t>((packed >> 16) & 0xFFFF);
-      debuff.delay = db->payload->delay;
-      debuff.destroy = db->payload->time;
-      mb.debuffs[debuff.type] = debuff;
+    GameDebuff debuff;
+    debuff.type = type;
+    const uint64_t packed =
+        static_cast<uint64_t>(db->payload->sub_val);
+    debuff.val = static_cast<int64_t>(packed & 0xFFFF);
+    debuff.val2 = static_cast<int64_t>((packed >> 16) & 0xFFFF);
+    debuff.delay = db->payload->delay;
+    debuff.destroy = db->payload->time;
+    mb.debuffs[debuff.type] = debuff;
+  }
+  // DoT 列表：服务端 tick，客户端只保存用于表现。
+  const uint64_t now = Window::dt_time_;
+  for (const auto& set : r.dots) {
+    if (set == nullptr || !Mobs.contains(set->mob_index)) {
+      continue;
+    }
+    auto& mb = Mobs.at(set->mob_index).mob;
+    for (const auto& d : set->dots) {
+      if (d == nullptr) {
+        continue;
+      }
+      auto it = std::find_if(
+          mb.dots.begin(), mb.dots.end(), [&](const GameMobDot& x) {
+            return x.caster_id == d->caster_id &&
+                   x.skill_id == d->skill_id;
+          });
+      if (d->ticks <= 0) {
+        if (it != mb.dots.end()) {
+          mb.dots.erase(it);
+        }
+        continue;
+      }
+      GameMobDot dot;
+      dot.caster_id = d->caster_id;
+      dot.skill_id = d->skill_id;
+      dot.skill_lv = d->skill_lv;
+      dot.damage = d->damage;
+      dot.interval = d->interval_ms == 0 ? 1000 : d->interval_ms;
+      dot.ticks = d->ticks;
+      dot.end = now + dot.interval * static_cast<uint64_t>(dot.ticks);
+      if (it != mb.dots.end()) {
+        *it = dot;
+      } else {
+        mb.dots.push_back(dot);
+      }
     }
   }
 }

@@ -1414,6 +1414,7 @@ struct ServerMobAttackPlayerT : public ::flatbuffers::NativeTable {
   typedef ServerMobAttackPlayer TableType;
   uint32_t mob_index = 0;
   uint64_t client_id = 0;
+  int32_t attack_index = -1;
   std::unique_ptr<fbs::AttackT> payload{};
   uint8_t flags = 0;
   ServerMobAttackPlayerT() = default;
@@ -1428,8 +1429,9 @@ struct ServerMobAttackPlayer FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MOB_INDEX = 4,
     VT_CLIENT_ID = 6,
-    VT_PAYLOAD = 8,
-    VT_FLAGS = 10
+    VT_ATTACK_INDEX = 8,
+    VT_PAYLOAD = 10,
+    VT_FLAGS = 12
   };
   uint32_t mob_index() const {
     return GetField<uint32_t>(VT_MOB_INDEX, 0);
@@ -1442,6 +1444,12 @@ struct ServerMobAttackPlayer FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   }
   bool mutate_client_id(uint64_t _client_id = 0) {
     return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  int32_t attack_index() const {
+    return GetField<int32_t>(VT_ATTACK_INDEX, -1);
+  }
+  bool mutate_attack_index(int32_t _attack_index = -1) {
+    return SetField<int32_t>(VT_ATTACK_INDEX, _attack_index, -1);
   }
   const fbs::Attack *payload() const {
     return GetPointer<const fbs::Attack *>(VT_PAYLOAD);
@@ -1460,6 +1468,7 @@ struct ServerMobAttackPlayer FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
            VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           VerifyField<int32_t>(verifier, VT_ATTACK_INDEX, 4) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyTable(payload()) &&
            VerifyField<uint8_t>(verifier, VT_FLAGS, 1) &&
@@ -1479,6 +1488,9 @@ struct ServerMobAttackPlayerBuilder {
   }
   void add_client_id(uint64_t client_id) {
     fbb_.AddElement<uint64_t>(ServerMobAttackPlayer::VT_CLIENT_ID, client_id, 0);
+  }
+  void add_attack_index(int32_t attack_index) {
+    fbb_.AddElement<int32_t>(ServerMobAttackPlayer::VT_ATTACK_INDEX, attack_index, -1);
   }
   void add_payload(::flatbuffers::Offset<fbs::Attack> payload) {
     fbb_.AddOffset(ServerMobAttackPlayer::VT_PAYLOAD, payload);
@@ -1501,11 +1513,13 @@ inline ::flatbuffers::Offset<ServerMobAttackPlayer> CreateServerMobAttackPlayer(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t mob_index = 0,
     uint64_t client_id = 0,
+    int32_t attack_index = -1,
     ::flatbuffers::Offset<fbs::Attack> payload = 0,
     uint8_t flags = 0) {
   ServerMobAttackPlayerBuilder builder_(_fbb);
   builder_.add_client_id(client_id);
   builder_.add_payload(payload);
+  builder_.add_attack_index(attack_index);
   builder_.add_mob_index(mob_index);
   builder_.add_flags(flags);
   return builder_.Finish();
@@ -4444,6 +4458,7 @@ inline ::flatbuffers::Offset<ServerRSkill> CreateServerRSkillDirect(
 struct ServerMobDebuffT : public ::flatbuffers::NativeTable {
   typedef ServerMobDebuff TableType;
   std::vector<std::unique_ptr<fbs::MobDebuffT>> payload{};
+  std::vector<std::unique_ptr<fbs::MobDotSetT>> dots{};
   ServerMobDebuffT() = default;
   ServerMobDebuffT(const ServerMobDebuffT &o);
   ServerMobDebuffT(ServerMobDebuffT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4454,7 +4469,8 @@ struct ServerMobDebuff FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ServerMobDebuffT NativeTableType;
   typedef ServerMobDebuffBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_PAYLOAD = 4
+    VT_PAYLOAD = 4,
+    VT_DOTS = 6
   };
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *payload() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *>(VT_PAYLOAD);
@@ -4462,12 +4478,21 @@ struct ServerMobDebuff FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *mutable_payload() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>> *>(VT_PAYLOAD);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *dots() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *>(VT_DOTS);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *mutable_dots() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>> *>(VT_DOTS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyVector(payload()) &&
            verifier.VerifyVectorOfTables(payload()) &&
+           VerifyOffset(verifier, VT_DOTS) &&
+           verifier.VerifyVector(dots()) &&
+           verifier.VerifyVectorOfTables(dots()) &&
            verifier.EndTable();
   }
   ServerMobDebuffT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -4482,6 +4507,9 @@ struct ServerMobDebuffBuilder {
   void add_payload(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>>> payload) {
     fbb_.AddOffset(ServerMobDebuff::VT_PAYLOAD, payload);
   }
+  void add_dots(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>>> dots) {
+    fbb_.AddOffset(ServerMobDebuff::VT_DOTS, dots);
+  }
   explicit ServerMobDebuffBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4495,19 +4523,24 @@ struct ServerMobDebuffBuilder {
 
 inline ::flatbuffers::Offset<ServerMobDebuff> CreateServerMobDebuff(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>>> payload = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDebuff>>> payload = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDotSet>>> dots = 0) {
   ServerMobDebuffBuilder builder_(_fbb);
+  builder_.add_dots(dots);
   builder_.add_payload(payload);
   return builder_.Finish();
 }
 
 inline ::flatbuffers::Offset<ServerMobDebuff> CreateServerMobDebuffDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<::flatbuffers::Offset<fbs::MobDebuff>> *payload = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::MobDebuff>> *payload = nullptr,
+    const std::vector<::flatbuffers::Offset<fbs::MobDotSet>> *dots = nullptr) {
   auto payload__ = payload ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDebuff>>(*payload) : 0;
+  auto dots__ = dots ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDotSet>>(*dots) : 0;
   return fbs::CreateServerMobDebuff(
       _fbb,
-      payload__);
+      payload__,
+      dots__);
 }
 
 ::flatbuffers::Offset<ServerMobDebuff> CreateServerMobDebuff(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobDebuffT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -5749,6 +5782,7 @@ inline ::flatbuffers::Offset<ServerMobDrop> ServerMobDrop::Pack(::flatbuffers::F
 inline ServerMobAttackPlayerT::ServerMobAttackPlayerT(const ServerMobAttackPlayerT &o)
       : mob_index(o.mob_index),
         client_id(o.client_id),
+        attack_index(o.attack_index),
         payload((o.payload) ? new fbs::AttackT(*o.payload) : nullptr),
         flags(o.flags) {
 }
@@ -5756,6 +5790,7 @@ inline ServerMobAttackPlayerT::ServerMobAttackPlayerT(const ServerMobAttackPlaye
 inline ServerMobAttackPlayerT &ServerMobAttackPlayerT::operator=(ServerMobAttackPlayerT o) FLATBUFFERS_NOEXCEPT {
   std::swap(mob_index, o.mob_index);
   std::swap(client_id, o.client_id);
+  std::swap(attack_index, o.attack_index);
   std::swap(payload, o.payload);
   std::swap(flags, o.flags);
   return *this;
@@ -5772,6 +5807,7 @@ inline void ServerMobAttackPlayer::UnPackTo(ServerMobAttackPlayerT *_o, const ::
   (void)_resolver;
   { auto _e = mob_index(); _o->mob_index = _e; }
   { auto _e = client_id(); _o->client_id = _e; }
+  { auto _e = attack_index(); _o->attack_index = _e; }
   { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::AttackT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
   { auto _e = flags(); _o->flags = _e; }
 }
@@ -5786,12 +5822,14 @@ inline ::flatbuffers::Offset<ServerMobAttackPlayer> ServerMobAttackPlayer::Pack(
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobAttackPlayerT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
   auto _client_id = _o->client_id;
+  auto _attack_index = _o->attack_index;
   auto _payload = _o->payload ? CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
   auto _flags = _o->flags;
   return fbs::CreateServerMobAttackPlayer(
       _fbb,
       _mob_index,
       _client_id,
+      _attack_index,
       _payload,
       _flags);
 }
@@ -7065,10 +7103,13 @@ inline ::flatbuffers::Offset<ServerRSkill> ServerRSkill::Pack(::flatbuffers::Fla
 inline ServerMobDebuffT::ServerMobDebuffT(const ServerMobDebuffT &o) {
   payload.reserve(o.payload.size());
   for (const auto &payload_ : o.payload) { payload.emplace_back((payload_) ? new fbs::MobDebuffT(*payload_) : nullptr); }
+  dots.reserve(o.dots.size());
+  for (const auto &dots_ : o.dots) { dots.emplace_back((dots_) ? new fbs::MobDotSetT(*dots_) : nullptr); }
 }
 
 inline ServerMobDebuffT &ServerMobDebuffT::operator=(ServerMobDebuffT o) FLATBUFFERS_NOEXCEPT {
   std::swap(payload, o.payload);
+  std::swap(dots, o.dots);
   return *this;
 }
 
@@ -7082,6 +7123,7 @@ inline void ServerMobDebuff::UnPackTo(ServerMobDebuffT *_o, const ::flatbuffers:
   (void)_o;
   (void)_resolver;
   { auto _e = payload(); if (_e) { _o->payload.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->payload[_i]) { _e->Get(_i)->UnPackTo(_o->payload[_i].get(), _resolver); } else { _o->payload[_i] = std::unique_ptr<fbs::MobDebuffT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->payload.resize(0); } }
+  { auto _e = dots(); if (_e) { _o->dots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->dots[_i]) { _e->Get(_i)->UnPackTo(_o->dots[_i].get(), _resolver); } else { _o->dots[_i] = std::unique_ptr<fbs::MobDotSetT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->dots.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<ServerMobDebuff> CreateServerMobDebuff(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobDebuffT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7093,9 +7135,11 @@ inline ::flatbuffers::Offset<ServerMobDebuff> ServerMobDebuff::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobDebuffT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDebuff>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDebuff(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDotSet>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDotSet(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerMobDebuff(
       _fbb,
-      _payload);
+      _payload,
+      _dots);
 }
 
 inline ServerCreateDropT::ServerCreateDropT(const ServerCreateDropT &o) {

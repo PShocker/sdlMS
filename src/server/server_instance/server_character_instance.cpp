@@ -39,6 +39,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 
 namespace sdlms {
@@ -144,6 +145,8 @@ void ServerCharacterInstance::HandleDie(uint64_t client_id,
   character->state->action = "dead";
   character->state->action_animate = true;
   character->state->action_index = 0;
+  // 死亡时清除服务端记录的 debuff，并广播 reset（客户端本地也会清）。
+  RemovePlayerDebuffs(client_id);
 
   const auto client_map_id = m.map_id;
   if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
@@ -1373,6 +1376,131 @@ void ServerCharacterInstance::HandleCharacterWeather(
   }
 }
 
+void ServerCharacterInstance::ApplyPlayerDebuff(
+    uint64_t client_id, GameDebuff::DebuffType type, int64_t val,
+    uint64_t duration_ms, uint32_t src_skill, uint8_t src_lv) {
+  const uint64_t now = Window::dt_time_;
+  if (duration_ms == 0) {
+    return;
+  }
+  auto& entry = player_debuffs_[client_id][static_cast<int32_t>(type)];
+  entry.val = val;
+  entry.src_skill = src_skill;
+  entry.src_lv = src_lv;
+  entry.end = now + duration_ms;
+
+  auto client_it = ServerClientInstance::clients_.find(client_id);
+  if (client_it == ServerClientInstance::clients_.end()) {
+    return;
+  }
+  auto scene_it = ServerSceneInstance::scenes_.find(client_it->second.map_id);
+  if (scene_it == ServerSceneInstance::scenes_.end()) {
+    return;
+  }
+  fbs::StateT st;
+  st.state = fbs::StateEnum_DEBUFF;
+  st.val = static_cast<int64_t>(type);
+  st.sub_val = val;
+  st.time = entry.end;
+  st.delay = now;
+  st.src_skill = src_skill;
+  st.src_lv = src_lv;
+
+  fbs::ServerCharacterStateT t;
+  t.client_id = client_id;
+  t.payload.push_back(std::make_unique<fbs::StateT>(std::move(st)));
+  for (auto c : scene_it->second.clients) {
+    ServerResponse::SendToClient(c, t);
+  }
+}
+
+bool ServerCharacterInstance::RunDebuffs() {
+  const uint64_t now = Window::dt_time_;
+  for (auto it = player_debuffs_.begin(); it != player_debuffs_.end();) {
+    auto& list = it->second;
+    if (list.empty()) {
+      it = player_debuffs_.erase(it);
+      continue;
+    }
+    std::vector<int32_t> expired;
+    for (const auto& [key, d] : list) {
+      if (d.end != 0 && d.end <= now) {
+        expired.push_back(key);
+      }
+    }
+    if (expired.empty()) {
+      ++it;
+      continue;
+    }
+    fbs::ServerCharacterStateT t;
+    t.client_id = it->first;
+    for (int32_t key : expired) {
+      auto ent = list.find(key);
+      fbs::StateT st;
+      st.state = fbs::StateEnum_DEBUFF;
+      st.val = key;
+      st.sub_val = 0;
+      st.time = 0;  // reset：客户端据此移除
+      st.delay = 0;
+      if (ent != list.end()) {
+        st.src_skill = ent->second.src_skill;
+        st.src_lv = ent->second.src_lv;
+        list.erase(ent);
+      }
+      t.payload.push_back(std::make_unique<fbs::StateT>(std::move(st)));
+    }
+    if (auto cit = ServerClientInstance::clients_.find(it->first);
+        cit != ServerClientInstance::clients_.end()) {
+      if (auto sit = ServerSceneInstance::scenes_.find(cit->second.map_id);
+          sit != ServerSceneInstance::scenes_.end()) {
+        for (auto c : sit->second.clients) {
+          ServerResponse::SendToClient(c, t);
+        }
+      }
+    }
+    if (list.empty()) {
+      it = player_debuffs_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  return true;
+}
+
+void ServerCharacterInstance::ClearPlayerDebuffs(uint64_t client_id) {
+  player_debuffs_.erase(client_id);
+}
+
+void ServerCharacterInstance::RemovePlayerDebuffs(uint64_t client_id) {
+  auto it = player_debuffs_.find(client_id);
+  if (it == player_debuffs_.end() || it->second.empty()) {
+    return;
+  }
+  fbs::ServerCharacterStateT t;
+  t.client_id = client_id;
+  for (const auto& [key, d] : it->second) {
+    fbs::StateT st;
+    st.state = fbs::StateEnum_DEBUFF;
+    st.val = key;
+    st.sub_val = 0;
+    st.time = 0;  // reset
+    st.delay = 0;
+    st.src_skill = d.src_skill;
+    st.src_lv = d.src_lv;
+    t.payload.push_back(std::make_unique<fbs::StateT>(std::move(st)));
+  }
+  if (auto cit = ServerClientInstance::clients_.find(client_id);
+      cit != ServerClientInstance::clients_.end()) {
+    if (auto sit = ServerSceneInstance::scenes_.find(cit->second.map_id);
+        sit != ServerSceneInstance::scenes_.end()) {
+      for (auto c : sit->second.clients) {
+        ServerResponse::SendToClient(c, t);
+      }
+    }
+  }
+  player_debuffs_.erase(it);
+}
+
 void ServerCharacterInstance::HandleSState(
     GameCharacter& g_character,
     const std::vector<std::unique_ptr<fbs::StateT>>& v) {
@@ -1401,8 +1529,13 @@ void ServerCharacterInstance::HandleSState(
       }
       case fbs::StateEnum_DEBUFF: {
         // 怪物技能等来源给玩家挂状态：val = DebuffType，sub_val = 数值，
-        // time = 到期时刻（绝对毫秒）
-        if (st->time != 0 && st->time <= Window::dt_time_) {
+        // time = 到期时刻（绝对毫秒）；time == 0 表示服务端 reset。
+        if (st->time == 0) {
+          g_character.debuffs.erase(
+              static_cast<GameDebuff::DebuffType>(st->val));
+          break;
+        }
+        if (st->time <= Window::dt_time_) {
           g_character.debuffs.erase(
               static_cast<GameDebuff::DebuffType>(st->val));
           break;

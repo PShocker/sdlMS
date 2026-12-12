@@ -178,6 +178,7 @@ void FinalAttackPassive(uint32_t id) {
 void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
+  g_skill.climb = true;
   g_skill.fall = false;
   g_skill.can_use = [sword, id](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -249,16 +250,12 @@ void Threaten() {
     fbs::ClientMobDebuffT cmb;
     cmb.map_id = SceneSystemInstance::map_id_;
     for (auto& mob : cm.data) {
-      auto it = MobGameInstance::data_.find(mob.mob.index);
-      if (it != MobGameInstance::data_.end() &&
-          it->second.mob.debuffs.contains(GameDebuff::DebuffType::kThreaten)) {
-        continue;
-      }
       auto md = std::make_unique<fbs::MobDebuffT>();
       md->mob_index = mob.mob.index;
       md->payload = std::make_unique<fbs::StateT>();
       md->payload->val =
           static_cast<int64_t>(GameDebuff::DebuffType::kThreaten);
+      SkillGameInstance::TagMobDebuff(*md->payload);
       md->payload->sub_val = static_cast<int64_t>(speed & 0xFFFF) |
                              (static_cast<int64_t>(wdef & 0xFFFF) << 16);
       md->payload->delay = attack_delay;

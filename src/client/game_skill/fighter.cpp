@@ -144,6 +144,7 @@ void EndBooster() {
 void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
+  g_skill.climb = true;
   g_skill.fall = false;
   g_skill.can_use = [sword](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -204,6 +205,7 @@ void FinalAttackPassive(uint32_t id) {
 void Rage() {
   GameSkill g_skill;
   g_skill.id = u"1101004";
+  g_skill.climb = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.pad += SkillInt(u"1101004", lv, u"indiePad", 0);
     stat.pdd += SkillInt(u"1101004", lv, u"indiePdd", 0);

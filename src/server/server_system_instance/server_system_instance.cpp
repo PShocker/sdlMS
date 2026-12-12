@@ -1,6 +1,7 @@
 #include "src/server/server_system_instance/server_system_instance.h"
 
 #include "src/server/server_instance/server_minigame_instance.h"
+#include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_messenger_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_player_shop_instance.h"
@@ -25,6 +26,7 @@ void ServerSystemInstance::Enter(bool host) {
         ServerHeartbeatSystem::RunServerHeartbeat,
         ServerHeartbeatSystem::RunClientHeartbeat,
         ServerMobSystem::Run,
+        ServerCharacterInstance::RunDebuffs,
         ServerPartyQuestSystem::Run,
         ServerDropSystem::Run,
         ServerReactorSystem::Run,

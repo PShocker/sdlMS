@@ -184,7 +184,7 @@ void SendOffer() {
   ClientRequest::SendToHost(ct);
 }
 
-// 鍙傝€冨浘閲岀殑涓夋潯闃查獥鎻愮ず
+// 参考图里的三条防骗提示
 constexpr const char16_t* kWarningLines[] = {
     u"When trading mesos, beware of fraud.",
     u"Exchanging in-game assets or services",
@@ -663,7 +663,7 @@ auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
     if (tex == nullptr) {
       return;
     }
-    // 鏁存暟鍧愭爣娓叉煋锛岄伩鍏嶅崐鍍忕礌瀵艰嚧鎸夐挳鍙戣櫄/閿欎綅
+    // 整数坐标渲染，避免半像素导致按钮发虚/错位
     float x = std::round(pos_.x + cx);
     float y = std::round(pos_.y + cy);
     SDL_FRect rect{x, y, static_cast<float>(tex->w),
@@ -678,7 +678,7 @@ auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
     components_.push_back(button);
   };
 
-  // 鍧愭爣鐩存帴鏉ヨ嚜 WZ锛歜utton 鐨?origin 鏄?negated 浣嶇疆
+  // 坐标直接来自 WZ：button 的 origin 是 negated 位置
   //   button:trade  origin(-116,-48)  -> (116,48)
   //   button:reset  origin(-116,-70)  -> (116,70)
   //   button:coin   origin(-151,-243) -> (151,243)
@@ -746,7 +746,7 @@ void TradeUiSystem::EventButtonTrade() {
 
 
 void TradeUiSystem::EventButtonReset() {
-  // 095锛欳ANCEL = 鍙栨秷鏁寸瑪浜ゆ槗锛堥€氱煡瀵规柟锛屽弻鏂瑰脊鎻愮ず鍚庡叧绐楋級
+  // 095：CANCEL = 取消整笔交易（通知对方，双方弹提示后关窗）
   if (other_id_ != 0) {
     fbs::ClientCharacterTradeT ct;
     ct.to_id = other_id_;
@@ -826,7 +826,7 @@ void TradeUiSystem::ApplyTrade() {
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
   NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeSuccess");
   NoticeUiSystem::Open();
-  // 閲戝竵缁撶畻
+  // 金币结算
   if (my_meso_ > 0 && PackageGameInstance::meso_ >= my_meso_) {
     PackageGameInstance::meso_ -= my_meso_;
   }
