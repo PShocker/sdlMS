@@ -3,7 +3,6 @@
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_mob.h"
-#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
@@ -359,20 +358,9 @@ void MobLogicSystem::RunCollision() {
         hit_num = buf.hit(&mob, hit_num);
       }
     }
-    // maplegd player_hits.gd：触碰伤害也播 Mob/<id>/CharDam<序号>。
-    int attack_no = 1;
-    if (!mob.action.empty()) {
-      const char16_t last = mob.action.back();
-      if (last >= u'1' && last <= u'9') {
-        attack_no = last - u'0';
-      }
-    }
-    auto attack_no_text = std::to_string(attack_no);
-    AudioGameInstance::PlayNow(
-        u"Mob.img/" + mob.id + u"/CharDam" +
-            std::u16string{attack_no_text.begin(), attack_no_text.end()},
-        mob.pos);
-
+    // maplegd player_hits.gd：触碰（bodyAttack）伤害不播 Mob/<id>/CharDam；
+    // CharDam 只用于怪物主动攻击命中（ServerMobInstance::HandleSAttack 那条路径），
+    // 否则身体碰撞和技能/普通攻击命中的声音会混成同一个。
     CharacterLogicSystem::RunBeingHit(mob.pos.x, hit_num);
     fbs::AttackT at{
         .delay = Window::dt_time_,

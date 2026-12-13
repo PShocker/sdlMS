@@ -2453,8 +2453,17 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
     return false;
   }
 
-  // 6) 受击动作：hit1..hit3 随机；伤害 < info/pushed 只取消击退，受击照播
-  //    （maplegd mob.gd:712-727）。模板没有受击动作时只结算伤害。
+  // 6) 伤害 < info/pushed：不进入受击状态（不打断当前移动/攻击），只把
+  //    目标锁到造成伤害的玩家（结算阶段已写 target_id/chase_end）。
+  //    低于 pushed 的命中不会产生受击动作，处理完直接丢掉。
+  if (!first.hit_push) {
+    mob.target_id = first.hit_id;
+    mob.chase_end = Window::dt_now_ + kChaseMs;
+    mob.hits.erase(first_it);
+    return false;
+  }
+
+  // 7) 受击动作：hit1..hit3 随机。模板没有受击动作时只结算伤害。
   mob.flip = !first.left;
   mob.hspeed = 0.0f;
   mob.hforce = 0.0f;
@@ -2466,15 +2475,13 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
     mob.hits.erase(first_it);
     return false;
   }
-  if (first.hit_push) {
-    if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
-      RunInterruptDistance(mob, first.knockback, first.left,
-                           first.knockback_speed);
-    } else if (mob.fh != 0 || mob.move_ability == 4) {
-      // 095 的击退距离由 RunInterrupt 的 nMoveType 0 档负责，不用 hforce。
-      const float dir = first.left ? 1.0f : -1.0f;
-      RunInterrupt(mob, 0, mob.pos.x + dir * 130.0f, mob.pos.y);
-    }
+  if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
+    RunInterruptDistance(mob, first.knockback, first.left,
+                         first.knockback_speed);
+  } else if (mob.fh != 0 || mob.move_ability == 4) {
+    // 095 的击退距离由 RunInterrupt 的 nMoveType 0 档负责，不用 hforce。
+    const float dir = first.left ? 1.0f : -1.0f;
+    RunInterrupt(mob, 0, mob.pos.x + dir * 130.0f, mob.pos.y);
   }
   return true;
 }

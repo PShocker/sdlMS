@@ -355,8 +355,8 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
     mh.hit_id = client_id;
     mh.hit_time = a->attack->delay;
     mh.hit_num = a->attack->num;
-    // miss（0 伤害）不播受击/不击退；伤害 < pushed 只取消击退，受击动作照播
-    //（maplegd mob.gd:717-724 的 pushed 语义）。
+    // miss（0 伤害）不播受击/不击退；伤害 < pushed 也不进入受击状态（低伤害
+    // 不打断怪物），只把仇恨拉到攻击者身上（RunHitting 结算时写 target_id）。
     mh.hit_push = mh.hit_num > 0 &&
                   mh.hit_num >= static_cast<int64_t>(pushed);
     mh.knockback = a->attack->knockback;

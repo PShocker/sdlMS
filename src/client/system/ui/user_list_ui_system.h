@@ -30,6 +30,9 @@ class UserListUiSystem {
 
  public:
   static inline SDL_FPoint pos_;
+  // 是否已经按 maplegd 的 USER_LIST_POSITION 摆过位置（之后保持在玩家拖到
+  // 的地方，和 maplegd MapleWindow.placed 一样）。
+  static inline bool placed_ = false;
   // 组队系统消息（095 CHATLOG_ADD 的组队提示）。
   static inline std::vector<std::u16string> chat_log_;
 

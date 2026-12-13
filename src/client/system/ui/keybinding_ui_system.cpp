@@ -490,6 +490,9 @@ void KeybindingUiSystem::CloseRevert() {
 
 void KeybindingUiSystem::SwitchPreset(int preset) {
   if (KeyboardGameInstance::preset_ == preset) {
+    // 点的是当前这一套：三个按钮只隔 29px，连点时很容易点到已激活的那套。
+    // 一声不吭会让人以为点击没生效，这里补一条提示。
+    AnnouncePreset();
     return;
   }
   auto do_switch = [preset] {
@@ -752,16 +755,35 @@ bool KeybindingUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
       // 右键 / 双击键位 = 解绑（maplegd KeyBindingWindow）。
-      if (event->button.button == SDL_BUTTON_RIGHT ||
-          (event->button.button == SDL_BUTTON_LEFT &&
-           event->button.clicks >= 2)) {
-        if (backgrnd_key.has_value()) {
+      // 只有落在键位上才拦截：窗口里的按钮彼此只隔 29px，SDL 默认 32px 的
+      // 双击半径会把“快速连点相邻按钮”判成双击（clicks=2），第二次点击
+      // 会被这里吃掉，表现就是点预设切换没反应。
+      if (backgrnd_key.has_value()) {
+        // 双击解绑还要求手里拿的正是这个键的绑定：快速把 A 键的绑定拖到
+        // 相邻的 B 键时，第二次点击同样会被 SDL 判成双击，这时要放下换位，
+        // 不能把 B 键原来的绑定当解绑清掉。
+        const bool same_key_in_hand =
+            CursorGameInstance::cursor_hand_.has_value() &&
+            CursorGameInstance::cursor_hand_->type ==
+                CursorGameInstance::CursorHandType::kKeybind &&
+            CursorGameInstance::cursor_hand_->val ==
+                static_cast<uint32_t>(*backgrnd_key);
+        const bool unbind =
+            event->button.button == SDL_BUTTON_RIGHT ||
+            (event->button.button == SDL_BUTTON_LEFT &&
+             event->button.clicks >= 2 &&
+             (!CursorGameInstance::cursor_hand_.has_value() ||
+              same_key_in_hand));
+        if (unbind) {
           KeyboardGameInstance::EraseInput(*backgrnd_key);
           KeyboardInputSystem::Reset();
           CursorGameInstance::cursor_hand_ = std::nullopt;
           AudioGameInstance::PlayNow(u"UI.img/DragEnd");
           return false;
         }
+      }
+      // 右键点在键位以外：不落到按钮上，也不交给世界。
+      if (event->button.button == SDL_BUTTON_RIGHT) {
         return true;
       }
       if (event->button.button == SDL_BUTTON_LEFT) {

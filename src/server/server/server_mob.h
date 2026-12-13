@@ -15,7 +15,8 @@ namespace sdlms {
 struct MobHit {
   uint64_t hit_id;  // client_id
   uint64_t hit_time;
-  // false: 伤害低于 info/pushed（只播受击、不击退）；miss（hit_num == 0）恒为 false。
+  // false: 伤害低于 info/pushed（不进入受击，只拉仇恨）；miss（hit_num == 0）
+  // 恒为 false。
   bool hit_push;
   int64_t hit_num;
   bool left;

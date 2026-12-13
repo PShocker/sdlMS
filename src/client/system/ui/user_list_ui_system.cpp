@@ -51,6 +51,13 @@ constexpr int kGuildSlot = 2;
 constexpr float kCloseFromRight = 21.0f;
 constexpr float kCloseTop = 8.0f;
 
+// maplegd WindowPlacement.get_cascade_default(id = USER_LIST 7)：k = 2*7 -
+// 39*(7/20) + 2 = 16，步长 15（800x600 用 12），也就是 1366x768 的 (240,240)
+// / 800x600 的 (192,192)；maplegd 的 hud_windows.gd 里叫 USER_LIST_POSITION。
+constexpr float kCascadeStep = 15.0f;
+constexpr float kCascadeStepSmall = 12.0f;
+constexpr float kCascadeK = 16.0f;
+
 // 每页共用的列表骨架，偏移相对 vector:list_lt = (8,57)
 constexpr float kHeadRelY = 30.0f;
 constexpr float kRowsRelY = 51.0f;
@@ -752,10 +759,19 @@ void UserListUiSystem::Open() {
     // 每次打开都清掉上一次残留的按下态
     close_pressed_ = false;
     pressed_.clear();
-    // 参考其它 UI：打开时居中
+    // 第一次打开摆在 maplegd 的位置（USER_LIST_POSITION），之后保持玩家拖到
+    // 的地方（maplegd MapleWindow.placed 的语义）。
     const auto [ww, hh] = LoadWh();
     const auto& cam = CameraGameInstance::camera_;
-    pos_ = {(cam.w - ww) / 2.0f, (cam.h - hh) / 2.0f};
+    if (!placed_) {
+      placed_ = true;
+      const float step = (cam.w == 800.0f && cam.h == 600.0f)
+                             ? kCascadeStepSmall
+                             : kCascadeStep;
+      pos_ = {kCascadeK * step, kCascadeK * step};
+    }
+    pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, cam.w - ww));
+    pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, cam.h - hh));
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
     AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
