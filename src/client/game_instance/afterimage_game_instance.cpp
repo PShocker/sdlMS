@@ -98,7 +98,21 @@ std::optional<AfterimageData> AfterimageGameInstance::LoadData(
     if (action_i > g_character.action_index) {
       return std::nullopt;
     }
-    int32_t character_time = g_character.action_time;
+    // action_time 是按攻速缩放后的时间流；afterimage 的帧 delay 是原始时长，
+    // 先换回原始时间尺度再累加，否则高速攻击时残影会错帧/拖拍。
+    // 只有 kAttack/kSkill 的动作时间被 RunAnimate 按攻速缩放，其他动作保持
+    // 原时间尺度；这里必须用与 RunAnimate 相同的判断。
+    float attack_speed = 1.0f;
+    switch (CharacterLogicSystem::LoadActionType(g_character)) {
+      case CharacterLogicSystem::ActionEnum::kAttack:
+      case CharacterLogicSystem::ActionEnum::kSkill:
+        attack_speed = CharacterLogicSystem::LoadAttackSpeed(g_character);
+        break;
+      default:
+        break;
+    }
+    int32_t character_time = static_cast<int32_t>(
+        static_cast<float>(g_character.action_time) / attack_speed);
     for (uint8_t i = action_i; i < g_character.action_index; i++) {
       auto delay =
           CharacterGameInstance::bone_data_[g_character.action][i].delay;

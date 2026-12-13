@@ -4757,6 +4757,8 @@ struct CharacterSaveT : public ::flatbuffers::NativeTable {
   uint32_t effect_item_id = 0;
   uint32_t pet_potion_hp = 0;
   uint32_t pet_potion_mp = 0;
+  bool quest_alarm_auto_off = false;
+  bool quest_alarm_closed = false;
   CharacterSaveT() = default;
   CharacterSaveT(const CharacterSaveT &o);
   CharacterSaveT(CharacterSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4790,7 +4792,9 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_HOUSE_TOWN = 44,
     VT_EFFECT_ITEM_ID = 46,
     VT_PET_POTION_HP = 48,
-    VT_PET_POTION_MP = 50
+    VT_PET_POTION_MP = 50,
+    VT_QUEST_ALARM_AUTO_OFF = 52,
+    VT_QUEST_ALARM_CLOSED = 54
   };
   const fbs::Character *character() const {
     return GetPointer<const fbs::Character *>(VT_CHARACTER);
@@ -4936,6 +4940,18 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_pet_potion_mp(uint32_t _pet_potion_mp = 0) {
     return SetField<uint32_t>(VT_PET_POTION_MP, _pet_potion_mp, 0);
   }
+  bool quest_alarm_auto_off() const {
+    return GetField<uint8_t>(VT_QUEST_ALARM_AUTO_OFF, 0) != 0;
+  }
+  bool mutate_quest_alarm_auto_off(bool _quest_alarm_auto_off = 0) {
+    return SetField<uint8_t>(VT_QUEST_ALARM_AUTO_OFF, static_cast<uint8_t>(_quest_alarm_auto_off), 0);
+  }
+  bool quest_alarm_closed() const {
+    return GetField<uint8_t>(VT_QUEST_ALARM_CLOSED, 0) != 0;
+  }
+  bool mutate_quest_alarm_closed(bool _quest_alarm_closed = 0) {
+    return SetField<uint8_t>(VT_QUEST_ALARM_CLOSED, static_cast<uint8_t>(_quest_alarm_closed), 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4983,6 +4999,8 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint32_t>(verifier, VT_EFFECT_ITEM_ID, 4) &&
            VerifyField<uint32_t>(verifier, VT_PET_POTION_HP, 4) &&
            VerifyField<uint32_t>(verifier, VT_PET_POTION_MP, 4) &&
+           VerifyField<uint8_t>(verifier, VT_QUEST_ALARM_AUTO_OFF, 1) &&
+           VerifyField<uint8_t>(verifier, VT_QUEST_ALARM_CLOSED, 1) &&
            verifier.EndTable();
   }
   CharacterSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -5066,6 +5084,12 @@ struct CharacterSaveBuilder {
   void add_pet_potion_mp(uint32_t pet_potion_mp) {
     fbb_.AddElement<uint32_t>(CharacterSave::VT_PET_POTION_MP, pet_potion_mp, 0);
   }
+  void add_quest_alarm_auto_off(bool quest_alarm_auto_off) {
+    fbb_.AddElement<uint8_t>(CharacterSave::VT_QUEST_ALARM_AUTO_OFF, static_cast<uint8_t>(quest_alarm_auto_off), 0);
+  }
+  void add_quest_alarm_closed(bool quest_alarm_closed) {
+    fbb_.AddElement<uint8_t>(CharacterSave::VT_QUEST_ALARM_CLOSED, static_cast<uint8_t>(quest_alarm_closed), 0);
+  }
   explicit CharacterSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5102,7 +5126,9 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(
     uint32_t house_town = 0,
     uint32_t effect_item_id = 0,
     uint32_t pet_potion_hp = 0,
-    uint32_t pet_potion_mp = 0) {
+    uint32_t pet_potion_mp = 0,
+    bool quest_alarm_auto_off = false,
+    bool quest_alarm_closed = false) {
   CharacterSaveBuilder builder_(_fbb);
   builder_.add_exp(exp);
   builder_.add_meso(meso);
@@ -5128,6 +5154,8 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(
   builder_.add_sp(sp);
   builder_.add_ap(ap);
   builder_.add_character(character);
+  builder_.add_quest_alarm_closed(quest_alarm_closed);
+  builder_.add_quest_alarm_auto_off(quest_alarm_auto_off);
   return builder_.Finish();
 }
 
@@ -5156,7 +5184,9 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
     uint32_t house_town = 0,
     uint32_t effect_item_id = 0,
     uint32_t pet_potion_hp = 0,
-    uint32_t pet_potion_mp = 0) {
+    uint32_t pet_potion_mp = 0,
+    bool quest_alarm_auto_off = false,
+    bool quest_alarm_closed = false) {
   auto sp__ = sp ? _fbb.CreateVector<::flatbuffers::Offset<fbs::SPSave>>(*sp) : 0;
   auto remain_sp__ = remain_sp ? _fbb.CreateVector<uint32_t>(*remain_sp) : 0;
   auto package__ = package ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>>(*package) : 0;
@@ -5191,7 +5221,9 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
       house_town,
       effect_item_id,
       pet_potion_hp,
-      pet_potion_mp);
+      pet_potion_mp,
+      quest_alarm_auto_off,
+      quest_alarm_closed);
 }
 
 ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -7141,7 +7173,9 @@ inline CharacterSaveT::CharacterSaveT(const CharacterSaveT &o)
         house_town(o.house_town),
         effect_item_id(o.effect_item_id),
         pet_potion_hp(o.pet_potion_hp),
-        pet_potion_mp(o.pet_potion_mp) {
+        pet_potion_mp(o.pet_potion_mp),
+        quest_alarm_auto_off(o.quest_alarm_auto_off),
+        quest_alarm_closed(o.quest_alarm_closed) {
   sp.reserve(o.sp.size());
   for (const auto &sp_ : o.sp) { sp.emplace_back((sp_) ? new fbs::SPSaveT(*sp_) : nullptr); }
   package.reserve(o.package.size());
@@ -7185,6 +7219,8 @@ inline CharacterSaveT &CharacterSaveT::operator=(CharacterSaveT o) FLATBUFFERS_N
   std::swap(effect_item_id, o.effect_item_id);
   std::swap(pet_potion_hp, o.pet_potion_hp);
   std::swap(pet_potion_mp, o.pet_potion_mp);
+  std::swap(quest_alarm_auto_off, o.quest_alarm_auto_off);
+  std::swap(quest_alarm_closed, o.quest_alarm_closed);
   return *this;
 }
 
@@ -7221,6 +7257,8 @@ inline void CharacterSave::UnPackTo(CharacterSaveT *_o, const ::flatbuffers::res
   { auto _e = effect_item_id(); _o->effect_item_id = _e; }
   { auto _e = pet_potion_hp(); _o->pet_potion_hp = _e; }
   { auto _e = pet_potion_mp(); _o->pet_potion_mp = _e; }
+  { auto _e = quest_alarm_auto_off(); _o->quest_alarm_auto_off = _e; }
+  { auto _e = quest_alarm_closed(); _o->quest_alarm_closed = _e; }
 }
 
 inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7255,6 +7293,8 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
   auto _effect_item_id = _o->effect_item_id;
   auto _pet_potion_hp = _o->pet_potion_hp;
   auto _pet_potion_mp = _o->pet_potion_mp;
+  auto _quest_alarm_auto_off = _o->quest_alarm_auto_off;
+  auto _quest_alarm_closed = _o->quest_alarm_closed;
   return fbs::CreateCharacterSave(
       _fbb,
       _character,
@@ -7280,7 +7320,9 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
       _house_town,
       _effect_item_id,
       _pet_potion_hp,
-      _pet_potion_mp);
+      _pet_potion_mp,
+      _quest_alarm_auto_off,
+      _quest_alarm_closed);
 }
 
 inline PlayerSaveT::PlayerSaveT(const PlayerSaveT &o)

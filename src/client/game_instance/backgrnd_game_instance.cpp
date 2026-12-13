@@ -1,16 +1,28 @@
 #include "src/client/game_instance/backgrnd_game_instance.h"
 
+#include "src/client/game/frame_anim.h"
 #include "src/client/game/game_backgrnd.h"
+#include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
+#include "src/common/wz/wz_value.h"
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
 #include <wz/Wz.h>
 
-#include <cstdlib>
+#include <algorithm>
+#include <cstdint>
 #include <string>
 
 namespace sdlms {
+
+namespace {
+
+std::u16string ToU16(const std::string& text) {
+  return std::u16string{text.begin(), text.end()};
+}
+
+}  // namespace
 
 void BackgrndGameInstance::Load(wz::Node* image) {
   front_ = {};
@@ -20,139 +32,87 @@ void BackgrndGameInstance::Load(wz::Node* image) {
   if (map_node == nullptr) {
     return;
   }
-  auto map_back_node = map_node->get_child(u"back");
+  auto* map_back_node = map_node->get_child(u"back");
   if (map_back_node == nullptr) {
     return;  // 这张图没有背景段
   }
   for (auto [key, val] : *map_back_node->get_children()) {
-    auto backgrnd_node = val[0];
+    auto* node = val[0];
+    if (node == nullptr) {
+      continue;
+    }
+    auto bs = WzGetString(node->get_child(u"bS")).value_or(std::u16string{});
+    if (bs.empty()) {
+      continue;  // 空背景段（医院地图就有这么一条）
+    }
     GameBackgrnd g_backgrnd;
-    auto id = std::stoi(std::string{key.begin(), key.end()});
+    g_backgrnd.id = std::stoi(std::string{key.begin(), key.end()});
 
-    auto bs = static_cast<wz::Property<std::u16string>*>(
-                  backgrnd_node->get_child(u"bS"))
-                  ->get();
-    if (bs == u"") {
+    g_backgrnd.x = WzGetInt(node->get_child(u"x"), 0);
+    g_backgrnd.y = WzGetInt(node->get_child(u"y"), 0);
+    g_backgrnd.rx = WzGetInt(node->get_child(u"rx"), 0);
+    g_backgrnd.ry = WzGetInt(node->get_child(u"ry"), 0);
+    g_backgrnd.cx = WzGetInt(node->get_child(u"cx"), 0);
+    g_backgrnd.cy = WzGetInt(node->get_child(u"cy"), 0);
+
+    auto type = WzGetInt(node->get_child(u"type"), 0);
+    g_backgrnd.type =
+        static_cast<BackgrndType>(std::clamp(type, 0, 7));
+    g_backgrnd.alpha = std::clamp(WzGetInt(node->get_child(u"a"), 255), 0, 255);
+    g_backgrnd.front = WzGetInt(node->get_child(u"front"), 0) != 0;
+    g_backgrnd.flipped = WzGetInt(node->get_child(u"f"), 0) != 0;
+    g_backgrnd.animated = WzGetInt(node->get_child(u"ani"), 0) != 0;
+
+    // flowX / flowY 只要存在就算 flow（即使是 0）。
+    g_backgrnd.flow = node->get_child(u"flowX") != nullptr ||
+                      node->get_child(u"flowY") != nullptr;
+    g_backgrnd.flow_x = WzGetInt(node->get_child(u"flowX"), 0);
+    g_backgrnd.flow_y = WzGetInt(node->get_child(u"flowY"), 0);
+
+    auto no = WzGetInt(node->get_child(u"no"), 0);
+
+    g_backgrnd.path = g_backgrnd.animated ? u"Back/" + bs + u".img/ani/" +
+                                                ToU16(std::to_string(no))
+                                          : u"Back/" + bs + u".img/back/" +
+                                                ToU16(std::to_string(no));
+
+    auto* art = WzResource::LoadMapAsset(g_backgrnd.path);
+    if (art == nullptr) {
+      // 两边都没有这张背景图：跳过，别让后面的解引用崩。
       continue;
     }
 
-    auto x =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"x"))->get();
-    auto y =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"y"))->get();
-
-    g_backgrnd.pos = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
-
-    g_backgrnd.cx =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"cx"))->get();
-    g_backgrnd.cy =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"cy"))->get();
-
-    g_backgrnd.rx =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"rx"))->get();
-    g_backgrnd.ry =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"ry"))->get();
-
-    auto type =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"type"))
-            ->get();
-
-    enum { NORMAL, HTILED, VTILED, TILED, HMOVEA, VMOVEA, HMOVEB, VMOVEB };
-
-    switch (type) {
-      case NORMAL:
-        g_backgrnd.htile = false;
-        g_backgrnd.vtile = false;
-        break;
-      case HTILED:
-      case HMOVEA:
-        g_backgrnd.htile = true;
-        g_backgrnd.vtile = false;
-        break;
-      case VTILED:
-      case VMOVEA:
-        g_backgrnd.htile = false;
-        g_backgrnd.vtile = true;
-        break;
-      case TILED:
-      case HMOVEB:
-      case VMOVEB:
-        g_backgrnd.htile = true;
-        g_backgrnd.vtile = true;
-        break;
-    }
-    switch (type) {
-      case HMOVEA:
-      case HMOVEB:
-        g_backgrnd.hspeed = true;
-        g_backgrnd.vspeed = false;
-        break;
-      case VMOVEA:
-      case VMOVEB:
-        g_backgrnd.hspeed = false;
-        g_backgrnd.vspeed = true;
-        break;
-      default:
-        g_backgrnd.hspeed = false;
-        g_backgrnd.vspeed = false;
-        break;
-    }
-
-    g_backgrnd.ani =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"ani"))
-            ->get();
-
-    std::u16string no2;
-    if (backgrnd_node->get_child(u"no")->type == wz::Type::Int) {
-      auto no = static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"no"))
-                    ->get();
-      auto no1 = std::to_string(no);
-      no2 = std::u16string{no1.begin(), no1.end()};
+    // 资源节点上的整段属性：blend 加色混合；repeat / zigzag 循环方式。
+    g_backgrnd.blending = WzGetInt(art->get_child(u"blend"), 0) == 1;
+    if (g_backgrnd.animated) {
+      uint8_t count = 0;
+      while (WzGetFrame(art, count) != nullptr) {
+        count++;
+      }
+      g_backgrnd.ani_count = std::max<uint8_t>(count, 1);
+      g_backgrnd.zigzag = WzGetInt(art->get_child(u"zigzag"), 0) != 0;
+      int32_t repeat = WzGetInt(art->get_child(u"repeat"), -2);
+      if (g_backgrnd.ani_count > 1) {
+        g_backgrnd.looping = repeat != -1;
+        g_backgrnd.loop_from = static_cast<uint8_t>(
+            repeat >= 0
+                ? std::min<int32_t>(repeat, g_backgrnd.ani_count - 1)
+                : 0);
+      }
     } else {
-      no2 = static_cast<wz::Property<std::u16string>*>(
-                backgrnd_node->get_child(u"no"))
-                ->get();
-    }
-    switch (g_backgrnd.ani) {
-      case 0: {
-        g_backgrnd.path = u"Back/" + bs + u".img/back/" + no2;
-        break;
-      }
-      case 1: {
-        g_backgrnd.path = u"Back/" + bs + u".img/ani/" + no2;
-        break;
-      }
-      default: {
-        std::abort();
-      }
+      g_backgrnd.ani_count = 1;
     }
 
-    SDL_Texture* texture;
-    auto back_node = WzResource::LoadMapAsset(g_backgrnd.path);
-    if (back_node == nullptr) {
-      // 两边都没有这张背景图：跳过，别让 LoadTexture 解空。
-      continue;
-    }
-    if (g_backgrnd.ani) {
-      auto index =
-          std::to_string(g_backgrnd.ani_index % back_node->children_count());
-      back_node = back_node->get_child(index);
-    }
-    texture = WzResource::LoadTexture(back_node);
+    ReadFrameMotion(art, g_backgrnd.move.type, g_backgrnd.move.w,
+                    g_backgrnd.move.h, g_backgrnd.move.p, g_backgrnd.move.r,
+                    g_backgrnd.move.center_start);
+    // 滚动 / 运动宏的相位从进入地图的时刻起算。
+    g_backgrnd.start_time = Window::dt_time_;
 
-    g_backgrnd.cx = g_backgrnd.cx == 0 ? texture->w : g_backgrnd.cx;
-    g_backgrnd.cy = g_backgrnd.cy == 0 ? texture->h : g_backgrnd.cy;
-
-    g_backgrnd.flip =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"f"))->get();
-
-    auto fnt =
-        static_cast<wz::Property<int>*>(backgrnd_node->get_child(u"front"))
-            ->get();
-    if (fnt == 1) {
-      front_.insert({id, g_backgrnd});
+    if (g_backgrnd.front) {
+      front_.insert_or_assign(g_backgrnd.id, g_backgrnd);
     } else {
-      back_.insert({id, g_backgrnd});
+      back_.insert_or_assign(g_backgrnd.id, g_backgrnd);
     }
   }
 }

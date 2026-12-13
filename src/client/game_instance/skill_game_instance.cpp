@@ -20,6 +20,7 @@
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_skill/mp_eater.h"
+#include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/request/client_request.h"
@@ -382,11 +383,16 @@ uint64_t SkillGameInstance::LoadSkiTime(GameCharacter& g_character) {
   if (CharacterGameInstance::bone_data_.contains(g_character.action)) {
     r = AfterimageGameInstance::LoadBeatTime(g_character);
   } else {
+    // 组合动作的帧长在 RunAnimate 里同样按攻速缩放（abs(delay)）；
+    // 这里的时间戳也按同一比例缩放，否则动画加速后伤害判定会按旧时序。
+    const float duration_scale =
+        1.0f / CharacterLogicSystem::LoadAttackSpeed(g_character);
     auto& externs =
         CharacterGameInstance::extern_action_.at(g_character.action);
     for (auto e : externs) {
       if (e.delay < 0) {
-        r -= e.delay;
+        r += static_cast<uint64_t>(static_cast<float>(-e.delay) *
+                                   duration_scale);
       } else {
         break;
       }
@@ -709,6 +715,55 @@ std::vector<int> SkillGameInstance::LoadSkiProcessTypes(
     }
   }
   return r;
+}
+
+std::vector<int> SkillGameInstance::LoadSkiWeapons(const std::u16string& id) {
+  static std::flat_map<std::u16string, std::vector<int>> cache;
+  if (auto it = cache.find(id); it != cache.end()) {
+    return it->second;
+  }
+  std::vector<int> r;
+  auto* node = LoadSkiNode(id);
+  if (node != nullptr) {
+    // maplegd SkillData.MAX_WEAPON_KEYS：weapon、weapon2 … weapon19。
+    for (int i = 1; i <= 19; ++i) {
+      std::u16string key = u"weapon";
+      if (i > 1) {
+        const auto suffix = std::to_string(i);
+        key.append(suffix.begin(), suffix.end());
+      }
+      int32_t v = 0;
+      if (ReadInt(node, key.c_str(), &v)) {
+        r.push_back(v);
+      }
+    }
+  }
+  cache[id] = r;
+  return r;
+}
+
+bool SkillGameInstance::SkillFitsWeapon(const std::u16string& id,
+                                        int weapon_type) {
+  const auto weapons = LoadSkiWeapons(id);
+  if (weapons.empty()) {
+    return true;
+  }
+  return std::ranges::find(weapons, weapon_type) != weapons.end();
+}
+
+bool SkillGameInstance::SkiNeedsWeapon(const std::u16string& id) {
+  for (const int process : LoadSkiProcessTypes(id)) {
+    // 1 方框近战、108 挥击/突刺、115 射击、117/119/134 射击变体、
+    // 118 近战延伸、48 伤害交给子技能、110 Final Attack：都要武器。
+    // 2 / 116（法术）与完全没有 processtype 的技能（治疗、buff、蜗牛投掷术
+    // 这类魔法小子弹）都不算——maplegd 的 get_attack_kind 也是这么分的。
+    if (process == 1 || process == 108 || process == 115 || process == 117 ||
+        process == 118 || process == 119 || process == 134 || process == 48 ||
+        process == 110) {
+      return true;
+    }
+  }
+  return false;
 }
 
 uint64_t SkillGameInstance::LoadSkiReuseDelay(const std::u16string& id,

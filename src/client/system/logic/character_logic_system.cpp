@@ -497,18 +497,55 @@ void CharacterLogicSystem::RunClimbCastAction(GameCharacter& g_character) {
   RunAction(g_character, action);
 }
 
-// 对齐 maplegd player_combat.try_skill：绳/梯上放不出来的技能直接在聊天栏
-// 打一行提示（那边是 ROPE_MESSAGE），MSG_GAP 内同一句只提示一次。
-void CharacterLogicSystem::ShowRopeSkillNotice() {
-  if (Window::dt_now_ < self_rope_notice_cooldown_) {
+// maplegd player_combat._show_notice（ShowStringPoolNoticeThrottled_q）：同一句
+// 1 秒内只提示一次；只有一个"最后一句"槽位，所以换一句立刻显示。
+void CharacterLogicSystem::ShowSkillNotice(const std::u16string& text) {
+  static std::u16string last_text;
+  static uint64_t last_at = 0;
+  const uint64_t now = Window::dt_now_;
+  if (text == last_text && now < last_at) {
     return;
   }
-  self_rope_notice_cooldown_ = Window::dt_now_ + 1000;
+  last_text = text;
+  last_at = now + 1000;
   GameChat chat{};
   chat.type = GameChatEnum::kSystem;
-  chat.text = u"在绳子或梯子上无法使用该技能。";
+  chat.text = text;
   chat.time = Window::dt_time_;
   ChatGameInstance::chats_.push_back(std::move(chat));
+}
+
+// 对齐 maplegd player_combat.try_skill：绳/梯上放不出来的技能直接在聊天栏
+// 打一行提示（那边是 ROPE_MESSAGE）。
+void CharacterLogicSystem::ShowRopeSkillNotice() {
+  ShowSkillNotice(u"在绳子或梯子上无法使用该技能。");
+}
+
+// maplegd player_combat._fits_skill_weapon（skills.md 5.5）：技能根节点的
+// weapon 列表为空 = 任何武器都能用（空手也放行）；否则当前武器类型必须在表
+// 里。空手按 39 计（maplegd Avatar.BAREHANDS 1392000 的 1392000/10000%100）。
+// 拿错武器与空手各给一句提示（SP 2946 / SP 2947）。
+bool CharacterLogicSystem::WeaponFitsSkill(const GameCharacter& g_character,
+                                           const std::u16string& id) {
+  constexpr int kBareHandsWeaponType = 39;
+  const bool bare = !g_character.weapon.has_value();
+  const int weapon_type =
+      bare ? kBareHandsWeaponType
+           : static_cast<int>(
+                 EquipGameInstance::LoadWeaponEnum(g_character.weapon->id));
+  // maplegd player_combat._fits_skill_weapon：带 weapon 表的技能必须命中。
+  if (SkillGameInstance::SkillFitsWeapon(id, weapon_type)) {
+    // 表为空时 maplegd 放行任何武器；但近战 / 射击类技能本身就要挥动武器
+    // （空手时 RunAttackAction 也不会出动作），所以空手再补一道。
+    if (bare && SkillGameInstance::SkiNeedsWeapon(id)) {
+      ShowSkillNotice(u"未装备武器，无法使用该技能。");
+      return false;
+    }
+    return true;
+  }
+  ShowSkillNotice(bare ? u"未装备武器，无法使用该技能。"
+                       : u"当前武器无法使用该技能，请装备合适的武器。");
+  return false;
 }
 
 bool CharacterLogicSystem::RunAnimate(GameCharacter& g_character) {
@@ -1048,6 +1085,12 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
     }
     bool use = false;
     if (ski.cd < Window::dt_now_) {
+      // maplegd player_combat.try_skill / _try_buff 的次序：冷却 → 武器表 →
+      // 状态（空中 / 绳梯）→ 消耗。武器不匹配直接拒绝：不进冷却、不扣 MP，
+      // 只在聊天栏给一行提示。
+      if (!WeaponFitsSkill(g_character, id)) {
+        return false;
+      }
       auto action_type = LoadActionType(g_character);
       switch (action_type) {
         case ActionEnum::kJump: {
@@ -1108,6 +1151,11 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       SkillGameInstance::current_skill_id_ = id;
       ski.use(0, ski_lv);
       SkillGameInstance::current_skill_id_.clear();
+      // maplegd player_combat._play_swing：每次挥击（普通攻击、攻击技能、Heal）
+      // 都调 controller.start_alert()，角色进入 5 秒 alert 姿态；受击是另一条
+      // （RunBeingHit）。start_alert 取较长的剩余时间，这里同样取 max。
+      self_alert_cooldown_ =
+          std::max(self_alert_cooldown_, Window::dt_now_ + 5000);
       // 绳/梯上的 buff：maplegd 把施法动作换成 ladder2/rope2（人留在绳上）。
       // 技能自己的 use() 可能已经把动作设成 alert2 之类的地面动作，也可能
       // 只标了 self_climb_animate_cooldown_（原来"站着不动"的写法），两种都

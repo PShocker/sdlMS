@@ -380,6 +380,11 @@ table CharacterSave{
     // HP/MP 掉到一半以下会自动用这一种药。
     pet_potion_hp:uint32;
     pet_potion_mp:uint32;
+    // 任务提醒（Quest Helper）的窗口状态，旧档两个 bool 都缺省 false：
+    // auto_off = AUTO 关闭（false = 开，与 maplegd 默认一致）；
+    // closed = 玩家点 X 关闭（false = 显示）。
+    quest_alarm_auto_off:bool;
+    quest_alarm_closed:bool;
 }
 
 table PlayerSave{

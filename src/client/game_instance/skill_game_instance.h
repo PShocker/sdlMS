@@ -110,6 +110,17 @@ class SkillGameInstance {
   static uint64_t LoadSkiReuseDelay(const std::u16string& id, int level);
   // Skill.wz 的 processtype（单值）+ additional_process（多个）合并结果。
   static std::vector<int> LoadSkiProcessTypes(const std::u16string& id);
+  // Skill.wz 技能根节点的 weapon / weapon2 … weapon19（SkillEntry::
+  // IsCorrectWeapon 0x1407FC540）；空表表示任何武器都能用。
+  static std::vector<int> LoadSkiWeapons(const std::u16string& id);
+  // maplegd SkillData.fits_weapon：空表放行，否则 weapon_type 必须在表里。
+  // weapon_type 是武器大类码（道具 id / 10000 % 100），空手计 39。
+  static bool SkillFitsWeapon(const std::u16string& id, int weapon_type);
+  // 技能本身要不要挥动/射出武器（maplegd SkillData.get_attack_kind 的
+  // MELEE / SHOOT）：魔法、buff、没有 processtype 的技能都不要，近战 / 射击 /
+  // Final Attack 要。空手时这类技能不能释放（maplegd 靠技能自带的 weapon 表
+  // 拒绝，本地精简 WZ 的 1/2 转技能往往没有这张表）。
+  static bool SkiNeedsWeapon(const std::u16string& id);
   // 095 CheckConsumeForActiveSkill：咏唱（keydown）技能 MP 免费。
   static bool IsKeydownSkill(const std::u16string& id, uint8_t lv);
   // 095 CheckConsumeForActiveSkill：Infinity buff 激活时 MP 消耗为 0。

@@ -59,9 +59,17 @@ class CharacterLogicSystem {
   // 绳/梯上的施法姿势：ladder2 / rope2（maplegd player_combat._try_buff）。
   static void RunClimbCastAction(GameCharacter& g_character);
   static bool IsClimbCastAction(const std::u16string& action);
-  // 绳/梯上按了不能用的技能时，在聊天栏打一行提示（对齐 maplegd
-  // player_combat.ROPE_MESSAGE）；同一句话 1 秒内只提示一次。
+  // 技能被拒绝时的聊天栏提示（对齐 maplegd player_combat._show_notice 的共用
+  // 节流 ShowStringPoolNoticeThrottled_q）：同一句话 1 秒内只提示一次，换一句
+  // 立刻显示。绳/梯（ROPE_MESSAGE）与武器表（SP 2947 / 2946）都走这里。
+  static void ShowSkillNotice(const std::u16string& text);
+  // 绳/梯上按了不能用的技能（对齐 maplegd player_combat.ROPE_MESSAGE）。
   static void ShowRopeSkillNotice();
+  // maplegd player_combat._fits_skill_weapon（skills.md 5.5）：技能根节点的
+  // weapon 表为空 = 任何武器都能用（空手也放行）；否则当前武器类型必须在表
+  // 里。不匹配时给提示并返回 false（空手 / 拿错武器两种文案）。
+  static bool WeaponFitsSkill(const GameCharacter& g_character,
+                              const std::u16string& id);
   static bool RunFlip(GameCharacter& g_character);
   static void RunPick(GameCharacter& g_character);
   static bool RunWalk(GameCharacter& g_character);
@@ -121,7 +129,8 @@ class CharacterLogicSystem {
     RunFaceAnimate(g_character);
   }
 
-  // 095 CAvatar::SetAlertMode：攻击/技能/受击后 5 秒的 alert 状态。
+  // 095 CAvatar::SetAlertMode：攻击/技能/受击后 5 秒的 alert 状态
+  //（maplegd 对应 player_combat._play_swing 里的 controller.start_alert()）。
   static bool IsAlert();
   static inline fbs::ClientCharacterStateT ccs_;
   static inline fbs::ClientCharacterPickT ccp_;
@@ -225,8 +234,6 @@ class CharacterLogicSystem {
   static inline bool self_jump_input_down_ = false;
 
   static inline uint64_t self_climb_animate_cooldown_;  // 绳子放技能,动作时间
-  // 绳/梯上技能被拒绝时的提示节流（maplegd player_combat.MESSAGE_GAP_MS）。
-  static inline uint64_t self_rope_notice_cooldown_;
 
   static inline float self_fall_min_;
   static inline int32_t self_fall_fh_;

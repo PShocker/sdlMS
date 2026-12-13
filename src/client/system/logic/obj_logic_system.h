@@ -17,7 +17,9 @@ inline wz::Node* LoadObjNode(const std::u16string& path) {
   if (auto it = cache.find(path); it != cache.end()) {
     return it->second;
   }
-  auto* node = WzResource::map_->find(path);
+  // 和 ObjGameInstance::Load 走同一条查找链（sdlMS.wz 的自定义覆盖优先，
+  // 找不到再回退原 Map.wz），否则两边可能拿到不同的节点。
+  auto* node = WzResource::LoadMapAsset(path);
   cache.emplace(path, node);
   return node;
 }

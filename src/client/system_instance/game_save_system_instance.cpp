@@ -230,6 +230,8 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
           cs.quest_alarms.push_back({qa->id});
         }
       }
+      cs.quest_alarm_auto_off = c->quest_alarm_auto_off;
+      cs.quest_alarm_closed = c->quest_alarm_closed;
 
       // 循环任务池：本周期提供列表（095 QuestRecord qrID/qrKey）。
       for (const auto& qe : c->quest_ex) {
@@ -396,6 +398,8 @@ bool GameSaveSystemInstance::SaveGame() {
     for (auto& id : QuestAlarmUiSystem::quests_) {
       cs.quest_alarms.push_back({std::string{id.begin(), id.end()}});
     }
+    cs.quest_alarm_auto_off = !QuestAlarmUiSystem::auto_;
+    cs.quest_alarm_closed = !QuestAlarmUiSystem::visible_;
 
     cs.quest_ex = QuestRecurringInstance::Save();
 
@@ -527,6 +531,8 @@ bool GameSaveSystemInstance::SaveGame() {
       qat.id = qa.id;
       cst.quest_alarm.push_back(std::make_unique<fbs::QuestAlarmSaveT>(qat));
     }
+    cst.quest_alarm_auto_off = character_s.quest_alarm_auto_off;
+    cst.quest_alarm_closed = character_s.quest_alarm_closed;
 
     for (auto& k : character_s.keys) {
       fbs::KeyConfigSaveT kcs;

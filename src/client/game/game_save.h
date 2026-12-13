@@ -100,6 +100,10 @@ struct CharacterSaveData {
   std::vector<GameQuest> quests;
   std::vector<QuestExSaveData> quest_ex;
   std::vector<QuestAlarmSave> quest_alarms;
+  // 任务提醒窗口状态：auto_off = AUTO 关闭；closed = 玩家点 X 关闭。
+  // 旧档缺省 false，等价于 maplegd 的“AUTO 开、窗口显示”。
+  bool quest_alarm_auto_off = false;
+  bool quest_alarm_closed = false;
   std::vector<KeySave> keys;
   std::vector<CraftSave> craft;
 };

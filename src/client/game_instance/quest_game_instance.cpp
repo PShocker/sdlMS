@@ -298,13 +298,9 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
   QuestRecurringInstance::Load(cs.quest_ex);
   // 参考 Maple.GD ServerRecurringQuests.refresh：进游戏时按周期刷新每个池。
   QuestRecurringInstance::Refresh();
-  QuestAlarmUiSystem::quests_.clear();
-  for (const auto& qa : cs.quest_alarms) {
-    std::u16string id{qa.id.begin(), qa.id.end()};
-    if (!id.empty()) {
-      QuestAlarmUiSystem::quests_.insert(id);
-    }
-  }
+  // 读档期间的任务记录变化不能触发提醒自动登记（maplegd 恢复的是存档里的
+  // 那份列表，只有它自己会重新变成手工项）。
+  QuestAlarmUiSystem::restoring_ = true;
   for (auto& q : cs.quests) {
     switch (q.type) {
       case QuestEnum::kProgress: { 
@@ -345,15 +341,27 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
   // 读档末尾补发旧存档漏掉的副职业技能（制作入门任务）。
   RepairCraftProfessionSkills();
 
-  QuestUiSystem::detail_ = true;
+  // 任务提醒：列表顺序按存档保存（vector），只保留仍在进行中的任务，
+  // 并恢复 AUTO / X 关闭状态（maplegd QuestAlarm_*）。
+  QuestAlarmUiSystem::Clear();
+  for (const auto& qa : cs.quest_alarms) {
+    std::u16string id{qa.id.begin(), qa.id.end()};
+    if (id.empty() || QuestAlarmUiSystem::quests_.size() >= 5 ||
+        !progress_quests_.contains(id)) {
+      continue;
+    }
+    QuestAlarmUiSystem::quests_.push_back(id);
+  }
+  QuestAlarmUiSystem::auto_ = !cs.quest_alarm_auto_off;
+  QuestAlarmUiSystem::closed_ = cs.quest_alarm_closed;
+  QuestAlarmUiSystem::visible_ = !cs.quest_alarm_closed;
+  QuestAlarmUiSystem::restoring_ = false;
+
+  QuestUiSystem::detail_ = false;
   QuestUiSystem::active_tab_ = 0;
   QuestUiSystem::disable_fold_.clear();
   QuestUiSystem::pages_ = {};
   QuestUiSystem::detail_quest_ = u"";
-  // 优先选中已保存的进行中任务，避免读档时重新扫描全部可用任务。
-  if (!progress_quests_.empty()) {
-    QuestUiSystem::detail_quest_ = progress_quests_.begin()->first;
-  }
 }
 
 namespace {
@@ -417,6 +425,9 @@ void QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
     if (was_new && grant_accept_items) {
       GrantAcceptActItems(q.quest_id);
     }
+    // maplegd QuestHelper.on_record: a started quest with requirements is
+    // registered automatically (restoring_ suppresses this during Load).
+    QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
   };
   if (q.index == 0) {
     q.index = 1;
@@ -515,6 +526,7 @@ void QuestGameInstance::CompleteQuest(GameQuest& q) {
   q.complete_time = QuestRecurringInstance::NowSeconds();
   complete_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
+  QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
   AudioGameInstance::PlayNow(u"Game.img/QuestClear");
 }
 
@@ -527,6 +539,7 @@ void QuestGameInstance::DeclineQuest(GameQuest& q) {
   q.type = QuestEnum::kDecline;
   decline_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
+  QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
   return;
 }
 
@@ -540,6 +553,7 @@ void QuestGameInstance::ForfeitQuest(GameQuest& q) {
   q.type = QuestEnum::kDecline;
   decline_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
+  QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
 }
 
 void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id) {
@@ -580,6 +594,7 @@ void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id) {
   if (pop_tip && quest.item_bool && quest.mob_bool) {
     PopupTipGameInstance::AddQuestTip(quest.quest_id);
   }
+  QuestAlarmUiSystem::OnRecordChanged(quest.quest_id);
   CheckJobTestReturn();
 }
 
@@ -699,6 +714,7 @@ void QuestGameInstance::UpdateCheckMob(const std::u16string& mob_id, int num) {
     if (pop_tip && quest.item_bool && quest.mob_bool) {
       PopupTipGameInstance::AddQuestTip(quest.quest_id);
     }
+    QuestAlarmUiSystem::OnRecordChanged(quest.quest_id);
   }
 }
 

@@ -433,30 +433,44 @@ void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
 
 void TooltipUiSystem::RenderEquipJob(const std::u16string& id, float x,
                                      float y) {
-  // job
+  // 职业限制标签按职业名查 Tooltip.img/Equip/{Can,Cannot}/<name>：sdlMS.wz 的
+  // UI.img 覆盖会优先命中。dx 沿用原 Job 行（enable/disable 的 origin）的位置，
+  // 让这一行仍然落在同一段宽度里。
+  struct JobLabel {
+    JobType type;
+    const char16_t* name;
+    float dx;
+  };
+  static const JobLabel kJobLabels[] = {
+      {JobType::kBeginner, u"beginner", 1},
+      {JobType::kWarrior, u"warrior", 50},
+      {JobType::kMagician, u"magician", 95},
+      {JobType::kBowman, u"bowman", 142},
+      {JobType::kThief, u"thief", 187},
+  };
+
   auto jobs = EquipGameInstance::LoadEquipJob(id);
-  static auto job_node = WzResource::ui_->find(u"UIToolTip.img/Item/Equip/Job");
-  wz::Node* node;
-  SDL_FRect pos_rect;
-  for (auto i : {
-           JobType::kBeginner,
-           JobType::kWarrior,
-           JobType::kMagician,
-           JobType::kBowman,
-           JobType::kThief,
-       }) {
-    if (jobs.contains(i)) {
-      node = job_node->get_child(u"enable");
-    } else {
-      node = job_node->get_child(u"disable");
+  for (const auto& job : kJobLabels) {
+    std::u16string path = u"Tooltip.img/Equip/";
+    path += jobs.contains(job.type) ? u"Can" : u"Cannot";
+    path += u"/";
+    path += job.name;
+
+    auto* node = WzResource::ui_->find(path);
+    if (node == nullptr) {
+      continue;
     }
-    node = node->get_child(std::to_string((uint8_t)i));
     auto origin = WzResource::LoadFpoint(node->get_child(u"origin"));
     auto texture = WzResource::LoadTexture(node);
-    pos_rect.x = x - origin.x;
-    pos_rect.y = y - origin.y;
-    pos_rect.w = texture->w;
-    pos_rect.h = texture->h;
+    if (texture == nullptr) {
+      continue;
+    }
+    SDL_FRect pos_rect{
+        x + job.dx - origin.x,
+        y + 10 - origin.y,
+        static_cast<float>(texture->w),
+        static_cast<float>(texture->h),
+    };
     Window::Render(texture, nullptr, &pos_rect);
   }
 }

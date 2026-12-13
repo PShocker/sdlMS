@@ -3,6 +3,7 @@
 #include "src/client/game/game_obj.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
+#include "src/common/wz/wz_value.h"
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
@@ -74,13 +75,11 @@ void TrapGameInstance::Load(wz::Node* image) {
       if (obj_node == nullptr) {
         continue;
       }
+      // 帧字段可能是 Int 也可能是 String（"150"），统一按数值读。
       auto read_int = [](wz::Node* frame, const char16_t* key,
                          int def) -> int {
         auto* v = frame == nullptr ? nullptr : frame->get_child(key);
-        if (v == nullptr || v->type != wz::Type::Int) {
-          return def;
-        }
-        return static_cast<wz::Property<int32_t>*>(v)->get();
+        return WzGetInt(v, def);
       };
       // 找首帧（0 或最小数字键，需要解析 UOL/取实际 canvas）。
       wz::Node* first_frame = nullptr;
@@ -107,7 +106,7 @@ void TrapGameInstance::Load(wz::Node* image) {
           }
           if (c->type == wz::Type::Canvas) {
             canvas_count++;
-            delays.push_back(read_int(c, u"delay", 100));
+            delays.push_back(read_int(c, u"delay", 120));
             int idx = std::stoi(std::string{k.begin(), k.end()});
             if (min_idx < 0 || idx < min_idx) {
               min_idx = idx;
@@ -120,6 +119,7 @@ void TrapGameInstance::Load(wz::Node* image) {
       g_obj.ani_cycle =
           static_cast<uint32_t>(std::accumulate(delays.begin(), delays.end(), 0));
       g_obj.ani_start_time = 0;
+      g_obj.trap = true;
 
       if (first_frame != nullptr) {
         g_obj.move.type = read_int(first_frame, u"moveType", -1);
@@ -184,11 +184,8 @@ std::vector<int> TrapGameInstance::LoadAnimateDelays(wz::Node* node) {
         break;
       }
       auto* delay_node = n->get_child(u"delay");
-      if (delay_node == nullptr || delay_node->type != wz::Type::Int) {
-        break;
-      }
-      cache[node].push_back(
-          static_cast<wz::Property<int32_t>*>(delay_node)->get());
+      // 缺 delay 的帧按 120ms 算（maplegd OBJECT_DELAY_MS），和物件动画一致。
+      cache[node].push_back(WzGetInt(delay_node, 120));
     }
   }
   return cache.contains(node) ? cache.at(node) : std::vector<int>{};
