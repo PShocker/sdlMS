@@ -115,6 +115,11 @@ void AudioGameInstance::SetMutes(bool master, bool bgm, bool general, bool mob,
   RefreshGains();
 }
 
+void AudioGameInstance::ToggleMasterMute() {
+  SetMutes(!mute_master_, mute_bgm_, mute_general_, mute_mob_, mute_skill_,
+           mute_unfocused_);
+}
+
 int AudioGameInstance::MasterVolume() { return master_volume_; }
 int AudioGameInstance::BgmVolume() { return bgm_volume_; }
 int AudioGameInstance::GeneralVolume() { return general_volume_; }

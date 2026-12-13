@@ -26,6 +26,8 @@ class Window {
 
   // 窗口是否获得键盘焦点；失焦静音（Options 的 Sound 页）读取它。
   static inline bool focused_ = true;
+  // 画面模式（maplegd MENU_PICTURE_MODE / pid 48）：隐藏 HUD 便于截图。
+  static inline bool picture_mode_ = false;
 
   static inline uint64_t dt_now_ = 0;
   static inline uint64_t dt_last_ = 0;

@@ -3,6 +3,7 @@
 #include "src/client/game/game_input.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
+#include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
@@ -12,7 +13,11 @@
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/component/tab.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
+#include "src/client/system/ui/quick_slot_keys_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/default_key_setting_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
@@ -94,10 +99,12 @@ const static inline std::flat_map<SDL_Scancode, SDL_FPoint>
         {SDL_SCANCODE_PERIOD, {370, 165}},
         {SDL_SCANCODE_LCTRL, {22, 198}},   // 左Ctrl
         {SDL_SCANCODE_RCTRL, {460, 198}},  // 右Ctrl
-        {SDL_SCANCODE_LALT, {122, 198}},   // 左Alt
-        {SDL_SCANCODE_RALT, {348, 198}},   // 右Alt
-        {SDL_SCANCODE_SPACE, {232, 198}},
-        {SDL_SCANCODE_INSERT, {514, 66}},
+      {SDL_SCANCODE_LALT, {122, 198}},   // 左Alt
+      {SDL_SCANCODE_RALT, {348, 198}},   // 右Alt
+      {SDL_SCANCODE_SPACE, {232, 198}},
+      // maplegd SLOT_POSITIONS 里 F12 右边还有 Scroll Lock（70）。
+      {SDL_SCANCODE_SCROLLLOCK, {506, 27}},
+      {SDL_SCANCODE_INSERT, {514, 66}},
         {SDL_SCANCODE_HOME, {548, 66}},
         {SDL_SCANCODE_PAGEUP, {582, 66}},
         {SDL_SCANCODE_DELETE, {514, 99}},
@@ -209,6 +216,7 @@ void KeybindingUiSystem::RenderBackgrndKey() {
       {SDL_SCANCODE_DOWN, WzResource::LoadTexture(keys->get_child(u"80"))},
       {SDL_SCANCODE_LEFT, WzResource::LoadTexture(keys->get_child(u"75"))},
       {SDL_SCANCODE_RIGHT, WzResource::LoadTexture(keys->get_child(u"77"))},
+      {SDL_SCANCODE_SCROLLLOCK, WzResource::LoadTexture(keys->get_child(u"70"))},
 
   };
   backgrnd_key = std::nullopt;
@@ -229,9 +237,11 @@ void KeybindingUiSystem::RenderBackgrndKey() {
       const auto& input = KeyboardGameInstance::data_.at(k);
       QuickSlotUiSystem::RenderInputIcon(input, x - 1, y - 1);
     }
+    // 键帽标签：键位 +(2,3)，Space 是 +(0,3)（maplegd LABEL_AT / SPACE_LABEL_AT）。
+    const float label_dx = k == SDL_SCANCODE_SPACE ? -1.0f : 1.0f;
     SDL_FRect pos_rect{
-        static_cast<float>(x),
-        static_cast<float>(y),
+        static_cast<float>(x) + label_dx,
+        static_cast<float>(y) + 2.0f,
         static_cast<float>(v->w),
         static_cast<float>(v->h),
     };
@@ -336,110 +346,30 @@ UIComponents& KeybindingUiSystem::GetComponent() {
 }
 
 
-void KeybindingUiSystem::RenderRemainIcon(int i, int x, int y, uint8_t alpha) {
-  auto input = KeyboardGameInstance::FindInputByCursor(i);
-  QuickSlotUiSystem::RenderInputIcon(input, x, y, alpha);
-}
-
 static std::optional<uint32_t> remain_key;
-static SDL_FPoint remain_lt{12, 300};
 
 void KeybindingUiSystem::RenderRemainKey() {
   remain_key = std::nullopt;
-
-  const static std::flat_map<CursorGameInstance::CursorKeybindType, SDL_FPoint>
-      m = {
-          {CursorGameInstance::CursorKeybindType::kKeybindUiMenu,
-           SDL_FPoint{0, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceHit,
-           SDL_FPoint{34, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceSmile,
-           SDL_FPoint{68, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceTroubled,
-           SDL_FPoint{102, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceCry,
-           SDL_FPoint{136, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceAngry,
-           SDL_FPoint{170, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceBewildered,
-           SDL_FPoint{204, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindFaceStunned,
-           SDL_FPoint{238, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiToAll,
-           SDL_FPoint{272, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiToParty,
-           SDL_FPoint{306, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiQuest,
-           SDL_FPoint{340, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiWorldMap,
-           SDL_FPoint{374, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiEquip,
-           SDL_FPoint{408, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiPackage,
-           SDL_FPoint{442, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiBuddy,
-           SDL_FPoint{476, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiParty,
-           SDL_FPoint{510, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiMapleChat,
-           SDL_FPoint{544, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiQuickSlot,
-           SDL_FPoint{578, 0}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiKeyBind,
-           SDL_FPoint{0, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiCharacterStat,
-           SDL_FPoint{34, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiWhisper,
-           SDL_FPoint{68, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiSkill,
-           SDL_FPoint{102, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiCraft,
-           SDL_FPoint{136, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiMailBox,
-           SDL_FPoint{170, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiChatPlus,
-           SDL_FPoint{204, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiMiniMap,
-           SDL_FPoint{238, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiChangeChannel,
-           SDL_FPoint{272, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindUiOk,
-           SDL_FPoint{306, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionPick,
-           SDL_FPoint{340, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionSit,
-           SDL_FPoint{374, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionAttack,
-           SDL_FPoint{408, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionJump,
-           SDL_FPoint{442, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionHarvest,
-           SDL_FPoint{476, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionUp,
-           SDL_FPoint{510, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionDown,
-           SDL_FPoint{544, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionLeft,
-           SDL_FPoint{578, 34}},
-          {CursorGameInstance::CursorKeybindType::kKeybindActionRight,
-           SDL_FPoint{0, 68}},
-  };
-  const auto& key_data = KeyboardGameInstance::data_;
+  // 功能面板：maplegd KeyBindings.img/pid/0..44 的 45 个功能，
+  // 位置 (13 + 34*(k%18), 301 + 34*(k/18))，只画还没绑到键上的。
+  const auto& palette = KeyboardGameInstance::PaletteFunctions();
   auto& mouse_pos = Window::mouse_pos_;
-  for (auto [k, v] : m) {
-    auto input = KeyboardGameInstance::FindInputByCursor(static_cast<int>(k));
+  for (int index = 0; index < static_cast<int>(palette.size()); ++index) {
+    const auto& input = palette[static_cast<size_t>(index)];
     if (KeyboardGameInstance::FindKeyByVal(input.val)) {
       continue;
     }
-    SDL_FRect pos_rect;
-    pos_rect.x = (int)pos_.x + remain_lt.x + v.x;
-    pos_rect.y = (int)pos_.y + remain_lt.y + v.y;
-    pos_rect.w = 32;
-    pos_rect.h = 32;
+    SDL_FRect pos_rect{
+        static_cast<float>(static_cast<int>(pos_.x) + 13 + 34 * (index % 18)),
+        static_cast<float>(static_cast<int>(pos_.y) + 301 + 34 * (index / 18)),
+        32.0f,
+        32.0f,
+    };
     if (SDL_PointInRectFloat(&mouse_pos, &pos_rect)) {
-      remain_key = static_cast<uint32_t>(k);
+      remain_key = static_cast<uint32_t>(index);
     }
-    RenderRemainIcon(static_cast<int>(k), pos_rect.x, pos_rect.y);
+    QuickSlotUiSystem::RenderInputIcon(
+        input, static_cast<int>(pos_rect.x), static_cast<int>(pos_rect.y));
   }
 }
 
@@ -447,10 +377,42 @@ bool KeybindingUiSystem::Render() {
   RenderBackgrnd();
   RenderBackgrnd2();
   RenderUI();
+  RenderPresetChecked();
   RenderBackgrndKey();
   RenderRemainKey();
 
   return true;
+}
+
+// 当前预设的按钮换成 checked 贴图（maplegd：shown preset 的按钮用 "checked"
+// 状态），避免玩家分不清现在在哪一套键位上、点了没反应。
+void KeybindingUiSystem::RenderPresetChecked() {
+  const int preset = KeyboardGameInstance::preset_;
+  if (preset < 0 || preset >= 3) {
+    return;
+  }
+  static const std::array<float, 3> kX = {74.0f, 103.0f, 132.0f};
+  SDL_FRect rect{pos_.x + kX[static_cast<size_t>(preset)], pos_.y + 60.0f, 25.0f,
+                 14.0f};
+  // 鼠标悬停时让按钮自己的 mouseOver/pressed 显示（maplegd 也是换
+  // texture_normal，悬停状态照常），所以悬停时不盖。
+  if (SDL_PointInRectFloat(&Window::mouse_pos_, &rect)) {
+    return;
+  }
+  const std::string index = std::to_string(preset + 1);
+  std::u16string path = u"KeyBindings.img/button:presetPage";
+  for (char c : index) {
+    path.push_back(static_cast<char16_t>(c));
+  }
+  auto* node = WzResource::ui_->find(path + u"/checked/0");
+  if (node == nullptr) {
+    return;
+  }
+  auto* texture = WzResource::LoadTexture(node);
+  if (texture == nullptr) {
+    return;
+  }
+  Window::Render(texture, nullptr, &rect);
 }
 
 void KeybindingUiSystem::Open() {
@@ -464,6 +426,9 @@ void KeybindingUiSystem::Open() {
     pos_.y = (camera.h - wh.y) / 2;
 
     data_bak = KeyboardGameInstance::data_;
+    quick_slots_bak_ = QuickSlotUiSystem::LoadKeys();
+    quick_three_rows_bak_ =
+        QuickSlotUiSystem::quick_slot_ == QuickSlotUiSystem::QuickSlot::kThree;
 
     System::render_systems_.insert(it, Render);
     // 悬浮提示需要紧跟在本窗口之后、鼠标之前渲染
@@ -492,49 +457,159 @@ void KeybindingUiSystem::Close() {
   }
 }
 
-void KeybindingUiSystem::EventButtonClose() {
+bool KeybindingUiSystem::IsChanged() {
+  if (KeyboardGameInstance::data_.size() != data_bak.size()) {
+    return true;
+  }
+  for (const auto& [scan, input] : KeyboardGameInstance::data_) {
+    auto it = data_bak.find(scan);
+    if (it == data_bak.end() || it->second.type != input.type ||
+        it->second.val != input.val) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
+void KeybindingUiSystem::CloseKeep() {
+  Close();
+  // 改过的键位立刻落盘（maplegd 在 CONFIRM / 关闭时把改动发给服务器）。
+  GameSaveSystemInstance::SaveGame();
+}
+
+
+void KeybindingUiSystem::CloseRevert() {
   Close();
   KeyboardGameInstance::data_ = data_bak;
-  return;
+  QuickSlotUiSystem::ApplySettings(quick_slots_bak_, quick_three_rows_bak_);
+  // 解绑/回滚时若正按着方向键，不重置会一直保持按下状态。
+  KeyboardInputSystem::Reset();
+}
+
+
+void KeybindingUiSystem::SwitchPreset(int preset) {
+  if (KeyboardGameInstance::preset_ == preset) {
+    return;
+  }
+  auto do_switch = [preset] {
+    KeyboardGameInstance::StoreActivePreset();
+    KeyboardGameInstance::SwitchPreset(preset);
+    data_bak = KeyboardGameInstance::data_;
+    KeyboardInputSystem::Reset();
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    AnnouncePreset();
+  };
+  if (!IsChanged()) {
+    do_switch();
+    return;
+  }
+  // maplegd：切换预设前先问要不要保存当前这套。
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::notice_text_ = u"Do you want to save your changes?";
+  NoticeUiSystem::on_confirm_ = do_switch;
+  NoticeUiSystem::on_cancel_ = [preset] {
+    // 不保存：丢掉当前改动，直接切过去。
+    KeyboardGameInstance::data_ =
+        KeyboardGameInstance::presets_[static_cast<size_t>(
+            KeyboardGameInstance::preset_)];
+    KeyboardGameInstance::SwitchPreset(preset);
+    data_bak = KeyboardGameInstance::data_;
+    KeyboardInputSystem::Reset();
+    AnnouncePreset();
+  };
+  NoticeUiSystem::Open();
+}
+
+void KeybindingUiSystem::AnnouncePreset() {
+  GameChat chat{};
+  chat.type = GameChatEnum::kSystem;
+  const std::string index = std::to_string(KeyboardGameInstance::preset_ + 1);
+  std::u16string text = u"键位预设已切换到 ";
+  for (char c : index) {
+    text.push_back(static_cast<char16_t>(c));
+  }
+  text += u"。";
+  // 2/3 套默认是空的：说一句，免得切过去看到空白键盘以为出问题。
+  if (KeyboardGameInstance::data_.empty()) {
+    text += u"（这套预设还没有设置按键）";
+  }
+  chat.text = text;
+  chat.time = Window::dt_time_;
+  ChatGameInstance::chats_.push_back(std::move(chat));
+}
+
+
+void KeybindingUiSystem::EventButtonClose() {
+  // 关闭 X：有改动就问“要保存吗”（maplegd SP 1756，Yes 保存 / No 回滚）。
+  if (!IsChanged()) {
+    Close();
+    return;
+  }
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::notice_text_ = u"Do you want to save your changes?";
+  NoticeUiSystem::on_confirm_ = [] { CloseKeep(); };
+  NoticeUiSystem::on_cancel_ = [] { CloseRevert(); };
+  NoticeUiSystem::Open();
 }
 
 void KeybindingUiSystem::EventButtonDefault() {
-  KeyboardGameInstance::Reset();
+  // maplegd：打开 Default 对话框选 Classic / Modern / Compact。
+  DefaultKeySettingUiSystem::Open();
   return;
 }
 
 void KeybindingUiSystem::EventButtonDelete() {
-  KeyboardGameInstance::data_.clear();
-  // Unbinding while a direction key is held would otherwise latch the action.
-  KeyboardInputSystem::Reset();
-  return;
-  KeyboardGameInstance::data_.clear();
-  return;
+  // 全部清除：先确认（maplegd SP 1757）。
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::notice_text_ = u"Would you like to clear all key bindings?";
+  NoticeUiSystem::on_confirm_ = [] {
+    KeyboardGameInstance::data_.clear();
+    // Unbinding while a direction key is held would otherwise latch the action.
+    KeyboardInputSystem::Reset();
+  };
+  NoticeUiSystem::on_cancel_ = nullptr;
+  NoticeUiSystem::Open();
 }
 
 void KeybindingUiSystem::EventButtonQuickSlot() {
+  // maplegd：这个按钮打开「Quick Slot Keys」对话框（3 行开关 + 12 个按键）。
+  QuickSlotKeysUiSystem::Open();
   return;
 }
 
 void KeybindingUiSystem::EventButtonPrePage1() {
+  SwitchPreset(0);
   return;
 }
 
 void KeybindingUiSystem::EventButtonPrePage2() {
+  SwitchPreset(1);
   return;
 }
 
 void KeybindingUiSystem::EventButtonPrePage3() {
+  SwitchPreset(2);
   return;
 }
 
 void KeybindingUiSystem::EventButtonSave() {
-  Close();
+  CloseKeep();
   return;
 }
 
 void KeybindingUiSystem::EventButtonUndo() {
-  EventButtonClose();
+  // CANCEL：有改动就问“要放弃修改吗”（maplegd SP 1758）。
+  if (!IsChanged()) {
+    Close();
+    return;
+  }
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::notice_text_ =
+      u"Do you want to cancel the edit and revert the changes?";
+  NoticeUiSystem::on_confirm_ = [] { CloseRevert(); };
+  NoticeUiSystem::on_cancel_ = nullptr;
+  NoticeUiSystem::Open();
   return;
 }
 
@@ -564,8 +639,24 @@ void KeybindingUiSystem::EventBackgrndKey() {
       AudioGameInstance::PlayNow(u"UI.img/DragEnd");
       return;
     }
+    // 目标键原来的绑定：换位后回到光标上（maplegd KeyDrag：旧绑定跟着走）。
+    std::optional<GameInput> previous;
+    if (auto old = KeyboardGameInstance::data_.find(scan_code);
+        old != KeyboardGameInstance::data_.end()) {
+      previous = old->second;
+    }
     KeyboardGameInstance::InsertInput(scan_code, input.value());
-    CursorGameInstance::cursor_hand_ = std::nullopt;
+    if (previous.has_value() &&
+        !(previous->type == input->type && previous->val == input->val)) {
+      CursorGameInstance::cursor_hand_ = {
+          .type = CursorGameInstance::CursorHandType::kKeybind,
+          .val = SDL_SCANCODE_UNKNOWN,
+          .sub_val = 0,
+          .input = previous,
+      };
+    } else {
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+    }
     AudioGameInstance::PlayNow(u"UI.img/DragEnd");
   } else {
     if (KeyboardGameInstance::data_.contains(scan_code)) {
@@ -638,7 +729,8 @@ bool KeybindingUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
-          EventButtonClose();
+          // Esc = CANCEL（maplegd：有改动先问要不要放弃）。
+          EventButtonUndo();
           return false;
           break;
         }
@@ -659,6 +751,19 @@ bool KeybindingUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      // 右键 / 双击键位 = 解绑（maplegd KeyBindingWindow）。
+      if (event->button.button == SDL_BUTTON_RIGHT ||
+          (event->button.button == SDL_BUTTON_LEFT &&
+           event->button.clicks >= 2)) {
+        if (backgrnd_key.has_value()) {
+          KeyboardGameInstance::EraseInput(*backgrnd_key);
+          KeyboardInputSystem::Reset();
+          CursorGameInstance::cursor_hand_ = std::nullopt;
+          AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+          return false;
+        }
+        return true;
+      }
       if (event->button.button == SDL_BUTTON_LEFT) {
         const bool on_ui = CursorGameInstance::cursor_ui_ == Render;
         if (!on_ui) {
@@ -686,6 +791,11 @@ bool KeybindingUiSystem::Event(SDL_Event* event) {
             EventRemainKey();
           }
           r = !EventUI(event);
+          // 刚从功能面板提起一个功能：这次点击要吞掉，否则别的系统会顺手把
+          // 手持清掉（表现就是点了面板没反应）。
+          if (CursorGameInstance::cursor_hand_.has_value()) {
+            r = false;
+          }
         }
         EventDragEnd();
       }

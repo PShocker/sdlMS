@@ -3,6 +3,7 @@
 #include "src/client/game/game_input.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/system_instance/game_save_system_instance.h"
 
 #include <SDL3/SDL_scancode.h>
 
@@ -54,19 +55,64 @@ void KeyboardGameInstance::Reset() {
   InsertInput(SDL_SCANCODE_RIGHT, {.type = "action", .val = "right"});
 }
 
+void KeyboardGameInstance::ApplyDefaultSet(int set) {
+  Reset();
+  if (set != 1) {
+    // Classic / Compact：方向键走路，其余同经典。
+    return;
+  }
+  // Modern：WASD 走路（maplegd MODERN：W up / S down / A left / D right）；
+  // 原来绑在这些键上的界面功能让位，玩家可以自己再绑。
+  data_.erase(SDL_SCANCODE_UP);
+  data_.erase(SDL_SCANCODE_DOWN);
+  data_.erase(SDL_SCANCODE_LEFT);
+  data_.erase(SDL_SCANCODE_RIGHT);
+  InsertInput(SDL_SCANCODE_W, {.type = "action", .val = "up"});
+  InsertInput(SDL_SCANCODE_S, {.type = "action", .val = "down"});
+  InsertInput(SDL_SCANCODE_A, {.type = "action", .val = "left"});
+  InsertInput(SDL_SCANCODE_D, {.type = "action", .val = "right"});
+}
+
 void KeyboardGameInstance::Load() {
   Reset();
+  presets_ = {};
+  presets_[0] = data_;
+  preset_ = 0;
 }
 
 void KeyboardGameInstance::Load(const CharacterSaveData& cs) {
-  data_ = {};
+  presets_ = {};
   for (auto& k : cs.keys) {
-    data_[(SDL_Scancode)k.scan_code] = {
+    // 高 2 位是预设号（0~2），低 14 位是 SDL 扫描码。
+    const int preset = (k.scan_code >> 14) & 0x3;
+    const auto scan = static_cast<SDL_Scancode>(k.scan_code & 0x3FFF);
+    presets_[static_cast<size_t>(preset)][scan] = {
         .type = k.type,
         .val = k.val,
         .sub_val = k.sub_val,
     };
   }
+  preset_ = 0;
+  auto it = GameSaveSystemInstance::save_.options.find(u"keybind/preset");
+  if (it != GameSaveSystemInstance::save_.options.end() && it->second >= 0 &&
+      it->second < 3) {
+    preset_ = it->second;
+  }
+  data_ = presets_[static_cast<size_t>(preset_)];
+}
+
+void KeyboardGameInstance::StoreActivePreset() {
+  presets_[static_cast<size_t>(preset_)] = data_;
+}
+
+void KeyboardGameInstance::SwitchPreset(int preset) {
+  if (preset < 0 || preset >= 3 || preset == preset_) {
+    return;
+  }
+  StoreActivePreset();
+  preset_ = preset;
+  data_ = presets_[static_cast<size_t>(preset)];
+  GameSaveSystemInstance::save_.options[u"keybind/preset"] = preset_;
 }
 
 std::vector<KeySave> KeyboardGameInstance::DefaultKeys() {
@@ -96,277 +142,65 @@ SDL_Scancode KeyboardGameInstance::FindKeyByVal(const std::string& target_val) {
 }
 
 GameInput KeyboardGameInstance::FindInputByCursor(int i) {
-  GameInput input;
-  switch ((CursorGameInstance::CursorKeybindType)i) {
-    case CursorGameInstance::CursorKeybindType::kKeybindActionAttack: {
-      input = {
-          .type = "action",
-          .val = "attack",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionSit: {
-      input = {
-          .type = "action",
-          .val = "sit",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionJump: {
-      input = {
-          .type = "action",
-          .val = "jump",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionPick: {
-      input = {
-          .type = "action",
-          .val = "pick",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionUp: {
-      input = {
-          .type = "action",
-          .val = "up",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionDown: {
-      input = {
-          .type = "action",
-          .val = "down",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionLeft: {
-      input = {
-          .type = "action",
-          .val = "left",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionRight: {
-      input = {
-          .type = "action",
-          .val = "right",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiWorldMap: {
-      input = {
-          .type = "ui",
-          .val = "worldMap",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiPackage: {
-      input = {
-          .type = "ui",
-          .val = "package",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiCharacterStat: {
-      input = {
-          .type = "ui",
-          .val = "characterStat",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiKeyBind: {
-      input = {
-          .type = "ui",
-          .val = "keyBind",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiSkill: {
-      input = {
-          .type = "ui",
-          .val = "skill",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiEquip: {
-      input = {
-          .type = "ui",
-          .val = "equip",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiCraft: {
-      input = {
-          .type = "ui",
-          .val = "craft",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiQuest: {
-      input = {
-          .type = "ui",
-          .val = "quest",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiOk: {
-      input = {
-          .type = "ui",
-          .val = "ok",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiBuddy: {
-      input = {
-          .type = "ui",
-          .val = "buddy",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceVomit: {
-      input = {
-          .type = "face",
-          .val = "vomit",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiMenu: {
-      input = {
-          .type = "ui",
-          .val = "menu",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceHit: {
-      input = {
-          .type = "face",
-          .val = "hit",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceSmile: {
-      input = {
-          .type = "face",
-          .val = "smile",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceTroubled: {
-      input = {
-          .type = "face",
-          .val = "troubled",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceCry: {
-      input = {
-          .type = "face",
-          .val = "cry",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceAngry: {
-      input = {
-          .type = "face",
-          .val = "angry",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceBewildered: {
-      input = {
-          .type = "face",
-          .val = "bewildered",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindFaceStunned: {
-      input = {
-          .type = "face",
-          .val = "stunned",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiToAll: {
-      input = {
-          .type = "ui",
-          .val = "toAll",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiToParty: {
-      input = {
-          .type = "ui",
-          .val = "toParty",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiParty: {
-      input = {
-          .type = "ui",
-          .val = "party",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiMapleChat: {
-      input = {
-          .type = "ui",
-          .val = "mapleChat",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiQuickSlot: {
-      input = {
-          .type = "ui",
-          .val = "quickSlot",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiWhisper: {
-      input = {
-          .type = "ui",
-          .val = "whisper",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiMailBox: {
-      input = {
-          .type = "ui",
-          .val = "mailBox",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiChatPlus: {
-      input = {
-          .type = "ui",
-          .val = "chat+",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiMiniMap: {
-      input = {
-          .type = "ui",
-          .val = "miniMap",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindUiChangeChannel: {
-      input = {
-          .type = "ui",
-          .val = "changeChannel",
-      };
-      break;
-    }
-    case CursorGameInstance::CursorKeybindType::kKeybindActionHarvest: {
-      input = {
-          .type = "action",
-          .val = "harvest",
-      };
-      break;
-    }
+  const auto& palette = PaletteFunctions();
+  if (i >= 0 && i < static_cast<int>(palette.size())) {
+    return palette[static_cast<size_t>(i)];
   }
-  return input;
+  return {};
 }
+
+const std::array<GameInput, 45>& KeyboardGameInstance::PaletteFunctions() {
+  // 顺序 = KeyBindings.img/pid/<k> 的值（功能 id），maplegd 的面板用它摆位。
+  static const std::array<GameInput, 45> palette = {{
+      {.type = "ui", .val = "menu"},           // 46
+      {.type = "ui", .val = "shortCut"},       // 14
+      {.type = "ui", .val = "cashShop"},       // 22
+      {.type = "ui", .val = "chat+"},          // 16
+      {.type = "ui", .val = "whisper"},        // 11
+      {.type = "ui", .val = "toAll"},          // 10
+      {.type = "ui", .val = "toParty"},        // 12
+      {.type = "ui", .val = "toBuddy"},        // 13
+      {.type = "ui", .val = "keyBind"},        // 9
+      {.type = "ui", .val = "equip"},          // 0
+      {.type = "ui", .val = "package"},        // 1
+      {.type = "ui", .val = "party"},          // 19
+      {.type = "ui", .val = "buddy"},          // 4
+      {.type = "ui", .val = "mapleChat"},      // 6
+      {.type = "ui", .val = "quickSlot"},      // 15
+      {.type = "ui", .val = "quest"},          // 8
+      {.type = "ui", .val = "worldMap"},       // 5
+      {.type = "ui", .val = "characterStat"},  // 2
+      {.type = "ui", .val = "skill"},          // 3
+      {.type = "ui", .val = "craft"},          // 55
+      {.type = "ui", .val = "mailBox"},        // 58
+      {.type = "ui", .val = "miniMap"},        // 7
+      {.type = "ui", .val = "changeChannel"},  // 45
+      {.type = "ui", .val = "screenShot"},     // 47
+      {.type = "action", .val = "left"},       // 300
+      {.type = "action", .val = "right"},      // 301
+      {.type = "action", .val = "up"},         // 302
+      {.type = "action", .val = "down"},       // 303
+      {.type = "action", .val = "attack"},     // 52
+      {.type = "action", .val = "jump"},       // 53
+      {.type = "action", .val = "pick"},       // 50
+      {.type = "action", .val = "sit"},        // 51
+      {.type = "action", .val = "harvest"},    // 54
+      {.type = "ui", .val = "picMode"},        // 48
+      {.type = "ui", .val = "mute"},           // 202
+      {.type = "ui", .val = "keyset1"},        // 204
+      {.type = "ui", .val = "keyset2"},        // 205
+      {.type = "ui", .val = "keyset3"},        // 206
+      {.type = "face", .val = "hit"},          // 100
+      {.type = "face", .val = "smile"},        // 101
+      {.type = "face", .val = "troubled"},     // 102
+      {.type = "face", .val = "cry"},          // 103
+      {.type = "face", .val = "angry"},        // 104
+      {.type = "face", .val = "bewildered"},   // 105
+      {.type = "face", .val = "stunned"},      // 106
+  }};
+  return palette;
+}
+
 
 void KeyboardGameInstance::InsertInput(SDL_Scancode c, GameInput i) {
   EraseInput(c);
@@ -427,6 +261,10 @@ std::optional<GameInput> KeyboardGameInstance::LoadCursorInput() {
     return std::nullopt;
   }
   auto& cursor_hand = CursorGameInstance::cursor_hand_.value();
+  // 键位窗口里换位时带出来的“旧绑定”：直接就是它的内容。
+  if (cursor_hand.input.has_value()) {
+    return cursor_hand.input;
+  }
   std::string id;
   switch (cursor_hand.type) {
     case CursorGameInstance::CursorHandType::kKeybind: {

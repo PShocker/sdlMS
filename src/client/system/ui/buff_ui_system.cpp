@@ -76,10 +76,11 @@ void DrawDigits(wz::Node* digits, const std::string& text, float x, float y) {
 
 }  // namespace
 
-// 冷却遮罩：SkillIcon.img/CoolTime 的 16 帧，k = min(15, left / max(len/16, 1))
-// （maplegd buff_tray.gd 203-209）。
+// 冷却遮罩：SkillIcon.img/CoolTime 的帧（0 = 最黑，14 = 几乎透明）；
+// * 快捷栏（maplegd key_slot.gd）：按“已过去比例”取帧，扇形随时间缩小；
+// * buff 栏（maplegd buff_tray.gd）：按“剩余比例”取帧，遮罩随快到期变深。
 void BuffUiSystem::RenderCoolTime(int64_t left, int64_t length, float x,
-                                  float y) {
+                                  float y, bool quick_slot) {
   if (left < 0 || length <= 0) {
     return;
   }
@@ -87,8 +88,15 @@ void BuffUiSystem::RenderCoolTime(int64_t left, int64_t length, float x,
   if (cool_time == nullptr) {
     return;
   }
-  const int64_t step = std::max<int64_t>(length / 16, 1);
-  const int64_t frame = std::min<int64_t>(left / step, 15);
+  // 数据里只有 0..14 帧（15 缺），所以都夹到 14。
+  int64_t frame = 0;
+  if (quick_slot) {
+    const int64_t elapsed = std::max<int64_t>(length - left, 0);
+    frame = std::clamp<int64_t>(elapsed * 15 / length, 0, 14);
+  } else {
+    const int64_t step = std::max<int64_t>(length / 16, 1);
+    frame = std::min<int64_t>(left / step, 14);
+  }
   auto* node = cool_time->get_child(std::to_string(frame));
   if (node == nullptr) {
     return;
@@ -123,7 +131,12 @@ void BuffUiSystem::RenderLeftTime(int64_t left, float x, float y,
     DrawDigits(minutes, text, x, y + 20);
     return;
   }
-  if (left < kTextFromMs) {
+  // buff 栏 5 秒以下不再显示数字（maplegd TEXT_FROM_MS）；快捷栏一直显示到
+  // 最后一秒（maplegd KeySlot：<60 秒都按整秒显示）。
+  if (!quick_slot && left < kTextFromMs) {
+    return;
+  }
+  if (left < 1000) {
     return;
   }
   static auto* digits =

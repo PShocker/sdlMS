@@ -26,6 +26,7 @@
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system_instance/character_create_system_instance.h"
 #include "src/client/system_instance/game_save_system_instance.h"
+#include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system_instance/login_notice_system_instance.h"
 #include "src/client/system_instance/login_system_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -295,6 +296,8 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   // Skis() 是静态初始化时建立的技能定义表，不能 clear（否则登录后所有技能
   // 都找不到定义、按键静默失效），这里只清冷却等运行时状态。
   SkillGameInstance::ResetRuntime();
+  // 快捷栏的行数和按键是角色存档里的设置（maplegd KeySettings）。
+  QuickSlotUiSystem::LoadSettings();
   SkillGameInstance::combo_count_ = 0;
   SkillGameInstance::combo_max_ = 0;
   SkillGameInstance::claw_guard_chance_ = 0;

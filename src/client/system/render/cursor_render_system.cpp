@@ -108,7 +108,11 @@ void CursorRenderSystem::RenderHand() {
         } else {
           auto x = Window::mouse_pos_.x - 16;
           auto y = Window::mouse_pos_.y - 16;
-          KeybindingUiSystem::RenderRemainIcon(hand.sub_val, x, y);
+          // 从功能面板提起来的功能：画它的图标。
+          QuickSlotUiSystem::RenderInputIcon(
+              KeyboardGameInstance::FindInputByCursor(
+                  static_cast<int>(hand.sub_val)),
+              x, y);
         }
         break;
       }

@@ -600,6 +600,9 @@ void MinimapUiSystem::RenderCanvas() {
 }
 
 bool MinimapUiSystem::Render() {
+  if (Window::picture_mode_) {
+    return true;
+  }
   if (!disable_) {
     if (max_) {
       RenderMaxBackgrnd();

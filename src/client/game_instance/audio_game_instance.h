@@ -35,6 +35,8 @@ class AudioGameInstance {
   static void SetVolumes(int master, int bgm, int general, int mob, int skill);
   static void SetMutes(bool master, bool bgm, bool general, bool mob,
                        bool skill, bool unfocused);
+  // 总静音开关（键位窗口的 Mute 功能 / maplegd MENU_MUTE）。
+  static void ToggleMasterMute();
   static int MasterVolume();
   static int BgmVolume();
   static int GeneralVolume();

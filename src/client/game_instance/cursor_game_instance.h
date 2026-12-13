@@ -1,5 +1,6 @@
 #pragma once
 
+#include "src/client/game/game_input.h"
 #include "src/common/flatbuffers/common.h"
 
 #include <cstdint>
@@ -70,6 +71,10 @@ class CursorGameInstance {
     CursorHandType type;
     uint32_t val;
     uint32_t sub_val;
+    // 直接携带的绑定内容：键位窗口里把 A 键的绑定拖到 B 键上时，B 键原来的
+    // 绑定要跟着光标走（maplegd KeyBindingWindow 的 _drop_on），这种“孤儿”
+    // 绑定不属于任何键，只能存在这里。
+    std::optional<GameInput> input;
   };
   enum class CursorHandNetType {
     kDrop,

@@ -399,13 +399,19 @@ bool GameSaveSystemInstance::SaveGame() {
 
     cs.quest_ex = QuestRecurringInstance::Save();
 
-    for (auto&& [k, v] : KeyboardGameInstance::data_) {
-      cs.keys.push_back({
-          .scan_code = static_cast<uint16_t>(k),
-          .type = v.type,
-          .val = v.val,
-          .sub_val = v.sub_val,
-      });
+    // 三套键位预设：当前编辑写回活动预设后一起存，高 2 位是预设号。
+    KeyboardGameInstance::StoreActivePreset();
+    for (int preset = 0; preset < 3; ++preset) {
+      for (auto&& [k, v] : KeyboardGameInstance::presets_[preset]) {
+        cs.keys.push_back({
+            .scan_code = static_cast<uint16_t>((preset << 14) |
+                                               (static_cast<uint16_t>(k) &
+                                                0x3FFF)),
+            .type = v.type,
+            .val = v.val,
+            .sub_val = v.sub_val,
+        });
+      }
     }
 
     for (auto& d : PackageGameInstance::data_) {

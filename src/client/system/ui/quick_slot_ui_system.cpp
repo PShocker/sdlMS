@@ -3,12 +3,16 @@
 #include "src/client/game/game_input.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
+#include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
+#include "src/client/system/input/keyboard_input_system.h"
+#include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/buff_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
@@ -20,12 +24,126 @@
 #include <SDL3/SDL_render.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <flat_map>
 #include <format>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace sdlms {
+
+namespace {
+
+// 快捷键字样：QuickSlot.img/key/<pc>，pc 是 PC set-1 扫描码（和
+// maplegd KeyMapData / WZ 的编号一致）。
+SDL_Texture* LoadKeyLabel(int pc) {
+  const std::string number = std::to_string(pc);
+  std::u16string path = u"QuickSlot.img/key/";
+  for (char c : number) {
+    path.push_back(static_cast<char16_t>(c));
+  }
+  auto* node = WzResource::ui_->find(path);
+  return node == nullptr ? nullptr : WzResource::LoadTexture(node);
+}
+
+// PC set-1 扫描码 → SDL scancode（maplegd KEY_NAMES 的 69 个键）。
+const std::flat_map<int, SDL_Scancode>& PcSdlTable() {
+  static const std::flat_map<int, SDL_Scancode> table = {
+      {2, SDL_SCANCODE_1},     {3, SDL_SCANCODE_2},     {4, SDL_SCANCODE_3},
+      {5, SDL_SCANCODE_4},     {6, SDL_SCANCODE_5},     {7, SDL_SCANCODE_6},
+      {8, SDL_SCANCODE_7},     {9, SDL_SCANCODE_8},     {10, SDL_SCANCODE_9},
+      {11, SDL_SCANCODE_0},    {12, SDL_SCANCODE_MINUS}, {13, SDL_SCANCODE_EQUALS},
+      {16, SDL_SCANCODE_Q},    {17, SDL_SCANCODE_W},    {18, SDL_SCANCODE_E},
+      {19, SDL_SCANCODE_R},    {20, SDL_SCANCODE_T},    {21, SDL_SCANCODE_Y},
+      {22, SDL_SCANCODE_U},    {23, SDL_SCANCODE_I},    {24, SDL_SCANCODE_O},
+      {25, SDL_SCANCODE_P},    {26, SDL_SCANCODE_LEFTBRACKET},
+      {27, SDL_SCANCODE_RIGHTBRACKET}, {29, SDL_SCANCODE_LCTRL},
+      {30, SDL_SCANCODE_A},    {31, SDL_SCANCODE_S},    {32, SDL_SCANCODE_D},
+      {33, SDL_SCANCODE_F},    {34, SDL_SCANCODE_G},    {35, SDL_SCANCODE_H},
+      {36, SDL_SCANCODE_J},    {37, SDL_SCANCODE_K},    {38, SDL_SCANCODE_L},
+      {39, SDL_SCANCODE_SEMICOLON}, {40, SDL_SCANCODE_APOSTROPHE},
+      {41, SDL_SCANCODE_GRAVE}, {42, SDL_SCANCODE_LSHIFT},
+      {43, SDL_SCANCODE_BACKSLASH}, {44, SDL_SCANCODE_Z},
+      {45, SDL_SCANCODE_X},    {46, SDL_SCANCODE_C},    {47, SDL_SCANCODE_V},
+      {48, SDL_SCANCODE_B},    {49, SDL_SCANCODE_N},    {50, SDL_SCANCODE_M},
+      {51, SDL_SCANCODE_COMMA}, {52, SDL_SCANCODE_PERIOD},
+      {56, SDL_SCANCODE_LALT}, {57, SDL_SCANCODE_SPACE},
+      {59, SDL_SCANCODE_F1},   {60, SDL_SCANCODE_F2},   {61, SDL_SCANCODE_F3},
+      {62, SDL_SCANCODE_F4},   {63, SDL_SCANCODE_F5},   {64, SDL_SCANCODE_F6},
+      {65, SDL_SCANCODE_F7},   {66, SDL_SCANCODE_F8},   {67, SDL_SCANCODE_F9},
+      {68, SDL_SCANCODE_F10},  {70, SDL_SCANCODE_SCROLLLOCK},
+      {71, SDL_SCANCODE_HOME}, {73, SDL_SCANCODE_PAGEUP},
+      {79, SDL_SCANCODE_END},  {81, SDL_SCANCODE_PAGEDOWN},
+      {82, SDL_SCANCODE_INSERT}, {83, SDL_SCANCODE_DELETE},
+      {87, SDL_SCANCODE_F11},  {88, SDL_SCANCODE_F12},
+  };
+  return table;
+}
+
+// 键名（maplegd QuickSlotKeysDialog.KEY_NAMES，英文，和 WZ 的英文 UI 一致）。
+const std::flat_map<int, const char16_t*>& KeyNameTable() {
+  static const std::flat_map<int, const char16_t*> table = {
+      {2, u"1"}, {3, u"2"}, {4, u"3"}, {5, u"4"}, {6, u"5"}, {7, u"6"},
+      {8, u"7"}, {9, u"8"}, {10, u"9"}, {11, u"0"}, {12, u"-"}, {13, u"="},
+      {16, u"Q"}, {17, u"W"}, {18, u"E"}, {19, u"R"}, {20, u"T"}, {21, u"Y"},
+      {22, u"U"}, {23, u"I"}, {24, u"O"}, {25, u"P"}, {26, u"["}, {27, u"]"},
+      {29, u"Ctrl"}, {30, u"A"}, {31, u"S"}, {32, u"D"}, {33, u"F"},
+      {34, u"G"}, {35, u"H"}, {36, u"J"}, {37, u"K"}, {38, u"L"}, {39, u";"},
+      {40, u"'"},
+      {41, u"`"},
+      {42, u"Shift"},
+      {43, u"\\"},
+      {44, u"Z"},
+      {45, u"X"},
+      {46, u"C"},
+      {47, u"V"},
+      {48, u"B"},
+      {49, u"N"},
+      {50, u"M"},
+      {51, u","},
+      {52, u"."},
+      {56, u"Alt"},
+      {57, u"Space"},
+      {59, u"F1"},
+      {60, u"F2"},
+      {61, u"F3"},
+      {62, u"F4"},
+      {63, u"F5"},
+      {64, u"F6"},
+      {65, u"F7"},
+      {66, u"F8"},
+      {67, u"F9"},
+      {68, u"F10"},
+      {70, u"Scroll Lock"},
+      {71, u"Home"},
+      {73, u"Page Up"},
+      {79, u"End"},
+      {81, u"Page Down"},
+      {82, u"Insert"},
+      {83, u"Delete"},
+      {87, u"F11"},
+      {88, u"F12"},
+  };
+  return table;
+}
+
+// 槽位间距（maplegd SLOT_PITCH）与图标格相对画布左上角的偏移。
+constexpr float kSlotPitchX = 35.0f;
+constexpr float kSlotPitchY = 34.0f;
+constexpr float kSlotOriginX = 7.0f;
+// 画布 151x114：2 行模式两行在 y 42/76；3 行模式多出来的一行在最上面（y 8），
+// 数据行 r 画到可视行 (r + 1) % 3（maplegd QuickSlotWindow：8-11 格在最上面）。
+constexpr float kSlotOriginY = 42.0f;
+constexpr float kSlotTopY = 8.0f;
+// 显示/隐藏的滑动距离与时长（maplegd WINDOW_SIZE.y / hideAnimDuration）。
+constexpr float kSlideDistance = 114.0f;
+constexpr float kSlideDuration = 200.0f;
+
+}  // namespace
+
 
 void QuickSlotUiSystem::RenderInputIcon(const GameInput& i, int x, int y,
                                         uint8_t alpha) {
@@ -109,6 +227,14 @@ void QuickSlotUiSystem::RenderInputIcon(const GameInput& i, int x, int y,
                      WzResource::ui_->find(u"KeyBindings.img/icon/46"))},
         {"screenShot", WzResource::LoadTexture(
                            WzResource::ui_->find(u"KeyBindings.img/icon/47"))},
+        {"mute", WzResource::LoadTexture(
+                     WzResource::ui_->find(u"KeyBindings.img/icon/202"))},
+        {"keyset1", WzResource::LoadTexture(
+                        WzResource::ui_->find(u"KeyBindings.img/icon/204"))},
+        {"keyset2", WzResource::LoadTexture(
+                        WzResource::ui_->find(u"KeyBindings.img/icon/205"))},
+        {"keyset3", WzResource::LoadTexture(
+                        WzResource::ui_->find(u"KeyBindings.img/icon/206"))},
         {"picMode", WzResource::LoadTexture(
                         WzResource::ui_->find(u"KeyBindings.img/icon/48"))},
         {"craft", WzResource::LoadTexture(
@@ -159,8 +285,9 @@ void QuickSlotUiSystem::RenderInputIcon(const GameInput& i, int x, int y,
   Window::Render(t, nullptr, &pos_rect);
   SDL_SetTextureAlphaMod(t, 255);
   if (i.type == "item") {
+    // 快捷栏的数量上限 9999（maplegd KeySlot.MAX_COUNT）。
     auto num = PackageGameInstance::LoadItemNum(id);
-    PackageUiSystem::RenderNumber(num, x, y + 16);
+    PackageUiSystem::RenderNumber(std::min<uint32_t>(num, 9999u), x, y + 16);
   }
 }
 
@@ -188,172 +315,239 @@ void QuickSlotUiSystem::RenderCooldown(const GameInput& i, int x, int y) {
   // 再贴剩余时间（>=60 秒整分钟、5~59 秒整秒）；遮罩和数字都盖在快捷键
   // 字样之上（KeySlot 的 "key label 在冷却之下" 的层次）。
   BuffUiSystem::RenderCoolTime(left, total, static_cast<float>(x),
-                               static_cast<float>(y));
+                               static_cast<float>(y), true);
   BuffUiSystem::RenderLeftTime(left, static_cast<float>(x),
                                static_cast<float>(y), true);
 }
 
 void QuickSlotUiSystem::RenderQuickSlot() {
   mouse_key_ = std::nullopt;
-  const static std::flat_map<SDL_Scancode, SDL_Texture*> textures = {
-      {SDL_SCANCODE_PAGEDOWN,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/81"))},
-      {SDL_SCANCODE_END,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/79"))},
-      {SDL_SCANCODE_PAGEUP,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/73"))},
-      {SDL_SCANCODE_HOME,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/71"))},
-      {SDL_SCANCODE_INSERT,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/82"))},
-      {SDL_SCANCODE_DELETE,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/83"))},
-      {SDL_SCANCODE_LCTRL,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/29"))},
-      {SDL_SCANCODE_LSHIFT,
-       WzResource::LoadTexture(WzResource::ui_->find(u"QuickSlot.img/key/42"))},
+  const SDL_FPoint p = LoadWindowPos();
+  // 2 行 / 3 行各有自己的背景（画布都是 151x114，3 行的多一行在最上面）。
+  auto* q = WzResource::LoadTexture(
+      WzResource::ui_->find(quick_slot_ == QuickSlot::kThree
+                                ? u"QuickSlot.img/layer:3row_background"
+                                : u"QuickSlot.img/layer:backgrnd"));
+  if (q == nullptr) {
+    return;
+  }
+  SDL_FRect backgrnd{
+      p.x,
+      p.y,
+      static_cast<float>(q->w),
+      static_cast<float>(q->h),
   };
-  switch (quick_slot_) {
-    case QuickSlot::kHide: {
-      break;
+  Window::Render(q, nullptr, &backgrnd);
+
+  for (const auto& slot : LoadSlots()) {
+    const SDL_FPoint box = slot.box;
+    SDL_FRect slot_rect{box.x, box.y, 32.0f, 32.0f};
+    if (SDL_PointInRectFloat(&Window::mouse_pos_, &slot_rect)) {
+      mouse_key_ = slot.code;
     }
-    case QuickSlot::kTwo: {
-      static auto q = WzResource::LoadTexture(
-          WzResource::ui_->find(u"QuickSlot.img/layer:backgrnd"));
-      auto screen_w = CameraGameInstance::camera_.w;
-      auto screen_h = CameraGameInstance::camera_.h;
-      auto base_x = (screen_w - 808) / 2;
-      auto base_y = (screen_h - 73);
-      SDL_FRect p{
-          base_x + 654,
-          base_y - 107,
-          static_cast<float>(q->w),
-          static_cast<float>(q->h),
-      };
-      Window::Render(q, nullptr, &p);
-      std::vector<SDL_Scancode> scode = {
-          (SDL_SCANCODE_LSHIFT), (SDL_SCANCODE_INSERT),   (SDL_SCANCODE_HOME),
-          (SDL_SCANCODE_PAGEUP), (SDL_SCANCODE_LCTRL),    (SDL_SCANCODE_DELETE),
-          (SDL_SCANCODE_END),    (SDL_SCANCODE_PAGEDOWN),
-      };
-      std::vector<SDL_FPoint> r = {
-          SDL_FPoint{p.x + 9, p.y + 10},
-          SDL_FPoint{p.x + 44, p.y + 10},
-          SDL_FPoint{p.x + 79, p.y + 10},
-          SDL_FPoint{p.x + 114, p.y + 10},
-          // 2row
-          SDL_FPoint{p.x + 9, p.y + 44},
-          SDL_FPoint{p.x + 44, p.y + 44},
-          SDL_FPoint{p.x + 79, p.y + 44},
-          SDL_FPoint{p.x + 114, p.y + 44},
-      };
-      for (int i = 0; i < r.size(); i++) {
-        SDL_FRect pos_rect;
-        SDL_FRect slot_rect{
-            r[i].x,
-            r[i].y + 32,
-            static_cast<float>(32),
-            static_cast<float>(32),
-        };
-        if (SDL_PointInRectFloat(&Window::mouse_pos_, &slot_rect)) {
-          mouse_key_ = scode[i];
-        }
-        if (KeyboardGameInstance::data_.contains(scode[i])) {
-          const auto& input = KeyboardGameInstance::data_.at(scode[i]);
-          RenderInputIcon(input, r[i].x - 2, r[i].y + 32);
-        }
-        auto texture = textures.at(scode[i]);
-        pos_rect = {
-            r[i].x,
-            r[i].y + 34,
-            static_cast<float>(texture->w),
-            static_cast<float>(texture->h),
-        };
-        Window::Render(texture, nullptr, &pos_rect);
-        // 冷却盖在图标与快捷键字样之上（maplegd KeySlot 的绘制顺序）。
-        if (KeyboardGameInstance::data_.contains(scode[i])) {
-          RenderCooldown(KeyboardGameInstance::data_.at(scode[i]),
-                         static_cast<int>(r[i].x) - 2,
-                         static_cast<int>(r[i].y) + 32);
+    auto it = KeyboardGameInstance::data_.find(slot.code);
+    if (it != KeyboardGameInstance::data_.end()) {
+      const GameInput& input = it->second;
+      const std::u16string id{input.val.begin(), input.val.end()};
+      // 背包里已经没有这件道具：图标灰掉（maplegd KeySlot 的 gray）。
+      uint8_t alpha = 255;
+      if (input.type == "item" &&
+          PackageGameInstance::LoadItemNum(id) == 0) {
+        alpha = 96;
+      }
+      RenderInputIcon(input, static_cast<int>(box.x),
+                      static_cast<int>(box.y), alpha);
+      // 没学/不能用的技能：盖 SkillIcon/Disable（maplegd KeySlot）。
+      if (input.type == "skill" && JobSkillGameInstance::LoadSkiLevel(id) == 0) {
+        static auto* disable = WzResource::LoadTexture(
+            WzResource::ui_->find(u"SkillIcon.img/Disable/1"));
+        if (disable != nullptr) {
+          SDL_FRect disable_rect{box.x, box.y, static_cast<float>(disable->w),
+                                 static_cast<float>(disable->h)};
+          Window::Render(disable, nullptr, &disable_rect);
         }
       }
-
-      break;
     }
-    case QuickSlot::kThree: {
-      break;
+    // 快捷键字样：槽位左上角 + (2,2)，压在图标和数量之上、冷却之下。
+    if (auto* label = LoadKeyLabel(slot.pc); label != nullptr) {
+      SDL_FRect label_rect{box.x + 2, box.y + 2, static_cast<float>(label->w),
+                           static_cast<float>(label->h)};
+      Window::Render(label, nullptr, &label_rect);
+    }
+    // 冷却盖在图标与快捷键字样之上（maplegd KeySlot 的绘制顺序）。
+    if (it != KeyboardGameInstance::data_.end()) {
+      RenderCooldown(it->second, static_cast<int>(box.x),
+                     static_cast<int>(box.y));
     }
   }
 }
 
 bool QuickSlotUiSystem::Render() {
-  RenderQuickSlot();
+  if (Window::picture_mode_) {
+    return true;
+  }
+  // 显示/隐藏：maplegd QuickSlotWindow 的 hideAnimDuration 滑动，整窗下滑。
+  const float target = shown_ ? 0.0f : 1.0f;
+  if (slide_ != target) {
+    const float step =
+        std::clamp(static_cast<float>(Window::delta_time_) / kSlideDuration,
+                   0.0f, 1.0f);
+    slide_ = slide_ < target ? std::min(target, slide_ + step)
+                             : std::max(target, slide_ - step);
+  }
+  if (slide_ < 1.0f) {
+    RenderQuickSlot();
+  }
   return true;
 }
 
-SDL_FPoint QuickSlotUiSystem::LoadWh() {
-  switch (quick_slot_) {
-    case QuickSlot::kHide:
-      return {0, 0};
-    case QuickSlot::kTwo:
-      return {151, 78};
-    case QuickSlot::kThree:
-      return {151, 114};
-  }
-  return {0, 0};
-}
-
-void QuickSlotUiSystem::Open() {
-  auto it =
-      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
-  if (it != System::render_systems_.end()) {
-    System::render_systems_.insert(it, Render);
-    // 悬浮提示需要紧跟在本窗口之后、鼠标之前渲染
-    it =
-        std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
-    System::render_systems_.insert(it, RenderInfo);
-    System::event_systems_.insert(System::event_systems_.begin(), Event);
-  }
-}
-
-void QuickSlotUiSystem::Close() {
-  std::erase(System::render_systems_, Render);
-  std::erase(System::render_systems_, RenderInfo);
-  std::erase(System::event_systems_, Event);
-}
-
-void QuickSlotUiSystem::Toggle() {
-  auto fn = &Render;
-  if (std::ranges::contains(System::render_systems_, fn)) {
-    Close();
-  } else {
-    Open();
-  }
-}
-
-bool QuickSlotUiSystem::CursorIn() {
-  auto [w, h] = LoadWh();
-  auto& mouse = Window::mouse_pos_;
+SDL_FPoint QuickSlotUiSystem::LoadWindowPos() {
   auto screen_w = CameraGameInstance::camera_.w;
   auto screen_h = CameraGameInstance::camera_.h;
   auto base_x = (screen_w - 808) / 2;
   auto base_y = (screen_h - 73);
-  base_x = base_x + 654;
-  base_y = base_y - 107;
-  SDL_FRect pos_rect{
-      base_x,
-      base_y,
-      w,
-      h,
+  // maplegd QuickSlotWindow.place：状态栏原点 + vector:offset(596,-107)，背景
+  // 画布 origin(-58,0) 再右移 58，得到画布左上角 (base_x + 654, base_y - 107)。
+  return SDL_FPoint{
+      base_x + 654,
+      base_y - 107 + slide_ * kSlideDistance,
   };
-  if (quick_slot_ == QuickSlot::kTwo) {
-    // CursorIn must use the same anchor as RenderQuickSlot/EventClickQuickslot
-    // (p.y + 10 / p.y + 44); the old +36 offset made the first row unclickable.
+}
+
+SDL_Scancode QuickSlotUiSystem::PcToSdl(int pc) {
+  auto it = PcSdlTable().find(pc);
+  return it == PcSdlTable().end() ? SDL_SCANCODE_UNKNOWN : it->second;
+}
+
+int QuickSlotUiSystem::SdlToPc(SDL_Scancode scan) {
+  // 右侧的 Shift / Ctrl / Alt 复用左侧键（maplegd KeyMapData.SHARED_KEYS）。
+  switch (scan) {
+    case SDL_SCANCODE_RSHIFT:
+      return 42;
+    case SDL_SCANCODE_RCTRL:
+      return 29;
+    case SDL_SCANCODE_RALT:
+      return 56;
+    default:
+      break;
   }
-  return SDL_PointInRectFloat(&mouse, &pos_rect);
+  for (const auto& [pc, sdl] : PcSdlTable()) {
+    if (sdl == scan) {
+      return pc;
+    }
+  }
+  return 0;
+}
+
+std::u16string QuickSlotUiSystem::KeyName(int pc) {
+  auto it = KeyNameTable().find(pc);
+  return it == KeyNameTable().end() ? std::u16string{} : it->second;
+}
+
+std::vector<QuickSlotUiSystem::Slot> QuickSlotUiSystem::LoadSlots() {
+  const SDL_FPoint p = LoadWindowPos();
+  std::vector<Slot> slots;
+  const bool three_rows = quick_slot_ == QuickSlot::kThree;
+  const int count = three_rows ? 12 : 8;
+  slots.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    const float col = static_cast<float>(i % 4);
+    const float row = static_cast<float>(i / 4);
+    // 3 行模式：数据行 r 画到可视行 (r + 1) % 3，多出来的一行在最上面。
+    const int visual_row = three_rows ? ((i / 4) + 1) % 3 : (i / 4);
+    const float y0 = three_rows ? kSlotTopY : kSlotOriginY;
+    const int pc = keys_[static_cast<size_t>(i)];
+    slots.push_back(Slot{
+        .pc = pc,
+        .code = PcToSdl(pc),
+        .box = SDL_FPoint{p.x + kSlotOriginX + kSlotPitchX * col,
+                          p.y + y0 + kSlotPitchY * static_cast<float>(visual_row)},
+    });
+  }
+  return slots;
+}
+
+void QuickSlotUiSystem::Open() {
+  shown_ = true;
+}
+
+void QuickSlotUiSystem::Close() {
+  shown_ = false;
+}
+
+void QuickSlotUiSystem::Toggle() {
+  shown_ = !shown_;
+}
+
+void QuickSlotUiSystem::ApplySettings(const std::array<int, 12>& keys,
+                                      bool three_rows) {
+  keys_ = keys;
+  quick_slot_ = three_rows ? QuickSlot::kThree : QuickSlot::kTwo;
+  // 跟 maplegd 的 KeySettings 一样按角色存（走存档的 options 表）。
+  auto& saved = GameSaveSystemInstance::save_.options;
+  saved[u"quickslot/rows"] = three_rows ? 3 : 2;
+  for (int i = 0; i < 12; ++i) {
+    std::u16string key = u"quickslot/key";
+    const std::string index = std::to_string(i);
+    for (char c : index) {
+      key.push_back(static_cast<char16_t>(c));
+    }
+    saved[key] = keys_[static_cast<size_t>(i)];
+  }
+}
+
+void QuickSlotUiSystem::LoadSettings() {
+  quick_slot_ = QuickSlot::kTwo;
+  auto& saved = GameSaveSystemInstance::save_.options;
+  auto it = saved.find(u"quickslot/rows");
+  if (it != saved.end() && it->second >= 3) {
+    quick_slot_ = QuickSlot::kThree;
+  }
+  for (int i = 0; i < 12; ++i) {
+    std::u16string key = u"quickslot/key";
+    const std::string index = std::to_string(i);
+    for (char c : index) {
+      key.push_back(static_cast<char16_t>(c));
+    }
+    auto found = saved.find(key);
+    if (found == saved.end() || PcToSdl(found->second) == SDL_SCANCODE_UNKNOWN) {
+      continue;
+    }
+    keys_[static_cast<size_t>(i)] = found->second;
+  }
+}
+
+bool QuickSlotUiSystem::CursorIn() {
+  if (slide_ >= 1.0f) {
+    return false;
+  }
+  const SDL_FPoint p = LoadWindowPos();
+  // 背景画布 + 每个槽位都算在窗口里（LoadWh 给的 151x78 只够上半截，
+  // 第二行槽位在 78 以下，之前悬浮到第二行就收不到 tooltip）。
+  if (auto* q = WzResource::LoadTexture(
+          WzResource::ui_->find(quick_slot_ == QuickSlot::kThree
+                                    ? u"QuickSlot.img/layer:3row_background"
+                                    : u"QuickSlot.img/layer:backgrnd"));
+      q != nullptr) {
+    SDL_FRect backgrnd{p.x, p.y, static_cast<float>(q->w),
+                       static_cast<float>(q->h)};
+    if (SDL_PointInRectFloat(&Window::mouse_pos_, &backgrnd)) {
+      return true;
+    }
+  }
+  for (const auto& slot : LoadSlots()) {
+    SDL_FRect slot_rect{slot.box.x, slot.box.y, 32.0f, 32.0f};
+    if (SDL_PointInRectFloat(&Window::mouse_pos_, &slot_rect)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool QuickSlotUiSystem::RenderInfo() {
+  if (slide_ >= 1.0f) {
+    return true;
+  }
   if (CursorGameInstance::modal_overlay_) {
     return true;
   }
@@ -369,7 +563,8 @@ bool QuickSlotUiSystem::RenderInfo() {
   }
   auto& mouse_pos = Window::mouse_pos_;
   auto input = KeyboardGameInstance::data_.at(mouse_key_.value());
-  TooltipUiSystem::RenderInput(input, mouse_pos.x + 15, mouse_pos.y + 15);
+  // maplegd QuickSlotWindow.TOOL_TIP_FROM_MOUSE：光标下方 20px。
+  TooltipUiSystem::RenderInput(input, mouse_pos.x + 15, mouse_pos.y + 20);
   return true;
 }
 
@@ -382,78 +577,97 @@ void QuickSlotUiSystem::EventMotion(SDL_Event* event) {
   }
 }
 
-bool QuickSlotUiSystem::EventClickQuickslot(SDL_Event* event) {
-  if (CursorGameInstance::cursor_hand_net_.has_value()) {
-    return false;
+std::optional<SDL_Scancode> QuickSlotUiSystem::SlotAtCursor() {
+  if (slide_ >= 1.0f) {
+    return std::nullopt;
   }
-  auto screen_w = CameraGameInstance::camera_.w;
-  auto screen_h = CameraGameInstance::camera_.h;
-  auto base_x = (screen_w - 808) / 2;
-  auto base_y = (screen_h - 73);
-  switch (quick_slot_) {
-    case QuickSlot::kHide: {
-      break;
+  for (const auto& slot : LoadSlots()) {
+    SDL_FRect slot_rect{slot.box.x, slot.box.y, 32.0f, 32.0f};
+    if (SDL_PointInRectFloat(&Window::mouse_pos_, &slot_rect)) {
+      return slot.code;
     }
-    case QuickSlot::kTwo: {
-      SDL_FPoint p{
-          base_x + 654,
-          base_y - 107,
-      };
-      std::vector<SDL_Scancode> t = {
-          SDL_SCANCODE_LSHIFT, SDL_SCANCODE_INSERT,   SDL_SCANCODE_HOME,
-          SDL_SCANCODE_PAGEUP, SDL_SCANCODE_LCTRL,    SDL_SCANCODE_DELETE,
-          SDL_SCANCODE_END,    SDL_SCANCODE_PAGEDOWN,
-      };
-      std::vector<SDL_FPoint> r = {
-          SDL_FPoint{p.x + 9, p.y + 10},
-          SDL_FPoint{p.x + 44, p.y + 10},
-          SDL_FPoint{p.x + 79, p.y + 10},
-          SDL_FPoint{p.x + 114, p.y + 10},
-          // 2row
-          SDL_FPoint{p.x + 9, p.y + 44},
-          SDL_FPoint{p.x + 44, p.y + 44},
-          SDL_FPoint{p.x + 79, p.y + 44},
-          SDL_FPoint{p.x + 114, p.y + 44},
-      };
-      for (int i = 0; i < r.size(); i++) {
-        SDL_FRect pos_rect{
-            r[i].x,
-            r[i].y + 32,
-            static_cast<float>(32),
-            static_cast<float>(32),
-        };
-        if (SDL_PointInRectFloat(&Window::mouse_pos_, &pos_rect)) {
-          if (CursorGameInstance::cursor_hand_.has_value()) {
-            auto input = KeyboardGameInstance::LoadCursorInput();
-            if (!input.has_value()) {
-              // 只允许药水/椅子；其他物品直接清空手持
-              CursorGameInstance::cursor_hand_ = std::nullopt;
-              AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-              return true;
-            }
-            KeyboardGameInstance::InsertInput(t[i], input.value());
-            CursorGameInstance::cursor_hand_ = std::nullopt;
-            AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-          } else {
-            if (KeyboardGameInstance::data_.contains(t[i])) {
-              CursorGameInstance::cursor_hand_ = {
-                  .type = CursorGameInstance::CursorHandType::kKeybind,
-                  .val = t[i],
-              };
-              AudioGameInstance::PlayNow(u"UI.img/DragStart");
-            }
-          }
-          return true;
-        }
-      }
+  }
+  return std::nullopt;
+}
 
-      break;
+void QuickSlotUiSystem::BeginDragAtCursor() {
+  if (CursorGameInstance::cursor_hand_.has_value()) {
+    return;
+  }
+  auto code = SlotAtCursor();
+  if (!code.has_value() || !KeyboardGameInstance::data_.contains(*code)) {
+    return;
+  }
+  CursorGameInstance::cursor_hand_ = {
+      .type = CursorGameInstance::CursorHandType::kKeybind,
+      .val = static_cast<uint32_t>(*code),
+  };
+  AudioGameInstance::PlayNow(u"UI.img/DragStart");
+}
+
+void QuickSlotUiSystem::DropAtCursor() {
+  if (!CursorGameInstance::cursor_hand_.has_value()) {
+    return;
+  }
+  const auto hand = CursorGameInstance::cursor_hand_.value();
+  const bool from_key = hand.type == CursorGameInstance::CursorHandType::kKeybind;
+  auto target = SlotAtCursor();
+  if (!target.has_value()) {
+    // 丢在格子外：从快捷栏提起来的绑定解绑（maplegd KeyDrag 丢在窗口外）；
+    // 从背包拖来的道具/技能不在这里处理，交给其它窗口/丢在地上的逻辑。
+    if (from_key) {
+      KeyboardGameInstance::data_.erase(static_cast<SDL_Scancode>(hand.val));
+      KeyboardInputSystem::Reset();
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      AudioGameInstance::PlayNow(u"UI.img/DragEnd");
     }
-    case QuickSlot::kThree: {
-      break;
+    return;
+  }
+  auto input = KeyboardGameInstance::LoadCursorInput();
+  if (!input.has_value()) {
+    // 快捷栏只收药水、食物、椅子、技能，以及从其它键位拖来的绑定。
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    return;
+  }
+  // 同一个技能/道具只留一个快捷键（maplegd QuickSlotWindow._drop_on）。
+  std::vector<SDL_Scancode> duplicated;
+  for (const auto& [other, other_input] : KeyboardGameInstance::data_) {
+    if (other == *target) {
+      continue;
+    }
+    if (other_input.type == input->type && other_input.val == input->val) {
+      duplicated.push_back(other);
     }
   }
-  return false;
+  for (auto other : duplicated) {
+    KeyboardGameInstance::data_.erase(other);
+  }
+  KeyboardGameInstance::InsertInput(*target, input.value());
+  // 从别的快捷栏格子拖过来的：源格子解绑（移动而不是复制）。
+  if (from_key && hand.val != static_cast<uint32_t>(*target)) {
+    KeyboardGameInstance::data_.erase(static_cast<SDL_Scancode>(hand.val));
+  }
+  CursorGameInstance::cursor_hand_ = std::nullopt;
+  AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+}
+
+void QuickSlotUiSystem::UnbindAtCursor() {
+  if (slide_ >= 1.0f || CursorGameInstance::cursor_hand_.has_value()) {
+    return;
+  }
+  for (const auto& slot : LoadSlots()) {
+    SDL_FRect slot_rect{slot.box.x, slot.box.y, 32.0f, 32.0f};
+    if (!SDL_PointInRectFloat(&Window::mouse_pos_, &slot_rect)) {
+      continue;
+    }
+    // 右键解绑（maplegd KeySlot 的右键：清掉这个键的绑定）。
+    if (KeyboardGameInstance::data_.erase(slot.code) > 0) {
+      KeyboardInputSystem::Reset();
+      AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    }
+    return;
+  }
 }
 
 bool QuickSlotUiSystem::Event(SDL_Event* event) {
@@ -461,16 +675,32 @@ bool QuickSlotUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button == SDL_BUTTON_LEFT) {
+        if (CursorGameInstance::cursor_hand_net_.has_value()) {
+          break;
+        }
         if (CursorGameInstance::cursor_ui_ == Render) {
+          // 按下就提起绑定：松手在同格=不变，松手在别格=换位，
+          // 松手在窗口外=解绑（maplegd KeySlot 的 KeyDrag）。
+          BeginDragAtCursor();
           r = false;
         }
       }
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      if (event->button.button == SDL_BUTTON_RIGHT) {
+        UnbindAtCursor();
+        break;
+      }
       if (event->button.button == SDL_BUTTON_LEFT) {
-        if (CursorGameInstance::cursor_ui_ == Render) {
-          r = !EventClickQuickslot(event);
+        const bool over = CursorGameInstance::cursor_ui_ == Render;
+        const bool dragging_key =
+            CursorGameInstance::cursor_hand_.has_value() &&
+            CursorGameInstance::cursor_hand_->type ==
+                CursorGameInstance::CursorHandType::kKeybind;
+        if (over || dragging_key) {
+          DropAtCursor();
+          r = false;
         }
       }
       break;

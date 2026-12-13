@@ -13,6 +13,7 @@
 #include "src/client/system/ui/cash_shop_ui_system.h"
 #include "src/client/system/ui/character_stat_ui_system.h"
 #include "src/client/system/ui/chat_log_ui_system.h"
+#include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system/ui/component/text_input.h"
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/equip_ui_system.h"
@@ -414,6 +415,8 @@ UIComponents& StatusbarUiSystem::GetComponent() {
   static auto key = WzResource::ui_->find(u"StatusBar.img/button:Key");
   static auto quick_slot =
       WzResource::ui_->find(u"StatusBar.img/button:QuickSlot");
+  static auto quick_slot_d =
+      WzResource::ui_->find(u"StatusBar.img/button:QuickSlotD");
   static auto chat_log_min =
       WzResource::ui_->find(u"StatusBar.img/button:ChatLogMin");
 
@@ -427,7 +430,8 @@ UIComponents& StatusbarUiSystem::GetComponent() {
       stat,          //
       skill,         //
       key,           //
-      quick_slot,    //
+      // 快捷栏显示时是 QuickSlot（点了收起），收起时换成 QuickSlotD（点了展开）。
+      QuickSlotUiSystem::shown_ ? quick_slot : quick_slot_d,  //
       chat_log_min,  //
   };
   const static std::array buttons_rect = {
@@ -535,6 +539,9 @@ void StatusbarUiSystem::RenderBackChat() {
 }
 
 bool StatusbarUiSystem::Render() {
+  if (Window::picture_mode_) {
+    return true;
+  }
   RenderBackgrnd();
   RenderChat();
   RenderUI();
@@ -623,6 +630,8 @@ void StatusbarUiSystem::EventButtonKeybind() {
 }
 
 void StatusbarUiSystem::EventButtonQuickslot() {
+  // maplegd：状态栏的 QuickSlot 按钮显示/隐藏快捷栏（hideAnimDuration 滑动）。
+  QuickSlotUiSystem::Toggle();
   return;
 }
 
