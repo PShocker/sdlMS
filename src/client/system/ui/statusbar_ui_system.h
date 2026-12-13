@@ -24,6 +24,7 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static void RenderBackgrnd();
   static void RenderCharacterStat();
   static void RenderChat();
+  static void RenderChatTargetMenu();
   static void RenderBackChat();
 
   static SDL_FPoint LoadWh();
@@ -42,10 +43,20 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   // 开发用：按顺序遍历各职业的主动技能（自动换对应武器），用于冒烟测试。
   static void DebugCastNextSkill();
   static std::u16string LoadChatType();
+  // 聊天目标下拉：点“All/Party”按钮打开；开着的菜单先吃输入。
+  static bool EventChatTargetMenu(SDL_Event* event);
+  static bool HitChatTargetButton(float x, float y);
+  static void SetChatTarget(GameChatEnum target);
+  // 往聊天记录里塞一条系统提示（不带发送者）。
+  static void PushSystemChat(const std::u16string& text);
 
   static void EventMotionBtAudio(SDL_Event* event);
 
   static bool EventUI(SDL_Event* event);
+  // 目标下拉开着时吃掉按键/点击。
+  static inline bool chat_target_menu_ = false;
+  // 上次选定的聊天目标：重新打开输入框时沿用（maplegd 的 target 跨开合保留）。
+  static inline GameChatEnum chat_target_ = GameChatEnum::kMap;
   // button_func
   static void EventButtonCashshop();
   static void EventButtonMenu();

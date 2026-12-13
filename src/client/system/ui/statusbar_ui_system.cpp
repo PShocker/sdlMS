@@ -28,6 +28,7 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
@@ -36,6 +37,7 @@
 #include "src/common/freetype/freetype.h"
 #include "src/common/request/client_request.h"
 #include "src/common/wz/wz_resource.h"
+#include "src/server/server_main.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
@@ -57,6 +59,35 @@
 #include <vector>
 
 namespace sdlms {
+
+namespace {
+
+// 聊天目标下拉（maplegd ChatTargetMenu）：宽 82，head 5 + 每行 18 + tail 5，
+// 直贴在目标按钮上方。只列已接通的 All / Party 两档。
+constexpr float kChatTargetW = 82.0f;
+constexpr float kChatTargetHead = 5.0f;
+constexpr float kChatTargetRow = 18.0f;
+constexpr int kChatTargetCount = 2;
+const char16_t* const kChatTargetText[kChatTargetCount] = {u"/To All(/s)",
+                                                           u"/To Party(/p)"};
+constexpr GameChatEnum kChatTargetValue[kChatTargetCount] = {
+    GameChatEnum::kMap, GameChatEnum::kParty};
+
+SDL_FRect ChatTargetButtonRect() {
+  auto screen_w = CameraGameInstance::camera_.w;
+  auto screen_h = CameraGameInstance::camera_.h;
+  return {static_cast<float>((screen_w - 808) / 2) + 8.0f,
+          static_cast<float>((screen_h - 73)) + 11.0f, 80.0f, 18.0f};
+}
+
+SDL_FRect ChatTargetMenuRect() {
+  const SDL_FRect button = ChatTargetButtonRect();
+  const float height =
+      kChatTargetHead * 2.0f + kChatTargetRow * kChatTargetCount;
+  return {button.x, button.y - height, kChatTargetW, height};
+}
+
+}  // namespace
 
 void StatusbarUiSystem::RenderHmAlert() {
   static auto backgrnd = WzResource::LoadTexture(
@@ -479,7 +510,8 @@ void StatusbarUiSystem::RenderChat() {
   if (chat_type_.has_value()) {
     static auto target_select =
         WzResource::ui_->find(u"StatusBar.img/chat/button:ChatTargetSelect");
-    SDL_FRect pos_rect{6 + base_x, 11 + base_y, 80, 18};
+    // 按钮位置 = normal 画布 origin 取负：maplegd 的 ChatTargetSelect 在 (8,11)。
+    SDL_FRect pos_rect{8 + base_x, 11 + base_y, 80, 18};
     Button{.node = target_select,
            .rect = pos_rect,
            .focused = CursorGameInstance::cursor_ui_ == Render &&
@@ -515,6 +547,9 @@ void StatusbarUiSystem::RenderBackChat() {
     return;
   }
   auto back = ChatGameInstance::chats_.back();
+  // 聊天条的文字格子：maplegd 的 chat/vector:chatlog_lt (20,12)～chatlog_rb
+  // (520,12)；字号按界面习惯用 12。DrawLine 的 y 是行盒顶部（字形约 +5），
+  // 所以 y 取 10。颜色跟聊天类型走（私聊绿、组队粉红、其余白）。
   Freetype::LoadSize(12);
   // 系统提示（095 CHATLOG_ADD type 7）没有发送者，不带“名字:”前缀。
   auto str = back.type == GameChatEnum::kSystem
@@ -524,10 +559,11 @@ void StatusbarUiSystem::RenderBackChat() {
   auto screen_h = CameraGameInstance::camera_.h;
   auto base_x = (screen_w - 808) / 2;
   auto base_y = (screen_h - 73);
-  Freetype::LoadColor(255, 255, 255, 255);
+  const GameChatColor color = ChatColor(back.type);
+  Freetype::LoadColor(color.r, color.g, color.b, 255);
   auto w = Freetype::LoadW(str);
   bool point = false;
-  while (w > 476) {
+  while (w > 500) {
     str.pop_back();
     w = Freetype::LoadW(str);
     point = true;
@@ -535,7 +571,41 @@ void StatusbarUiSystem::RenderBackChat() {
   if (point) {
     str = str + u"...";
   }
-  Freetype::DrawLine(str, base_x + 18, base_y + 10);
+  Freetype::DrawLine(str, base_x + 20, base_y + 10);
+}
+
+void StatusbarUiSystem::RenderChatTargetMenu() {
+  if (!chat_target_menu_) {
+    return;
+  }
+  const SDL_FRect menu = ChatTargetMenuRect();
+  static auto head = WzResource::LoadTexture(
+      WzResource::ui_->find(u"StatusBar.img/chat/targetSelect/head"));
+  static auto body = WzResource::LoadTexture(
+      WzResource::ui_->find(u"StatusBar.img/chat/targetSelect/body"));
+  static auto tail = WzResource::LoadTexture(
+      WzResource::ui_->find(u"StatusBar.img/chat/targetSelect/tail"));
+  auto draw = [](SDL_Texture* texture, float x, float y) {
+    if (texture == nullptr) {
+      return;
+    }
+    SDL_FRect rect{x, y, static_cast<float>(texture->w),
+                   static_cast<float>(texture->h)};
+    Window::Render(texture, nullptr, &rect);
+  };
+  draw(head, menu.x, menu.y);
+  for (int i = 0; i < kChatTargetCount; ++i) {
+    draw(body, menu.x, menu.y + kChatTargetHead + kChatTargetRow * i);
+  }
+  draw(tail, menu.x,
+       menu.y + kChatTargetHead + kChatTargetRow * kChatTargetCount);
+  Freetype::LoadSize(12);
+  Freetype::LoadColor(255, 255, 255, 255);
+  for (int i = 0; i < kChatTargetCount; ++i) {
+    // maplegd 的文字格在行顶 +4；DrawLine 的 y 是行盒顶部（字形约 +5）。
+    Freetype::DrawLine(kChatTargetText[i], menu.x + 4.0f,
+                       menu.y + kChatTargetHead + kChatTargetRow * i + 2.0f);
+  }
 }
 
 bool StatusbarUiSystem::Render() {
@@ -548,6 +618,7 @@ bool StatusbarUiSystem::Render() {
   RenderCharacterStat();
   RenderHmAlert();
   RenderBackChat();
+  RenderChatTargetMenu();
   return true;
 }
 
@@ -676,6 +747,66 @@ bool StatusbarUiSystem::EventUI(SDL_Event* event) {
   return DispatchButtonClick(GetComponent(), true);
 }
 
+bool StatusbarUiSystem::HitChatTargetButton(float x, float y) {
+  SDL_FPoint mouse{x, y};
+  const SDL_FRect button = ChatTargetButtonRect();
+  return SDL_PointInRectFloat(&mouse, &button);
+}
+
+void StatusbarUiSystem::SetChatTarget(GameChatEnum target) {
+  chat_target_ = target;
+  chat_type_ = target;
+  AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+}
+
+void StatusbarUiSystem::PushSystemChat(const std::u16string& text) {
+  GameChat chat{};
+  chat.type = GameChatEnum::kSystem;
+  chat.text = text;
+  chat.time = Window::dt_time_;
+  ChatGameInstance::chats_.push_back(std::move(chat));
+}
+
+bool StatusbarUiSystem::EventChatTargetMenu(SDL_Event* event) {
+  switch (event->type) {
+    case SDL_EVENT_KEY_DOWN: {
+      // maplegd：Esc / Enter 关掉菜单，其余按键也被菜单吃掉。
+      const auto scan = event->key.scancode;
+      if (scan == SDL_SCANCODE_ESCAPE || scan == SDL_SCANCODE_RETURN) {
+        chat_target_menu_ = false;
+      }
+      return true;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      if (event->button.button != SDL_BUTTON_LEFT) {
+        return true;
+      }
+      chat_target_menu_ = false;
+      SDL_FPoint mouse{event->button.x, event->button.y};
+      const SDL_FRect menu = ChatTargetMenuRect();
+      if (SDL_PointInRectFloat(&mouse, &menu)) {
+        const int row = static_cast<int>(
+            (mouse.y - (menu.y + kChatTargetHead)) / kChatTargetRow);
+        if (row >= 0 && row < kChatTargetCount) {
+          SetChatTarget(kChatTargetValue[row]);
+        }
+      }
+      return true;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+      return true;
+    }
+    case SDL_EVENT_TEXT_INPUT:
+    case SDL_EVENT_TEXT_EDITING: {
+      // 菜单开着的时候不往输入框里打字（maplegd 的菜单同样吃掉按键）。
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
 
 void StatusbarUiSystem::EventMotionBtAudio(SDL_Event* event) {
   static int8_t bt_audio = -1;
@@ -687,6 +818,18 @@ void StatusbarUiSystem::EventMotionBtAudio(SDL_Event* event) {
 }
 
 bool StatusbarUiSystem::Event(SDL_Event* event) {
+  // 目标下拉是模态的：开着时先给它处理，按键不再落到输入框/游戏。
+  if (chat_target_menu_ && EventChatTargetMenu(event)) {
+    return false;
+  }
+  // 打字时点“All/Party”按钮：开关目标下拉，别把输入焦点让出去。
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_LEFT && chat_type_.has_value() &&
+      HitChatTargetButton(event->button.x, event->button.y)) {
+    chat_target_menu_ = !chat_target_menu_;
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    return false;
+  }
   auto cr = chat_.Event(event);
   bool r = true;
   switch (event->type) {
@@ -736,16 +879,44 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
           ChatLogUiSystem::Toggle();
           if (chat_type_.has_value()) {
+            // 聊天目标切换指令：/p /party /a /all（只换目标，输入框留着继续打）。
+            if (chat_.text == u"/p" || chat_.text == u"/party") {
+              SetChatTarget(GameChatEnum::kParty);
+              chat_.text.clear();
+              chat_.cur = 0;
+              r = false;
+              break;
+            }
+            if (chat_.text == u"/a" || chat_.text == u"/all") {
+              SetChatTarget(GameChatEnum::kMap);
+              chat_.text.clear();
+              chat_.cur = 0;
+              r = false;
+              break;
+            }
             EventChatSend();
             chat_type_ = std::nullopt;
+            chat_target_menu_ = false;
             chat_.Close();
             System::event_systems_.push_back(KeyboardInputSystem::Event);
           } else {
-            chat_type_ = GameChatEnum::kMap;
+            // 沿用上一次选的目标（maplegd 的 target 跨开合保留）。
+            chat_type_ = chat_target_;
             chat_.Active();
             KeyboardInputSystem::Reset();
           }
           r = false;
+          break;
+        }
+        case SDL_SCANCODE_TAB: {
+          // maplegd ChatInput：Tab 在可选的聊天目标间循环（没队伍时跳过 Party）。
+          if (chat_.active && PartyGameInstance::data_.has_value()) {
+            SetChatTarget(chat_type_.value_or(GameChatEnum::kMap) ==
+                                  GameChatEnum::kParty
+                              ? GameChatEnum::kMap
+                              : GameChatEnum::kParty);
+            r = false;
+          }
           break;
         }
         default: {
@@ -1179,10 +1350,35 @@ void StatusbarUiSystem::EventChatSend() {
     Reset();
     return;
   }
+
+  // 组队聊天：目标选了 Party 时发给队伍（服务器按队伍转发，跨地图也能收到）。
+  const bool to_party = chat_target_ == GameChatEnum::kParty;
+  if (to_party) {
+    if (!PartyGameInstance::data_.has_value()) {
+      PushSystemChat(u"You have yet to join a party.");
+      Reset();
+      return;
+    }
+    bool others_online = false;
+    for (const auto& member : PartyGameInstance::data_->members) {
+      if (member.online && member.player.client_id != ServerMain::local_addr_) {
+        others_online = true;
+        break;
+      }
+    }
+    // maplegd PartyClient.send_chat：没有别的在线队员时只在本地提示。
+    if (!others_online) {
+      PushSystemChat(
+          u"Either the party doesn't exist or no member of your party is "
+          u"logged on.");
+      Reset();
+      return;
+    }
+  }
   fbs::ClientCharacterChatT cct;
   cct.map_id = SceneSystemInstance::map_id_;
   cct.payload = std::make_unique<fbs::CharacterChatT>();
-  cct.payload->type = fbs::ChatEnum_MAP;
+  cct.payload->type = to_party ? fbs::ChatEnum_PARTY : fbs::ChatEnum_MAP;
   cct.payload->payload = {chat_.text.begin(), chat_.text.end()};
   ClientRequest::SendToHost(cct);
   Reset();
@@ -1201,17 +1397,22 @@ void StatusbarUiSystem::Reset() {
       .active = false,
       .r =
           SDL_Rect{
-              static_cast<int>(base_x + 85),
-              static_cast<int>(base_y + 4),
+              // 输入文字区：maplegd 的 chat/vector:chatedit_lt (93,13) 到
+              // chatedit_rb (513,27)；字号跟聊天条统一用 12。
+              static_cast<int>(base_x + 93),
+              static_cast<int>(base_y + 13),
               420,
-              25,
+              14,
           },
+      // TextInput 默认把文字再偏移 (5,5)；这里直接用 maplegd 的格子坐标。
+      .pos = {0.0f, 0.0f},
       .font_color = {0, 0, 0, 255},
       .cur_color = {0, 0, 0, 255},
       .font_size = 12,
   };
   chat_.type.set(TextInput::kIme);
   chat_type_ = std::nullopt;
+  chat_target_menu_ = false;
 }
 
 }  // namespace sdlms

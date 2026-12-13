@@ -165,10 +165,8 @@ bool MobRenderSystem::RenderGauge(GameMob& g_mob) {
     pos.y = pos.y + head->y - 20;
     auto hp_percent_now = (float)g_mob.hp / g_mob.max_hp;
     hp_percent_now = std::max(0.0f, hp_percent_now);
-    // 目标血量变化 = 新一次受击，刷新显示窗口。
-    if (g_mob.gauge->hp_percent_now != hp_percent_now) {
-      g_mob.gauge->last_hit = Window::dt_now_;
-    }
+    // 显示时间只由自己的命中续（HandleServerState 里按攻击者 client_id 判断），
+    // 别人的伤害不再刷新这 5 秒窗口。
     g_mob.gauge->hp_percent =
         std::lerp(g_mob.gauge->hp_percent, hp_percent_now, 0.03);
     g_mob.gauge->hp_percent_now = hp_percent_now;

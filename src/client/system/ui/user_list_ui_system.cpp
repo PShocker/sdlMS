@@ -39,11 +39,13 @@ using std::u16string;
 // 坐标都是窗口坐标，窗口内容原点 = UI/UserList.img/vector:childwnd_lt。
 // ---------------------------------------------------------------------------
 
-// 页签：73 x 21，槽位 0 Buddy / 1 Party / 2 Guild（只有图，不可选）/ 3 Blacklist
+// 页签：素材画布 73 x 20，但图本身只有左边 59 px（右边 14 px 是透明的），
+// 所以按 59 排才是一个挨一个（maplegd 里 73 间距会留出 14 px 空档）。
+// 槽位 0 Buddy / 1 Party / 2 Guild（只有图，不可选）/ 3 Blacklist
 constexpr float kTabLeft = 10.0f;
 constexpr float kTabTop = 24.0f;          // 普通帧
 constexpr float kTabSelectedTop = 23.0f;  // 选中帧
-constexpr float kTabW = 73.0f;
+constexpr float kTabW = 59.0f;
 constexpr float kTabH = 21.0f;
 constexpr int kGuildSlot = 2;
 

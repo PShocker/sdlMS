@@ -62,6 +62,9 @@ struct GameMob {
   std::vector<GameEffect> effect;
 
   std::optional<GameGauge> gauge;
+  // 本地玩家最近一次打中它的时刻（客户端自己判断血条要不要显示）：
+  // 095 的 m_tLastHitted 只在本地命中时续时，别人打的怪不显示血条。
+  uint64_t own_hit = 0;
 
   std::flat_map<GameDebuff::DebuffType, GameDebuff> debuffs;
 

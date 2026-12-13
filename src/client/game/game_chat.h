@@ -24,4 +24,27 @@ struct GameChat {
   uint64_t time;
 };
 
+// 聊天行的文字颜色（maplegd ChatLog.TEXT_COLORS）：私聊绿、组队浅蓝，其余白。
+struct GameChatColor {
+  uint8_t r = 255;
+  uint8_t g = 255;
+  uint8_t b = 255;
+};
+
+inline GameChatColor ChatColor(GameChatEnum type) {
+  switch (type) {
+    case GameChatEnum::kWhisper: {
+      return {0, 255, 0};
+    }
+    case GameChatEnum::kParty: {
+      // maplegd ChatLog.TEXT_COLORS：Color(0xFF99CCFF)。Godot 的 Color(hex)
+      // 是 RGBA，不是 ARGB，所以这是粉红 (255,153,204)，不是浅蓝。
+      return {255, 153, 204};
+    }
+    default: {
+      return {};
+    }
+  }
+}
+
 }  // namespace sdlms

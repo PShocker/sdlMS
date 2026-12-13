@@ -1213,6 +1213,10 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       // 普通攻击：技能百分比按 100%。
       hits.push_back(100);
     }
+    // 记下「这只怪是我打的」：怪物血条只给自己打到的怪显示，别人打的不显示。
+    // 服务端按 attack->delay 结算伤害，HP 状态稍后才回来，所以这里只存时刻，
+    // 由 HandleServerState 按这个时刻判断这条掉血是不是自己打出来的。
+    mb.own_hit = Window::dt_now_;
     for (int n = 0; n < hits.size(); n++) {
       fbs::CharacterAttackT ct;
       ct.mob_index = mob.mob.index;

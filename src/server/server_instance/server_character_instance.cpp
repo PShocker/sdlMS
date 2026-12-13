@@ -453,6 +453,24 @@ void ServerCharacterInstance::HandleChat(uint64_t client_id,
     return;
   }
 
+  // 组队聊天：只发给队伍全员（不跟地图走，跨地图也能收到；095 同）。
+  if (r.payload != nullptr && r.payload->type == fbs::ChatEnum_PARTY) {
+    const auto party = ServerPartyInstance::LoadClientParty(client_id);
+    if (!party.has_value()) {
+      return;
+    }
+    fbs::ServerCharacterChatT m;
+    m.client_id = client_id;
+    m.name = client_name;
+    m.payload = std::make_unique<fbs::CharacterChatT>(*r.payload);
+    for (uint64_t member : party->client_ids) {
+      if (ServerClientInstance::clients_.contains(member)) {
+        ServerResponse::SendToClient(member, m);
+      }
+    }
+    return;
+  }
+
   // r.map_id comes from the client; a stale/absent scene must not throw.
   const auto scene_it = ServerSceneInstance::scenes_.find(r.map_id);
   if (scene_it == ServerSceneInstance::scenes_.end()) {
@@ -476,20 +494,29 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
   } else if (CharacterGameInstance::others_.contains(r.client_id)) {
     g_character = &CharacterGameInstance::others_[r.client_id].g_character;
   }
+  // 地图聊天和组队聊天都给说话人头上挂气泡（maplegd chat_client：
+  // _show_user_chat 的气泡 + _on_group_chat_line 里 party 行的 show_balloon）。
   if (g_character && r.payload != nullptr &&
-      r.payload->type == fbs::ChatEnum_MAP) {
-      // 没戴气泡戒指时是 0 号（默认）气泡；戒指的 info/chatBalloon 才是 1~N。
-      // 之前默认值和钳位都写成 1，导致不戴戒指也说成 1 号气泡。
-      auto balloon_style =
-          EquipGameInstance::LoadRingStyle(*g_character, u"chatBalloon", 0);
-      auto path_text =
-          std::to_string(std::max(0, static_cast<int>(balloon_style)));
+      (r.payload->type == fbs::ChatEnum_MAP ||
+       r.payload->type == fbs::ChatEnum_PARTY)) {
       GameChatballoon c;
       c.w = 100;
       c.destroy = Window::dt_now_ + 5000;
       c.text = {r.payload->payload.begin(), r.payload->payload.end()};
       c.size = 13;
-      c.path = {path_text.begin(), path_text.end()};
+      if (r.payload->type == fbs::ChatEnum_PARTY) {
+        // 组队聊天固定用 ChatBalloon.img/party（095 的组队气泡：素材自带
+        // clr = 0xFFCC3366，字就是粉红，因此不要再覆盖 color）。
+        c.path = u"party";
+      } else {
+        // 没戴气泡戒指时是 0 号（默认）气泡；戒指的 info/chatBalloon 才是
+        // 1~N。之前默认值和钳位都写成 1，导致不戴戒指也说成 1 号气泡。
+        auto balloon_style =
+            EquipGameInstance::LoadRingStyle(*g_character, u"chatBalloon", 0);
+        auto path_text =
+            std::to_string(std::max(0, static_cast<int>(balloon_style)));
+        c.path = {path_text.begin(), path_text.end()};
+      }
       g_character->chatballoon = c;
   }
 

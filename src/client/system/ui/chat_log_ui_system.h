@@ -1,5 +1,6 @@
 #pragma once
 
+#include "src/client/game/game_chat.h"
 #include "src/client/system/ui/component/ui_component.h"
 
 #include <SDL3/SDL_events.h>
@@ -17,6 +18,8 @@ class ChatLogUiSystem : public UiComponentHost<ChatLogUiSystem> {
 
   static bool EventUI(SDL_Event* event);
 
+  // 每行对应的聊天类型（与 LoadChatLines 一一对应），画行时取颜色。
+  static inline std::vector<GameChatEnum> line_types_;
 
  public:
   static UIComponents& GetComponent();

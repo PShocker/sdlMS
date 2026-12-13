@@ -26,8 +26,63 @@
 
 namespace sdlms {
 
+namespace {
+
+// ---- maplegd ChatLogView 版式（src/ui/chat_log_view.gd） ----
+// 窗口 566 x 82（日志区 65 + 顶栏 17），底边落在状态栏 y=7 那条线上
+// （CHAT_LOG_BOTTOM），左边 x=4（CHAT_LOG_LEFT）；日志区从窗口顶 15 开始
+// （CONTENT_TOP）；行高 = 字号 + 2，行从日志区底部往上排；文字左边 9、
+// 宽 525（右到 534）；滚动条在窗口 (551, 15)、长 65。
+constexpr float kLogLeft = 4.0f;
+constexpr float kLogBottom = 7.0f;
+constexpr float kLogWidth = 566.0f;
+constexpr float kLogHeight = 82.0f;
+constexpr float kLogContentTop = 15.0f;
+constexpr float kLogAreaHeight = 65.0f;
+constexpr float kLogTextLeft = 9.0f;
+constexpr float kLogTextWidth = 525.0f;
+constexpr float kLogScrollLeft = 551.0f;
+
+float LogRowHeight() {
+  return static_cast<float>(ChatLogUiSystem::chat_font_size_) + 2.0f;
+}
+
+int LogVisibleLines() {
+  return std::max(1, static_cast<int>(kLogAreaHeight / LogRowHeight()));
+}
+
+// 聊天记录窗的顶边（base_y = 状态栏顶边）。
+float LogTop(float base_y) { return base_y + kLogBottom - kLogHeight; }
+
+// 日志区里第 slot 行（0 = 最上一行）的行顶，相对窗口顶。
+float LogRowTop(int slot, int visible) {
+  return kLogContentTop + kLogAreaHeight -
+         static_cast<float>(visible - slot) * LogRowHeight();
+}
+
+// 当前页在日志里的首行、可见行数和顶部空行数。
+struct LogPage {
+  int start = 0;
+  int count = 0;
+  int empty = 0;
+};
+
+LogPage LoadLogPage(int total) {
+  const int visible = LogVisibleLines();
+  const int max_page = std::max(0, total - visible);
+  const int page = std::clamp(ChatLogUiSystem::page_, 0, max_page);
+  const int end = total - page;
+  LogPage out;
+  out.start = std::max(0, end - visible);
+  out.count = end - out.start;
+  out.empty = visible - out.count;
+  return out;
+}
+
+}  // namespace
+
 static std::vector<std::u16string> WrapChatLine(const std::u16string& str) {
-  constexpr float kMaxWidth = 550.0f;
+  constexpr float kMaxWidth = kLogTextWidth;
   std::vector<std::u16string> lines;
   std::u16string line;
   float width = 0;
@@ -63,6 +118,7 @@ std::vector<std::u16string> ChatLogUiSystem::LoadChatLines() {
                              OptionUiSystem::TabEnum::kSocial),
                          u"chatTimeStamp") != 0;
   std::vector<std::u16string> lines;
+  line_types_.clear();
   for (const auto& chat : ChatGameInstance::chats_) {
     // 系统提示（095 CHATLOG_ADD type 7）没有发送者，不带“名字:”前缀。
     auto str = chat.type == GameChatEnum::kSystem
@@ -84,16 +140,19 @@ std::vector<std::u16string> ChatLogUiSystem::LoadChatLines() {
       }
     }
     auto wrapped = WrapChatLine(str);
-    lines.insert(lines.end(), wrapped.begin(), wrapped.end());
+    for (auto& line : wrapped) {
+      lines.push_back(std::move(line));
+      line_types_.push_back(chat.type);
+    }
   }
   return lines;
 }
 
 void ChatLogUiSystem::RenderChats() {
   const auto lines = LoadChatLines();
-  // 行高跟字号走（maplegd 是字高 + 2）；面板固定 80px 高，字号越大行数越少。
-  const float row_height = static_cast<float>(chat_font_size_) + 2.0f;
-  const int visible_lines = std::max(1, static_cast<int>(80.0f / row_height));
+  // 行高跟字号走（maplegd 是字高 + 2）；日志区固定 65px，字号越大行数越少。
+  const float row_height = LogRowHeight();
+  const int visible_lines = LogVisibleLines();
   const int total = static_cast<int>(lines.size());
   const int max_page = std::max(0, total - visible_lines);
   page_ = std::clamp(page_, 0, max_page);
@@ -102,25 +161,33 @@ void ChatLogUiSystem::RenderChats() {
   auto screen_h = CameraGameInstance::camera_.h;
   auto base_x = (screen_w - 808) / 2;
   auto base_y = (screen_h - 73);
-
-  const int end = total - page_;
-  const int start = std::max(0, end - visible_lines);
+  const LogPage page = LoadLogPage(total);
+  const float log_top = LogTop(base_y);
+  const float text_x = base_x + kLogLeft + kLogTextLeft;
   Freetype::LoadSize(chat_font_size_);
-  Freetype::LoadColor(255, 255, 255, 255);
-  for (int i = start; i < end; i++) {
-    const float y = base_y - 75 + 2 + (i - start) * row_height;
-    if (i == selected_line_) {
+  for (int i = 0; i < page.count; ++i) {
+    const int line = page.start + i;
+    const float row_top =
+        log_top + LogRowTop(page.empty + i, visible_lines);
+    // DrawStr 的 y 是行盒顶部：字形顶部比它高约 4px（maplegd 的文字格从
+    // 行顶 -1 开始），所以行盒 y 取 row_top - 2。
+    const float y = row_top - 2.0f;
+    if (line == selected_line_) {
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
       SDL_SetRenderDrawColor(Window::renderer_, 70, 110, 180, 150);
       SDL_FRect select_rect{
-          static_cast<float>(base_x + 8),
-          y,
-          550.0f,
+          base_x + kLogLeft + 7.0f,
+          row_top - 2.0f,
+          541.0f,
           row_height,
       };
       Window::FillRect(&select_rect);
     }
-    Freetype::DrawStr(lines[i], base_x + 8, y, 550, 1.1);
+    const GameChatColor color =
+        ChatColor(line_types_[static_cast<size_t>(line)]);
+    Freetype::LoadColor(color.r, color.g, color.b, 255);
+    Freetype::DrawStr(lines[static_cast<size_t>(line)], text_x, y,
+                      kLogTextWidth, 1.1);
   }
 }
 
@@ -129,13 +196,14 @@ void ChatLogUiSystem::RenderBackgrnd() {
   auto screen_h = CameraGameInstance::camera_.h;
   auto base_x = (screen_w - 808) / 2;
   auto base_y = (screen_h - 73);
-  SDL_FRect pos_rect;
   static auto chatbackgrnd1 = WzResource::LoadTexture(
       WzResource::ui_->find(u"StatusBar.img/chat/canvas:chatbackgrnd1"));
-  pos_rect.x = base_x + 6;
-  pos_rect.y = base_y - 75;
-  pos_rect.w = chatbackgrnd1->w;
-  pos_rect.h = 80;
+  if (chatbackgrnd1 == nullptr) {
+    return;
+  }
+  // maplegd 的背景只铺日志区（窗口顶 15 往下），这里没有顶栏素材，铺满整窗。
+  SDL_FRect pos_rect{base_x + kLogLeft, LogTop(base_y), kLogWidth,
+                     kLogHeight};
 
   Window::Render(chatbackgrnd1, nullptr, &pos_rect);
 }
@@ -176,20 +244,19 @@ bool ChatLogUiSystem::CursorIn() {
   auto base_x = (screen_w - 808) / 2;
   auto base_y = (screen_h - 73);
   SDL_FRect rect{
-      static_cast<float>(base_x + 6),
-      static_cast<float>(base_y - 75),
-      580.0f,
-      80.0f,
+      base_x + kLogLeft,
+      LogTop(base_y),
+      kLogWidth,
+      kLogHeight,
   };
   return SDL_PointInRectFloat(&Window::mouse_pos_, &rect);
 }
 
 UIComponents& ChatLogUiSystem::GetComponent() {
   components_.clear();
-  const uint32_t length = 80;
-  const uint32_t size = 5;
   const int total = static_cast<int>(LoadChatLines().size());
-  const int max_page = std::max(0, total - static_cast<int>(size));
+  const int visible = LogVisibleLines();
+  const int max_page = std::max(0, total - visible);
   page_ = std::clamp(page_, 0, max_page);
   const uint32_t first = static_cast<uint32_t>(max_page - page_);
   auto cursor_in = CursorGameInstance::cursor_ui_;
@@ -200,8 +267,10 @@ UIComponents& ChatLogUiSystem::GetComponent() {
   bool top = cursor_in == Render && !CursorGameInstance::modal_overlay_;
   // 展开的聊天记录窗用自己的滚动条素材（CW 把聊天条素材拆到了 ChatLog.img，
   // 095 里 scroll 也在 ChatLog.img/scroll，部件名与 Basic.img/VScr4 一致）。
-  Scroll scroll(first, total, length, size, u"ChatLog.img/scroll");
-  scroll.pos = {base_x + 570, base_y - 75};
+  Scroll scroll(first, total, static_cast<int32_t>(kLogAreaHeight),
+                static_cast<uint32_t>(visible), u"ChatLog.img/scroll");
+  scroll.pos = {base_x + kLogLeft + kLogScrollLeft,
+                LogTop(base_y) + kLogContentTop};
   scroll.top = top;
   components_.push_back(scroll);
   return components_;
@@ -209,7 +278,7 @@ UIComponents& ChatLogUiSystem::GetComponent() {
 
 bool ChatLogUiSystem::EventUI(SDL_Event* event) {
   const int total = static_cast<int>(LoadChatLines().size());
-  const int max_page = std::max(0, total - 5);
+  const int max_page = std::max(0, total - LogVisibleLines());
   for (auto& component : GetComponent()) {
     if (auto* scroll = std::get_if<Scroll>(&component)) {
       auto first = scroll->Click();
@@ -234,14 +303,12 @@ bool ChatLogUiSystem::Event(SDL_Event* event) {
           copied = lines[selected_line_];
         } else {
           const int total = static_cast<int>(lines.size());
-          const int max_page = std::max(0, total - 5);
-          const int end = total - std::clamp(page_, 0, max_page);
-          const int start = std::max(0, end - 5);
-          for (int i = start; i < end; i++) {
+          const LogPage page = LoadLogPage(total);
+          for (int i = 0; i < page.count; i++) {
             if (!copied.empty()) {
               copied.push_back(u'\n');
             }
-            copied += lines[i];
+            copied += lines[static_cast<size_t>(page.start + i)];
           }
         }
         if (!copied.empty()) {
@@ -261,15 +328,15 @@ bool ChatLogUiSystem::Event(SDL_Event* event) {
           auto base_y = (screen_h - 73);
           auto lines = LoadChatLines();
           const int total = static_cast<int>(lines.size());
-          const int max_page = std::max(0, total - 5);
-          const int end = total - std::clamp(page_, 0, max_page);
-          const int start = std::max(0, end - 5);
-          if (event->button.x >= base_x + 8 &&
-              event->button.x < base_x + 565) {
-            auto local = static_cast<int>(
-                (event->button.y - (base_y - 75 + 2)) / 15.0f);
-            if (local >= 0 && local < 5 && start + local < end) {
-              selected_line_ = start + local;
+          const LogPage page = LoadLogPage(total);
+          const float text_x = base_x + kLogLeft + kLogTextLeft;
+          if (event->button.x >= text_x &&
+              event->button.x < text_x + kLogTextWidth) {
+            const int slot = static_cast<int>(
+                (event->button.y - (LogTop(base_y) + kLogContentTop)) /
+                LogRowHeight());
+            if (slot >= page.empty && slot < page.empty + page.count) {
+              selected_line_ = page.start + slot - page.empty;
             }
           }
           DispatchScrollDragStart(GetComponent(), vscroll_drag,
@@ -290,7 +357,7 @@ bool ChatLogUiSystem::Event(SDL_Event* event) {
     case SDL_EVENT_MOUSE_MOTION: {
       if (vscroll_drag >= 0) {
         const int total = static_cast<int>(LoadChatLines().size());
-        const int max_page = std::max(0, total - 5);
+        const int max_page = std::max(0, total - LogVisibleLines());
         int first = max_page - std::clamp(page_, 0, max_page);
         uint32_t val = static_cast<uint32_t>(std::max(first, 0));
         if (DispatchScrollDragMove(GetComponent(), vscroll_drag,
@@ -306,7 +373,7 @@ bool ChatLogUiSystem::Event(SDL_Event* event) {
         break;
       }
       const int total = static_cast<int>(LoadChatLines().size());
-      const int max_page = std::max(0, total - 5);
+      const int max_page = std::max(0, total - LogVisibleLines());
       if (event->wheel.integer_y > 0) {
         page_ = std::min(max_page, page_ + 1);
       } else if (event->wheel.integer_y < 0) {

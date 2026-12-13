@@ -917,21 +917,26 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
   for (const auto& s : m.payload) {
     switch (s->state) {
       case fbs::StateEnum_HP: {
-        // 095 CMob：血条在真正掉血之后才出现。服务端把伤害排在
-        // attack->delay（出手帧）结算，HP 也到那一刻才下发，所以这里建
-        // 血条就等于「攻击帧打到之后才显示」；掉血前的百分比留作红色残影
-        // 的起点。
+        // 095 CMob：血条在真正掉血之后才出现，而且只给「自己打到的怪」看
+        // （m_tLastHitted 只由本地命中续时）。服务端把伤害排在 attack->delay
+        // （出手帧）结算，HP 也到那一刻才下发，所以这里建血条就等于「攻击帧
+        // 打到之后才显示」；掉血前的百分比留作红色残影的起点。
+        // 判断完全在客户端：CreateAttackPayload 里把打中的怪记上 own_hit，
+        // 这里只在 own_hit 还新鲜（2 秒内）时建血条/续时，别人打的怪不显示。
+        constexpr uint64_t kOwnHitWindowMs = 2000;
         const int64_t old_hp = mob.hp;
         mob.hp = s->val;
-        if (!mob.gauge.has_value() && mob.max_hp > 0 && old_hp > 0 &&
-            mob.hp < old_hp) {
-          GameGauge g;
-          g.hp_percent =
-              static_cast<float>(std::clamp<int64_t>(old_hp, 0, mob.max_hp)) /
-              static_cast<float>(mob.max_hp);
-          g.hp_percent_now = g.hp_percent;
-          g.last_hit = Window::dt_now_;
-          mob.gauge = g;
+        if (mob.max_hp > 0 && old_hp > 0 && mob.hp < old_hp &&
+            mob.own_hit != 0 && Window::dt_now_ - mob.own_hit <= kOwnHitWindowMs) {
+          if (!mob.gauge.has_value()) {
+            GameGauge g;
+            g.hp_percent =
+                static_cast<float>(std::clamp<int64_t>(old_hp, 0, mob.max_hp)) /
+                static_cast<float>(mob.max_hp);
+            g.hp_percent_now = g.hp_percent;
+            mob.gauge = g;
+          }
+          mob.gauge->last_hit = Window::dt_now_;
         }
         break;
       }
