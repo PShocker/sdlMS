@@ -8,11 +8,38 @@
 #include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
 
-#include <format>
 #include <cstdlib>
+#include <flat_map>
+#include <format>
 #include <string>
 
 namespace sdlms {
+
+namespace {
+
+// 拾取提示里的分类标签（例如「获得 (消耗)」）。LoadItemType() 返回的是内部
+// 英文类型名（Consume/Etc/Ins/Cash/Pet/Special/TamingMob），显示前换成
+// String_cn/String_en 的 itemType/<类型>，查不到时退回类型名本身。
+std::u16string LoadItemTypeLabel(const std::u16string& item_type) {
+  static const std::flat_map<std::u16string, std::u16string> keys = {
+      {u"Consume", u"itemType/Consume"},
+      {u"Etc", u"itemType/Etc"},
+      {u"Ins", u"itemType/Ins"},
+      {u"Cash", u"itemType/Cash"},
+      {u"Pet", u"itemType/Pet"},
+      {u"Special", u"itemType/Special"},
+      {u"TamingMob", u"itemType/TamingMob"},
+      {u"Equip", u"itemType/Equip"},
+      {u"Deco", u"itemType/Deco"},
+  };
+  auto it = keys.find(item_type);
+  if (it == keys.end()) {
+    return item_type;
+  }
+  return WzResource::LoadMSString(it->second, item_type);
+}
+
+}  // namespace
 
 void GainLogUiSystem::RenderText() {
   auto& data = GainLogGameInstance::data_;
@@ -31,31 +58,29 @@ void GainLogUiSystem::RenderText() {
         auto num2 = std::to_string(num);
         auto num3 = std::u16string{num2.begin(), num2.end()};
         if (itm_id == u"00000000") {
-          text = WzResource::LoadMSString(u"gainMeso",
-                                          u"You have gained meso (+") +
+          text = WzResource::LoadMSString(u"gainMeso", u"获得了金币 (+") +
                  num3 + u")";
         } else if (ItemGameInstance::CheckItem(itm_id)) {
           item_name = ItemGameInstance::LoadItemText(itm_id, u"name");
           auto item_type = ItemGameInstance::LoadItemType(itm_id);
           text = item_name +
                  WzResource::LoadMSString(u"itemCountPrefix", u" x") + num3 +
-                 WzResource::LoadMSString(u"gainEarned", u"  earned (") +
-                 item_type + u")";
+                 WzResource::LoadMSString(u"gainEarned", u"  获得 (") +
+                 LoadItemTypeLabel(item_type) + u")";
         } else {
           item_name = EquipGameInstance::LoadEquipName(itm_id);
-          text = item_name +
-                 WzResource::LoadMSString(u"itemCountPrefix", u" x") + num3 +
-                 WzResource::LoadMSString(u"gainEquipDeco",
-                                          u"  earned (Equip/Deco)") +
-                 u")";
+          // gainEquipDeco 自带右括号（「  获得 (装备/点装)」），这里不再补。
+          text =
+              item_name + WzResource::LoadMSString(u"itemCountPrefix", u" x") +
+              num3 +
+              WzResource::LoadMSString(u"gainEquipDeco", u"  获得 (装备/点装)");
         }
         break;
       }
       case GainEnum::kExperience: {
         auto exp_str = std::to_string(g_log.num);
         auto exp_str2 = std::u16string{exp_str.begin(), exp_str.end()};
-        text = WzResource::LoadMSString(u"gainExp",
-                                        u"You received EXP (+") +
+        text = WzResource::LoadMSString(u"gainExp", u"获得了经验值 (+") +
                exp_str2 + u")";
         break;
       }
