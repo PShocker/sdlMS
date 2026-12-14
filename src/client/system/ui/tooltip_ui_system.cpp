@@ -6,6 +6,7 @@
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/ui/minimap_ui_system.h"
@@ -23,6 +24,7 @@
 #include <ctime>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
@@ -39,6 +41,18 @@ static int LoadEquipReqInt(wz::Node* info, const char16_t* key) {
     return 0;
   }
   return static_cast<wz::Property<int>*>(node)->get();
+}
+
+static std::u16string FormatUtcDateTime(uint64_t unix_ms) {
+  std::time_t seconds = static_cast<std::time_t>(unix_ms / 1000);
+  std::tm tm{};
+  if (auto* g = std::gmtime(&seconds); g != nullptr) {
+    tm = *g;
+  }
+  char buf[32]{};
+  std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &tm);
+  const std::string date{buf};
+  return std::u16string{date.begin(), date.end()};
 }
 
 // 非装备道具的 flag / 到期 / 冷却行（maplegd ItemToolTip.FLAGS、USABLE_UNTIL、
@@ -85,18 +99,164 @@ static std::u16string BuildItemExtraText(const GameItem& item) {
            std::u16string{s.begin(), s.end()} + u" sec");
   }
   if (item.expire != 0) {
-    std::time_t seconds = static_cast<std::time_t>(item.expire / 1000);
-    std::tm tm{};
-    if (auto* g = std::gmtime(&seconds); g != nullptr) {
-      tm = *g;
-    }
-    char buf[32]{};
-    std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &tm);
-    const std::string date{buf};
     append(WzResource::LoadMSString(u"tooltip2/t5", u"Usable Until: ") +
-           std::u16string{date.begin(), date.end()} + u" UTC");
+           FormatUtcDateTime(item.expire) + u" UTC");
   }
   return text;
+}
+
+static constexpr uint32_t kPetSkillNameOrder[] = {
+    PetGameInstance::kSkillPickupItem,
+    PetGameInstance::kSkillLongRange,
+    PetGameInstance::kSkillDropSweep,
+    PetGameInstance::kSkillIgnoreItem,
+    PetGameInstance::kSkillPickupAll,
+    PetGameInstance::kSkillConsumeHP,
+    PetGameInstance::kSkillConsumeMP,
+    PetGameInstance::kSkillAutoBuff,
+    PetGameInstance::kSkillSmart,
+    PetGameInstance::kSkillGiant,
+    PetGameInstance::kSkillShop,
+};
+static constexpr uint32_t kPetSkillLineOrder[] = {
+    PetGameInstance::kSkillPickupItem,
+    PetGameInstance::kSkillConsumeHP,
+    PetGameInstance::kSkillLongRange,
+    PetGameInstance::kSkillDropSweep,
+    PetGameInstance::kSkillConsumeMP,
+    PetGameInstance::kSkillIgnoreItem,
+    PetGameInstance::kSkillAutoBuff,
+    PetGameInstance::kSkillSmart,
+    PetGameInstance::kSkillGiant,
+    PetGameInstance::kSkillShop,
+};
+
+struct PetTooltipRow {
+  std::u16string text;
+  bool orange = false;
+};
+
+struct PetTooltipInfo {
+  bool is_pet = false;
+  std::u16string title;
+  std::u16string description;
+  std::vector<PetTooltipRow> rows;
+  float shift = 0.0f;
+};
+
+// maplegd ItemToolTip 的宠物说明（pets.md "The pet tooltip"）：
+//   标题（自定义名字时 "名字（道具名）"）
+//   居中行：无法交易（已召唤/模板 tradeBlock）、生命之水/魔力持续时间
+//   描述 + "技能：金币磁铁、..." + (已学习/未登记) + [可用命令] + 提示 + 例
+// 非售卖（背包页）才显示记录里的名字/技能差异；Cash Shop 售卖列表只显示
+// 模板技能、命令和魔力持续时间。
+static PetTooltipInfo BuildPetTooltipInfo(const GameItem& item, bool sale) {
+  PetTooltipInfo result;
+  if (!PetGameInstance::IsPetItem(item.id)) {
+    return result;
+  }
+  result.is_pet = true;
+  const auto item_name = ItemGameInstance::LoadItemText(item.id, u"name");
+  const auto* record = PetGameInstance::LoadPetRecord(item.id);
+  const bool has_record = !sale && record != nullptr;
+
+  result.title = item_name;
+  if (has_record && !record->name.empty() && record->name != item_name) {
+    // maplegd PET_NAME_LINE = "%s (%s)"；中文界面用全角括号。
+    result.title = record->name + u"（" + item_name + u"）";
+  }
+
+  int trade_block = 0;
+  if (auto* info = ItemGameInstance::LoadItemInfo(item.id, 0);
+      info != nullptr) {
+    if (auto* node = info->get_child(u"tradeBlock");
+        node != nullptr && node->type == wz::Type::Int) {
+      trade_block = static_cast<wz::Property<int32_t>*>(node)->get();
+    }
+  }
+  // maplegd _is_untradable：模板 tradeBlock 或已经召唤过（sdlMS 里宠物
+  // 记录在第一次召唤时建立，所以记录存在即近似 summoned）。
+  if (trade_block != 0 || has_record) {
+    result.rows.push_back(
+        {WzResource::LoadMSString(u"tradeBlock", u"无法交易"), true});
+  }
+
+  if (sale) {
+    const auto days = PetGameInstance::LoadPetLifeDays(item.id);
+    const auto days_text = std::to_string(days);
+    result.rows.push_back(
+        {u"魔力持续时间：" + std::u16string{days_text.begin(), days_text.end()} +
+             u" 天",
+         false});
+  } else if (record == nullptr || record->expire == 0) {
+    result.rows.push_back({u"这只神奇的宠物永远不会消失！", false});
+  } else if (PetGameInstance::IsPetDead(*record)) {
+    result.rows.push_back({u"生命之水已经耗尽了。", false});
+  } else {
+    result.rows.push_back(
+        {u"生命之水耗尽时间：" + FormatUtcDateTime(record->expire) + u" UTC",
+         false});
+  }
+
+  const bool dead =
+      !sale && record != nullptr && PetGameInstance::IsPetDead(*record);
+  auto desc = ItemGameInstance::LoadItemText(item.id, u"desc");
+  if (dead) {
+    auto dead_desc = ItemGameInstance::LoadItemText(item.id, u"descD");
+    if (!dead_desc.empty()) {
+      desc = std::move(dead_desc);
+    }
+  }
+
+  const uint32_t defaults =
+      PetGameInstance::LoadTemplateDefaultSkills(item.id);
+  std::u16string skill_text = u"技能：金币磁铁";
+  for (const uint32_t flag : kPetSkillNameOrder) {
+    if ((defaults & flag) == 0) {
+      continue;
+    }
+    auto name = PetGameInstance::LoadPetSkillName(flag);
+    if (!name.empty()) {
+      skill_text += u"、" + name;
+    }
+  }
+  if (!desc.empty()) {
+    desc += u"\n";
+  }
+  desc += u"#Y" + skill_text + u"#l";
+
+  if (has_record) {
+    for (const uint32_t flag : kPetSkillLineOrder) {
+      auto name = PetGameInstance::LoadPetSkillName(flag);
+      if (name.empty()) {
+        continue;
+      }
+      const bool in_template = (defaults & flag) != 0;
+      const bool in_record = (record->skill & flag) != 0;
+      if (in_record && !in_template) {
+        desc += u"\n#Z" + name + u"（已学习）#l";
+      } else if (in_template && !in_record) {
+        desc += u"\n#Z" + name + u"（该宠物未登记此技能）#l";
+      }
+    }
+  }
+
+  const auto command_lines = PetGameInstance::LoadPetCommandLines(item.id);
+  if (!command_lines.empty()) {
+    desc += u"\n[可用命令]";
+    for (const auto& line : command_lines) {
+      desc += u"\n" + line;
+    }
+    desc +=
+        u"\n提示：宠物达到15级后，你可以控制它说的话。其他玩家看不到你的宠物说的话。";
+  }
+  desc += u"\n#Z例) /Pet [想说的话]#l";
+  result.description = std::move(desc);
+
+  if (!result.rows.empty()) {
+    result.shift = 6.0f + 16.0f * static_cast<float>(result.rows.size());
+  }
+  return result;
 }
 
 static std::u16string CombineItemText(std::u16string desc,
@@ -132,6 +292,9 @@ float TooltipUiSystem::LoadDecoBottomH(GameDecoItem& deco) {
 
 float TooltipUiSystem::LoadEquipBottomH(GameEquipItem& equip) {
   auto& id = equip.id;
+  // LoadEquipWidth 内部用 15 号字量标题，必须在切回 12 号之前取宽度；
+  // 否则 args 求值会把 LoadRh 的字号改成 15（渲染时同理）。
+  const auto desc_width = LoadEquipWidth(id) - 24;
   auto equip_inc = EquipGameInstance::LoadEquipInc(id);
   for (const auto& scroll : equip.scroll) {
     if (scroll.success) {
@@ -145,9 +308,7 @@ float TooltipUiSystem::LoadEquipBottomH(GameEquipItem& equip) {
   // 装备描述 / flag / 到期行（maplegd 装备 tooltip 的描述区和 flag 行）。
   auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(id), equip);
   if (!desc.empty()) {
-    desc_h = Freetype::LoadRh(desc, LoadEquipWidth(id) - 24, 1.3,
-                              std::nullopt) +
-             18.0f;
+    desc_h = Freetype::LoadRh(desc, desc_width, 1.3, std::nullopt) + 18.0f;
   }
   return h * (equip_inc.size() + 1) + desc_h;
 }
@@ -386,8 +547,10 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   // 描述 + flag/到期行（之前装备 tooltip 完全没有描述区）。
   auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(id), equip);
   if (!desc.empty()) {
+    // 先取宽度（LoadEquipWidth 会把字号改成 15），再切回 12 号画描述。
+    const auto desc_width = LoadEquipWidth(id) - 24;
     Freetype::LoadSize(12);
-    Freetype::DrawRstr(desc, x - 10, y + 4, LoadEquipWidth(id) - 24, 1.3,
+    Freetype::DrawRstr(desc, x - 10, y + 4, desc_width, 1.3,
                        std::nullopt);
   }
 }
@@ -955,9 +1118,11 @@ void TooltipUiSystem::RenderSkill(const std::u16string& id, uint8_t level,
   RenderSkillBottom(id, level, x + 14, line_y + 5);
 }
 
-void TooltipUiSystem::RenderItem(GameItem& item, float x, float y) {
-  auto item_name = ItemGameInstance::LoadItemText(item.id, u"name");
-  auto [w, h] = LoadItemWh(item);
+void TooltipUiSystem::RenderItem(GameItem& item, float x, float y, bool sale) {
+  const auto pet = BuildPetTooltipInfo(item, sale);
+  auto item_name = pet.is_pet ? pet.title
+                              : ItemGameInstance::LoadItemText(item.id, u"name");
+  auto [w, h] = LoadItemWh(item, sale);
   auto p = FitHoverTooltip(x, y, w, h);
   x = p.x;
   y = p.y;
@@ -966,24 +1131,49 @@ void TooltipUiSystem::RenderItem(GameItem& item, float x, float y) {
   Freetype::LoadBold(true);
   Freetype::LoadSize(15);
   Freetype::LoadColor(255, 255, 255, 255);
-  Freetype::DrawLine(item_name, x + 20, y + 10);
-  static auto dot0 = WzResource::LoadTexture(
-      WzResource::ui_->find(u"Tooltip.img/Equip/Dot/0"));
+  if (pet.is_pet) {
+    // 宠物标题居中（maplegd 的宠物行都在标题下方），没有道具标题前的小圆点。
+    const auto title_w = Freetype::LoadW(item_name);
+    Freetype::DrawLine(item_name, x + (w - title_w) / 2, y + 10);
+  } else {
+    Freetype::DrawLine(item_name, x + 20, y + 10);
+    static auto dot0 = WzResource::LoadTexture(
+        WzResource::ui_->find(u"Tooltip.img/Equip/Dot/0"));
+    SDL_FRect dot_rect = {x + 10, y + 20, static_cast<float>(dot0->w),
+                          static_cast<float>(dot0->h)};
+    Window::Render(dot0, nullptr, &dot_rect);
+  }
 
-  SDL_FRect pos_rect = {x + 10, y + 20, static_cast<float>(dot0->w),
-                        static_cast<float>(dot0->h)};
-  Window::Render(dot0, nullptr, &pos_rect);
+  if (pet.is_pet) {
+    // 无法交易 / 生命之水 两行居中，从 y+31 开始，行距 16（maplegd
+    // PET_ROWS_TOP / PET_ROW_PITCH）。
+    Freetype::LoadBold(false);
+    Freetype::LoadSize(12);
+    for (size_t i = 0; i < pet.rows.size(); ++i) {
+      const auto row_w = Freetype::LoadW(pet.rows[i].text);
+      if (pet.rows[i].orange) {
+        Freetype::LoadColor(255, 138, 24, 255);
+      } else {
+        Freetype::LoadColor(255, 255, 255, 255);
+      }
+      Freetype::DrawLine(pet.rows[i].text, x + (w - row_w) / 2,
+                         y + 31.0f + 16.0f * static_cast<float>(i));
+    }
+    Freetype::LoadColor(255, 255, 255, 255);
+  }
 
   static auto item_base = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/base"));
   SDL_FPoint base{10, 35};
-  pos_rect = {x + base.x, y + base.y, static_cast<float>(item_base->w),
-              static_cast<float>(item_base->h)};
+  const float base_y = y + base.y + pet.shift;
+  SDL_FRect pos_rect = {x + base.x, base_y,
+                        static_cast<float>(item_base->w),
+                        static_cast<float>(item_base->h)};
   Window::Render(item_base, nullptr, &pos_rect);
 
   static auto item_cover = WzResource::LoadTexture(
       WzResource::ui_->find(u"UIToolTip.img/Item/ItemIcon/cover"));
-  pos_rect = {x + base.x + 4, y + base.y + 4, static_cast<float>(item_cover->w),
+  pos_rect = {x + base.x + 4, base_y + 4, static_cast<float>(item_cover->w),
               static_cast<float>(item_cover->h)};
   Window::Render(item_cover, nullptr, &pos_rect);
 
@@ -999,10 +1189,14 @@ void TooltipUiSystem::RenderItem(GameItem& item, float x, float y) {
   Window::Render(item_texture, nullptr, &pos_rect);
   Freetype::LoadBold(false);
 
-  auto item_desc =
-      CombineItemText(ItemGameInstance::LoadItemText(item.id, u"desc"), item);
+  auto item_desc = pet.is_pet
+                       ? pet.description
+                       : CombineItemText(
+                             ItemGameInstance::LoadItemText(item.id, u"desc"),
+                             item);
   Freetype::LoadSize(13);
-  Freetype::DrawRstr(item_desc, x + base.x + 84, y + base.y - 2, w - 112, 1.1,
+  Freetype::LoadColor(255, 255, 255, 255);
+  Freetype::DrawRstr(item_desc, x + base.x + 84, base_y - 2, w - 112, 1.1,
                      std::nullopt);
 }
 
@@ -1066,8 +1260,10 @@ SDL_FPoint TooltipUiSystem::LoadSkillWh(const std::u16string& id,
   return {w, h};
 }
 
-SDL_FPoint TooltipUiSystem::LoadItemWh(const GameItem& item) {
-  auto item_name = ItemGameInstance::LoadItemText(item.id, u"name");
+SDL_FPoint TooltipUiSystem::LoadItemWh(const GameItem& item, bool sale) {
+  const auto pet = BuildPetTooltipInfo(item, sale);
+  auto item_name = pet.is_pet ? pet.title
+                              : ItemGameInstance::LoadItemText(item.id, u"name");
   Freetype::LoadBold(true);
   Freetype::LoadSize(15);
   auto w = Freetype::LoadW(item_name) + 150;
@@ -1075,16 +1271,21 @@ SDL_FPoint TooltipUiSystem::LoadItemWh(const GameItem& item) {
 
   // 说明文字按 RenderItem 里的排版参数（13 号字 / 行高 1.1 / 宽 w-112）先排一遍，
   // 说明很长时要把提示框背景撑高，否则文字会超出背景底边。
-  auto item_desc =
-      CombineItemText(ItemGameInstance::LoadItemText(item.id, u"desc"), item);
+  auto item_desc = pet.is_pet
+                       ? pet.description
+                       : CombineItemText(
+                             ItemGameInstance::LoadItemText(item.id, u"desc"),
+                             item);
   Freetype::LoadBold(false);
   Freetype::LoadSize(13);
   float desc_h = 0.0f;
   if (!item_desc.empty()) {
     desc_h = Freetype::LoadRh(item_desc, w - 112, 1.1, std::nullopt);
   }
-  // 图标区从 y+35 开始（74 高），说明文字从 y+33 往下排；底部再留 14px 边距。
-  const float h = std::max({128.0f, 35.0f + desc_h + 14.0f});
+  // 图标区从 y+35 开始（74 高），说明文字从 y+33 往下排；宠物标题行会把
+  // 图标和说明一起下移 pet.shift；底部再留 14px 边距。
+  const float h = std::max(
+      {128.0f + pet.shift, 35.0f + pet.shift + desc_h + 14.0f});
   return {w, h};
 }
 

@@ -22,6 +22,7 @@
 #include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/skill_ui_system.h"
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
+#include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
@@ -90,6 +91,31 @@ SDL_FRect ChatTargetMenuRect() {
   const float height =
       kChatTargetHead * 2.0f + kChatTargetRow * kChatTargetCount;
   return {button.x, button.y - height, kChatTargetW, height};
+}
+
+std::u16string GroupDigits(uint64_t value) {
+  std::u16string digits;
+  do {
+    digits.push_back(static_cast<char16_t>(u'0' + value % 10));
+    value /= 10;
+  } while (value != 0);
+  std::reverse(digits.begin(), digits.end());
+  std::u16string out;
+  for (size_t i = 0; i < digits.size(); ++i) {
+    if (i > 0 && (digits.size() - i) % 3 == 0) {
+      out.push_back(u',');
+    }
+    out.push_back(digits[i]);
+  }
+  return out;
+}
+
+SDL_FPoint LoadGaugeVector(const char16_t* path, SDL_FPoint fallback) {
+  auto* node = WzResource::ui_->find(path);
+  if (node == nullptr || node->type != wz::Type::Vector2D) {
+    return fallback;
+  }
+  return WzResource::LoadFpoint(node);
 }
 
 }  // namespace
@@ -281,6 +307,39 @@ void StatusbarUiSystem::RenderGaugeText() {
   pos_rect.w = r_bracket->w;
   pos_rect.h = r_bracket->h;
   Window::Render(r_bracket, nullptr, &pos_rect);
+}
+
+void StatusbarUiSystem::RenderExpTooltip() {
+  if (CursorGameInstance::cursor_ui_ != &StatusbarUiSystem::Render) {
+    return;
+  }
+  static auto backgrnd = WzResource::LoadTexture(
+      WzResource::ui_->find(u"StatusBar.img/backgrnd2"));
+  if (backgrnd == nullptr) {
+    return;
+  }
+  const float base_x =
+      (CameraGameInstance::camera_.w - backgrnd->w) / 2.0f;
+  const float base_y = CameraGameInstance::camera_.h - backgrnd->h;
+  static const SDL_FPoint lt = LoadGaugeVector(
+      u"StatusBar.img/gauge/vector:ExpGaugeLeftTop", {444.0f, 55.0f});
+  static const SDL_FPoint rb = LoadGaugeVector(
+      u"StatusBar.img/gauge/vector:ExpGaugeRightBottom", {561.0f, 71.0f});
+  const SDL_FRect hover{base_x + lt.x, base_y + lt.y, rb.x - lt.x,
+                        rb.y - lt.y};
+  if (!SDL_PointInRectFloat(&Window::mouse_pos_, &hover)) {
+    return;
+  }
+  const uint64_t exp = CharacterStatGameInstance::GetExp();
+  uint64_t needed = CharacterStatGameInstance::GetExpMax();
+  if (needed == UINT64_MAX) {
+    needed = 0;
+  }
+  const uint64_t shown = needed > 0 ? std::min(exp, needed - 1) : exp;
+  const std::u16string text =
+      u"EXP: " + GroupDigits(shown) + u" / " + GroupDigits(needed);
+  TooltipUiSystem::RenderStr(text, Window::mouse_pos_.x + 20.0f,
+                             Window::mouse_pos_.y);
 }
 
 void StatusbarUiSystem::RenderCharacterStat() {
@@ -728,25 +787,20 @@ void StatusbarUiSystem::EventButtonChatlog() {
 std::u16string StatusbarUiSystem::LoadChatType() {
   switch (chat_type_.value()) {
     case GameChatEnum::kMap: {
-      return u"All";
-      break;
+      return WzResource::LoadMSString(u"chatType/all", u"All");
     }
     case GameChatEnum::kWhisper: {
-      return u"Whisper";
-      break;
+      return WzResource::LoadMSString(u"chatType/whisper", u"Whisper");
     }
     case GameChatEnum::kParty: {
-      return u"Party";
-      break;
+      return WzResource::LoadMSString(u"chatType/party", u"Party");
     }
     case GameChatEnum::kGuild: {
-      return u"Guild";
-      break;
+      return WzResource::LoadMSString(u"chatType/guild", u"Guild");
     }
     case GameChatEnum::kSystem: {
       // 系统提示并进 All 频道，聊天目标选择里不会单独出现。
-      return u"All";
-      break;
+      return WzResource::LoadMSString(u"chatType/all", u"All");
     }
   }
   return u"";

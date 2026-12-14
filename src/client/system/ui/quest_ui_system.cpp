@@ -628,10 +628,22 @@ void BuildRows() {
     }
   }
     for (const auto& entry : chains) {
-      if (auto row = ChainRow(entry.first, entry.second)) {
+      if (QuestUiSystem::active_tab_ == 2) {
+        // Completed 页签：任务链成员按条列出（各自显示 QuestInfo/name），
+        // 不再合并成 parent 名称的链行；Available / In Progress 仍保留
+        // maplegd 的链行（一行代表当前成员）。
+        for (const auto& member : entry.second) {
+          if (!QuestGameInstance::complete_quests_.contains(member)) {
+            continue;
+          }
+          if (auto row = QuestRow(member)) {
+            rows_.push_back(*row);
+          }
+        }
+      } else if (auto row = ChainRow(entry.first, entry.second)) {
         rows_.push_back(*row);
       }
-  }
+    }
   std::flat_map<int, std::vector<Row>> by_area;
   for (const auto& row : rows_) {
     by_area[MetaOf(row.quest_id).area].push_back(row);
@@ -1415,9 +1427,6 @@ void QuestUiSystem::RenderQuestDetail() {
   const float scale = DetailScale();
   float y = static_cast<float>(pos_.y + kDetailClipY) -
             static_cast<float>(scroll * kDetailLine);
-  if (active_tab_ == 2) {
-    y += 22.0f;
-  }
   for (const auto& section : sections_) {
     float text_y = y;
     if (section.boxed) {

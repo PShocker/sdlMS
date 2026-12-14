@@ -614,6 +614,18 @@ void QuestGameInstance::UpdateCheckItem() {
   CheckJobTestReturn();
 }
 
+bool QuestGameInstance::WantsItem(const std::u16string& item_id) {
+  const uint32_t held = PackageGameInstance::LoadItemNum(item_id);
+  for (const auto& [quest_id, quest] : progress_quests_) {
+    (void)quest_id;
+    if (auto it = quest.check_item.find(item_id);
+        it != quest.check_item.end() && held < it->second.count) {
+      return true;
+    }
+  }
+  return false;
+}
+
 std::optional<QuestGameInstance::JobTestArea>
 QuestGameInstance::LoadJobTestArea(const std::u16string& quest_id) {
   // 二转试炼（Test of Qualification）：每个职业一个试炼场，场里的怪物掉对应的

@@ -61,6 +61,8 @@ inline const std::vector<EffectRow>& EffectRows() {
 const int kRowCount = 5;
 constexpr float kWidth = 229.0f;
 constexpr float kHeight = 255.0f;
+// 顶部标题栏拖动区（和装备窗同高）。
+constexpr float kDragHeight = 25.0f;
 
 inline const char16_t* EffectTitle() {
   static const std::u16string title =
@@ -196,6 +198,29 @@ void EffectSettingsUiSystem::EventButtonCancel() { Close(); }
 void EffectSettingsUiSystem::EventButtonClose() { Close(); }
 
 
+void EffectSettingsUiSystem::EventDragStart(SDL_Event* event) {
+  const SDL_FRect drag_rect{pos_.x, pos_.y, kWidth, kDragHeight};
+  const SDL_FPoint mouse{event->button.x, event->button.y};
+  if (SDL_PointInRectFloat(&mouse, &drag_rect)) {
+    drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
+  }
+}
+
+
+void EffectSettingsUiSystem::EventDragEnd() { drag_ = std::nullopt; }
+
+
+void EffectSettingsUiSystem::EventDragMove(SDL_Event* event) {
+  if (!drag_.has_value()) {
+    return;
+  }
+  pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
+  auto& camera = CameraGameInstance::camera_;
+  pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, camera.w - kWidth));
+  pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, camera.h - kHeight));
+}
+
+
 UIComponents& EffectSettingsUiSystem::GetComponent() {
   components_.clear();
   // 窗口在最上层，点击都由它自己的 Event 先处理，按钮直接可点。
@@ -250,6 +275,7 @@ void EffectSettingsUiSystem::Open() {
 
 
 void EffectSettingsUiSystem::Close() {
+  drag_ = std::nullopt;
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
 }
@@ -292,12 +318,14 @@ bool EffectSettingsUiSystem::Event(SDL_Event* event) {
   if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     if (inside) {
       EventTop();
+      EventDragStart(event);
       return false;
     }
     return true;
   }
   if (event->type == SDL_EVENT_MOUSE_BUTTON_UP) {
     if (!inside || event->button.button != SDL_BUTTON_LEFT) {
+      EventDragEnd();
       return true;
     }
     auto& components = GetComponent();
@@ -313,7 +341,12 @@ bool EffectSettingsUiSystem::Event(SDL_Event* event) {
       ++index;
     }
     DispatchButtonClick(components, true);
+    EventDragEnd();
     return false;
+  }
+  if (event->type == SDL_EVENT_MOUSE_MOTION) {
+    EventDragMove(event);
+    return true;
   }
   return true;
 }

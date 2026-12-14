@@ -25,7 +25,8 @@ class ServerMobInstance {
   static std::vector<MobDrop> LoadMobDrops(const std::u16string& mob_id);
 
   static std::vector<fbs::DropT> CreateMobDts(const std::u16string& mob_id,
-                                              float x, float y, int page);
+                                              float x, float y, int page,
+                                              uint64_t owner);
 
   static void LoadDefaultMob(const std::u16string id, ServerMob& mob);
   static void LoadMob(ServerSceneState& scene);

@@ -11,6 +11,7 @@
 #include "src/client/system/ui/equip_ui_system.h"
 #include "src/client/system/ui/keybinding_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
+#include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
@@ -146,6 +147,8 @@ void CursorRenderSystem::RenderCursor() {
 
 bool CursorRenderSystem::Render() {
   RenderHand();
+  // 画在所有普通 UI 之上，鼠标指针之下（maplegd 的 TextToolTip 是顶层节点）。
+  StatusbarUiSystem::RenderExpTooltip();
   RenderCursor();
   return true;
 }

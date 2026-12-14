@@ -47,6 +47,10 @@ class QuestGameInstance {
   static void UpdateCheckItem();
   static void UpdateCheckItem(const std::u16string& quest_id);
   static void UpdateAcceptQuestTip(const std::u16string& quest_id);
+  // maplegd ServerQuests.wants_item：是否有进行中的任务当前阶段还需要
+  // item_id，且背包持有数还不够（quest info 标记的任务道具只在这种情况下
+  // 才应该掉落/可拾取）。
+  static bool WantsItem(const std::u16string& item_id);
 
   // grant_accept_items：接任务时是否补发 Act/0 的起始道具。读档恢复进行中
   // 任务时必须传 false，否则每次登录都会把起始道具再发一次（如任务 1007 的

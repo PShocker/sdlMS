@@ -78,6 +78,8 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
 
   static void Reset();
   static bool Render();
+  // 鼠标悬停在 EXP 槽上时显示 "EXP: 当前 / 升级所需"（maplegd StatusBar）。
+  static void RenderExpTooltip();
   static bool Event(SDL_Event* event);
 
   static bool CursorIn();

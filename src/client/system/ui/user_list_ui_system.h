@@ -44,8 +44,12 @@ class UserListUiSystem {
   static inline int active_tab_ = 1;
   // 正在按下的按钮名（用于 pressed 帧），空 = 没有
   static inline std::u16string pressed_;
+  // 按下按钮时所在的页签：松开时按同一页的按钮命中判断，按下后切页不会误触发
+  static inline int pressed_tab_ = 1;
   // 关闭按钮是否处于按下状态（用于 pressed 帧）
   static inline bool close_pressed_ = false;
+  // Display HP 复选框按下后要在松开时（仍在框上）才切换（maplegd UiCheckBox）。
+  static inline bool show_hp_pressed_ = false;
   // 当前选中的队伍成员行（-1 = 没选）
   static inline int selected_ = -1;
   // 当前选中的好友行（-1 = 没选）

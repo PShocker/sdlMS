@@ -610,6 +610,7 @@ void ServerCharacterInstance::HandleServerPet(uint64_t client_id,
   state.closeness = r.pet->closeness;
   state.active = r.pet->active;
   state.equip_id = r.pet->equip_id;
+  state.skill = r.pet->skill;
   PetGameInstance::HandleRemote(r.client_id, state);
 }
 

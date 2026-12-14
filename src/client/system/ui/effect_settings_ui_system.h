@@ -5,6 +5,8 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
 
+#include <optional>
+
 namespace sdlms {
 
 // 装备窗装饰页底部的 EFFECTS 按钮打开的“Effects Settings”窗口
@@ -21,11 +23,15 @@ class EffectSettingsUiSystem : public UiComponentHost<EffectSettingsUiSystem> {
   static void EventButtonOk();
   static void EventButtonCancel();
   static void EventButtonClose();
+  static void EventDragStart(SDL_Event* event);
+  static void EventDragEnd();
+  static void EventDragMove(SDL_Event* event);
 
  public:
   static inline SDL_FPoint pos_{};
   // 编辑中的开关位副本；OK 时写回角色。
   static inline int options_ = 0x1F;
+  static inline std::optional<SDL_FPoint> drag_;
 
   static UIComponents& GetComponent();
 

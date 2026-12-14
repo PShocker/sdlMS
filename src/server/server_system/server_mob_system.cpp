@@ -2695,7 +2695,8 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   events_.payload.push_back(std::move(muu));
 
   std::vector<fbs::DropT> dts =
-      ServerMobInstance::CreateMobDts(mob.id, mob.pos.x, mob.pos.y, mob.page);
+      ServerMobInstance::CreateMobDts(mob.id, mob.pos.x, mob.pos.y, mob.page,
+                                      client_id);
 
   fbs::ServerMobDropT smt;
   smt.mob_index = mob.index;

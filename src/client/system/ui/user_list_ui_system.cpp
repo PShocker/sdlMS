@@ -540,8 +540,9 @@ void RenderPartyPage(float wx, float wy) {
                     rows.x + kPartyHighlightX, top);
       }
       if (member.player.client_id == party.captain_id) {
-        RenderTexAt(selected ? u"UserList.img/Party/Member/leader_selected"
-                             : u"UserList.img/Party/Member/leader_normal",
+        // 队长星标常亮：leader_normal 的 outlink 是 PartyHP.img/bossOff（灰星），
+        // leader_selected 才是 bossOn（亮金星），所以不能按行是否选中来切换。
+        RenderTexAt(u"UserList.img/Party/Member/leader_selected",
                     rows.x + kPartyLeaderX, top + kPartyLeaderY);
       }
       const RowText row = MakePartyRow(member);
@@ -767,6 +768,8 @@ void UserListUiSystem::Open() {
     // 每次打开都清掉上一次残留的按下态
     close_pressed_ = false;
     pressed_.clear();
+    show_hp_pressed_ = false;
+    pressed_tab_ = active_tab_;
     // 第一次打开摆在 maplegd 的位置（USER_LIST_POSITION），之后保持玩家拖到
     // 的地方（maplegd MapleWindow.placed 的语义）。
     const auto [ww, hh] = LoadWh();
@@ -793,6 +796,7 @@ void UserListUiSystem::Close() {
   // 点 X 后窗口立刻销毁，收不到鼠标松开事件，这里复位按下态
   close_pressed_ = false;
   pressed_.clear();
+  show_hp_pressed_ = false;
   if (was_open) {
     AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
@@ -1005,20 +1009,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
               continue;
             }
             pressed_ = button;
-            if (button == u"button:leave") {
-              EventButtonLeave();
-            } else if (button == u"button:expel") {
-              SendPartyOpToSelected(4);
-            } else if (button == u"button:leader") {
-              // 095 String[2782]：先弹 Yes/No 确认再转让队长。
-              AskChangeLeader();
-            } else if (button == u"button:pickup") {
-              pickup_all_ = !pickup_all_;
-            } else if (button == u"button:create") {
-              fbs::ClientCharacterPartyT cp;
-              cp.step = 6;
-              ClientRequest::SendToHost(cp);
-            }
+            pressed_tab_ = active_tab_;
             return true;
           }
           // Display HP 复选框（只在队伍里）
@@ -1030,7 +1021,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
                 box != nullptr ? static_cast<float>(box->h) : 12.0f;
             SDL_FRect box_rect{wx + kShowHpBoxX, wy + kShowHpBoxY, box_w, box_h};
             if (SDL_PointInRectFloat(&mouse, &box_rect)) {
-              show_hp_ = !show_hp_;
+              show_hp_pressed_ = true;
               return true;
             }
           }
@@ -1066,6 +1057,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
             if (HitButton(u"Buddy", button, BuddyButtonEnabled(button, state),
                           mouse, wx, wy)) {
               pressed_ = button;
+              pressed_tab_ = active_tab_;
               return true;
             }
           }
@@ -1130,6 +1122,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      const u16string released_button = pressed_;
       pressed_.clear();
       // 关闭按钮在松开时触发（按下时只显示 pressed 帧）
       if (close_pressed_) {
@@ -1151,6 +1144,62 @@ bool UserListUiSystem::Event(SDL_Event* event) {
       }
       if (event->button.button == SDL_BUTTON_LEFT) {
         EventDragEnd();
+        if (show_hp_pressed_) {
+          show_hp_pressed_ = false;
+          if (active_tab_ == 1 && LoadPartyState().in_party) {
+            auto* box = LoadTex(u"Basic.img/CheckBox/0/0");
+            const float box_w =
+                box != nullptr ? static_cast<float>(box->w) : 12.0f;
+            const float box_h =
+                box != nullptr ? static_cast<float>(box->h) : 12.0f;
+            const SDL_FRect box_rect{wx + kShowHpBoxX, wy + kShowHpBoxY,
+                                     box_w, box_h};
+            const SDL_FPoint mouse{event->button.x, event->button.y};
+            if (SDL_PointInRectFloat(&mouse, &box_rect)) {
+              show_hp_ = !show_hp_;
+            }
+          }
+        }
+        // 按钮和 maplegd 的 TextureButton 一样，在左键松开且仍落在按钮上时
+        // 才执行并播放 UI.img/BtMouseClick；按下只显示 pressed 帧。
+        if (!released_button.empty() && pressed_tab_ == active_tab_) {
+          const SDL_FPoint mouse{event->button.x, event->button.y};
+          if (active_tab_ == 1) {
+            const PartyState state = LoadPartyState();
+            if (HitButton(u"Party", released_button,
+                          PartyButtonEnabled(released_button, state), mouse, wx,
+                          wy)) {
+              AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+              if (released_button == u"button:leave") {
+                EventButtonLeave();
+              } else if (released_button == u"button:expel") {
+                SendPartyOpToSelected(4);
+              } else if (released_button == u"button:leader") {
+                // 095 String[2782]：先弹 Yes/No 确认再转让队长。
+                AskChangeLeader();
+              } else if (released_button == u"button:pickup") {
+                pickup_all_ = !pickup_all_;
+              } else if (released_button == u"button:create") {
+                fbs::ClientCharacterPartyT cp;
+                cp.step = 6;
+                ClientRequest::SendToHost(cp);
+              }
+            }
+          } else if (active_tab_ == 0) {
+            const BuddyState state{
+                .has_selection =
+                    buddy_selected_ >= 0 &&
+                    buddy_selected_ <
+                        static_cast<int>(FriendGameInstance::friends_.size()),
+                .has_friends = !FriendGameInstance::friends_.empty(),
+            };
+            if (HitButton(u"Buddy", released_button,
+                          BuddyButtonEnabled(released_button, state), mouse, wx,
+                          wy)) {
+              AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+            }
+          }
+        }
       }
       break;
     }

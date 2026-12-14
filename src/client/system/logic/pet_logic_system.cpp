@@ -64,8 +64,6 @@ constexpr uint64_t kFullnessInterval = 60000;
 constexpr uint8_t kHungryEmoteFullness = 30;
 // 宠物药剂袋的用药间隔（maplegd PetClient.MP_POUCH_GAP_MS = 200）。
 constexpr uint64_t kPetPotionGap = 200;
-// 选项窗口的 game 页（OptionUiSystem::TabEnum::kGame），读 flashHP / flashMP。
-constexpr uint8_t kOptionGameTab = 2;
 // Auto Move 的搜索框（maplegd SEARCH_HALF_WIDTH / LONG_SEARCH_HALF_WIDTH、
 // SEARCH_ABOVE / SEARCH_BELOW）。
 constexpr float kAutoMoveHalf = 125.0f;
@@ -564,7 +562,14 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
   const float follow_speed = std::max(
       CharacterStatGameInstance::GetHspeedMax() * kFollowSpeedScale, 150.0f);
 
-  UpdateFollowing(pet, dx);
+  if (chasing_drop) {
+    // maplegd PetClient._pick_drop_target / PetMovementController：Auto Move
+    // 时直接朝掉落物走到脚下（drop_x 由 FindDropTarget 设），不能用跟随
+    // 主人的滞回（原本在 40/85px 就停下，永远进不了 25/75px 的拾取框）。
+    pet.following = std::abs(dx) > 6.0f;
+  } else {
+    UpdateFollowing(pet, dx);
+  }
   float hspeed = 0.0f;
   if (pet.following) {
     const float speed = follow_speed * FollowSpeedScale(pet, dx);
@@ -844,7 +849,7 @@ void PetLogicSystem::RunTimers(bool sync_move) {
   // PetClient._check_potion）：宠物在场且带对应技能位时，HP/MP 的整数百分比
   // 低于选项窗口 game 页的 flashHP / flashMP 阈值就立刻用一瓶——HP 袋没有间隔，
   // MP 袋间隔 200ms，用药后再等 200ms 以免同一帧连喝；阈值为 0 表示关
-  // （maplegd：`setting <= 0 → NOT_NEEDED`，本工程滑块默认 50）。
+  // （maplegd：`setting <= 0 → NOT_NEEDED`；滑块默认 10 档 × 5% = 50%）。
   static uint64_t next_potion = 0;
   static uint64_t next_potion_msg = 0;
   if (!PetGameInstance::data_.empty()) {
@@ -853,11 +858,10 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     const int32_t hp_max = CharacterStatGameInstance::GetHpMax();
     const int32_t mp = CharacterStatGameInstance::GetMp();
     const int32_t mp_max = CharacterStatGameInstance::GetMpMax();
-    const int32_t hp_warn =
-        OptionUiSystem::AppliedValue(kOptionGameTab, u"flashHP");
-    const int32_t mp_warn =
-        OptionUiSystem::AppliedValue(kOptionGameTab, u"flashMP");
-    // maplegd PetClient._check_potion：判的是整数百分比。
+    // maplegd PetClient._check_potion：选项里的 flashHP/flashMP 是 0..19 档，
+    // 每档 5%（POTION_WARNING_STEP），判的是整数百分比；不能直接当百分数用。
+    const int32_t hp_warn = OptionUiSystem::HpWarnPercent();
+    const int32_t mp_warn = OptionUiSystem::MpWarnPercent();
     const bool need_hp = (ability & PetGameInstance::kAbilityConsumeHP) != 0 &&
                          hp > 0 && hp_max > 0 && hp_warn > 0 &&
                          100 * hp < hp_warn * hp_max;

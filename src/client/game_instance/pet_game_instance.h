@@ -75,10 +75,24 @@ class PetGameInstance {
   // 当前宠物实际生效的能力：宠物技能位优先（maplegd），没有时退回
   // 095 的宠物装备 info 能力位，再退回模板 info/pickupItem 的默认。
   static uint32_t LoadPetAbility(const GamePet& pet);
-  // 模板 info 里的默认技能位（maplegd Pets.get_template_skills）：
-  // pickupItem/longRange/sweepForDrop(/dropSweep)/ignorePickup/pickupAll/
-  // consumeHP/consumeMP/autoBuff/smartPet/giantPet/shop。
+  // 新建宠物记录时的默认技能位（maplegd ServerPets.make_pet）：
+  // 只有 pickupItem → Item Pouch(0x1)、sweepForDrop → Auto Move(0x4)。
+  // 其他模板 info 键（consumeHP 等）不写进 record，必须用技能道具加。
   static uint32_t LoadTemplateSkill(const std::u16string& pet_id);
+  // 模板 info 里 *显示用* 的默认技能位（maplegd Pets.get_template_skills）：
+  // pickupItem/longRange/sweepForDrop(/dropSweep)/ignorePickup/pickupAll/
+  // consumeHP/consumeMP/autoBuff/smartPet/giantPet/shop。只给 tooltip 的
+  // "Skill:" 行用，不和宠物记录里的 skill 混在一起。
+  static uint32_t LoadTemplateDefaultSkills(const std::u16string& pet_id);
+  // 宠物道具 id 对应的存档记录（没有记录/不是宠物返回 nullptr）。
+  static const PetSaveData* LoadPetRecord(const std::u16string& pet_id);
+  // 技能位名字（maplegd Pets.SKILL_NAMES）；未知位返回空串。
+  static std::u16string LoadPetSkillName(uint32_t flag);
+  // 宠物 tooltip 的 "Lv. n+: word, word" 命令行（maplegd
+  // ItemToolTip.get_pet_command_lines）：每个词只出现在它最低的 l0 档，
+  // 同档词按字节序排序；没有可用命令时返回空。
+  static std::vector<std::u16string> LoadPetCommandLines(
+      const std::u16string& pet_id);
   // 宠物技能道具给的位（maplegd Pets.get_skill_flag）：读
   // Item.wz/Cash/<前4位>.img/<id>/info 的 pickupItem/longRange/dropSweep/
   // consumeHP/consumeMP；不是技能道具返回 0。

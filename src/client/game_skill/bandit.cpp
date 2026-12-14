@@ -93,7 +93,8 @@ void StunMob(uint32_t mob_index, uint64_t delay, uint64_t duration) {
 // 095 Steal：偷取成功时从怪物掉落表中掉出一件物品。
 void DropStolenItem(const GameMob& mob, uint64_t delay) {
   auto dts = ServerMobInstance::CreateMobDts(mob.id, mob.pos.x, mob.pos.y,
-                                             mob.page);
+                                             mob.page,
+                                             ServerMain::local_addr_);
   if (dts.empty()) {
     return;
   }

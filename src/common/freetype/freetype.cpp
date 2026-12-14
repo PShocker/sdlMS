@@ -282,6 +282,8 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           case u'r':
           case u'e':
           case u'n':
+          case u'Y':
+          case u'Z':
             ++j;
             continue;
           case u'L':
@@ -390,6 +392,16 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           break;
         case u'n':
           LoadBold(false);
+          ++i;
+          break;
+        case u'Y':
+          // 道具 tooltip 的高亮色 #FF9900（maplegd UiColors.HIGHLIGHT）。
+          LoadColor(255, 153, 0, 255);
+          ++i;
+          break;
+        case u'Z':
+          // 宠物 tooltip 的橙色 #FF8A18（maplegd ItemToolTip.PET_ORANGE）。
+          LoadColor(255, 138, 24, 255);
           ++i;
           break;
         case u'L': {

@@ -439,6 +439,28 @@ uint32_t PetGameInstance::LoadPetAbility(const GamePet& pet) {
 }
 
 uint32_t PetGameInstance::LoadTemplateSkill(const std::u16string& pet_id) {
+  // maplegd ServerPets.make_pet：新宠物记录只从模板 info 取两个默认位。
+  // 模板里的 consumeHP/consumeMP 等键只在 tooltip 的 "Skill:" 行显示，
+  // 真正生效要等宠物技能道具（0519xxxx）加上。
+  auto* node = LoadPetNode(pet_id);
+  auto* info = node == nullptr ? nullptr : node->get_child(u"info");
+  if (info == nullptr) {
+    return 0;
+  }
+  uint32_t flags = 0;
+  if (InfoInt(info, u"pickupItem") != 0) {
+    flags |= kSkillPickupItem;
+  }
+  if (InfoInt(info, u"sweepForDrop") != 0) {
+    flags |= kSkillDropSweep;
+  }
+  return flags;
+}
+
+uint32_t PetGameInstance::LoadTemplateDefaultSkills(
+    const std::u16string& pet_id) {
+  // maplegd Pets.get_template_skills：模板 info 的全部技能键，只用于 tooltip
+  // 的 "Skill:" 行（和宠物记录里的 skill 是两套东西）。
   auto* node = LoadPetNode(pet_id);
   auto* info = node == nullptr ? nullptr : node->get_child(u"info");
   if (info == nullptr) {
@@ -481,6 +503,50 @@ uint32_t PetGameInstance::LoadTemplateSkill(const std::u16string& pet_id) {
     flags |= kSkillShop;
   }
   return flags;
+}
+
+const PetSaveData* PetGameInstance::LoadPetRecord(
+    const std::u16string& pet_id) {
+  try {
+    auto id = static_cast<uint32_t>(
+        std::stoul(std::string{pet_id.begin(), pet_id.end()}));
+    if (auto it = pets_.find(id); it != pets_.end()) {
+      return &it->second;
+    }
+  } catch (...) {
+  }
+  return nullptr;
+}
+
+std::u16string PetGameInstance::LoadPetSkillName(uint32_t flag) {
+  // maplegd Pets.SKILL_NAMES（SP 2499-2509）的中文名，和游戏内宠物技能
+  // 道具/说明里的叫法保持一致（道具袋、金币磁铁、自动HP药水…）。
+  switch (flag) {
+    case kSkillPickupItem:
+      return u"道具袋";
+    case kSkillLongRange:
+      return u"扩展自动移动";
+    case kSkillDropSweep:
+      return u"自动移动";
+    case kSkillIgnoreItem:
+      return u"忽略物品";
+    case kSkillPickupAll:
+      return u"强制金币磁铁和道具袋";
+    case kSkillConsumeHP:
+      return u"自动HP药水";
+    case kSkillConsumeMP:
+      return u"自动MP药水";
+    case kSkillAutoBuff:
+      return u"自动增益";
+    case kSkillSmart:
+      return u"自动喂食与移动";
+    case kSkillGiant:
+      return u"巨大化";
+    case kSkillShop:
+      return u"宠物商店";
+    default:
+      return u"";
+  }
 }
 
 uint32_t PetGameInstance::LoadSkillItemFlag(const std::u16string& item_id) {
@@ -1161,6 +1227,89 @@ std::vector<std::u16string> SplitAliases(const std::u16string& text) {
 
 }  // namespace
 
+std::vector<std::u16string> PetGameInstance::LoadPetCommandLines(
+    const std::u16string& pet_id) {
+  // maplegd ItemToolTip.get_pet_command_lines：PetCommand.img/<id>/<command>
+  // 的 "|" 别名表按最低 l0 归档；同档按字节序排序。这里缓存结果，避免
+  // tooltip 每帧重查 WZ。
+  static std::flat_map<std::u16string, std::vector<std::u16string>> cache;
+  if (auto it = cache.find(pet_id); it != cache.end()) {
+    return it->second;
+  }
+  std::vector<std::u16string> lines;
+  auto* node = LoadPetNode(pet_id);
+  auto* interact = node == nullptr ? nullptr : node->get_child(u"interact");
+  const auto pet_key = LoadPetImageKey(pet_id);
+  if (interact != nullptr && interact->get_children() != nullptr &&
+      !pet_key.empty()) {
+    // 直接用 PetCommand.img 的子节点查命令，避免对没有别名数据的宠物
+    // （如 Jr. Reaper / Golden Pig）逐条调用 find 刷 "missing" 日志。
+    auto* command_root = WzResource::LoadStringNode(u"PetCommand.img");
+    auto* commands =
+        command_root == nullptr ? nullptr : command_root->get_child(pet_key);
+    std::flat_map<std::u16string, int> first_level;
+    if (commands != nullptr) {
+      for (const auto& [key, list] : *interact->get_children()) {
+        if (!IsAllDigits(key) || list.empty() || list[0] == nullptr) {
+          continue;
+        }
+        auto* entry = list[0];
+        const auto command = ReadNodeString(entry->get_child(u"command"));
+        if (command.empty()) {
+          continue;
+        }
+        const auto aliases =
+            ReadNodeString(commands->get_child(command));
+        if (aliases.empty()) {
+          continue;
+        }
+        const int l0 = ReadNodeInt(entry->get_child(u"l0"));
+        for (const auto& alias : SplitAliases(aliases)) {
+          if (alias.empty()) {
+            continue;
+          }
+          if (auto it = first_level.find(alias); it == first_level.end()) {
+            first_level.emplace(alias, l0);
+          } else if (l0 < it->second) {
+            it->second = l0;
+          }
+        }
+      }
+    }
+    std::vector<int> levels;
+    for (const auto& [word, level] : first_level) {
+      (void)word;
+      if (std::ranges::find(levels, level) == levels.end()) {
+        levels.push_back(level);
+      }
+    }
+    std::ranges::sort(levels);
+    for (const int level : levels) {
+      std::vector<std::u16string> words;
+      for (const auto& [word, lv] : first_level) {
+        if (lv == level) {
+          words.push_back(word);
+        }
+      }
+      std::ranges::sort(words);
+      auto level_text = std::to_string(level);
+      std::u16string line = u"Lv. " +
+                            std::u16string(level_text.begin(),
+                                           level_text.end()) +
+                            u"+:";
+      for (const auto& word : words) {
+        line += u" " + word + u",";
+      }
+      if (!line.empty()) {
+        line.pop_back();
+      }
+      lines.push_back(std::move(line));
+    }
+  }
+  cache.emplace(pet_id, lines);
+  return lines;
+}
+
 int32_t PetGameInstance::LoadPetChatBalloonIndex(const std::u16string& id) {
   auto* node = LoadPetNode(id);
   if (node == nullptr) {
@@ -1618,4 +1767,3 @@ void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
 }
 
 }  // namespace sdlms
-

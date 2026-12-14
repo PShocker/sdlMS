@@ -16,6 +16,7 @@
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/effect_settings_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -199,11 +200,16 @@ int EquipUiSystem::RingOrdinal(const std::optional<EquipMouseIndex>& index) {
 
 
 SDL_FPoint EquipUiSystem::LoadWh() {
-  // 175 x 289 是旧代码写死的尺寸，和 v95 的 174 x 308 背景对不上；
-  // 直接取 backgrnd 画布（outlink 到 _Canvas）的尺寸。
+  // 窗口尺寸按 UI.wz 的 backgrnd（174 x 308）算。sdlMS.wz 里的本地化
+  // 覆盖背景只有 175 x 289（少了 EFFECTS 所在的底部条），不能拿它当窗口
+  // 尺寸，否则 (6,286) 的按钮会掉到背景外面。
   static const SDL_FPoint wh = [] {
+    auto* node = WzResource::ui_->find_fallback(u"Equipment.img/backgrnd");
+    if (node == nullptr) {
+      node = WzResource::ui_->find(u"Equipment.img/backgrnd");
+    }
     auto* texture = WzResource::LoadTexture(
-        WzResource::ui_->find(u"Equipment.img/backgrnd"));
+        node);
     if (texture == nullptr) {
       return SDL_FPoint{174.0f, 308.0f};
     }
@@ -215,12 +221,26 @@ SDL_FPoint EquipUiSystem::LoadWh() {
 
 
 void EquipUiSystem::RenderBackgrnd() {
-  static auto backgrnd =
-      WzResource::LoadTexture(WzResource::ui_->find(u"Equipment.img/backgrnd"));
-
-  SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(backgrnd->w),
-                     static_cast<float>(backgrnd->h)};
-  Window::Render(backgrnd, nullptr, &pos_rect);
+  static auto* base_node =
+      WzResource::ui_->find_fallback(u"Equipment.img/backgrnd");
+  static auto* localized_node =
+      WzResource::ui_->find(u"Equipment.img/backgrnd");
+  static auto backgrnd = WzResource::LoadTexture(base_node);
+  static auto localized = WzResource::LoadTexture(localized_node);
+  auto draw = [](SDL_Texture* texture) {
+    if (texture == nullptr) {
+      return;
+    }
+    SDL_FRect pos_rect{pos_.x, pos_.y, static_cast<float>(texture->w),
+                       static_cast<float>(texture->h)};
+    Window::Render(texture, nullptr, &pos_rect);
+  };
+  // 先画 WZ 原本的 174x308（带底部条），再叠本地化覆盖的 175x289：
+  // 中文字保留，EFFECTS 按钮仍按 (6,286) 落在底部条里。
+  draw(backgrnd);
+  if (localized_node != base_node) {
+    draw(localized);
+  }
 }
 
 
@@ -352,16 +372,13 @@ void EquipUiSystem::RenderPetPotionSlot(int kind, SDL_FPoint lt, EquipMouseIndex
     auto* info = ItemGameInstance::LoadItemInfo(id, 0);
     RenderIcon(info == nullptr ? nullptr : info->get_child(u"icon"), lt);
     const int num = PetGameInstance::CountConsumeItem(id);
-    if (num > 1) {
-      auto text = std::to_string(num);
-      std::u16string text16{text.begin(), text.end()};
-      Freetype::LoadSize(11);
-      auto w = Freetype::LoadW(text16);
-      Freetype::LoadColor(0, 0, 0, 255);
-      Freetype::DrawLine(text16, lt.x + 30 - w, lt.y + 20);
-      Freetype::LoadColor(255, 255, 255, 255);
-      Freetype::DrawLine(text16, lt.x + 29 - w, lt.y + 19);
-    }
+    // maplegd EquipmentWindow._show_pet_potion / ItemSlot.show_count：宠物药剂栏
+    // 始终显示消耗栏里的总数，包括 0 和 1（只有空槽不画，因为 id 为空）。
+    // 以前这里只在 num > 1 时画，只剩 1 瓶或 0 瓶时数量会消失。
+    // 数量样式和位置参考背包格：Basic.img/ItemNo 的数字图，格子 (1, 20)。
+    PackageUiSystem::RenderNumber(static_cast<uint32_t>(num),
+                                  static_cast<int>(lt.x) + 1,
+                                  static_cast<int>(lt.y) + 20);
   }
   const uint32_t flag = kind == 0 ? PetGameInstance::kSkillConsumeHP
                                   : PetGameInstance::kSkillConsumeMP;
@@ -888,8 +905,7 @@ bool EquipUiSystem::CursorIn() {
   if (SDL_PointInRectFloat(&mouse, &pos_rect)) {
     return true;
   }
-  // 装饰页底部的 EFFECTS 按钮挂在窗口下边缘之外（数据里位置 (6,286)，
-  // 43x16），这部分也要算进窗口命中，否则点不到。
+  // 装饰页底部的 EFFECTS 按钮（位置 (6,286)，42x16）也算进窗口命中。
   if (active_tab_ == 1) {
     SDL_FRect effects_rect{pos_.x + kEffectsX, pos_.y + kEffectsY, kEffectsW,
                            kEffectsH};

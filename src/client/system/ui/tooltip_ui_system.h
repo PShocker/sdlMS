@@ -33,13 +33,13 @@ class TooltipUiSystem {
 
   // 提示框尺寸, 用于贴边时翻转/夹住位置
   static SDL_FPoint LoadSkillWh(const std::u16string& id, uint8_t level);
-  static SDL_FPoint LoadItemWh(const GameItem& item);
+  static SDL_FPoint LoadItemWh(const GameItem& item, bool sale = false);
   static SDL_FPoint LoadStrWh(const std::u16string& str);
 
  public:
   static void RenderDeco(GameDecoItem& deco, float x, float y);
   static void RenderEquip(GameEquipItem& equip, float x, float y);
-  static void RenderItem(GameItem& item, float x, float y);
+  static void RenderItem(GameItem& item, float x, float y, bool sale = false);
   static void RenderInstall(GameInstallItem& ins, float x, float y);
   static void RenderSkill(const std::u16string& id, uint8_t level, float x,
                           float y);

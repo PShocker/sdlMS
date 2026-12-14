@@ -12,6 +12,7 @@
 #include "src/client/game_instance/gain_log_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
@@ -990,16 +991,23 @@ void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
 }
 
 void ServerMobInstance::HandleServerDrop(const fbs::ServerMobDropT& m) {
-  // Drop
+  // Drop：空掉落列表（没掷中任何道具/任务道具被过滤）不发掉落音效。
+  // 之前无论 m.drop 是否为空都会播 Game.img/DropItem，导致“只响声音、
+  // 地上什么都没有”。
+  bool has_drop = false;
+  SDL_FPoint at{};
   for (const auto& dt : m.drop) {
+    if (dt == nullptr) {
+      continue;
+    }
     ServerDropInstance::HandleServerDt(*dt);
+    if (!has_drop) {
+      at = SDL_FPoint{dt->x1, dt->y1};
+      has_drop = true;
+    }
   }
-  if (!m.drop.empty() && m.drop.front() != nullptr) {
-    const auto& drop = *m.drop.front();
-    AudioGameInstance::PlayNow(u"Game.img/DropItem",
-                               SDL_FPoint{drop.x1, drop.y1});
-  } else {
-    AudioGameInstance::PlayNow(u"Game.img/DropItem");
+  if (has_drop) {
+    AudioGameInstance::PlayNow(u"Game.img/DropItem", at);
   }
   return;
 }
@@ -1409,10 +1417,33 @@ std::vector<ServerMobInstance::MobDrop> ServerMobInstance::LoadMobDrops(
 }
 
 std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
-    const std::u16string& mob_id, float x, float y, int page) {
+    const std::u16string& mob_id, float x, float y, int page,
+    uint64_t owner) {
   auto mob_drops = LoadMobDrops(mob_id);
   std::vector<fbs::DropT> dts;
   for (const auto& drop : mob_drops) {
+    // maplegd ServerField._can_drop_for：任务道具只在击杀者当前进行中的
+    // 任务还需要它时才掉；"only" 道具持有中不再掉。远端玩家的任务状态
+    // 不在本进程里，只对本地玩家做这层过滤。
+    if (owner == ServerMain::local_addr_ && drop.id != u"00000000") {
+      if (auto* info = ItemGameInstance::LoadItemInfo(drop.id, 0);
+          info != nullptr) {
+        auto read_int = [info](const char16_t* key) {
+          auto* node = info->get_child(key);
+          return node != nullptr && node->type == wz::Type::Int
+                     ? static_cast<wz::Property<int32_t>*>(node)->get()
+                     : 0;
+        };
+        if (read_int(u"quest") != 0 &&
+            !QuestGameInstance::WantsItem(drop.id)) {
+          continue;
+        }
+        if (read_int(u"only") != 0 &&
+            PackageGameInstance::LoadItemNum(drop.id) > 0) {
+          continue;
+        }
+      }
+    }
     auto& gen_ = RandomGameInstance::gen_;
     std::uniform_real_distribution<float> dis(0.0f, 1.0f);
     bool success = dis(gen_) <= drop.rate;

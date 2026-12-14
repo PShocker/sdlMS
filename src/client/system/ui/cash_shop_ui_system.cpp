@@ -1519,6 +1519,13 @@ bool HasCanvasChild(wz::Node* node, const char16_t* key) {
 // 典型就是 Item.wz/Cash/0512.img 的 05120097 / 05120098 / 05120099
 // （path 是 MapHelper/weather/none，名字和图标都没有），只判节点存在会放它们进来。
 bool HasScannedIcon(const std::u16string& id8) {
+  // 装备（01xxxxxx）的图标在 Character.wz 里，一件一张 .img。进商城时
+  // LoadCommodities 会同步扫完整张目录，这里若逐件走 CommodityIconNode，
+  // 就会在主线程把几百张装备图全部解析一遍（实测卡住数分钟）。点装本来
+  // 都带 icon，沿用旧的快速放行，等真正画到那一页时再懒加载贴图。
+  if (id8.starts_with(u"01")) {
+    return true;
+  }
   return WzResource::HasCanvasArt(CommodityIconNode(id8));
 }
 
@@ -2191,11 +2198,31 @@ void TextWrap(const std::u16string& text, float x, float y, float max_width,
   std::u16string line;
   float ly = y;
   auto flush = [&]() {
-    if (!line.empty()) {
+    if (line.empty()) {
+      return;
+    }
+    // 中文说明没有空格，按空格分词会把整段当成一个超长单词。
+    // 超过 max_width 时再按字符切开，避免文字冲出弹窗背景。
+    if (Freetype::LoadW(line) <= max_width) {
       Freetype::DrawLine(line, x, ly);
       ly += line_h;
-      line.clear();
+    } else {
+      std::u16string chunk;
+      for (char16_t ch : line) {
+        if (!chunk.empty() &&
+            Freetype::LoadW(chunk + std::u16string(1, ch)) > max_width) {
+          Freetype::DrawLine(chunk, x, ly);
+          ly += line_h;
+          chunk.clear();
+        }
+        chunk.push_back(ch);
+      }
+      if (!chunk.empty()) {
+        Freetype::DrawLine(chunk, x, ly);
+        ly += line_h;
+      }
     }
+    line.clear();
   };
   std::u16string word;
   for (size_t i = 0; i <= text.size(); ++i) {
@@ -3973,7 +4000,8 @@ void RenderCommodityTooltip(int index) {
   GameItem item;
   item.id = id;
   item.type = ItemEnum::kCash;
-  TooltipUiSystem::RenderItem(item, pos.x, pos.y);
+  // 售卖列表的宠物显示 "魔力持续时间"、不显示已学习/未登记技能行。
+  TooltipUiSystem::RenderItem(item, pos.x, pos.y, true);
 }
 
 void RenderHoverTooltip() {
