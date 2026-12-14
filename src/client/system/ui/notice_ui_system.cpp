@@ -329,8 +329,25 @@ void NoticeUiSystem::RenderText() {
       break;
     }
     case NoticeEnum::kApInc: {
-      text = WzResource::LoadMSString(u"apAddPrompt",
-                                      u"Please enter the number of AP to add.");
+      // maplegd StatWindow._ask_amount：提示语里带上是哪一个属性
+      // （SID_MSCW_ASK_STATUP_AP_AMOUNT，%s 换成 HP/MP/STR/DEX/INT/LUK）。
+      static const char16_t* const kStatNames[] = {u"HP",  u"MP",  u"STR",
+                                                   u"DEX", u"INT", u"LUK"};
+      std::u16string format = WzResource::LoadMSString(
+          u"apAddPrompt", u"要为 %s 使用多少能力点？");
+      std::u16string name;
+      if (const auto* index = std::any_cast<int>(&data_);
+          index != nullptr && *index >= 0 && *index < 6) {
+        name = kStatNames[*index];
+      }
+      const auto placeholder = format.find(u"%s");
+      if (placeholder != std::u16string::npos) {
+        format.replace(placeholder, 2, name);
+      } else if (!name.empty()) {
+        // 数据里的文案没有 %s 占位时，把属性名放前面（"STR: 请输入要添加的…"）。
+        format = name + u": " + format;
+      }
+      text = std::move(format);
       p = {20, 20};
       break;
     }
@@ -465,6 +482,14 @@ void NoticeUiSystem::Open() {
       }
       case NoticeEnum::kStorageCount: {
         auto tmp = std::to_string(number_value_);
+        text_.text = {tmp.begin(), tmp.end()};
+        text_.cur = text_.text.size();
+        break;
+      }
+      case NoticeEnum::kApInc: {
+        // maplegd StatWindow._ask_amount 的默认值是剩余 AP（范围 1..AP）。
+        auto tmp =
+            std::to_string(CharacterStatGameInstance::GetRemainAp());
         text_.text = {tmp.begin(), tmp.end()};
         text_.cur = text_.text.size();
         break;

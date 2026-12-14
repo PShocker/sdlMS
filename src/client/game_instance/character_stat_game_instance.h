@@ -8,6 +8,19 @@ namespace sdlms {
 
 struct GameMob;
 
+// 属性面板 Detail 的对比基准（maplegd CharacterStats.unbuffed）：同一批数值
+// "去掉 Buff / 药水加成"后的样子。面板把高出来的值画红 (+n)、低下去的画蓝
+// (-n)，装备与被动技能不算 Buff。
+struct PanelUnbuffStat {
+  int32_t attack_def = 0;  // 物防
+  int32_t magic_def = 0;   // 魔防
+  int32_t magic = 0;       // 魔攻
+  uint32_t accuracy = 0;   // 命中
+  uint32_t avoid = 0;      // 回避
+  int32_t speed = 100;     // 移速 %（100 = 标准）
+  int32_t jump = 100;      // 跳跃 %（100 = 标准）
+};
+
 class CharacterStatGameInstance {
  private:
   // ============ 私有静态方法 ============
@@ -168,6 +181,15 @@ class CharacterStatGameInstance {
 
   // ============ 剩余 AP ============
   static inline uint32_t remain_ap_ = 100;
+
+  // ============ 属性面板 Detail 的对比基准 ============
+  // maplegd CharacterStats.unbuffed：同一批数值"去掉 Buff / 药水加成"后的样子。
+  // 面板据此把高出来的值画红 (+n)、低下去的画蓝 (-n)，装备/被动不算 Buff。
+  static inline PanelUnbuffStat unbuff_;
+  // 面板 Detail 的 Spd / Jmp 行显示的速度 / 跳跃百分比（100 = 标准），
+  // 与上面两项一起在 UpdateMoveLimits() 里算好。
+  static inline int32_t total_speed_ = 100;
+  static inline int32_t total_jump_ = 100;
 
   static void UpdateSfSkillStat();
   static void UpdateSfEquipStat();
@@ -441,6 +463,16 @@ class CharacterStatGameInstance {
   static float GetHspeedMax();
   static float GetVspeedMin();
   static float GetVspeedMax();
+
+  // ============================================================
+  // 属性面板 Detail（maplegd StatWindow）
+  // ============================================================
+  // 移速 / 跳跃百分比（100 = 标准），面板 Spd / Jmp 行显示这个，
+  // 不是上面的 px/s 移动上限。
+  static int32_t GetTotalSpeed();
+  static int32_t GetTotalJump();
+  // 不含 Buff / 药水的同一批数值，面板用来做红 / 蓝对比。
+  static const PanelUnbuffStat& GetUnbuffStat();
 };
 
 }  // namespace sdlms

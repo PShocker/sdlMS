@@ -5,6 +5,7 @@
 #include "src/client/game/game_quest.h"
 #include "src/client/game/game_storage.h"
 
+#include <array>
 #include <cstdint>
 #include <flat_map>
 #include <string>
@@ -106,6 +107,9 @@ struct CharacterSaveData {
   bool quest_alarm_closed = false;
   std::vector<KeySave> keys;
   std::vector<CraftSave> craft;
+  // 这个角色的背包每页可用格数（Equip / Use / Set-up / Etc / Deco / Cash
+  // 六页，maplegd Inventory.slot_counts）：扩充券加的是这里，按角色各记一份。
+  std::array<uint16_t, 6> slot_counts = {30, 30, 30, 30, 150, 150};
 };
 
 struct GameSaveData {

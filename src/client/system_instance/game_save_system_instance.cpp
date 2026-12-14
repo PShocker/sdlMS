@@ -43,28 +43,6 @@ namespace sdlms {
 bool GameSaveSystemInstance::LoadSave(const std::string& login) {
   save_ = {};
   save_.username = login;
-  // 背包格数（扩充券/旧存档自动扩展）单独存一个旁路文件，避免改
-  // flatbuffer 存档结构；读失败就保持默认 30/150。
-  {
-    PackageGameInstance::SetLoadedSlotCounts(
-        {30, 30, 30, 30, 150, 150});
-    std::ifstream slot_in("./Save/" + login + ".slots");
-    if (slot_in) {
-      std::array<uint16_t, 6> counts{};
-      bool ok = true;
-      for (auto& c : counts) {
-        int v = 0;
-        if (!(slot_in >> v)) {
-          ok = false;
-          break;
-        }
-        c = static_cast<uint16_t>(v);
-      }
-      if (ok) {
-        PackageGameInstance::SetLoadedSlotCounts(counts);
-      }
-    }
-  }
   // 目录已存在时 SDL_CreateDirectory 可能返回 false，不算致命错误；
   // 后续 SDL_LoadFile/SDL_IOFromFile 会处理文件不存在的情况。
   SDL_CreateDirectory("./Save");
@@ -88,6 +66,13 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
     for (const auto& c : gst.data->data) {
       CharacterSaveData cs{};
       cs.map_id = c->map_id;
+      // 背包格数（Equip/Use/Set-up/Etc/Deco/Cash 六页）：扩充券加的就是它，
+      // 按角色存在 CharacterSave.slot_counts 里；没有这一项就是默认值。
+      if (c->slot_counts.size() >= 6) {
+        for (size_t i = 0; i < cs.slot_counts.size(); ++i) {
+          cs.slot_counts[i] = c->slot_counts[i];
+        }
+      }
       cs.character = ServerCharacterInstance::LoadGCharacter(c->character);
       // 存档/读档都从默认表情开始显示。
       cs.character.face.action = u"default";
@@ -647,6 +632,10 @@ bool GameSaveSystemInstance::SaveGame() {
       pst.index = pkg.index;
       cst.package.push_back(std::make_unique<fbs::PackageSaveT>(pst));
     }
+    // 背包格数（扩充券的结果）按角色存：CharacterSave.slot_counts。
+    for (const auto count : PackageGameInstance::GetSlotCounts()) {
+      cst.slot_counts.push_back(count);
+    }
     pst.data.push_back(std::make_unique<fbs::CharacterSaveT>(cst));
   }
   // 仓库是账号级数据，只序列化一次
@@ -696,6 +685,7 @@ bool GameSaveSystemInstance::SaveGame() {
     ost.val = val;
     pst.options.push_back(std::make_unique<fbs::OptionSaveT>(ost));
   }
+  // 背包格数（扩充券的结果）按角色写进 CharacterSave.slot_counts，见上面。
   gst.data = std::make_unique<fbs::PlayerSaveT>(pst);
   flatbuffers::FlatBufferBuilder builder;
   auto offset = fbs::GameSave::Pack(builder, &gst);
@@ -724,16 +714,6 @@ bool GameSaveSystemInstance::SaveGame() {
       }
     }
     return false;
-  }
-  // 背包格数旁路文件；扩充券结果和旧档自动扩展都靠它保留。
-  {
-    std::ofstream slot_out("./Save/" + save_.username + ".slots",
-                           std::ios::trunc);
-    if (slot_out) {
-      for (const auto count : PackageGameInstance::GetSlotCounts()) {
-        slot_out << count << '\n';
-      }
-    }
   }
   return true;
 }

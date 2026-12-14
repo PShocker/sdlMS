@@ -18,11 +18,6 @@
 
 namespace sdlms {
 
-namespace {
-std::array<uint16_t, 6> g_pending_slot_counts{};
-bool g_has_pending_slot_counts = false;
-}  // namespace
-
 void PackageGameInstance::Load(const CharacterSaveData& cs) {
   for (auto& d : data_) {
     d.clear();  // 先清空
@@ -31,7 +26,9 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
   for (auto& d : data_) {
     d.resize(150);
   }
-  slot_counts_ = {30, 30, 30, 30, 150, 150};
+  // 扩充券的结果是**按角色**存的（CharacterSaveData::slot_counts），换角色各用
+  // 各的格数；新角色 / 旧存档没有这一项就是默认值。
+  slot_counts_ = cs.slot_counts;
 
   // GameConsumeItem i;
   // i.num = 1000;
@@ -82,12 +79,6 @@ void PackageGameInstance::Load(const CharacterSaveData& cs) {
           std::max<int>(slot_counts_[tab], need));
     }
   }
-  if (g_has_pending_slot_counts) {
-    for (size_t i = 0; i < slot_counts_.size(); ++i) {
-      slot_counts_[i] = std::max(slot_counts_[i], g_pending_slot_counts[i]);
-    }
-    g_has_pending_slot_counts = false;
-  }
   meso_ = std::min<uint64_t>(cs.meso, kMesoMax);
 }
 
@@ -96,15 +87,6 @@ uint16_t PackageGameInstance::GetSlotCount(int tab) {
     return 0;
   }
   return slot_counts_[tab];
-}
-
-void PackageGameInstance::SetLoadedSlotCounts(
-    const std::array<uint16_t, 6>& counts) {
-  for (size_t i = 0; i < counts.size(); ++i) {
-    g_pending_slot_counts[i] = static_cast<uint16_t>(
-        std::clamp<int>(counts[i], 30, 150));
-  }
-  g_has_pending_slot_counts = true;
 }
 
 const std::array<uint16_t, 6>& PackageGameInstance::GetSlotCounts() {

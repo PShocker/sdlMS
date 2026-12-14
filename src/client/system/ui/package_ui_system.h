@@ -68,8 +68,6 @@ class PackageUiSystem : public UiComponentHost<PackageUiSystem> {
   static void RenderNumber(uint32_t num, int x, int y);
 
   static inline SDL_FPoint pos_;
-  // maplegd WindowPlacement：窗口位置在同一会话内保留；默认 (30,30)。
-  static inline SDL_FPoint last_pos_{30.0f, 30.0f};
   static inline uint8_t coupon_tab_ = 4;
   static inline uint64_t last_action_ms_ = 0;
   static inline std::optional<uint32_t> mouse_index_;

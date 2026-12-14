@@ -5,6 +5,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -16,6 +17,9 @@ class CharacterStatUiSystem : public UiComponentHost<CharacterStatUiSystem> {
   static void RenderText();
   static void RenderRemainAp();
   static void RenderDetail();
+  // 悬停提示：每帧记一次鼠标压在哪个字段上，满 500ms 才把提示框画出来
+  // （maplegd StatWindow._process / _get_hovered_tool_tip）。
+  static void RenderToolTip();
   static SDL_FPoint LoadWh();
 
   static void EventButtonHpInc();
@@ -31,8 +35,10 @@ class CharacterStatUiSystem : public UiComponentHost<CharacterStatUiSystem> {
   static void EventButtonLukInc();
   static void EventButtonLukIncMax();
 
-  static void EventButtonDetailShow();
-  static void EventButtonDetailHide();
+  // Main 的「详细」按钮与 Detail 自己的「收起」按钮都是切换（maplegd
+  // StatWindow.toggle_detail：两个键共用一个切换）。
+  static void EventButtonDetailToggle();
+
   static void EventTop();
   static void EventDragStart(SDL_Event* event);
   static void EventDragEnd();
@@ -43,6 +49,9 @@ class CharacterStatUiSystem : public UiComponentHost<CharacterStatUiSystem> {
   static inline std::optional<SDL_FPoint> drag_;
 
   static inline bool detail_;
+
+  // 正在悬停的提示字段（-1 = 没有）。提示没有延迟：压上字段的那一帧就弹。
+  static inline int tool_tip_ = -1;
 
 
  public:

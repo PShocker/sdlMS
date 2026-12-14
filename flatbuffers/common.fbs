@@ -390,6 +390,11 @@ table CharacterSave{
     // closed = 玩家点 X 关闭（false = 显示）。
     quest_alarm_auto_off:bool;
     quest_alarm_closed:bool;
+    // 这个角色的背包每页可用格数（Equip / Use / Set-up / Etc / Deco / Cash
+    // 六页，maplegd Inventory.slot_counts / 存档列 inventory_slots）：
+    // 扩充券加的是这里，**按角色**记 —— 同一账号的不同角色各用各的格数。
+    // 空 = 用默认 30/30/30/30/150/150（新角色、旧存档都没有这一项）。
+    slot_counts:[uint16];
 }
 
 table PlayerSave{

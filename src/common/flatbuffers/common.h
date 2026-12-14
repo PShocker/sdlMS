@@ -4789,6 +4789,7 @@ struct CharacterSaveT : public ::flatbuffers::NativeTable {
   uint32_t pet_potion_mp = 0;
   bool quest_alarm_auto_off = false;
   bool quest_alarm_closed = false;
+  std::vector<uint16_t> slot_counts{};
   CharacterSaveT() = default;
   CharacterSaveT(const CharacterSaveT &o);
   CharacterSaveT(CharacterSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4824,7 +4825,8 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_PET_POTION_HP = 48,
     VT_PET_POTION_MP = 50,
     VT_QUEST_ALARM_AUTO_OFF = 52,
-    VT_QUEST_ALARM_CLOSED = 54
+    VT_QUEST_ALARM_CLOSED = 54,
+    VT_SLOT_COUNTS = 56
   };
   const fbs::Character *character() const {
     return GetPointer<const fbs::Character *>(VT_CHARACTER);
@@ -4982,6 +4984,12 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_quest_alarm_closed(bool _quest_alarm_closed = 0) {
     return SetField<uint8_t>(VT_QUEST_ALARM_CLOSED, static_cast<uint8_t>(_quest_alarm_closed), 0);
   }
+  const ::flatbuffers::Vector<uint16_t> *slot_counts() const {
+    return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_SLOT_COUNTS);
+  }
+  ::flatbuffers::Vector<uint16_t> *mutable_slot_counts() {
+    return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_SLOT_COUNTS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -5031,6 +5039,8 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint32_t>(verifier, VT_PET_POTION_MP, 4) &&
            VerifyField<uint8_t>(verifier, VT_QUEST_ALARM_AUTO_OFF, 1) &&
            VerifyField<uint8_t>(verifier, VT_QUEST_ALARM_CLOSED, 1) &&
+           VerifyOffset(verifier, VT_SLOT_COUNTS) &&
+           verifier.VerifyVector(slot_counts()) &&
            verifier.EndTable();
   }
   CharacterSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -5120,6 +5130,9 @@ struct CharacterSaveBuilder {
   void add_quest_alarm_closed(bool quest_alarm_closed) {
     fbb_.AddElement<uint8_t>(CharacterSave::VT_QUEST_ALARM_CLOSED, static_cast<uint8_t>(quest_alarm_closed), 0);
   }
+  void add_slot_counts(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> slot_counts) {
+    fbb_.AddOffset(CharacterSave::VT_SLOT_COUNTS, slot_counts);
+  }
   explicit CharacterSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5158,10 +5171,12 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(
     uint32_t pet_potion_hp = 0,
     uint32_t pet_potion_mp = 0,
     bool quest_alarm_auto_off = false,
-    bool quest_alarm_closed = false) {
+    bool quest_alarm_closed = false,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> slot_counts = 0) {
   CharacterSaveBuilder builder_(_fbb);
   builder_.add_exp(exp);
   builder_.add_meso(meso);
+  builder_.add_slot_counts(slot_counts);
   builder_.add_pet_potion_mp(pet_potion_mp);
   builder_.add_pet_potion_hp(pet_potion_hp);
   builder_.add_effect_item_id(effect_item_id);
@@ -5216,7 +5231,8 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
     uint32_t pet_potion_hp = 0,
     uint32_t pet_potion_mp = 0,
     bool quest_alarm_auto_off = false,
-    bool quest_alarm_closed = false) {
+    bool quest_alarm_closed = false,
+    const std::vector<uint16_t> *slot_counts = nullptr) {
   auto sp__ = sp ? _fbb.CreateVector<::flatbuffers::Offset<fbs::SPSave>>(*sp) : 0;
   auto remain_sp__ = remain_sp ? _fbb.CreateVector<uint32_t>(*remain_sp) : 0;
   auto package__ = package ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>>(*package) : 0;
@@ -5226,6 +5242,7 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
   auto key__ = key ? _fbb.CreateVector<::flatbuffers::Offset<fbs::KeyConfigSave>>(*key) : 0;
   auto craft__ = craft ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CraftSave>>(*craft) : 0;
   auto pets__ = pets ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PetSave>>(*pets) : 0;
+  auto slot_counts__ = slot_counts ? _fbb.CreateVector<uint16_t>(*slot_counts) : 0;
   return fbs::CreateCharacterSave(
       _fbb,
       character,
@@ -5253,7 +5270,8 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
       pet_potion_hp,
       pet_potion_mp,
       quest_alarm_auto_off,
-      quest_alarm_closed);
+      quest_alarm_closed,
+      slot_counts__);
 }
 
 ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -7213,7 +7231,8 @@ inline CharacterSaveT::CharacterSaveT(const CharacterSaveT &o)
         pet_potion_hp(o.pet_potion_hp),
         pet_potion_mp(o.pet_potion_mp),
         quest_alarm_auto_off(o.quest_alarm_auto_off),
-        quest_alarm_closed(o.quest_alarm_closed) {
+        quest_alarm_closed(o.quest_alarm_closed),
+        slot_counts(o.slot_counts) {
   sp.reserve(o.sp.size());
   for (const auto &sp_ : o.sp) { sp.emplace_back((sp_) ? new fbs::SPSaveT(*sp_) : nullptr); }
   package.reserve(o.package.size());
@@ -7259,6 +7278,7 @@ inline CharacterSaveT &CharacterSaveT::operator=(CharacterSaveT o) FLATBUFFERS_N
   std::swap(pet_potion_mp, o.pet_potion_mp);
   std::swap(quest_alarm_auto_off, o.quest_alarm_auto_off);
   std::swap(quest_alarm_closed, o.quest_alarm_closed);
+  std::swap(slot_counts, o.slot_counts);
   return *this;
 }
 
@@ -7297,6 +7317,7 @@ inline void CharacterSave::UnPackTo(CharacterSaveT *_o, const ::flatbuffers::res
   { auto _e = pet_potion_mp(); _o->pet_potion_mp = _e; }
   { auto _e = quest_alarm_auto_off(); _o->quest_alarm_auto_off = _e; }
   { auto _e = quest_alarm_closed(); _o->quest_alarm_closed = _e; }
+  { auto _e = slot_counts(); if (_e) { _o->slot_counts.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->slot_counts[_i] = _e->Get(_i); } } else { _o->slot_counts.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(::flatbuffers::FlatBufferBuilder &_fbb, const CharacterSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7333,6 +7354,7 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
   auto _pet_potion_mp = _o->pet_potion_mp;
   auto _quest_alarm_auto_off = _o->quest_alarm_auto_off;
   auto _quest_alarm_closed = _o->quest_alarm_closed;
+  auto _slot_counts = _o->slot_counts.size() ? _fbb.CreateVector(_o->slot_counts) : 0;
   return fbs::CreateCharacterSave(
       _fbb,
       _character,
@@ -7360,7 +7382,8 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
       _pet_potion_hp,
       _pet_potion_mp,
       _quest_alarm_auto_off,
-      _quest_alarm_closed);
+      _quest_alarm_closed,
+      _slot_counts);
 }
 
 inline PlayerSaveT::PlayerSaveT(const PlayerSaveT &o)

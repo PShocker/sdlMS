@@ -25,9 +25,7 @@ class PackageGameInstance {
   static uint16_t GetSlotCount(int tab);
   // 增加格数（Selective 5-slot Coupon），最多 150。
   static bool ExpandSlotCount(int tab, int amount = 5);
-  // 存档旁路文件（./Save/<login>.slots）读出的格数；Load 时与旧存档
-  // 自动扩展结果取较大值。
-  static void SetLoadedSlotCounts(const std::array<uint16_t, 6>& counts);
+  // 当前角色的格数（扩充券前的存档值 + 本次会话扩出来的部分）；存档时按角色写。
   static const std::array<uint16_t, 6>& GetSlotCounts();
 
   static inline uint64_t meso_ = UINT64_MAX;

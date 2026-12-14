@@ -42,9 +42,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
-#include <format>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -118,58 +115,8 @@ int ItemCountForDisplay(int tab, std::polymorphic<GameItem>& item) {
   return std::max(1, ItemGameInstance::LoadItemNum(item));
 }
 
-// maplegd WindowPlacement：位置按分辨率存进本地配置，默认 (30,30)。
-constexpr const char* kPlacementPath = "./ui_windows.cfg";
-
-std::string PlacementKey(int w, int h, const char* field) {
-  return std::format("ui_{}x{}_{}", w, h, field);
-}
-
-std::map<std::string, std::string> ReadPlacementFile() {
-  std::map<std::string, std::string> values;
-  std::ifstream in(kPlacementPath);
-  std::string line;
-  while (std::getline(in, line)) {
-    const auto eq = line.find('=');
-    if (eq == std::string::npos) {
-      continue;
-    }
-    values[line.substr(0, eq)] = line.substr(eq + 1);
-  }
-  return values;
-}
-
-bool LoadWindowPlacement(int w, int h, SDL_FPoint& pos) {
-  const auto values = ReadPlacementFile();
-  const auto x = values.find(PlacementKey(w, h, "item_x"));
-  const auto y = values.find(PlacementKey(w, h, "item_y"));
-  if (x == values.end() || y == values.end()) {
-    return false;
-  }
-  try {
-    pos.x = std::stof(x->second);
-    pos.y = std::stof(y->second);
-    return true;
-  } catch (...) {
-    return false;
-  }
-}
-
-void SaveWindowPlacement(int w, int h, SDL_FPoint pos) {
-  auto values = ReadPlacementFile();
-  values[PlacementKey(w, h, "item_x")] =
-      std::to_string(static_cast<int>(pos.x));
-  values[PlacementKey(w, h, "item_y")] =
-      std::to_string(static_cast<int>(pos.y));
-  std::ofstream out(kPlacementPath, std::ios::trunc);
-  if (!out) {
-    return;
-  }
-  for (const auto& [k, v] : values) {
-    out << k << '=' << v << '\n';
-  }
-}
-
+// 拖动时贴边吸附（maplegd WindowPlacement 的 SNAP_DISTANCE：离屏幕边缘
+// 10px 内直接贴上去）。窗口位置不落盘，每次打开都居中。
 float SnapToEdge(float value, float max_value) {
   constexpr float kSnap = 10.0f;
   if (std::fabs(value) <= kSnap) {
@@ -666,18 +613,12 @@ void PackageUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    pos_ = last_pos_;
-    const bool placed = LoadWindowPlacement(
-        static_cast<int>(camera.w), static_cast<int>(camera.h), pos_);
-    if (!placed) {
-      // sdlMS 的小地图占着左上角，不能照搬 maplegd 的 (30,30)；
-      // 没有存档时沿用原来的居中位置，拖动后再按分辨率记住。
-      pos_.x = (camera.w - wh.x) / 2;
-      pos_.y = (camera.h - wh.y) / 2;
-    }
+    // 窗口位置不落盘：每次打开都居中（sdlMS 的小地图占着左上角，不能照搬
+    // maplegd 的 (30,30)）。
+    pos_.x = (camera.w - wh.x) / 2;
+    pos_.y = (camera.h - wh.y) / 2;
     pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, camera.w - wh.x));
     pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, camera.h - wh.y));
-    last_pos_ = pos_;
 
     active_tab_ = last_tab_;
     page_ = tab_rows_[active_tab_];
@@ -706,9 +647,6 @@ void PackageUiSystem::Close() {
   std::erase(System::event_systems_, Event);
 
   EventDragEnd();
-  last_pos_ = pos_;
-  SaveWindowPlacement(static_cast<int>(CameraGameInstance::camera_.w),
-                      static_cast<int>(CameraGameInstance::camera_.h), pos_);
   // 关窗时把手持物放回格子（数据一直都在原位，清掉手持状态即可）。
   // 网络丢弃还没回包时先别清，等服务端用光标槽位扣物品。
   if (!CursorGameInstance::cursor_hand_net_.has_value()) {
@@ -965,10 +903,6 @@ void PackageUiSystem::EventDragStart(SDL_Event* event) {
 }
 
 void PackageUiSystem::EventDragEnd() {
-  if (drag_.has_value()) {
-    SaveWindowPlacement(static_cast<int>(CameraGameInstance::camera_.w),
-                        static_cast<int>(CameraGameInstance::camera_.h), pos_);
-  }
   drag_ = std::nullopt;
   return;
 }
@@ -982,7 +916,6 @@ void PackageUiSystem::EventDragMove(SDL_Event* event) {
     pos_.y = SnapToEdge(pos_.y, camera.h - h);
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
-    last_pos_ = pos_;
   }
   return;
 }

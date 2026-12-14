@@ -624,6 +624,14 @@ void CharacterStatGameInstance::Update() {
                           static_cast<double>(base_pdd))));
     magic_def_ = static_cast<int32_t>(int_point_ / 4) + ski_magic_def_ +
                  equip_magic_def_ + item_magic_def_ + buff_mdd_;
+    // 面板对比基准（maplegd CharacterStats.unbuffed）：把 Buff / 药水那几项
+    // 摘掉重算一遍，装备与被动技能照算。
+    unbuff_.attack_def = std::max<int32_t>(
+        0, ski_attack_def_ + equip_attack_def_ + base_pdd);
+    unbuff_.magic_def = magic_def_ - buff_mdd_ - item_magic_def_;
+    unbuff_.magic = magic_ - buff_mad_ - item_magic_;
+    unbuff_.accuracy = accuracy_ - buff_acc_ - item_accuracy_;
+    unbuff_.avoid = avoid_ - buff_avd_ - item_avoid_;
   }
 
   // ---- 暴击 ----
@@ -666,6 +674,14 @@ void CharacterStatGameInstance::UpdateMoveLimits() {
   hspeed_min_ = -125.0f - 1.25f * speed;
   // 跳跃: 每点约 +1% 初速度
   vspeed_max_ = 670.0f * (1.0f + 0.01f * jump);
+
+  // 面板 Detail 的 Spd / Jmp 行显示速度 / 跳跃百分比（100 = 标准），不是上面
+  // 的 px/s 上限（maplegd CharacterStats.total_speed / total_jump）；同一批
+  // 数值去掉 Buff / 药水加成就是对比基准。
+  total_speed_ = 100 + static_cast<int32_t>(speed);
+  total_jump_ = 100 + static_cast<int32_t>(jump);
+  unbuff_.speed = total_speed_ - GetBuffSpeed() - std::max(GetItemSpeed(), 0);
+  unbuff_.jump = total_jump_ - GetBuffJump() - std::max(GetItemJump(), 0);
 }
 
 float CharacterStatGameInstance::GetHspeedMin() {
@@ -679,6 +695,16 @@ float CharacterStatGameInstance::GetVspeedMin() {
 }
 float CharacterStatGameInstance::GetVspeedMax() {
   return vspeed_max_;
+}
+
+int32_t CharacterStatGameInstance::GetTotalSpeed() {
+  return total_speed_;
+}
+int32_t CharacterStatGameInstance::GetTotalJump() {
+  return total_jump_;
+}
+const PanelUnbuffStat& CharacterStatGameInstance::GetUnbuffStat() {
+  return unbuff_;
 }
 
 // ============================================================
