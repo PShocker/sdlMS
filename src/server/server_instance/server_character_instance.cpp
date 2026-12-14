@@ -425,10 +425,12 @@ void ServerCharacterInstance::HandleChat(uint64_t client_id,
     if (to_id == 0 || to_id == client_id) {
       fbs::ServerCharacterChatT m;
       m.client_id = client_id;
-      std::u16string tag = u"[Whisper]";
+      std::u16string tag =
+          WzResource::LoadMSString(u"whisper/tag", u"[Whisper]");
       m.name = {tag.begin(), tag.end()};
       m.payload = std::make_unique<fbs::CharacterChatT>(*r.payload);
-      std::u16string err = u"Player not found.";
+      std::u16string err =
+          WzResource::LoadMSString(u"whisper/notFound", u"Player not found.");
       m.payload->payload = {err.begin(), err.end()};
       ServerResponse::SendToClient(client_id, m);
       return;
@@ -439,11 +441,14 @@ void ServerCharacterInstance::HandleChat(uint64_t client_id,
         !OptionUiSystem::SocialEnabled(u"whisper")) {
       fbs::ServerCharacterChatT m;
       m.client_id = client_id;
-      std::u16string tag = u"[Whisper]";
+      std::u16string tag =
+          WzResource::LoadMSString(u"whisper/tag", u"[Whisper]");
       m.name = {tag.begin(), tag.end()};
       m.payload = std::make_unique<fbs::CharacterChatT>(*r.payload);
       std::u16string err =
-          u"'" + target + u"' have currently disabled whispers.";
+          u"'" + target +
+          WzResource::LoadMSString(u"whisper/disabled",
+                                   u"' have currently disabled whispers.");
       m.payload->payload = {err.begin(), err.end()};
       ServerResponse::SendToClient(client_id, m);
       return;
@@ -526,7 +531,8 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
     if (r.payload->type == fbs::ChatEnum_WHISPER) {
       const std::u16string sender{r.name.begin(), r.name.end()};
       const bool incoming =
-          !sender.starts_with(u"->") && sender != u"[Whisper]";
+          !sender.starts_with(u"->") &&
+          sender != WzResource::LoadMSString(u"whisper/tag", u"[Whisper]");
       if (incoming && !OptionUiSystem::SocialEnabled(u"whisper")) {
         return;
       }
@@ -1580,14 +1586,21 @@ void ServerCharacterInstance::HandleSState(
         // 只对本地玩家、且是新挂上的状态提示；重复命中/进图恢复都不刷屏。
         if (is_new && st->src_skill >= 120 && st->src_skill <= 126 &&
             &g_character == &CharacterGameInstance::self_) {
-          static constexpr std::u16string_view kMobSkillMsg[] = {
-              u"你被封印了，无法使用技能。",    // 120 封印
-              u"你被黑暗笼罩了，命中率下降。",  // 121 黑暗
-              u"你被虚弱了，无法跳跃。",        // 122 虚弱
-              u"你被击晕了，无法行动。",        // 123 眩晕
-              u"你被诅咒了。",                  // 124 诅咒
-              u"你中毒了，会持续损失 HP。",      // 125 中毒
-              u"你被减速了。",                  // 126 减速
+          static const std::u16string kMobSkillMsg[] = {
+              WzResource::LoadMSString(
+                  u"buff/t0", u"你被封印了，无法使用技能。"),  // 120 封印
+              WzResource::LoadMSString(
+                  u"buff/t1", u"你被黑暗笼罩了，命中率下降。"),  // 121 黑暗
+              WzResource::LoadMSString(u"buff/t2",
+                                       u"你被虚弱了，无法跳跃。"),  // 122 虚弱
+              WzResource::LoadMSString(u"buff/t3",
+                                       u"你被击晕了，无法行动。"),  // 123 眩晕
+              WzResource::LoadMSString(u"buff/t4",
+                                       u"你被诅咒了。"),  // 124 诅咒
+              WzResource::LoadMSString(
+                  u"buff/t5", u"你中毒了，会持续损失 HP。"),  // 125 中毒
+              WzResource::LoadMSString(u"buff/t6",
+                                       u"你被减速了。"),  // 126 减速
           };
           GameChat chat{};
           chat.type = GameChatEnum::kSystem;

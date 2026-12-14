@@ -509,7 +509,8 @@ void KeybindingUiSystem::SwitchPreset(int preset) {
   }
   // maplegd：切换预设前先问要不要保存当前这套。
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = u"Do you want to save your changes?";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+      u"keybind2/t0", u"Do you want to save your changes?");
   NoticeUiSystem::on_confirm_ = do_switch;
   NoticeUiSystem::on_cancel_ = [preset] {
     // 不保存：丢掉当前改动，直接切过去。
@@ -528,14 +529,16 @@ void KeybindingUiSystem::AnnouncePreset() {
   GameChat chat{};
   chat.type = GameChatEnum::kSystem;
   const std::string index = std::to_string(KeyboardGameInstance::preset_ + 1);
-  std::u16string text = u"键位预设已切换到 ";
+  std::u16string text =
+      WzResource::LoadMSString(u"keybinding/t0", u"键位预设已切换到 ");
   for (char c : index) {
     text.push_back(static_cast<char16_t>(c));
   }
-  text += u"。";
+  text += WzResource::LoadMSString(u"keybinding/t1", u"。");
   // 2/3 套默认是空的：说一句，免得切过去看到空白键盘以为出问题。
   if (KeyboardGameInstance::data_.empty()) {
-    text += u"（这套预设还没有设置按键）";
+    text += WzResource::LoadMSString(u"keybinding/t2",
+                                     u"（这套预设还没有设置按键）");
   }
   chat.text = text;
   chat.time = Window::dt_time_;
@@ -550,7 +553,8 @@ void KeybindingUiSystem::EventButtonClose() {
     return;
   }
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = u"Do you want to save your changes?";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+      u"keybind2/t1", u"Do you want to save your changes?");
   NoticeUiSystem::on_confirm_ = [] { CloseKeep(); };
   NoticeUiSystem::on_cancel_ = [] { CloseRevert(); };
   NoticeUiSystem::Open();
@@ -565,7 +569,8 @@ void KeybindingUiSystem::EventButtonDefault() {
 void KeybindingUiSystem::EventButtonDelete() {
   // 全部清除：先确认（maplegd SP 1757）。
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = u"Would you like to clear all key bindings?";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+      u"keybind2/t2", u"Would you like to clear all key bindings?");
   NoticeUiSystem::on_confirm_ = [] {
     KeyboardGameInstance::data_.clear();
     // Unbinding while a direction key is held would otherwise latch the action.
@@ -608,8 +613,9 @@ void KeybindingUiSystem::EventButtonUndo() {
     return;
   }
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ =
-      u"Do you want to cancel the edit and revert the changes?";
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+      u"keybind2/t3",
+      u"Do you want to cancel the edit and revert the changes?");
   NoticeUiSystem::on_confirm_ = [] { CloseRevert(); };
   NoticeUiSystem::on_cancel_ = nullptr;
   NoticeUiSystem::Open();

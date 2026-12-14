@@ -99,6 +99,12 @@ table ClientCharacterTrade {
    meso:uint64;
    // 交易留言（step 11 客户端发送 / step 7 服务端转发）
    msg:string;
+   // 交易单号：邀请时服务端下发（ServerCharacterTrade.trade_id），
+   // 接受/拒绝/确认/取消都按它认单，杜绝"凭空配对"（maplegd Trade.id）。
+   trade_id:uint64;
+   // 同一单内客户端消息的递增序号：UDP 无序/重复，服务端只认严格递增，
+   // 否则"取消"晚于"成交"到达会变成取消了仍然成交。
+   seq:uint32;
 }
 
 table ClientCharacterState {

@@ -210,6 +210,10 @@ table ServerCharacterTrade {
    meso:uint64;
    // 交易留言（step 11 客户端发送 / step 7 服务端转发）
    msg:string;
+   // 交易单号（见 ClientCharacterTrade.trade_id）。
+   trade_id:uint64;
+   // step 9 的拒绝原因（客户端的文案分支）；0 = 未指定。
+   reason:uint8;
 }
 
 table ServerCharacterMv {

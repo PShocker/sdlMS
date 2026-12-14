@@ -5,6 +5,7 @@
 #include "src/server/server_instance/server_messenger_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_player_shop_instance.h"
+#include "src/server/server_instance/server_trade_instance.h"
 #include "src/server/server_main.h"
 #include "src/server/server_system/server_drop_system.h"
 #include "src/server/server_system/server_heartbeat_system.h"
@@ -35,6 +36,7 @@ void ServerSystemInstance::Enter(bool host) {
         ServerPartyInstance::Run,
         ServerPlayerShopInstance::Run,
         ServerMessengerInstance::Run,
+        ServerTradeInstance::Run,
     };
   } else {
     ServerSystem::server_systems_ = {

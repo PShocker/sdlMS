@@ -174,6 +174,14 @@ void ContextMenuUiSystem::EventButtonParty() {
 }
 
 void ContextMenuUiSystem::EventButtonTrade() {
+  // 自己不能和自己交易（和 Party 同一道判断；服务端也会拒）
+  if (client_id_ == 0 || client_id_ == ServerMain::local_addr_) {
+    return;
+  }
+  // 已经在交易里：不再开第二单（maplegd TradeClient.request 的同一条闸）
+  if (TradeUiSystem::IsOpen()) {
+    return;
+  }
   fbs::ClientCharacterTradeT ct;
   ct.to_id = client_id_;
   ClientRequest::SendToHost(ct);

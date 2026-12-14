@@ -29,27 +29,52 @@ namespace {
 // 窗口 229x255；标题 "EFFECTS SETTINGS" 已经画在背景里，客户端只补
 // "WEAPON" 小标题、五行标签、说明文字、勾选框和按钮。
 // 行顺序 = EffectOptions 位序（maplegd EffectSettingsWindow.ROWS）。
+// 文案都在 sdlMS.wz（effectset/*），首次使用时读取，避免静态初始化早于 WZ
+// 加载。
 struct EffectRow {
   int flag;
   const char16_t* check;
   const char16_t* vector;
-  const char16_t* label;
+  std::u16string label;
 };
 
-constexpr EffectRow kRows[] = {
-    {0, u"check:wepon_normal", u"vector:normal", u"Default Effects"},
-    {1, u"check:wepon_jump", u"vector:jump", u"Jump Effects"},
-    {2, u"check:wepon_special", u"vector:special", u"Special Effects"},
-    {3, u"check:wepon_cape", u"vector:cape", u"Cape"},
-    {4, u"check:cap", u"vector:hat", u"Hat"},
-};
-constexpr int kRowCount = 5;
+inline std::vector<EffectRow> LoadEffectRows() {
+  return {
+      {0, u"check:wepon_normal", u"vector:normal",
+       WzResource::LoadMSString(u"effectset/t0", u"Default Effects")},
+      {1, u"check:wepon_jump", u"vector:jump",
+       WzResource::LoadMSString(u"effectset/t1", u"Jump Effects")},
+      {2, u"check:wepon_special", u"vector:special",
+       WzResource::LoadMSString(u"effectset/t2", u"Special Effects")},
+      {3, u"check:wepon_cape", u"vector:cape",
+       WzResource::LoadMSString(u"effectset/4", u"Cape")},
+      {4, u"check:cap", u"vector:hat",
+       WzResource::LoadMSString(u"effectset/5", u"Hat")},
+  };
+}
+
+inline const std::vector<EffectRow>& EffectRows() {
+  static const std::vector<EffectRow> rows = LoadEffectRows();
+  return rows;
+}
+
+const int kRowCount = 5;
 constexpr float kWidth = 229.0f;
 constexpr float kHeight = 255.0f;
-constexpr const char16_t* kTitle = u"WEAPON";
-constexpr const char16_t* kNote =
-    u"Certain decoration items might not have the effects above applied to "
-    u"them.";
+
+inline const char16_t* EffectTitle() {
+  static const std::u16string title =
+      WzResource::LoadMSString(u"effectset/title", u"WEAPON");
+  return title.c_str();
+}
+
+inline const char16_t* EffectNote() {
+  static const std::u16string note = WzResource::LoadMSString(
+      u"effectset/note",
+      u"Certain decoration items might not have the effects above applied to "
+      u"them.");
+  return note.c_str();
+}
 constexpr float kNoteX = 10.0f;
 constexpr float kNoteY = 182.0f;
 constexpr float kNoteW = 211.0f;
@@ -74,15 +99,14 @@ void EffectSettingsUiSystem::RenderTexts() {
   Freetype::LoadBold(true);
   Freetype::LoadSize(12);
   Freetype::LoadColor(0, 0, 0, 255);
-  Freetype::DrawLine(kTitle, pos_.x + 9, pos_.y + 29);
+  Freetype::DrawLine(EffectTitle(), pos_.x + 9, pos_.y + 29);
 
   Freetype::LoadBold(false);
   Freetype::LoadSize(12);
   for (int i = 0; i < kRowCount; ++i) {
-    auto at = WzResource::LoadFpoint(
-        WzResource::ui_->find(std::u16string(u"Equipment.img/effects/") +
-                              kRows[i].vector));
-    const std::u16string label = kRows[i].label;
+    auto at = WzResource::LoadFpoint(WzResource::ui_->find(
+        std::u16string(u"Equipment.img/effects/") + EffectRows()[i].vector));
+    const std::u16string label = EffectRows()[i].label;
     const float width = Freetype::LoadW(label);
     Freetype::LoadColor(255, 255, 255, 255);
     Freetype::DrawLine(label, pos_.x + at.x - width / 2.0f, pos_.y + at.y);
@@ -107,7 +131,7 @@ void EffectSettingsUiSystem::RenderTexts() {
     }
     word.clear();
   };
-  const std::u16string note = kNote;
+  const std::u16string note = EffectNote();
   for (char16_t c : note) {
     if (c == u' ') {
       flush_word();
@@ -132,7 +156,7 @@ SDL_FRect EffectSettingsUiSystem::RowBox(int index) {
     std::array<SDL_FRect, kRowCount> result{};
     for (int i = 0; i < kRowCount; ++i) {
       const std::u16string base =
-          std::u16string(u"Equipment.img/effects/") + kRows[i].check;
+          std::u16string(u"Equipment.img/effects/") + EffectRows()[i].check;
       const auto lt =
           WzResource::LoadFpoint(WzResource::ui_->find(base + u"/lt"));
       const auto rb =
@@ -206,7 +230,7 @@ UIComponents& EffectSettingsUiSystem::GetComponent() {
   for (int i = 0; i < kRowCount; ++i) {
     CheckBox box;
     box.rect = RowBox(i);
-    box.checked = (options_ & (1 << kRows[i].flag)) != 0;
+    box.checked = (options_ & (1 << EffectRows()[i].flag)) != 0;
     components_.push_back(box);
   }
   return components_;
@@ -284,7 +308,7 @@ bool EffectSettingsUiSystem::Event(SDL_Event* event) {
         continue;
       }
       if (box->Hover()) {
-        options_ ^= (1 << kRows[index].flag);
+        options_ ^= (1 << EffectRows()[index].flag);
       }
       ++index;
     }

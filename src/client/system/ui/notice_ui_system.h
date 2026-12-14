@@ -1,8 +1,8 @@
 #pragma once
 
-#include "src/client/system/ui/component/ui_component.h"
 #include "src/client/game/game_item.h"
 #include "src/client/system/ui/component/text_input.h"
+#include "src/client/system/ui/component/ui_component.h"
 
 #include <SDL3/SDL_events.h>
 
@@ -24,29 +24,22 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static void EventButtonMinigameUndoReject();
 
   static void EventButtonShopbuy();
-  static void EventButtonShopbuyMust();
   static void EventButtonShopbuySell();
+  static void EventButtonShopRecharge();
 
   static void EventButtonThrowMul();
   static void EventButtonThrowClose();
 
   static void EventButtonQuestGiveup();
-
   static void EventButtonWorldmapTeleport();
-
   static void EventButtonApInc();
-
-  static void EventButtonShopRecharge();
-
   static void EventButtonEquipNoAp();
 
   static bool EventUI(SDL_Event* event);
   static void EventInput(SDL_Event* event);
-
-  static SDL_FPoint LoadWh();
-
   static void EventMotionBtAudio(SDL_Event* event);
 
+  static SDL_FPoint LoadWh();
 
  public:
   static UIComponents& GetComponent();
@@ -94,7 +87,8 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
     kShopNotice,
     // 仓库：数字输入（提示文本放 notice_text_，默认值放 number_value_）。
     kStorageCount,
-    // 通用 Yes/No 确认（提示文本放 notice_text_，OK 走 on_confirm_，Cancel 丢弃）。
+    // 通用 Yes/No 确认（提示文本放 notice_text_，OK 走 on_confirm_，Cancel
+    // 丢弃）。
     kConfirm,
   };
 
@@ -111,19 +105,21 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static inline uint64_t number_value_ = 0;
   // 丢弃确认链：OK 关窗时保留手持物，交给 on_confirm_ 继续发包。
   static inline bool preserve_hand_ = false;
+  // 关这个提示时是否连带关掉交易栏。
+  // 只有交易自己开的"结果类"提示会置真；早先按 type_ == kShopNotice 一刀切，
+  // 导致"确认交易"的对话框一点确定就把交易窗一起收掉（窗口消失且无法取消）。
+  static inline bool close_trade_with_notice_ = false;
 
   static bool Render();
 
   static void Open();
+  static void Close();
+  static void OpenNoSpace(ItemEnum type);
   // 读取当前输入框里的数字（无输入时返回 0）。
   static uint64_t LoadInputNumber();
-  static void OpenNoSpace(ItemEnum type);
-  static void Close();
 
   static bool Event(SDL_Event* event);
-
   static bool CursorIn();
-
   static void Toggle();
 };
 

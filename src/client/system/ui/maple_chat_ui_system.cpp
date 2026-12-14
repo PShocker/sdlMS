@@ -266,10 +266,12 @@ void MapleChatUiSystem::TryOpen() {
   Open();
   room_sn_ = 0;
   // 095 OnCreate 帮助文本（String 816/1900/817/818/1900）。
-  AddChat(u"[MapleStory通讯帮助]", kSystem);
+  AddChat(WzResource::LoadMSString(u"chat/t0", u"[MapleStory通讯帮助]"),
+          kSystem);
   AddChat(u"-------------------------", kSystem);
-  AddChat(u"招待 ：/招待 角色名", kSystem);
-  AddChat(u"结束 ：/q", kSystem);
+  AddChat(WzResource::LoadMSString(u"chat/t1", u"招待 ：/招待 角色名"),
+          kSystem);
+  AddChat(WzResource::LoadMSString(u"chat/t2", u"结束 ：/q"), kSystem);
   AddChat(u"-------------------------", kSystem);
   // 095 CP 143 step0：请求进入房间（SN=0 新建）。
   fbs::ClientCharacterMessengerT m;
@@ -294,7 +296,8 @@ void MapleChatUiSystem::JoinRoom(uint64_t sn) {
   } else {
     Open();
   }
-  AddChat(u"接受邀请，进入聊天室…", kSystem);
+  AddChat(WzResource::LoadMSString(u"chat/t3", u"接受邀请，进入聊天室…"),
+          kSystem);
   // 095 OnCreate pData=SN：按 SN 请求进房。
   fbs::ClientCharacterMessengerT m;
   m.step = 0;
@@ -324,7 +327,8 @@ void MapleChatUiSystem::InviteName(const std::u16string& name) {
   }
   if (name == SelfName()) {
     // 095 String[822]。
-    AddChat(u"- 请输入另外角色名。", kError);
+    AddChat(WzResource::LoadMSString(u"chat/t4", u"- 请输入另外角色名。"),
+            kError);
     return;
   }
   fbs::ClientCharacterMessengerT m;
@@ -365,7 +369,7 @@ void MapleChatUiSystem::OnSelfEnter(
   }
   // 095 OnSelfEnter bNew：应邀加入时提示，自己新建的空房不提示。
   if (players.size() > 1) {
-    AddChat(u"已进入聊天室。", kSystem);
+    AddChat(WzResource::LoadMSString(u"chat/t5", u"已进入聊天室。"), kSystem);
   }
 }
 
@@ -385,7 +389,9 @@ void MapleChatUiSystem::OnMemberEnter(fbs::PlayerT& player, uint8_t slot) {
   }
   members_[slot] = std::move(m);
   // 095 String[819]：- 's'玩家入场了。
-  AddChat(u"-" + members_[slot].name + u"玩家入场了。", kSystem);
+  AddChat(u"-" + members_[slot].name +
+              WzResource::LoadMSString(u"chat/t6", u"玩家入场了。"),
+          kSystem);
   if (state_ == 2) {
     unread_ = true;
   }
@@ -403,7 +409,8 @@ void MapleChatUiSystem::OnMemberLeave(fbs::PlayerT* player, uint64_t client_id,
     name = members_[slot].name;
   }
   // 095 String[821]：- 's'玩家退出房间。
-  AddChat(u"-" + name + u"玩家退出房间。", kSystem);
+  AddChat(u"-" + name + WzResource::LoadMSString(u"chat/t7", u"玩家退出房间。"),
+          kSystem);
   members_[slot] = Member{};
   if (state_ == 2) {
     unread_ = true;
@@ -416,12 +423,11 @@ void MapleChatUiSystem::OnChat(fbs::PlayerT* player,
     return;
   }
   if (!text.empty()) {
-    std::u16string name =
-        player->character != nullptr
-            ? std::u16string{player->character->name.begin(),
-                             player->character->name.end()}
-            : std::u16string{u"???"};
-    AddChat(name + u" : " + text, kChat);
+    std::u16string name = player->character != nullptr
+                              ? std::u16string{player->character->name.begin(),
+                                               player->character->name.end()}
+                              : std::u16string{u"???"};
+    AddChat(name + WzResource::LoadMSString(u"chatSep", u" : ") + text, kChat);
     if (state_ == 2) {
       unread_ = true;
     }
@@ -438,7 +444,8 @@ void MapleChatUiSystem::OnChat(fbs::PlayerT* player,
 
 void MapleChatUiSystem::EnterFailed() {
   // 095 String[820]：- 不能参与受招待的聊天房。
-  AddChat(u"- 不能参与受招待的聊天房。", kError);
+  AddChat(WzResource::LoadMSString(u"chat/t8", u"- 不能参与受招待的聊天房。"),
+          kError);
   room_sn_ = 0;
   self_slot_ = -1;
   members_.clear();
@@ -532,7 +539,8 @@ void MapleChatUiSystem::RenderUsers() {
     Window::DrawRect(&box);
     Freetype::LoadSize(12);
     Freetype::LoadColor(70, 70, 70, 255);
-    Freetype::DrawLine(u"邀请:", pos_.x + 28, pos_.y + 52);
+    Freetype::DrawLine(WzResource::LoadMSString(u"chat/t9", u"邀请:"),
+                       pos_.x + 28, pos_.y + 52);
     invite_input_.Render();
   }
 }
@@ -588,7 +596,8 @@ void MapleChatUiSystem::RenderInput() {
   if (!chat_input_.active && chat_input_.text.empty()) {
     Freetype::LoadSize(12);
     Freetype::LoadColor(150, 150, 150, 255);
-    Freetype::DrawLine(u"按 ENTER 发言", pos_.x + 12, pos_.y + 271 + dy);
+    Freetype::DrawLine(WzResource::LoadMSString(u"chat/t10", u"按 ENTER 发言"),
+                       pos_.x + 12, pos_.y + 271 + dy);
   }
   chat_input_.Render();
 }
@@ -746,9 +755,11 @@ void MapleChatUiSystem::EventButtonClaim() {
   if (!copied.empty()) {
     auto utf8 = TextGameInstance::LoadU8str(copied);
     SDL_SetClipboardText(utf8.c_str());
-    AddChat(u"- 已复制聊天记录。", kNotice);
+    AddChat(WzResource::LoadMSString(u"chat/t11", u"- 已复制聊天记录。"),
+            kNotice);
   } else {
-    AddChat(u"- 没有可举报的聊天记录。", kSystem);
+    AddChat(WzResource::LoadMSString(u"chat/t12", u"- 没有可举报的聊天记录。"),
+            kSystem);
   }
 }
 
@@ -816,7 +827,8 @@ void MapleChatUiSystem::ProcessChat() {
   }
   history_idx_ = history_.size();
 
-  AddChat(SelfName() + u" : " + text, kChat);
+  AddChat(SelfName() + WzResource::LoadMSString(u"chatSep", u" : ") + text,
+          kChat);
   fbs::ClientCharacterMessengerT m;
   m.step = 6;
   m.chat = {text.begin(), text.end()};
@@ -846,14 +858,15 @@ void MapleChatUiSystem::HandleSlashCommand(const std::u16string& text) {
       }
       if (name.empty() || name == SelfName()) {
         // 095 String[822]。
-        AddChat(u"- 请输入另外角色名。", kError);
+        AddChat(WzResource::LoadMSString(u"chat/t13", u"- 请输入另外角色名。"),
+                kError);
       } else {
         InviteName(name);
       }
       return;
     }
   }
-  AddChat(u"- 未知命令。", kSystem);
+  AddChat(WzResource::LoadMSString(u"chat/t14", u"- 未知命令。"), kSystem);
 }
 
 bool MapleChatUiSystem::EventUI(SDL_Event* event) {

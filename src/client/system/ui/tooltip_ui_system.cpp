@@ -63,24 +63,26 @@ static std::u16string BuildItemExtraText(const GameItem& item) {
     text += line;
   };
   if (read_int(u"only") != 0) {
-    append(u"One-of-a-kind Item");
+    append(WzResource::LoadMSString(u"tooltip2/t0", u"One-of-a-kind Item"));
   }
   if (read_int(u"quest") != 0) {
-    append(u"Quest Item");
+    append(WzResource::LoadMSString(u"tooltip2/t1", u"Quest Item"));
   }
   if (read_int(u"tradeBlock") != 0) {
     append(u"Untradable");
   }
   if (read_int(u"onlyEquip") != 0) {
-    append(u"Unique Equipped Item");
+    append(WzResource::LoadMSString(u"tooltip2/t2", u"Unique Equipped Item"));
   }
   if (read_int(u"accountSharable") != 0) {
-    append(u"Account-bound. Transferable within world.");
+    append(WzResource::LoadMSString(
+        u"tooltip2/t3", u"Account-bound. Transferable within world."));
   }
   const int cooldown = read_int(u"useCooldown");
   if (cooldown > 0) {
     const auto s = std::to_string(cooldown);
-    append(u"Cooldown: " + std::u16string{s.begin(), s.end()} + u" sec");
+    append(WzResource::LoadMSString(u"tooltip2/t4", u"Cooldown: ") +
+           std::u16string{s.begin(), s.end()} + u" sec");
   }
   if (item.expire != 0) {
     std::time_t seconds = static_cast<std::time_t>(item.expire / 1000);
@@ -91,8 +93,8 @@ static std::u16string BuildItemExtraText(const GameItem& item) {
     char buf[32]{};
     std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &tm);
     const std::string date{buf};
-    append(u"Usable Until: " + std::u16string{date.begin(), date.end()} +
-           u" UTC");
+    append(WzResource::LoadMSString(u"tooltip2/t5", u"Usable Until: ") +
+           std::u16string{date.begin(), date.end()} + u" UTC");
   }
   return text;
 }

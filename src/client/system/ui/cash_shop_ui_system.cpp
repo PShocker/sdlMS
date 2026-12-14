@@ -310,8 +310,6 @@ bool g_pet_hidden = false;
 bool g_pet_removed = false;
 // 刚选中一只试用宠物：显示时让它冒一次 "Hello!"（maplegd _pet_greeting / SP 3009）。
 bool g_pet_greeting = false;
-// maplegd CashShopStage.HELLO。
-constexpr char16_t kPetHello[] = u"Hello!";
 
 // 商城里"有没有宠物可显示"（maplegd 的 has_pet = pet_id != 0）：试用宠物
 // 或者在场的那只。渲染 petOn/petOff 和按钮命中都用它，保证两边一致。
@@ -546,44 +544,34 @@ void RestoreDecoSnapshot() {
 
 // 表情类商品（0516xxxx，例如 Wink / Queasy / Sweetness）：
 // 点一下让试穿小人做一次这个表情，播完自动回 default。
-bool PlayCommodityEmotion(const std::u16string& id,
-                          const std::u16string& name) {
-  if (id.rfind(u"0516", 0) != 0 || name.empty()) {
+bool PlayCommodityEmotion(const std::u16string& id) {
+  if (id.rfind(u"0516", 0) != 0) {
     return false;
   }
-  auto lower = name;
-  for (auto& c : lower) {
-    if (c >= u'A' && c <= u'Z') {
-      c = static_cast<char16_t>(c - u'A' + u'a');
-    }
-  }
-  // 商品名和 Character.wz/Face 里的表情名不一定同名，按表情的意思对应：
-  // Bleh = 一脸无所谓 -> hum；Queasy = 反胃 -> vomit；Sweetness/Smoochies -> love ……
-  // 商品名和 Character.wz/Face 的表情名不一样，按表情含义逐一对应（参照表情图标）。
+  // 商品 id → Character.wz/Face 里的表情名。用 id 而不是商品名：商品名走
+  // String.wz 的 Cash.img，会随语言变成中文，只有 id 不随语言变化。
   static const std::flat_map<std::u16string, std::u16string> alias = {
-      {u"queasy", u"vomit"},          // 干呕
-      {u"panicky", u"oops"},          // 冒汗慌张
-      {u"sweetness", u"cheers"},      // 眯眼大笑 + 吐舌
-      {u"smoochies", u"chu"},         // 嘟嘴
-      {u"wink", u"wink"},             // 眨眼
-      {u"ouch", u"pain"},             // 晕圈眼 + 创可贴
-      {u"sparkling eyes", u"glitter"},// 眼里有星光
-      {u"flaming", u"blaze"},         // 红色怒眼
-      {u"ray", u"shine"},             // 星星眼
-      {u"goo goo", u"love"},          // 爱心眼
-      {u"whoa whoa", u"qBlue"},       // 蓝脸 + 眼泪
-      {u"constant sigh", u"bowing"},  // 闭眼叹气
-      {u"drool", u"hum"},             // 闭眼张嘴流口水
-      {u"dragon breath", u"hot"},     // 口吐火焰
-      {u"bleh", u"dam"},              // 半眯眼吐舌
-    };
-  std::u16string emotion;
-  auto it = alias.find(lower);
-  if (it != alias.end()) {
-    emotion = it->second;
-  } else {
-    emotion = lower;
+      {u"05160000", u"vomit"},    // Queasy 反胃
+      {u"05160001", u"oops"},     // Panicky 冒汗慌张
+      {u"05160002", u"cheers"},   // Sweetness 眯眼大笑 + 吐舌
+      {u"05160003", u"chu"},      // Smoochies 嘟嘴
+      {u"05160004", u"wink"},     // Wink 眨眼
+      {u"05160005", u"pain"},     // Ouch 晕圈眼 + 创可贴
+      {u"05160006", u"glitter"},  // Sparkling Eyes 眼里有星光
+      {u"05160007", u"blaze"},    // Flaming 红色怒眼
+      {u"05160008", u"shine"},    // Ray 星星眼
+      {u"05160009", u"love"},     // Goo Goo 爱心眼
+      {u"05160010", u"qBlue"},    // Whoa Whoa 蓝脸 + 眼泪
+      {u"05160011", u"bowing"},   // Constant Sigh 闭眼叹气
+      {u"05160012", u"hum"},      // Drool 闭眼张嘴流口水
+      {u"05160013", u"hot"},      // Dragon Breath 口吐火焰
+      {u"05160014", u"dam"},      // Bleh 半眯眼吐舌
+  };
+  const auto it = alias.find(id);
+  if (it == alias.end()) {
+    return false;
   }
+  const std::u16string& emotion = it->second;
   auto& self = CharacterGameInstance::self_;
   auto fit = CharacterGameInstance::face_data_.find(self.face.id);
   if (fit == CharacterGameInstance::face_data_.end() ||
@@ -624,9 +612,10 @@ void TryOnItem(const std::u16string& id) {
   // maplegd CashShopStage.WRONG_GENDER：性别不符的点装不能试穿。
   if (!EquipGameInstance::FitsGender(id, s.gender)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"cash/t5",
         u"You cannot try on that item because the character's gender does not "
-        u"match.";
+        u"match.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1148,6 +1137,9 @@ struct CashCommodity {
 
 struct CashSubTab {
   std::u16string name;
+  // CashShopCategory.img 的 scope 列表：commodity SN / 100000 % 1000（maplegd
+  // CashShopData.get_category_code）。目前只有 Atmospheric Effect（303）用到。
+  std::vector<int> scopes;
 };
 
 struct CashTab {
@@ -1218,6 +1210,21 @@ std::u16string ReadStringChild(wz::Node* node, const char16_t* key) {
   return static_cast<wz::Property<std::u16string>*>(child)->get();
 }
 
+// 分类页签 / 二级分类的显示名。WZ（Etc.wz/CashShopCategory.img）里存的是英文，
+// 这里用 String_cn/String_en.img 的 cash/cat/<英文名> 覆盖成当前语言；
+// 页签匹配逻辑仍然按 WZ 里的英文名比较（例如 Fashion），所以只改显示。
+std::u16string CategoryLabel(const std::u16string& wz_name) {
+  if (wz_name.empty()) {
+    return wz_name;
+  }
+  return WzResource::LoadMSString(u"cash/cat/" + wz_name, wz_name);
+}
+
+// 点卷的货币单位（商城里写成 "1,000 NX" / "1,000 点卷"）。
+std::u16string NxUnit() {
+  return WzResource::LoadMSString(u"cash/nxUnit", u"NX");
+}
+
 std::u16string PadItemId(int item_id) {
   std::u16string u = ToU16(std::to_string(item_id));
   if (u.size() < 8) {
@@ -1275,7 +1282,15 @@ std::u16string LoadItemName(const std::u16string& id8) {
   return {};
 }
 
-SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
+// 商品图标画布：和背包/Tooltip 取 icon 的路径完全一致，先 info/icon，再
+// info/iconRaw；现金礼包（09）的 icon 挂在 Special/0910.img/<7 位 id>/icon 上；
+// 装备/点装走 Character.wz/<槽>/<id>.img/info。找不到返回 nullptr。
+// 「上不上架」和「画不画得出来」共用这一个入口，两边口径不会跑偏。
+wz::Node* CommodityIconNode(const std::u16string& raw_id) {
+  std::u16string id = raw_id;
+  if (id.size() < 8) {
+    id.insert(0, 8 - id.size(), u'0');
+  }
   auto type = ItemGameInstance::LoadItemType(id);
   if (type == u"Cash" || type == u"Consume" || type == u"Etc" ||
       type == u"Ins" || type == u"Pet") {
@@ -1284,13 +1299,13 @@ SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
       for (const char16_t* key : {u"icon", u"iconRaw"}) {
         auto* canvas = info->get_child(key);
         if (canvas != nullptr && canvas->type == wz::Type::Canvas) {
-          return WzResource::LoadTexture(canvas);
+          return canvas;
         }
       }
     }
   }
   // 现金礼包（09）：icon 直接挂在 Special/0910.img/<7 位 id>/icon 上。
-  if (id.starts_with(u"09")) {
+  if (id.starts_with(u"09") && WzResource::item_ != nullptr) {
     std::u16string raw = id;
     auto first = raw.find_first_not_of(u'0');
     if (first != std::u16string::npos) {
@@ -1299,19 +1314,25 @@ SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
         auto* node =
             WzResource::item_->find(std::u16string(img) + raw + u"/icon");
         if (node != nullptr && node->type == wz::Type::Canvas) {
-          return WzResource::LoadTexture(node);
+          return node;
         }
       }
     }
   }
   auto* equip = EquipGameInstance::LoadEquipInfo(id);
   if (equip != nullptr) {
-    auto* canvas = equip->get_child(u"icon");
-    if (canvas != nullptr && canvas->type == wz::Type::Canvas) {
-      return WzResource::LoadTexture(canvas);
+    for (const char16_t* key : {u"icon", u"iconRaw"}) {
+      auto* canvas = equip->get_child(key);
+      if (canvas != nullptr && canvas->type == wz::Type::Canvas) {
+        return canvas;
+      }
     }
   }
   return nullptr;
+}
+
+SDL_Texture* LoadCommodityIcon(const std::u16string& id) {
+  return WzResource::LoadTexture(CommodityIconNode(id));
 }
 
 bool IsNumberKey(const std::u16string& key) {
@@ -1395,6 +1416,19 @@ void LoadCashTabs() {
     for (auto& [sub_index, sub] : subs) {
       CashSubTab entry;
       entry.name = ReadStringChild(sub, u"name");
+      // scope: {0: 303, ...} —— 这个二级分类装的是哪些 SN 段（SN / 100000 % 1000）。
+      auto* scope_node = sub == nullptr ? nullptr : sub->get_child(u"scope");
+      if (scope_node != nullptr && scope_node->get_children() != nullptr) {
+        for (auto it = scope_node->get_children()->begin();
+             it != scope_node->get_children()->end(); ++it) {
+          for (auto* value : it->second) {
+            if (value != nullptr && value->type == wz::Type::Int) {
+              entry.scopes.push_back(
+                  static_cast<wz::Property<int>*>(value)->get());
+            }
+          }
+        }
+      }
       tab.subs.push_back(std::move(entry));
     }
     g_tabs.push_back(std::move(tab));
@@ -1479,42 +1513,13 @@ bool HasCanvasChild(wz::Node* node, const char16_t* key) {
   return child != nullptr && child->type == wz::Type::Canvas;
 }
 
-// 扫到的道具必须真的有图标：没有图标的商品在格子里就是一块空白，直接不上架。
+// 扫到的道具必须真的有图像：没有图像的卡片在格子里就是一块空白，直接不上架。
+// 判据不是「有没有 icon 节点」而是「跟完 _inlink/_outlink 之后还是不是一块
+// 大于 1x1 的画布」—— 新版资源把没有图的槽位压成一块 1x1 占位画布，
+// 典型就是 Item.wz/Cash/0512.img 的 05120097 / 05120098 / 05120099
+// （path 是 MapHelper/weather/none，名字和图标都没有），只判节点存在会放它们进来。
 bool HasScannedIcon(const std::u16string& id8) {
-  if (WzResource::item_ == nullptr) {
-    return false;
-  }
-  std::u16string raw = id8;
-  auto first = raw.find_first_not_of(u'0');
-  if (first == std::u16string::npos) {
-    return false;
-  }
-  raw = raw.substr(first);
-  const std::u16string type2 = id8.substr(0, 2);
-  if (type2 == u"09") {
-    for (const char16_t* img : {u"Special/0910.img/", u"Special/0900.img/"}) {
-      auto* node = WzResource::item_->find(std::u16string(img) + raw);
-      if (HasCanvasChild(node, u"icon") || HasCanvasChild(node, u"iconRaw")) {
-        return true;
-      }
-    }
-    return false;
-  }
-  if (id8.starts_with(u"0500")) {
-    auto* image = WzResource::item_->find(u"Pet/" + raw + u".img");
-    auto* info = image == nullptr ? nullptr : image->get_child(u"info");
-    return HasCanvasChild(info, u"icon") || HasCanvasChild(info, u"iconRaw");
-  }
-  if (type2 == u"05") {
-    auto* image =
-        WzResource::item_->find(u"Cash/" + id8.substr(0, 4) + u".img");
-    auto* item = image == nullptr ? nullptr : image->get_child(id8);
-    auto* info = item == nullptr ? nullptr : item->get_child(u"info");
-    return HasCanvasChild(info, u"icon") || HasCanvasChild(info, u"iconRaw") ||
-           HasCanvasChild(item, u"icon") || HasCanvasChild(item, u"iconRaw");
-  }
-  // 装备（Character.wz）图片多、逐个解析太慢；点装都带 icon。
-  return true;
+  return WzResource::HasCanvasArt(CommodityIconNode(id8));
 }
 
 void AddScannedCommodity(const std::u16string& digits) {
@@ -1567,6 +1572,136 @@ std::vector<std::u16string> DirectoryChildren(wz::Node* dir) {
   }
   std::ranges::sort(names);
   return names;
+}
+
+// ---------------------------------------------------------------------------
+// Etc/Commodity.img：真正上架的商品表（maplegd cash_shop_data.gd 的同名数据源）。
+// 每个 <key> 下是 {SN, ItemId, Count, Price, Period, Priority, Gender, Class,
+// ReqLEV, Limit, LimitMax, OnSale, termStart, termEnd}。
+// sdlMS 的目录整体上还是「扫 WZ 猜」，只有 scope 指定的二级分类（见
+// ApplyCommodityScopeTab）读这张表 —— 那些格子按道具 ID 前缀根本猜不出来。
+// ---------------------------------------------------------------------------
+std::vector<CashCommodity> LoadCommodityImg() {
+  std::vector<CashCommodity> out;
+  if (WzResource::etc_ == nullptr) {
+    return out;
+  }
+  auto* root = WzResource::etc_->find(u"Commodity.img");
+  if (root == nullptr || root->get_children() == nullptr) {
+    return out;
+  }
+  for (auto it = root->get_children()->begin();
+       it != root->get_children()->end(); ++it) {
+    if (!IsNumberKey(it->first)) {
+      continue;
+    }
+    for (auto* node : it->second) {
+      if (node == nullptr) {
+        continue;
+      }
+      CashCommodity c;
+      c.sn = ReadIntChild(node, u"SN", 0);
+      c.item_id = ReadIntChild(node, u"ItemId", 0);
+      if (c.sn <= 0 || c.item_id <= 0) {
+        continue;
+      }
+      // SN / 100000 % 1000：maplegd CashShopData.get_category_code。
+      c.scope = c.sn / 100000 % 1000;
+      c.id = PadItemId(c.item_id);
+      c.count = std::max(1, ReadIntChild(node, u"Count", 1));
+      c.price = ReadIntChild(node, u"Price", 0);
+      c.period = ReadIntChild(node, u"Period", 0);
+      c.priority = ReadIntChild(node, u"Priority", 0);
+      c.class_tag = ReadIntChild(node, u"Class", -1);
+      c.gender = ReadIntChild(node, u"Gender", 2);
+      c.req_lev = ReadIntChild(node, u"ReqLEV", 0);
+      c.limit = ReadIntChild(node, u"Limit", 0);
+      c.limit_max = std::max(1, ReadIntChild(node, u"LimitMax", 1));
+      c.term_start = ReadIntChild(node, u"termStart", 0);
+      c.term_end = ReadIntChild(node, u"termEnd", 0);
+      c.on_sale = ReadIntChild(node, u"OnSale", 0) != 0;
+      out.push_back(std::move(c));
+    }
+  }
+  return out;
+}
+
+// 当前时间折成 maplegd 的 term 号（YYYYMMDDHH，UTC）。
+int CommodityNowTerm() {
+  const std::time_t now = std::time(nullptr);
+  std::tm tm{};
+#ifdef _WIN32
+  gmtime_s(&tm, &now);
+#else
+  gmtime_r(&now, &tm);
+#endif
+  return (tm.tm_year + 1900) * 1000000 + (tm.tm_mon + 1) * 10000 +
+         tm.tm_mday * 100 + tm.tm_hour;
+}
+
+// maplegd CashShopData.is_on_sale：OnSale != 0，且落在 termStart..termEnd 里
+// （0 表示这一端不限）。
+bool CommodityOnSale(const CashCommodity& c, int now) {
+  if (!c.on_sale) {
+    return false;
+  }
+  if (c.term_start != 0 && now < c.term_start) {
+    return false;
+  }
+  if (c.term_end != 0 && now >= c.term_end) {
+    return false;
+  }
+  return true;
+}
+
+// 把名字是 tab_sub_name 的二级分类整格换成 Commodity.img 里 scope 对得上的商品，
+// 顺序照 maplegd CashShopData.get_sub_entries：先按 SN 升序取 scope 命中的，
+// 再按 Priority 降序稳定排序。WZ 扫出来的同名格子整批替换掉。
+void ApplyCommodityScopeTab(const char16_t* tab_sub_name) {
+  int tab = -1;
+  int sub = -1;
+  for (int i = 0; i < static_cast<int>(g_tabs.size()) && tab < 0; ++i) {
+    for (int j = 0; j < static_cast<int>(g_tabs[i].subs.size()); ++j) {
+      if (g_tabs[i].subs[j].name == tab_sub_name) {
+        tab = i;
+        sub = j;
+        break;
+      }
+    }
+  }
+  if (tab < 0 || sub < 0 || tab >= static_cast<int>(g_sub_items.size())) {
+    return;
+  }
+  const auto scopes = g_tabs[tab].subs[sub].scopes;
+  if (scopes.empty() || sub >= static_cast<int>(g_sub_items[tab].size())) {
+    return;
+  }
+  const int now = CommodityNowTerm();
+  std::vector<CashCommodity> picked;
+  for (auto& c : LoadCommodityImg()) {
+    if (!std::ranges::contains(scopes, c.scope)) {
+      continue;
+    }
+    if (!CommodityOnSale(c, now)) {
+      continue;
+    }
+    // 图标解析不出真图像的一律不上架（空图案卡片）。
+    if (!HasScannedIcon(c.id)) {
+      continue;
+    }
+    picked.push_back(std::move(c));
+  }
+  std::ranges::sort(picked, {}, &CashCommodity::sn);
+  std::ranges::stable_sort(picked, [](const CashCommodity& a,
+                                      const CashCommodity& b) {
+    return a.priority > b.priority;
+  });
+  auto& sub_items = g_sub_items[tab][sub];
+  sub_items.clear();
+  for (auto& c : picked) {
+    sub_items.push_back(static_cast<int>(g_commodities.size()));
+    g_commodities.push_back(std::move(c));
+  }
 }
 
 // 目录下每张图的 item 节点（Item.wz/Cash、Item.wz/Special/0910.img 用）。
@@ -1654,6 +1789,13 @@ void LoadCommodities() {
     }
   }
   ScanCashEquips();
+  // Utility / Atmospheric Effect（CashShopCategory.img 的 scope 303）：
+  // 这一格按道具 ID 前缀猜不出来 —— 真正上架的是 Commodity.img 里 130300xxx
+  // 那 16 条（5120001..5120009 这 8 种天气道具 × 单卖 300 NX / 11 个一组 3000 NX），
+  // 而 WZ 扫出来的是 05120000、05121000..05121005 一堆没上架的、
+  // 外加 05120097..05120099 三条连图标和名字都没有的占位。maplegd 的
+  // CashShopData.get_sub_entries 就是按 scope 码 + Priority 取这一页，照抄。
+  ApplyCommodityScopeTab(u"Atmospheric Effect");
   g_commodity_icons.assign(g_commodities.size(), nullptr);
   g_commodity_icon_loaded.assign(g_commodities.size(), false);
   g_commodity_name_loaded.assign(g_commodities.size(), false);
@@ -2135,7 +2277,8 @@ void RenderCheckoutRow(const CheckoutEntry& entry, float row_x, float row_top) {
   }
   TextLeft(CommodityName(entry.commodity_index), row_x + 81.0f,
            row_top + 3.0f, kFontSize, kTextWhite);
-  TextRight(Money(commodity.price) + u" NX", row_x + 429.0f, row_top + 35.0f,
+  TextRight(Money(commodity.price) + u" " + NxUnit(), row_x + 429.0f,
+            row_top + 35.0f,
             kFontSize, kTextWhite);
 
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
@@ -2225,8 +2368,10 @@ void RenderCheckout() {
   }
 
   // Final Cost 条
-  TextLeft(u"Final Cost", bx + 14.0f, by + 20.0f, kFontSize, kTextWhite);
-  TextRight(Money(total) + u" NX", bx + 429.0f, by + 20.0f, kFontSize,
+  TextLeft(WzResource::LoadMSString(u"cash/t6", u"Final Cost"), bx + 14.0f,
+           by + 20.0f, kFontSize, kTextWhite);
+  TextRight(Money(total) + u" " + NxUnit(), bx + 429.0f, by + 20.0f,
+            kFontSize,
             kTextWhite);
   DrawUiAt(u"checkOut/tail/canvas:leafPointBackgrnd", bx + 78.0f, by + 18.0f);
   // Leaf Point 勾选框：参考图是一个白底浅灰边的方框（不在 WZ 素材里）。
@@ -2240,19 +2385,26 @@ void RenderCheckout() {
     SDL_SetRenderDrawColor(Window::renderer_, 200, 40, 40, 255);
     Window::FillRect(&mark);
   }
-  TextLeft(u"Leaf Point", bx + 105.0f, by + 21.0f, kFontSize, kTextWhite);
+  TextLeft(WzResource::LoadMSString(u"cash/t7", u"Leaf Point"), bx + 105.0f,
+           by + 21.0f, kFontSize, kTextWhite);
 
   // 说明
   const SDL_Color gray{90, 90, 90, 255};
-  TextLeft(u"Attention", bx + 8.0f, by + 43.0f, kFontSize, gray);
+  TextLeft(WzResource::LoadMSString(u"cash/t21", u"Attention"), bx + 8.0f,
+           by + 43.0f, kFontSize, gray);
   TextWrap(
-      u"Purchasing virtual currency or a digital item only grants you a license "
-      u"to use the currency or item within MapleStory. For the full license "
-      u"details, please check the Terms of Service and End User License "
-      u"Agreement.",
+      WzResource::LoadMSString(
+          u"cash/t8",
+          u"Purchasing virtual currency or a digital item only grants you a "
+          u"license "
+          u"to use the currency or item within MapleStory. For the full "
+          u"license "
+          u"details, please check the Terms of Service and End User License "
+          u"Agreement."),
       bx + 8.0f, by + 59.0f, 421.0f, kFontSize, gray);
-  TextLeft(u"Are you sure you want to complete the purchase?", bx + 9.0f,
-           by + 127.0f, kFontSize, gray);
+  TextLeft(WzResource::LoadMSString(
+               u"cash/t9", u"Are you sure you want to complete the purchase?"),
+           bx + 9.0f, by + 127.0f, kFontSize, gray);
 
   // 按钮
   for (const char16_t* name : {u"buy", u"gift", u"cancel"}) {
@@ -2458,8 +2610,8 @@ void RenderPanelNoResult(int panel) {
   DrawUiAt(canvas, g_cash_shop_pos.x + kLockerItemX,
            g_cash_shop_pos.y + (locker ? kLockerItemY : kItemInvenY));
   const auto at = NoResultAt(panel);
-  TextCenterAt(u"No items found.", at.x, at.y, kFontSize,
-               SDL_Color{49, 85, 115, 255});
+  TextCenterAt(WzResource::LoadMSString(u"cash/t10", u"No items found."), at.x,
+               at.y, kFontSize, SDL_Color{49, 85, 115, 255});
 }
 
 void RenderLockerItems(const std::vector<int>& shown) {
@@ -2490,10 +2642,14 @@ void RenderDeleteConfirm() {
   SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 170);
   Window::FillRect(&box);
-  TextCenterBox(u"The selected item will be deleted.", box.x, box.x + box.w,
-                box.y + 12.0f, box.y + 32.0f, kFontSize, kTextWhite);
-  TextCenterBox(u"Press DELETE again to confirm.", box.x, box.x + box.w,
-                box.y + 34.0f, box.y + 54.0f, kFontSize, kTextWhite);
+  TextCenterBox(WzResource::LoadMSString(u"cash/t11",
+                                         u"The selected item will be deleted."),
+                box.x, box.x + box.w, box.y + 12.0f, box.y + 32.0f, kFontSize,
+                kTextWhite);
+  TextCenterBox(
+      WzResource::LoadMSString(u"cash/t12", u"Press DELETE again to confirm."),
+      box.x, box.x + box.w, box.y + 34.0f, box.y + 54.0f, kFontSize,
+      kTextWhite);
 }
 
 void RenderCashLocker() {
@@ -2616,7 +2772,8 @@ std::vector<SDL_FRect> LoadCategoryRects() {
       x += Freetype::LoadW(u" | ");
     }
     Freetype::LoadBold(i == g_sub_category);
-    const float w = Freetype::LoadW(subs[i].name);
+    const std::u16string label = CategoryLabel(subs[i].name);
+    const float w = Freetype::LoadW(label);
     rects.push_back(SDL_FRect{x, y, w + 2.0f, 16.0f});
     x += w;
   }
@@ -2657,7 +2814,7 @@ void RenderCategoryBar() {
     }
     const bool active = (g_sub_category == i);
     Freetype::LoadBold(active);
-    const std::u16string label = tab.subs[i].name;
+    const std::u16string label = CategoryLabel(tab.subs[i].name);
     const float w = Freetype::LoadW(label);
     Freetype::DrawLine(label, x, y);
     x += w;
@@ -2735,7 +2892,8 @@ void RenderBuyButton(float x, float y, int price) {
   SDL_FRect r{x + 90.0f, y + 55.0f, static_cast<float>(t->w),
               static_cast<float>(t->h)};
   Window::Render(t, nullptr, &r);
-  TextCenterRect(Money(price) + u" NX", x + 90.0f, y + 55.0f, 134.0f, 21.0f,
+  TextCenterRect(Money(price) + u" " + NxUnit(), x + 90.0f, y + 55.0f, 134.0f,
+                 21.0f,
                  kFontSize, kTextDark);
 }
 
@@ -2849,19 +3007,21 @@ void RenderSaleList() {
   }
 
   DrawUi(u"context/layer:noResultsFound");
-  TextCenterAt(u"No results found.", g_cash_shop_pos.x + 812.0f,
-               g_cash_shop_pos.y + 438.0f, kFontSize, kTextWhite);
+  TextCenterAt(WzResource::LoadMSString(u"cash/t13", u"No results found."),
+               g_cash_shop_pos.x + 812.0f, g_cash_shop_pos.y + 438.0f,
+               kFontSize, kTextWhite);
 }
 
 void RenderWallet() {
   // nxLabel (503,704)、nxValue 右对齐到 (678,704)；
   // leafPointLabel (484,732)、leafPointValue 右对齐到 (679,732)。
-  TextLeft(u"NX", g_cash_shop_pos.x + 503.0f, g_cash_shop_pos.y + 704.0f,
+  TextLeft(NxUnit(), g_cash_shop_pos.x + 503.0f, g_cash_shop_pos.y + 704.0f,
            kFontSize, kTextDark);
   TextRight(Money(g_nx_balance), g_cash_shop_pos.x + 678.0f,
             g_cash_shop_pos.y + 704.0f, kFontSize, kTextDark);
-  TextLeft(u"Leaf Points", g_cash_shop_pos.x + 484.0f,
-           g_cash_shop_pos.y + 732.0f, kFontSize, kTextDark);
+  TextLeft(WzResource::LoadMSString(u"cash/t14", u"Leaf Points"),
+           g_cash_shop_pos.x + 484.0f, g_cash_shop_pos.y + 732.0f, kFontSize,
+           kTextDark);
   TextRight(Money(g_leaf_point_balance), g_cash_shop_pos.x + 679.0f,
             g_cash_shop_pos.y + 732.0f, kFontSize, kTextDark);
 }
@@ -2957,12 +3117,14 @@ bool MoveLockerItemToInventory(uint64_t serial) {
   if (locker_item.expire > 0 && locker_item.expire <= now_ms) {
     g_locker_items.erase(it);
     g_locker_sel.erase(serial);
-    ShowCashShopNotice(u"Item has expired.");
+    ShowCashShopNotice(
+        WzResource::LoadMSString(u"cash/t15", u"Item has expired."));
     return true;
   }
   const bool is_equip = !EquipGameInstance::LoadEquipType(locker_item.id).empty();
   if (!AddPurchasedItem(locker_item)) {
-    ShowCashShopNotice(u"Your inventory is full.");
+    ShowCashShopNotice(
+        WzResource::LoadMSString(u"cash/t16", u"Your inventory is full."));
     return false;
   }
   g_locker_items.erase(it);
@@ -3042,7 +3204,8 @@ void AskDeleteLockerItems() {
     for (const int idx : LockerShown()) {
       const auto& item = g_locker_items[idx];
       if (g_locker_sel.contains(item.serial) && IsNoRemove(item.id)) {
-        ShowCashShopNotice(u"This item cannot be deleted.");
+        ShowCashShopNotice(WzResource::LoadMSString(
+            u"cash/t17", u"This item cannot be deleted."));
         g_delete_armed = false;
         return;
       }
@@ -3378,7 +3541,8 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
         total += std::max(1, entry.count);
       }
       if (total > kLockerSlotCount) {
-        ShowCashShopNotice(u"Your locker is full.");
+        ShowCashShopNotice(
+            WzResource::LoadMSString(u"cash/t18", u"Your locker is full."));
         return true;
       }
       for (const auto& entry : g_checkout_entries) {
@@ -3391,8 +3555,9 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
         if (commodity.limit > 0 && commodity.limit_max > 0) {
           auto& rec = g_purchase_records[entry.commodity_index];
           if (rec.bought >= commodity.limit_max) {
-          ShowCashShopNotice(u"Purchase limit reached.");
-          return true;
+            ShowCashShopNotice(WzResource::LoadMSString(
+                u"cash/t19", u"Purchase limit reached."));
+            return true;
           }
         }
         // Period（天）折算成过期时刻；0 表示永久。
@@ -3584,7 +3749,7 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
         return true;
       }
       // 表情商品：做一次表情，不换装。
-      if (PlayCommodityEmotion(commodity.id, CommodityName(filtered[idx]))) {
+      if (PlayCommodityEmotion(commodity.id)) {
         return true;
       }
       // 宠物商品：在预览场景里放一只宠物跟着人物（不换装）。
@@ -4117,7 +4282,8 @@ bool CashShopUiSystem::Run() {
       // 刚选中它：冒一次 Hello!（maplegd CashShopStage._pet_greeting）。
       if (g_pet_greeting) {
         g_pet_greeting = false;
-        PetGameInstance::Say(*g_preview_pet, kPetHello);
+        PetGameInstance::Say(*g_preview_pet,
+                             WzResource::LoadMSString(u"cash/t20", u"Hello!"));
       }
     } else {
       for (auto& pet : PetGameInstance::data_) {

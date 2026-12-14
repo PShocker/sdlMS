@@ -1,6 +1,6 @@
 
-#include "src/client/game/game_chat.h"
 #include "src/client/game/game_ball.h"
+#include "src/client/game/game_chat.h"
 #include "src/client/game/game_skill.h"
 #include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
@@ -14,26 +14,26 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/game_skill/shadow_partner_ball.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/request/client_request.h"
-#include "src/client/game_skill/shadow_partner_ball.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_ball_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_mob_instance.h"
 
 #include <SDL3/SDL_rect.h>
+#include <wz/Property.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <random>
 #include <vector>
-
-#include <wz/Property.h>
 
 namespace sdlms {
 
@@ -265,7 +265,8 @@ void MesoSaver() {
     {
       GameChat chat{};
       chat.type = GameChatEnum::kSystem;
-      chat.text = u"Meso Saver 效果发动：抵挡了致命伤害。";
+      chat.text = WzResource::LoadMSString(
+          u"hermit/t0", u"Meso Saver 效果发动：抵挡了致命伤害。");
       chat.time = Window::dt_time_;
       ChatGameInstance::chats_.push_back(std::move(chat));
     }
@@ -297,7 +298,8 @@ void MesoSaver() {
     {
       GameChat chat{};
       chat.type = GameChatEnum::kSystem;
-      chat.text = u"Meso Saver 已激活。";
+      chat.text =
+          WzResource::LoadMSString(u"hermit/t1", u"Meso Saver 已激活。");
       chat.time = Window::dt_time_;
       ChatGameInstance::chats_.push_back(std::move(chat));
     }

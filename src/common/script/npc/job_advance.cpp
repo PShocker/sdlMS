@@ -8,6 +8,7 @@
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 #include <cstdint>
 #include <string>
@@ -18,17 +19,16 @@ namespace {
 
 struct FirstJob {
   const char16_t* job_id;
-  const char16_t* name;
   const char16_t* npc_id;
   uint32_t level;
 };
 
 // 095 get_job_change_level：法师 8 级，其余职业 10 级。
 // 一转不要求能力值（只要等级达标）。
-constexpr FirstJob kWarrior{u"100", u"战士", u"0000511", 10};
-constexpr FirstJob kMagician{u"200", u"法师", u"0000313", 8};
-constexpr FirstJob kBowman{u"300", u"弓箭手", u"0000221", 10};
-constexpr FirstJob kThief{u"400", u"飞侠", u"0000411", 10};
+constexpr FirstJob kWarrior{u"100", u"0000511", 10};
+constexpr FirstJob kMagician{u"200", u"0000313", 8};
+constexpr FirstJob kBowman{u"300", u"0000221", 10};
+constexpr FirstJob kThief{u"400", u"0000411", 10};
 
 const FirstJob* current_job = nullptr;
 
@@ -60,8 +60,10 @@ void AdvanceJob() {
   AudioGameInstance::PlayNow(u"Game.img/JobChanged");
 
   NpcDlgUiSystem::text_ =
-      u"恭喜你成为" + std::u16string(current_job->name) +
-      u"！能力点（AP）已重置，请重新分配。";
+      WzResource::LoadMSString(u"job_advance/t0", u"恭喜你成为") +
+      JobSkillGameInstance::LoadJobName(current_job->job_id) +
+      WzResource::LoadMSString(u"job_advance/t1",
+                               u"！能力点（AP）已重置，请重新分配。");
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kOk;
   NpcDlgUiSystem::on_ok_ = CloseDialog;
   NpcDlgUiSystem::time_ = Window::dt_now_;
@@ -70,7 +72,8 @@ void AdvanceJob() {
 void Start(const FirstJob& job) {
   current_job = &job;
   const auto& self = CharacterGameInstance::self_;
-  const std::u16string name = job.name;
+  // 职业名读 sdlMS.wz 的 String_*.img（键就是职业 id）。
+  const std::u16string name = JobSkillGameInstance::LoadJobName(job.job_id);
 
   NpcDlgUiSystem::Close();
   NpcDlgUiSystem::npc_id_ = job.npc_id;
@@ -88,17 +91,26 @@ void Start(const FirstJob& job) {
   if (!IsBeginner()) {
     if (self.job == job.job_id) {
       NpcDlgUiSystem::text_ =
-          u"你已经是" + name + u"了，无法再次进行一转。";
+          WzResource::LoadMSString(u"job_advance/t2", u"你已经是") + name +
+          WzResource::LoadMSString(u"job_advance/t3",
+                                   u"了，无法再次进行一转。");
     } else {
       NpcDlgUiSystem::text_ =
-          u"你已经选择了其他职业，无法转职为" + name + u"。";
+          WzResource::LoadMSString(u"job_advance/t4",
+                                   u"你已经选择了其他职业，无法转职为") +
+          name + WzResource::LoadMSString(u"job_advance/t5", u"。");
     }
   } else if (self.level < job.level) {
-    NpcDlgUiSystem::text_ = u"等级不够。需要达到" + ToU16(job.level) +
-                            u"级才能转职为" + name + u"。";
+    NpcDlgUiSystem::text_ =
+        WzResource::LoadMSString(u"job_advance/t6", u"等级不够。需要达到") +
+        ToU16(job.level) +
+        WzResource::LoadMSString(u"job_advance/t7", u"级才能转职为") + name +
+        WzResource::LoadMSString(u"job_advance/t8", u"。");
   } else {
     NpcDlgUiSystem::text_ =
-        u"你已达到转职条件。是否愿意成为" + name + u"？";
+        WzResource::LoadMSString(u"job_advance/t9",
+                                 u"你已达到转职条件。是否愿意成为") +
+        name + WzResource::LoadMSString(u"job_advance/t10", u"？");
     NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
   }
 

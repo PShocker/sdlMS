@@ -1015,7 +1015,9 @@ std::u16string ChainTip(const std::u16string& id) {
       ++done;
     }
   }
-  return u"Chain Quest ( " + Num(done) + u" / " + Num(total) + u" )";
+  return WzResource::LoadMSString(u"questui/t0", u"Chain Quest ( ") +
+         Num(done) + WzResource::LoadMSString(u"questui/sep", u" / ") +
+         Num(total) + WzResource::LoadMSString(u"questui/end", u" )");
 }
 
 void AddTextSection(std::vector<Block> blocks, int color, bool boxed) {
@@ -1312,9 +1314,10 @@ void QuestUiSystem::BuildDetail() {
                   tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
     detail_header_ = U16(buf);
   } else if (meta.lvmin > 0) {
-    detail_header_ = u"Level " + Num(meta.lvmin) + u"+";
+    detail_header_ = WzResource::LoadMSString(u"questui/t1", u"Level ") +
+                     Num(meta.lvmin) + u"+";
   } else {
-    detail_header_ = u"No limit";
+    detail_header_ = WzResource::LoadMSString(u"questui/t2", u"No limit");
   }
 
   const int text_color = tab == 1 ? 0x333333 : 0x666666;
@@ -1322,9 +1325,10 @@ void QuestUiSystem::BuildDetail() {
     const int npc = ReadI(id, u"Check/0/npc");
     if (npc != 0) {
       const auto name = NpcGameInstance::LoadNpcText(Pad(7, npc), u"name");
-      AddTextSection(
-          {TextBlock(u"#e#b! Talk to NPC " + name + u"#k#n")}, 0x0000C1,
-          false);
+      AddTextSection({TextBlock(WzResource::LoadMSString(
+                                    u"questui/t3", u"#e#b! Talk to NPC ") +
+                                name + u"#k#n")},
+                     0x0000C1, false);
     }
   }
 
@@ -1517,9 +1521,10 @@ void QuestUiSystem::RenderQuestDetail() {
     if (SDL_PointInRectFloat(&mouse, &alarm_button)) {
       auto tip = WzResource::LoadStringNode(
           u"ToolTipHelp.img/Game/Button/QuestAlarm/Desc");
-      std::u16string text =
+      std::u16string text = WzResource::LoadMSString(
+          u"questui/t4",
           u"Click the Quest Helper button to track the currently selected "
-          u"quest. Up to 5 quests can be tracked at once.";
+          u"quest. Up to 5 quests can be tracked at once.");
       if (tip != nullptr && tip->type == wz::Type::String) {
         text = static_cast<wz::Property<std::u16string>*>(tip)->get();
       }

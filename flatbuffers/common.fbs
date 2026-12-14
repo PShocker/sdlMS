@@ -160,6 +160,9 @@ table EquipScroll{
 table Equip{
     equip_id:uint32;
     scroll:[EquipScroll];
+    // 到期时间（毫秒时间戳，0 = 永不过期）。搬运物品（交易/掉落）时要带上，
+    // 否则过期道具过一手就变成永久的。
+    expire:uint64;
 }
 
 table Deco{
@@ -169,6 +172,8 @@ table Deco{
 table Item{
     item_id:uint32;
     item_num:uint32;
+    // 到期时间（毫秒时间戳，0 = 永不过期）；理由同 Equip.expire。
+    expire:uint64;
 }
 
 union ItemUnion {

@@ -518,7 +518,8 @@ void CharacterLogicSystem::ShowSkillNotice(const std::u16string& text) {
 // 对齐 maplegd player_combat.try_skill：绳/梯上放不出来的技能直接在聊天栏
 // 打一行提示（那边是 ROPE_MESSAGE）。
 void CharacterLogicSystem::ShowRopeSkillNotice() {
-  ShowSkillNotice(u"在绳子或梯子上无法使用该技能。");
+  ShowSkillNotice(WzResource::LoadMSString(u"character_logic/t0",
+                                           u"在绳子或梯子上无法使用该技能。"));
 }
 
 // maplegd player_combat._fits_skill_weapon（skills.md 5.5）：技能根节点的
@@ -538,13 +539,18 @@ bool CharacterLogicSystem::WeaponFitsSkill(const GameCharacter& g_character,
     // 表为空时 maplegd 放行任何武器；但近战 / 射击类技能本身就要挥动武器
     // （空手时 RunAttackAction 也不会出动作），所以空手再补一道。
     if (bare && SkillGameInstance::SkiNeedsWeapon(id)) {
-      ShowSkillNotice(u"未装备武器，无法使用该技能。");
+      ShowSkillNotice(WzResource::LoadMSString(
+          u"character_logic/t1", u"未装备武器，无法使用该技能。"));
       return false;
     }
     return true;
   }
-  ShowSkillNotice(bare ? u"未装备武器，无法使用该技能。"
-                       : u"当前武器无法使用该技能，请装备合适的武器。");
+  ShowSkillNotice(
+      bare ? WzResource::LoadMSString(u"character_logic/t2",
+                                      u"未装备武器，无法使用该技能。")
+           : WzResource::LoadMSString(
+                 u"character_logic/t3",
+                 u"当前武器无法使用该技能，请装备合适的武器。"));
   return false;
 }
 

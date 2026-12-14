@@ -96,8 +96,11 @@ bool MapExists(uint32_t map_id) {
 // 传送到目标地图；地图缺失时给出提示而不是进入空场景。
 void WarpOrNotice(uint32_t map, const std::u16string& npc_id) {
   if (!MapExists(map)) {
-    ShowScript(npc_id, u"这条航线还没有开放。\n抱歉，请改天再来吧。",
-               NpcDlgUiSystem::NpcDlgButton::kOk);
+    ShowScript(
+        npc_id,
+        WzResource::LoadMSString(u"transport/t0",
+                                 u"这条航线还没有开放。\n抱歉，请改天再来吧。"),
+        NpcDlgUiSystem::NpcDlgButton::kOk);
     return;
   }
   NpcDlgUiSystem::Close();
@@ -108,13 +111,19 @@ void WarpOrNotice(uint32_t map, const std::u16string& npc_id) {
 void RideShip(uint32_t ship_map, uint32_t dest_map, uint64_t cost,
               const std::u16string& npc_id) {
   if (!MapExists(ship_map) || !MapExists(dest_map)) {
-    ShowScript(npc_id, u"这条航线还没有开放。\n抱歉，请改天再来吧。",
-               NpcDlgUiSystem::NpcDlgButton::kOk);
+    ShowScript(
+        npc_id,
+        WzResource::LoadMSString(u"transport/t1",
+                                 u"这条航线还没有开放。\n抱歉，请改天再来吧。"),
+        NpcDlgUiSystem::NpcDlgButton::kOk);
     return;
   }
   if (PackageGameInstance::meso_ < cost) {
-    ShowScript(npc_id, u"金币好像不够。\n抱歉，没有金币就坐不了船了。",
-               NpcDlgUiSystem::NpcDlgButton::kOk);
+    ShowScript(
+        npc_id,
+        WzResource::LoadMSString(
+            u"transport/t2", u"金币好像不够。\n抱歉，没有金币就坐不了船了。"),
+        NpcDlgUiSystem::NpcDlgButton::kOk);
     return;
   }
   PackageGameInstance::meso_ -= cost;
@@ -128,29 +137,40 @@ void SellTicket(std::any) {
   const auto& npc_id = NpcDlgUiSystem::npc_id_;
   const bool to_orbis = (npc_id == u"0000322" || npc_id == u"0000323");
   const uint64_t cost = kOrbisFare;
-  const std::u16string dest = to_orbis ? u"天空之城" : u"魔法密林";
-  ShowScript(npc_id,
-             u"需要购买船票才能乘坐前往" + dest + u"的船。\n"
-             u"船票是 " + Num(cost) + u" 金币，要买一张吗？",
-             NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
-             [npc_id, cost, to_orbis] {
-               RideShip(to_orbis ? kShipToOrbis : kShipToEllinia,
-                        to_orbis ? kOrbisStation : kElliniaStation, cost,
-                        npc_id);
-             },
-             CloseDialog);
+  const std::u16string dest =
+      to_orbis ? WzResource::LoadMSString(u"transport/t3", u"天空之城")
+               : WzResource::LoadMSString(u"transport/t4", u"魔法密林");
+  ShowScript(
+      npc_id,
+      WzResource::LoadMSString(u"transport/t5", u"需要购买船票才能乘坐前往") +
+          dest +
+          WzResource::LoadMSString(u"transport/t6",
+                                   u"的船。\n"
+                                   u"船票是 ") +
+          Num(cost) +
+          WzResource::LoadMSString(u"transport/t7", u" 金币，要买一张吗？"),
+      NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
+      [npc_id, cost, to_orbis] {
+        RideShip(to_orbis ? kShipToOrbis : kShipToEllinia,
+                 to_orbis ? kOrbisStation : kElliniaStation, cost, npc_id);
+      },
+      CloseDialog);
 }
 
 // ---------- get_ticket（检票登船） ----------
 void GetTicket(std::any) {
   const auto& npc_id = NpcDlgUiSystem::npc_id_;
   const bool from_ellinia = (npc_id == u"0000323");
-  const std::u16string dest = from_ellinia ? u"天空之城" : u"魔法密林";
+  const std::u16string dest =
+      from_ellinia ? WzResource::LoadMSString(u"transport/t8", u"天空之城")
+                   : WzResource::LoadMSString(u"transport/t9", u"魔法密林");
   ShowScript(npc_id,
-             u"想乘坐前往" + dest + u"的船，请给我看看船票。\n"
-             u"船的容量有限，请尽快登船，船马上就要出发了。",
-             NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id, from_ellinia] {
+             WzResource::LoadMSString(u"transport/t10", u"想乘坐前往") + dest +
+                 WzResource::LoadMSString(
+                     u"transport/t11",
+                     u"的船，请给我看看船票。\n"
+                     u"船的容量有限，请尽快登船，船马上就要出发了。"),
+             NpcDlgUiSystem::NpcDlgButton::kOk, [npc_id, from_ellinia] {
                RideShip(from_ellinia ? kShipToOrbis : kShipToEllinia,
                         from_ellinia ? kOrbisStation : kElliniaStation, 0,
                         npc_id);
@@ -163,14 +183,17 @@ void GoOutWaitingRoom(std::any) {
   const auto& npc_id = NpcDlgUiSystem::npc_id_;
   const bool at_ellinia = (npc_id == u"0000324");
   const uint32_t return_map = at_ellinia ? kElliniaStation : kOrbisStation;
-  const std::u16string return_name = at_ellinia ? u"魔法密林站" : u"天空之城站";
-  ShowScript(npc_id,
-             u"旅途中有任何困扰吗？希望您旅途愉快。\n"
-             u"想离开的话，请来和我说话，我会送你回" +
-                 return_name + u"。",
-             NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
-             [npc_id, return_map] { WarpOrNotice(return_map, npc_id); },
-             CloseDialog);
+  const std::u16string return_name =
+      at_ellinia ? WzResource::LoadMSString(u"transport/t12", u"魔法密林站")
+                 : WzResource::LoadMSString(u"transport/t13", u"天空之城站");
+  ShowScript(
+      npc_id,
+      WzResource::LoadMSString(u"transport/t14",
+                               u"旅途中有任何困扰吗？希望您旅途愉快。\n"
+                               u"想离开的话，请来和我说话，我会送你回") +
+          return_name + WzResource::LoadMSString(u"transport/t15", u"。"),
+      NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
+      [npc_id, return_map] { WarpOrNotice(return_map, npc_id); }, CloseDialog);
 }
 
 // ---------- the_ticket_gate_418（废弃都市地铁检票闸门） ----------
@@ -196,16 +219,20 @@ void TicketGate(std::any) {
     if (PackageGameInstance::LoadItemNum(gate.item) == 0) {
       continue;
     }
-    ShowScript(npc_id,
-               u"确认到#b" + std::u16string(gate.name) +
-                   u" 施工工地#k的车票。\n闸门打开了，请通过。",
-               NpcDlgUiSystem::NpcDlgButton::kOk,
-               [map = gate.map] { WarpOrNotice(map, u"0000418"); });
+    ShowScript(
+        npc_id,
+        WzResource::LoadMSString(u"transport/t16", u"确认到#b") +
+            std::u16string(gate.name) +
+            WzResource::LoadMSString(
+                u"transport/t17", u" 施工工地#k的车票。\n闸门打开了，请通过。"),
+        NpcDlgUiSystem::NpcDlgButton::kOk,
+        [map = gate.map] { WarpOrNotice(map, u"0000418"); });
     return;
   }
   ShowScript(npc_id,
-             u"没有车票是过不去的。\n"
-             u"先去右边的#b#p417##k那里买一张吧。",
+             WzResource::LoadMSString(u"transport/t18",
+                                      u"没有车票是过不去的。\n"
+                                      u"先去右边的#b#p417##k那里买一张吧。"),
              NpcDlgUiSystem::NpcDlgButton::kOk);
 }
 
@@ -213,9 +240,11 @@ void TicketGate(std::any) {
 // 419 在 3 线工地 B1/B2/B3（0100031xx）里，负责把人送回地铁售票亭。
 void ExitSubway(std::any) {
   const std::u16string npc_id = u"0000419";
-  ShowScript(npc_id, u"要回到地铁售票亭吗？",
-             NpcDlgUiSystem::NpcDlgButton::kOk,
-             [npc_id] { WarpOrNotice(kSubwayBooth, npc_id); });
+  ShowScript(
+      npc_id,
+      WzResource::LoadMSString(u"transport/t19", u"要回到地铁售票亭吗？"),
+      NpcDlgUiSystem::NpcDlgButton::kOk,
+      [npc_id] { WarpOrNotice(kSubwayBooth, npc_id); });
 }
 
 // ---------- getAboard_1001（站台引导） ----------
@@ -235,9 +264,10 @@ void GetAboard(std::any) {
   NpcDlgUiSystem::on_no_ = nullptr;
   NpcDlgUiSystem::on_ok_ = nullptr;
   NpcDlgUiSystem::text_ =
-      u"天空之城站很大，我带你去站台。\n"
-      u"#L0#前往魔法密林站台（去魔法密林）#l\n"
-      u"#L1#前往艾尔纳斯（雪原城镇）#l";
+      WzResource::LoadMSString(u"transport/t20",
+                               u"天空之城站很大，我带你去站台。\n"
+                               u"#L0#前往魔法密林站台（去魔法密林）#l\n"
+                               u"#L1#前往艾尔纳斯（雪原城镇）#l");
   NpcDlgUiSystem::time_ = Window::dt_now_;
   NpcDlgUiSystem::cb_ = [npc_id] {
     if (NpcDlgUiSystem::LoadSelect() == 0) {

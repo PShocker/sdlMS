@@ -257,7 +257,7 @@ void PlayerShopUiSystem::RenderTitle() {
   Freetype::LoadColor(255, 255, 255, 255);
   std::u16string title;
   if (mode_ == Mode::kSetup) {
-    title = u"个人商店 - 设置货架";
+    title = WzResource::LoadMSString(u"player_shop/t0", u"个人商店 - 设置货架");
   } else {
     title = stall_title_;
   }
@@ -302,7 +302,9 @@ void PlayerShopUiSystem::RenderOwner() {
   auto meso =
       TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
   std::u16string meso2{meso.begin(), meso.end()};
-  Freetype::DrawLine(meso2 + u" mesos", pos_.x + kMesoX, pos_.y + kMesoY);
+  Freetype::DrawLine(
+      meso2 + WzResource::LoadMSString(u"mesosSuffix", u" mesos"),
+      pos_.x + kMesoX, pos_.y + kMesoY);
 }
 
 void PlayerShopUiSystem::RenderVisitor() {
@@ -455,14 +457,18 @@ void PlayerShopUiSystem::RenderFeeText() {
   if (mode_ == Mode::kSelling) {
     auto income = TextGameInstance::FormatWithCommas(income_);
     std::u16string inc{income.begin(), income.end()};
-    Freetype::DrawLine(u"本次摆摊收入: " + inc + u" mesos",
-                       pos_.x + kFeeX, pos_.y + kFeeY + 4);
+    Freetype::DrawLine(
+        WzResource::LoadMSString(u"player_shop/t1", u"本次摆摊收入: ") + inc +
+            WzResource::LoadMSString(u"mesosSuffix", u" mesos"),
+        pos_.x + kFeeX, pos_.y + kFeeY + 4);
   } else if (mode_ == Mode::kBrowsing) {
-    Freetype::DrawLine(u"选中商品后点击购买按钮。", pos_.x + kFeeX,
-                       pos_.y + kFeeY + 4);
+    Freetype::DrawLine(WzResource::LoadMSString(u"player_shop/t2",
+                                                u"选中商品后点击购买按钮。"),
+                       pos_.x + kFeeX, pos_.y + kFeeY + 4);
   } else {
-    Freetype::DrawLine(u"点击右侧物品上架，然后开店。", pos_.x + kFeeX,
-                       pos_.y + kFeeY + 4);
+    Freetype::DrawLine(WzResource::LoadMSString(
+                           u"player_shop/t3", u"点击右侧物品上架，然后开店。"),
+                       pos_.x + kFeeX, pos_.y + kFeeY + 4);
   }
 }
 
@@ -496,8 +502,10 @@ void PlayerShopUiSystem::RenderSellEdit() {
   }
   Freetype::DrawLine(name, x + 56, y + 16);
   // 输入标签。
-  Freetype::DrawLine(u"数量:", x + 68, y + kSellNumY + 2);
-  Freetype::DrawLine(u"单价:", x + 68, y + kSellPriceY + 2);
+  Freetype::DrawLine(WzResource::LoadMSString(u"player_shop/t4", u"数量:"),
+                     x + 68, y + kSellNumY + 2);
+  Freetype::DrawLine(WzResource::LoadMSString(u"player_shop/t5", u"单价:"),
+                     x + 68, y + kSellPriceY + 2);
   // 输入框。
   SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
   SDL_FRect nr{x + kSellNumX, y + kSellNumY, kSellEditW, kSellEditH};
@@ -523,7 +531,8 @@ void PlayerShopUiSystem::RenderSoldList() {
 
   Freetype::LoadSize(12);
   Freetype::LoadColor(0, 0, 0, 255);
-  Freetype::DrawLine(u"已售列表", x + kSoldLogX + 8, y + 8);
+  Freetype::DrawLine(WzResource::LoadMSString(u"player_shop/t6", u"已售列表"),
+                     x + kSoldLogX + 8, y + 8);
   // 记录行（entity：icon / line0 名 / line1 价格 / line2 买家）。
   int begin = sold_page_ * kSoldRows;
   for (int i = 0; i < kSoldRows; ++i) {
@@ -758,9 +767,12 @@ void PlayerShopUiSystem::ApplyOpen() {
   // 已有雇佣商店 → step 4 更新货架；新开 → step 0。
   m.step = managing_ ? 4 : 0;
   managing_ = false;
-  auto title = stall_title_.empty() ? u"商店" : stall_title_;
+  auto title = stall_title_.empty()
+                   ? WzResource::LoadMSString(u"player_shop/t7", u"商店")
+                   : stall_title_;
   // 设置模式没输入店名的地方（Store 布局无输入框），默认用角色名+商店。
-  title = CharacterGameInstance::self_.name + u"的商店";
+  title = CharacterGameInstance::self_.name +
+          WzResource::LoadMSString(u"player_shop/t8", u"的商店");
   m.chat = {title.begin(), title.end()};
   // 雇佣商店：执照 id + 固定摆位（095 HiredShop.img 雇员物件）。
   m.hired_item = hired_item_;
@@ -1061,7 +1073,8 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
       goods_page_ = 0;
       sold_open_ = false;
       chat_log_.clear();
-      chat_log_.push_back(u"商店已开张。");
+      chat_log_.push_back(
+          WzResource::LoadMSString(u"player_shop/t9", u"商店已开张。"));
       if (std::ranges::find(System::render_systems_, &Render) ==
           System::render_systems_.end()) {
         auto it = std::ranges::find(System::render_systems_,
@@ -1095,7 +1108,9 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
       active_goods_ = -1;
       goods_page_ = 0;
       chat_log_.clear();
-      chat_log_.push_back(u"欢迎光临 [" + stall_title_ + u"]");
+      chat_log_.push_back(
+          WzResource::LoadMSString(u"player_shop/t10", u"欢迎光临 [") +
+          stall_title_ + u"]");
       if (std::ranges::find(System::render_systems_, &Render) ==
           System::render_systems_.end()) {
         auto it = std::ranges::find(System::render_systems_,
@@ -1186,12 +1201,13 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
         s.item_id = my_goods_[index].item_id;
         s.num = r.y;
         s.price = my_goods_[index].price;
-        s.buyer = u"顾客";
+        s.buyer = WzResource::LoadMSString(u"player_shop/t11", u"顾客");
         if (r.to_id != 0 && CharacterGameInstance::others_.contains(r.to_id)) {
           s.buyer = CharacterGameInstance::others_[r.to_id].g_character.name;
         }
         sold_log_.push_back(s);
-        AddChat(s.buyer + u" 购买了商品。");
+        AddChat(s.buyer +
+                WzResource::LoadMSString(u"player_shop/t12", u" 购买了商品。"));
         // 本地扣物品：找背包里的实际槽位。
         auto* slot = PackageGameInstance::LoadItem(my_goods_[index].item_id);
         if (slot != nullptr) {
@@ -1312,7 +1328,7 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
         name = {r.player->character->name.begin(),
                 r.player->character->name.end()};
       }
-      AddChat(name + u" : " +
+      AddChat(name + WzResource::LoadMSString(u"chatSep", u" : ") +
               std::u16string{r.chat.begin(), r.chat.end()});
       break;
     }

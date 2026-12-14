@@ -1011,7 +1011,8 @@ void PackageUiSystem::EventButtonCoin() {
   // maplegd：死亡状态点 Coin 先弹提示，不打开数量框。
   if (CharacterStatGameInstance::GetHp() <= 0) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"You can't do it once you're dead.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"package2/t0", u"You can't do it once you're dead.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1035,8 +1036,12 @@ void PackageUiSystem::MarkInventoryAction() {
 }
 
 void PackageUiSystem::ContinueSlotCoupon() {
-  static constexpr const char16_t* kTabNames[] = {u"Equip", u"Use", u"Set-up",
-                                                  u"Etc"};
+  // 背包分页名读 sdlMS.wz（tabName/<分页>），首次使用时读取。
+  static const std::u16string kTabNames[] = {
+      WzResource::LoadMSString(u"tabName/Equip", u"Equip"),
+      WzResource::LoadMSString(u"tabName/Use", u"Use"),
+      WzResource::LoadMSString(u"tabName/Set-up", u"Set-up"),
+      WzResource::LoadMSString(u"tabName/Etc", u"Etc")};
   if (coupon_tab_ >= 4) {
     coupon_tab_ = 4;
     return;
@@ -1044,18 +1049,20 @@ void PackageUiSystem::ContinueSlotCoupon() {
   const uint8_t tab = coupon_tab_;
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
   NoticeUiSystem::notice_text_ =
-      std::u16string(u"Expand your ") + kTabNames[tab] +
-      u" inventory by 5 slots?";
+      WzResource::LoadMSString(u"package2/t1", u"Expand your ") +
+      kTabNames[tab] +
+      WzResource::LoadMSString(u"package2/t2", u" inventory by 5 slots?");
   NoticeUiSystem::on_confirm_ = [tab] {
     if (PackageGameInstance::ExpandSlotCount(tab, 5)) {
       ItemGameInstance::DecItemById(u"05680001");
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"Inventory expanded by 5 slots.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"package2/t3", u"Inventory expanded by 5 slots.");
       NoticeUiSystem::Open();
     } else {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ =
-          u"This inventory is already at maximum.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"package2/t4", u"This inventory is already at maximum.");
       NoticeUiSystem::Open();
     }
     coupon_tab_ = 4;
@@ -1067,7 +1074,6 @@ void PackageUiSystem::ContinueSlotCoupon() {
   };
   NoticeUiSystem::Open();
 }
-
 
 
 void PackageUiSystem::EventButtonGather() { ArrangeCurrentTab(false); }

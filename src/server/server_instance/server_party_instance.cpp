@@ -5,15 +5,16 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
-#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/maple_chat_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
+#include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/flatbuffers/server.h"
 #include "src/common/request/client_request.h"
 #include "src/common/response/server_response.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_client_instance.h"
 
 #include <algorithm>
@@ -699,35 +700,43 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
             data.has_value() && data->captain_id == ServerMain::local_addr_;
         data = std::nullopt;
         if (r.x == 1) {
-          add_chat(u"从组队被退出了。");  // 095 String[324]
+          add_chat(WzResource::LoadMSString(
+              u"party/t0", u"从组队被退出了。"));  // 095 String[324]
         } else if (was_captain) {
-          add_chat(u"队长退出，组队解散了。");  // 095 String[329]
+          add_chat(WzResource::LoadMSString(
+              u"party/t1", u"队长退出，组队解散了。"));  // 095 String[329]
         } else {
-          add_chat(u"你离开了组队。");  // 095 String[325]
+          add_chat(WzResource::LoadMSString(
+              u"party/t2", u"你离开了组队。"));  // 095 String[325]
         }
       } else if (r.x == 1) {
         // 095 String[326]：'%s'玩家从组队被退出了。
-        add_chat(leaver + u"玩家从组队被退出了。");
+        add_chat(leaver + WzResource::LoadMSString(u"party/t3",
+                                                   u"玩家从组队被退出了。"));
       } else {
         // 095 String[327]：'%s'玩家离开组队。
-        add_chat(leaver + u"玩家离开组队。");
+        add_chat(leaver +
+                 WzResource::LoadMSString(u"party/t4", u"玩家离开组队。"));
       }
       return;
     }
     // 解散（队长退队）：其余成员清空队伍。
     case 14: {
       data = std::nullopt;
-      add_chat(u"队长退出组队，组队结束了。");  // 095 String[328]
+      add_chat(WzResource::LoadMSString(
+          u"party/t5", u"队长退出组队，组队结束了。"));  // 095 String[328]
       return;
     }
     // 新成员加入（player=加入者；随后 step7 全量会刷新数据）。
     case 15: {
       const auto joiner = name_of(r.player.get());
       if (joiner == CharacterGameInstance::self_.name) {
-        add_chat(u"加入组队。");  // 095 String[330]
+        add_chat(WzResource::LoadMSString(u"party/t6",
+                                          u"加入组队。"));  // 095 String[330]
       } else {
         // 095 String[331]：'%s'玩家参加到组队。
-        add_chat(joiner + u"玩家参加到组队。");
+        add_chat(joiner +
+                 WzResource::LoadMSString(u"party/t7", u"玩家参加到组队。"));
       }
       return;
     }
@@ -735,65 +744,77 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
     case 16: {
       const auto invited = name_of(r.player.get());
       if (invited != u"???") {
-        add_chat(u"你已邀请" + invited + u"加入你的队伍。");
+        add_chat(WzResource::LoadMSString(u"party/t8", u"你已邀请") + invited +
+                 WzResource::LoadMSString(u"party/t9", u"加入你的队伍。"));
       } else {
-        add_chat(u"已发送组队邀请。");
+        add_chat(WzResource::LoadMSString(u"party/t10", u"已发送组队邀请。"));
       }
       return;
     }
     // 17：已经在其他组。
     case 17: {
-      add_chat(u"已经加入其他组。");  // 095 String[332]
+      add_chat(WzResource::LoadMSString(
+          u"party/t11", u"已经加入其他组。"));  // 095 String[332]
       return;
     }
     // 20：队长变更（x=1 队长掉线，x=0 主动转让）。
     case 20: {
       const auto who = name_of(r.player.get());
       if (r.x == 1) {
-        add_chat(who + u"由于队长掉线，成为了新队长。");
+        add_chat(who + WzResource::LoadMSString(
+                           u"party/t12", u"由于队长掉线，成为了新队长。"));
       } else {
-        add_chat(who + u"成为了新队长。");
+        add_chat(who +
+                 WzResource::LoadMSString(u"party/t13", u"成为了新队长。"));
       }
       return;
     }
     // 23：不是队长（踢人/转让等操作被拒）。
     case 23: {
-      add_chat(u"只有队长才能执行该操作。");
+      add_chat(
+          WzResource::LoadMSString(u"party/t14", u"只有队长才能执行该操作。"));
       return;
     }
     // 24：对方不是自己的队员。
     case 24: {
-      add_chat(u"对方不是你的组队成员。");
+      add_chat(
+          WzResource::LoadMSString(u"party/t15", u"对方不是你的组队成员。"));
       return;
     }
     // 25：无法转让队长（095 String[4089]：必须同图）。
     case 25: {
-      add_chat(u"只能转让给同一张地图的组队成员。");
+      add_chat(WzResource::LoadMSString(u"party/t16",
+                                        u"只能转让给同一张地图的组队成员。"));
       return;
     }
     // 18：组队成员已满。
     case 18: {
-      add_chat(u"组成员已满。");  // 095 String[335]
+      add_chat(WzResource::LoadMSString(u"party/t17",
+                                        u"组成员已满。"));  // 095 String[335]
       return;
     }
     // 21：只有队长才能邀请。
     case 21: {
-      add_chat(u"只有队长才能邀请。");  // 095 String[321]
+      add_chat(WzResource::LoadMSString(
+          u"party/t18", u"只有队长才能邀请。"));  // 095 String[321]
       return;
     }
     // 19：对方拒绝了邀请。
     case 19: {
       const auto refuser = name_of(r.player.get());
       if (refuser != u"???") {
-        add_chat(refuser + u"拒绝了组队邀请。");
+        add_chat(refuser +
+                 WzResource::LoadMSString(u"party/t19", u"拒绝了组队邀请。"));
       } else {
-        add_chat(u"对方拒绝了组队邀请。");
+        add_chat(
+            WzResource::LoadMSString(u"party/t20", u"对方拒绝了组队邀请。"));
       }
       return;
     }
     // 13：没有参加的组队。
     case 13: {
-      add_chat(u"没有参加的组队。");  // 095 String[334]
+      add_chat(WzResource::LoadMSString(
+          u"party/t21", u"没有参加的组队。"));  // 095 String[334]
       return;
     }
     default: {

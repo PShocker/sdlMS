@@ -109,8 +109,8 @@ void PetNameDlgUiSystem::EventButtonOk() {
   // 名字不合法时不关窗，让玩家改（maplegd 在这里弹 SP 1118）。
   if (!PetGameInstance::RenameActive(input_.text)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
-        u"This name cannot be used.\r\nPlease try again.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"petname/t0", u"This name cannot be used.\r\nPlease try again.");
     NoticeUiSystem::Open();
     return;
   }
@@ -185,7 +185,8 @@ void PetNameDlgUiSystem::RenderText() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
   // maplegd PetClient.NAME_PROMPT（SP 1116）。
-  std::u16string text = u"Please name your pet.";
+  std::u16string text =
+      WzResource::LoadMSString(u"petname/t1", u"Please name your pet.");
   Freetype::DrawLine(text, pos_.x + (kWinW - Freetype::LoadW(text)) / 2,
                      pos_.y + 36);
 }

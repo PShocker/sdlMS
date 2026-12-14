@@ -699,8 +699,11 @@ bool EquipUiSystem::EventClickEquip(SDL_Event* event) {
         // maplegd PetClient 的 SP 2019 / 2020。
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
         NoticeUiSystem::notice_text_ =
-            kind == 0 ? u"Only items that restore HP can be used."
-                      : u"Only items that restore MP can be used.";
+            kind == 0
+                ? WzResource::LoadMSString(
+                      u"equip3/t0", u"Only items that restore HP can be used.")
+                : WzResource::LoadMSString(
+                      u"equip3/t1", u"Only items that restore MP can be used.");
         NoticeUiSystem::Open();
       }
       cursor_hand = std::nullopt;

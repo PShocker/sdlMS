@@ -93,15 +93,18 @@ bool ItemGameInstance::IsTradeBlockItem(const std::u16string& id) {
 }
 
 std::u16string ItemGameInstance::LoadItemText(const std::u16string& id,
-                                               const std::u16string& val) {
-  // 骑宠名称代码内置（095：Hog/猪猪等，本项目 String.wz 无此条目）。
+                                              const std::u16string& val) {
+  // 骑宠名称读 sdlMS.wz（item2/mountHog 等；本项目 String.wz 无此条目）。
   if (IsMountItem(id)) {
     if (val == u"name") {
-      return id.starts_with(u"0190") ? u"Hog \u9a91\u5ba0"
-             : id.starts_with(u"0193") ? u"Riding Mount"
-                                       : u"Taming Mob";
+      return id.starts_with(u"0190")
+                 ? WzResource::LoadMSString(u"item2/mountHog", u"Hog 骑宠")
+             : id.starts_with(u"0193")
+                 ? WzResource::LoadMSString(u"item2/t0", u"Riding Mount")
+                 : WzResource::LoadMSString(u"item2/t1", u"Taming Mob");
     }
-    return u"\u4f7f\u7528\u540e\u9a91\u4e58\uff1b\u518d\u6b21\u4f7f\u7528\u4e0b\u9a91\u3002";
+    return WzResource::LoadMSString(u"item2/mountDesc",
+                                    u"使用后骑乘；再次使用下骑。");
   }
   auto item_type = LoadItemType(id);
   // 装备/点装的文字在 String.wz/Eqp.img（EquipGameInstance 已封装），
@@ -1055,7 +1058,8 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   // maplegd ItemWindow：物品/共享组冷却中，走 “You cannot use that item yet.”
   if (IsItemCoolingDown(itm->id)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"You cannot use that item yet.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"item2/t2", u"You cannot use that item yet.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1505,7 +1509,8 @@ void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
     // AP 重置：等级 10+，且有属性超过基础值 4。
     if (sf.level < 10) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"Level 10 or higher required.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"item2/t3", u"Level 10 or higher required.");
       NoticeUiSystem::Open();
       return;
     }
@@ -1518,7 +1523,8 @@ void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
     if (str <= 4 && dex <= 4 && int_ <= 4 && luk <= 4 &&
         hp_ap == 0 && mp_ap == 0) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"Nothing to reset.";
+      NoticeUiSystem::notice_text_ =
+          WzResource::LoadMSString(u"item2/t4", u"Nothing to reset.");
       NoticeUiSystem::Open();
       return;
     }
@@ -1544,7 +1550,8 @@ void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
     }
     if (!has_skill) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = u"No skills to reset.";
+      NoticeUiSystem::notice_text_ =
+          WzResource::LoadMSString(u"item2/t5", u"No skills to reset.");
       NoticeUiSystem::Open();
       return;
     }
@@ -1594,10 +1601,7 @@ void ItemGameInstance::UseScriptItem(std::polymorphic<GameItem>& itm) {
 void ItemGameInstance::UsePalette(std::polymorphic<GameItem>& itm) {
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
   NoticeUiSystem::notice_text_ =
-      WzResource::LoadMSString(u"paletteUsed");
-  if (NoticeUiSystem::notice_text_.empty()) {
-    NoticeUiSystem::notice_text_ = u"Palette used.";
-  }
+      WzResource::LoadMSString(u"paletteUsed", u"Palette used.");
   NoticeUiSystem::Open();
   DecItemById(itm->id);
 }
@@ -1624,7 +1628,8 @@ bool ItemGameInstance::CheckExpire() {
   // 暂存区过期检查由 cash_shop_ui_system 自行处理。
   if (removed) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"Some items have expired.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"item2/t7", u"Some items have expired.");
     NoticeUiSystem::Open();
   }
   return true;
@@ -1636,14 +1641,16 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
   auto info = LoadItemInfo(itm->id, 0);
   if (info == nullptr) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"Invalid crate.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"item2/t8", u"Invalid crate.");
     NoticeUiSystem::Open();
     return;
   }
   auto box_node = info->find(u"box");
   if (box_node == nullptr || box_node->get_children() == nullptr) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"Empty crate.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"item2/t9", u"Empty crate.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1667,7 +1674,8 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
   }
   if (pool.empty()) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"No items in crate.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"item2/t10", u"No items in crate.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1690,7 +1698,8 @@ void ItemGameInstance::UseCrate(std::polymorphic<GameItem>& itm) {
       auto result = PackageGameInstance::AddNewItem(new_item);
       if (!result.has_value()) {
         NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-        NoticeUiSystem::notice_text_ = u"Inventory full.";
+        NoticeUiSystem::notice_text_ =
+            WzResource::LoadMSString(u"item2/t11", u"Inventory full.");
         NoticeUiSystem::Open();
         return;
       }
@@ -1711,7 +1720,8 @@ void ItemGameInstance::UsePortableStorage(std::polymorphic<GameItem>& itm) {
   static uint64_t next_use = 0;
   if (Window::dt_now_ < next_use) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"Portable storage cooling down.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"item2/t12", u"Portable storage cooling down.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1719,7 +1729,8 @@ void ItemGameInstance::UsePortableStorage(std::polymorphic<GameItem>& itm) {
   // 打开仓库 UI（复用现有 StorageUiSystem）。
   DecItemById(itm->id);
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-  NoticeUiSystem::notice_text_ = u"Portable storage opened.";
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"item2/t13", u"Portable storage opened.");
   NoticeUiSystem::Open();
 }
 

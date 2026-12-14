@@ -12,6 +12,7 @@
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 #include <algorithm>
 #include <array>
@@ -39,44 +40,48 @@ namespace {
 
 struct SecondJob {
   JobType type;
-  const char16_t* name;
 };
 
 struct JobChain {
   const char16_t* job_id;     // 一转职业 id，用来匹配当前角色
-  const char16_t* title;      // 一转职业名（对话里用）
   const SecondJob* branches;  // 可选的二转分支
   size_t branch_count;
 };
 
 constexpr SecondJob kWarriorJobs[] = {
-    {JobType::kFighter, u"剑客"},
-    {JobType::kPage, u"准骑士"},
-    {JobType::kSpearman, u"枪战士"},
+    {JobType::kFighter},
+    {JobType::kPage},
+    {JobType::kSpearman},
 };
 
 constexpr SecondJob kMagicianJobs[] = {
-    {JobType::kFpWizard, u"火毒法师"},
-    {JobType::kIlWizard, u"冰雷法师"},
-    {JobType::kCleric, u"牧师"},
+    {JobType::kFpWizard},
+    {JobType::kIlWizard},
+    {JobType::kCleric},
 };
 
 constexpr SecondJob kBowmanJobs[] = {
-    {JobType::kHunter, u"猎人"},
-    {JobType::kCrossbowman, u"弩弓手"},
+    {JobType::kHunter},
+    {JobType::kCrossbowman},
 };
 
 constexpr SecondJob kThiefJobs[] = {
-    {JobType::kAssassin, u"刺客"},
-    {JobType::kBandit, u"侠客"},
+    {JobType::kAssassin},
+    {JobType::kBandit},
 };
 
 constexpr JobChain kChains[] = {
-    {u"100", u"战士", kWarriorJobs, std::size(kWarriorJobs)},
-    {u"200", u"法师", kMagicianJobs, std::size(kMagicianJobs)},
-    {u"300", u"弓箭手", kBowmanJobs, std::size(kBowmanJobs)},
-    {u"400", u"飞侠", kThiefJobs, std::size(kThiefJobs)},
+    {u"100", kWarriorJobs, std::size(kWarriorJobs)},
+    {u"200", kMagicianJobs, std::size(kMagicianJobs)},
+    {u"300", kBowmanJobs, std::size(kBowmanJobs)},
+    {u"400", kThiefJobs, std::size(kThiefJobs)},
 };
+
+// 职业名统一读 sdlMS.wz 的 String_*.img（键就是职业 id），不再内置文案。
+std::u16string JobName(JobType type) {
+  return JobSkillGameInstance::LoadJobName(
+      JobSkillGameInstance::LoadJobId(type));
+}
 
 const JobChain* ChainOf(const std::u16string& job_id) {
   for (const auto& chain : kChains) {
@@ -180,7 +185,9 @@ void ConfirmSecondJob(const JobChain& chain, const SecondJob& job) {
   // 参考 Maple.GD second_job_advance.gd：交任务时收走资格证明。
   TakeItem(ProofId(chain), 1);
   ApplySecondJob(job);
-  ShowText(u"你成为" + std::u16string(job.name) + u"了！");
+  ShowText(WzResource::LoadMSString(u"job_advance_2nd/t0", u"你成为") +
+           JobName(job.type) +
+           WzResource::LoadMSString(u"job_advance_2nd/t1", u"了！"));
 }
 
 // 分支菜单选完后先确认一次 Yes/No，避免一次误点就永久转职。
@@ -198,23 +205,32 @@ void ChooseBranch(const JobChain& chain) {
   NpcDlgUiSystem::select_ = 0;
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
   NpcDlgUiSystem::on_yes_ = [chain, job] { ConfirmSecondJob(chain, job); };
-  NpcDlgUiSystem::on_no_ = [] { ShowText(u"想好了再来找我吧。"); };
+  NpcDlgUiSystem::on_no_ = [] {
+    ShowText(
+        WzResource::LoadMSString(u"job_advance_2nd/t2", u"想好了再来找我吧。"));
+  };
   NpcDlgUiSystem::on_ok_ = nullptr;
   NpcDlgUiSystem::cb_ = nullptr;
   NpcDlgUiSystem::time_ = Window::dt_now_;
-  NpcDlgUiSystem::text_ = u"你想成为#r" + std::u16string(job.name) +
-                          u"#k吗？\n转职之后就不能再更改了。";
+  NpcDlgUiSystem::text_ =
+      WzResource::LoadMSString(u"job_advance_2nd/t3", u"你想成为#r") +
+      JobName(job.type) +
+      WzResource::LoadMSString(u"job_advance_2nd/t4",
+                               u"#k吗？\n转职之后就不能再更改了。");
   NpcDlgUiSystem::Open();
 }
 
 void StartChoice(const JobChain& chain) {
-  std::u16string text = u"你已通过全部考验。\n想走哪一条" +
-                        std::u16string(chain.title) + u"的道路？";
+  std::u16string text =
+      WzResource::LoadMSString(u"job_advance_2nd/t5",
+                               u"你已通过全部考验。\n想走哪一条") +
+      JobSkillGameInstance::LoadJobName(chain.job_id) +
+      WzResource::LoadMSString(u"job_advance_2nd/t6", u"的道路？");
   for (size_t i = 0; i < chain.branch_count; ++i) {
     text += u"\n#L";
     text += static_cast<char16_t>(u'0' + i);
     text += u"##r";
-    text += chain.branches[i].name;
+    text += JobName(chain.branches[i].type);
     text += u"#k#l";
   }
 
@@ -279,11 +295,14 @@ void StartTest(std::any) {
       SceneSystemInstance::EnterPrepare(area->arena_map, u"sp", 0);
     }
   };
-  ShowText(
-      u"想通过考验，就先证明你的实力。\n进到试炼场去打倒里头的怪物，"
-      u"把 30 颗 " +
-          TestItemIcon(id) + u" 带回来给我。\n准备妥当就开始吧。",
-      NpcDlgUiSystem::NpcDlgButton::kOk, warp);
+  ShowText(WzResource::LoadMSString(
+               u"job_advance_2nd/t7",
+               u"想通过考验，就先证明你的实力。\n进到试炼场去打倒里头的怪物，"
+               u"把 30 颗 ") +
+               TestItemIcon(id) +
+               WzResource::LoadMSString(u"job_advance_2nd/t8",
+                                        u" 带回来给我。\n准备妥当就开始吧。"),
+           NpcDlgUiSystem::NpcDlgButton::kOk, warp);
 }
 
 // 试炼场里的教官（Npc.wz 里 link 到城里教官的自定义 NPC）：可以中途离开，
@@ -325,11 +344,18 @@ void ArenaExit(std::any) {
       const bool done = it->second.item_bool && it->second.mob_bool;
       std::u16string text;
       if (done) {
-        text = u"你已经通过了考验（" + progress + u"）。\n回去向教官报告吧。";
+        text = WzResource::LoadMSString(u"job_advance_2nd/t9",
+                                        u"你已经通过了考验（") +
+               progress +
+               WzResource::LoadMSString(u"job_advance_2nd/t10",
+                                        u"）。\n回去向教官报告吧。");
       } else {
-        text = u"考验还在进行中（" + progress +
-               u"）。\n现在离开的话，需要放弃任务"
-               u"才能重新进入试炼场。要离开吗？";
+        text = WzResource::LoadMSString(u"job_advance_2nd/t11",
+                                        u"考验还在进行中（") +
+               progress +
+               WzResource::LoadMSString(u"job_advance_2nd/t12",
+                                        u"）。\n现在离开的话，需要放弃任务"
+                                        u"才能重新进入试炼场。要离开吗？");
       }
       NpcDlgUiSystem::Close();
       NpcDlgUiSystem::npc_id_ = arena_npc;      NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
@@ -352,7 +378,8 @@ void ArenaExit(std::any) {
     SceneSystemInstance::EnterPrepare(area->instructor_map, u"sp", 0);
     return;
   }
-  ShowText(u"这里没有你需要做的事。");
+  ShowText(WzResource::LoadMSString(u"job_advance_2nd/t13",
+                                    u"这里没有你需要做的事。"));
 }
 
 // Check/1/endscript：交 "Test of Qualification"。
@@ -376,12 +403,14 @@ void FailTest(std::any) {}
 void SecondJobAdvance(std::any) {
   auto& self = CharacterGameInstance::self_;
   if (self.job.empty() || self.job == u"0" || self.job == u"000") {
-    ShowText(u"先去完成一转再来找我吧。");
+    ShowText(WzResource::LoadMSString(u"job_advance_2nd/t14",
+                                      u"先去完成一转再来找我吧。"));
     return;
   }
   const JobChain* chain = ChainOf(self.job);
   if (chain == nullptr) {
-    ShowText(u"你已经二转过一次了，无法再次转职。");
+    ShowText(WzResource::LoadMSString(u"job_advance_2nd/t15",
+                                      u"你已经二转过一次了，无法再次转职。"));
     return;
   }
   StartChoice(*chain);

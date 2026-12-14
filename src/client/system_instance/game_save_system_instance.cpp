@@ -20,6 +20,7 @@
 #include "src/client/system/ui/character_choose_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
+#include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
@@ -418,13 +419,40 @@ bool GameSaveSystemInstance::SaveGame() {
       }
     }
 
+    std::array<std::vector<uint32_t>, 6> used_index;
     for (auto& d : PackageGameInstance::data_) {
       for (uint32_t i = 0; i < d.size(); ++i) {
         auto& v = d[i];
         if (!v->id.empty()) {
           cs.package.push_back({.index = i, .val = v});
+          const int tab = std::clamp(static_cast<int>(v->type), 0, 5);
+          used_index[static_cast<size_t>(tab)].push_back(i);
         }
       }
+    }
+    // 交易里"离身"押着的物品已经不在背包里了，存档要带上，
+    // 否则边交易边保存（选项/键位窗保存、退出保存）读档后会凭空少件。
+    for (auto& offer : TradeUiSystem::my_offers_) {
+      if (offer.item->id.empty()) {
+        continue;
+      }
+      // 存档按物品自身 type 还原到哪一页，所以这里也按 type 找空位。
+      const int tab = std::clamp(static_cast<int>(offer.item->type), 0, 5);
+      auto& taken = used_index[static_cast<size_t>(tab)];
+      const uint32_t slot_count =
+          static_cast<uint32_t>(PackageGameInstance::data_[tab].size());
+      uint32_t idx = offer.src_index;
+      auto is_free = [&taken](uint32_t i) {
+        return std::ranges::find(taken, i) == taken.end();
+      };
+      if (idx >= slot_count || !is_free(idx)) {
+        idx = 0;
+        while (idx < slot_count && !is_free(idx)) {
+          ++idx;
+        }
+      }
+      taken.push_back(idx);
+      cs.package.push_back({.index = idx, .val = offer.item});
     }
 
     // 宠物状态（名字/等级/饱食度/是否激活）

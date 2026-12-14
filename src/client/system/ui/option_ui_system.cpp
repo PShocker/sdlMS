@@ -2129,7 +2129,8 @@ void OptionUiSystem::AskSave() {
     NoticeUiSystem::Close();
   }
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = u"Save changes before exit?";
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"option2/t0", u"Save changes before exit?");
   NoticeUiSystem::on_confirm_ = [] { OptionUiSystem::Confirm(); };
   NoticeUiSystem::on_cancel_ = [] { OptionUiSystem::Cancel(); };
   NoticeUiSystem::Open();
@@ -2147,20 +2148,25 @@ void OptionUiSystem::Confirm() {
   if (resolution_changed && resolution_locked_) {
     RestoreSnapshot();
     CloseNow();
-    ShowNotice(u"You cannot change your\nresolution in this map.");
+    ShowNotice(WzResource::LoadMSString(
+        u"option2/t1", u"You cannot change your\nresolution in this map."));
     return;
   }
   if (resolution_changed &&
       !FitsDisplay(kResolutions[static_cast<size_t>(pending_res)].w,
                    kResolutions[static_cast<size_t>(pending_res)].h)) {
     const auto& resolution = kResolutions[static_cast<size_t>(pending_res)];
-    const auto message = std::format(
-        "At {}x{} resolution, this PC\ncannot support windowed mode.",
-        resolution.w, resolution.h);
+    // 文案在 sdlMS.wz；数字插在中间，按片段拼接以免依赖格式化占位符。
+    const std::u16string message =
+        WzResource::LoadMSString(u"option2/t2a", u"At ") + ToU16(resolution.w) +
+        WzResource::LoadMSString(u"option2/t2b", u"x") + ToU16(resolution.h) +
+        WzResource::LoadMSString(
+            u"option2/t2c",
+            u" resolution, this PC\ncannot support windowed mode.");
     SetValue(graphic, u"resolution", applied_res);
     Save();
     CloseNow();
-    ShowNotice(ToU16(message));
+    ShowNotice(message);
     return;
   }
   Save();

@@ -27,9 +27,7 @@
 #include <string>
 #include <vector>
 
-
 namespace sdlms {
-
 
 namespace {
 
@@ -96,103 +94,67 @@ bool IsDurabilityUpgradeItem(int item_id) {
   return item_id / 1000 == 2047;
 }
 
-
 // 095 is_correct_upgrade_equip: scroll id -> applicable equip category.
 
 bool IsCorrectUpgradeEquip(int scroll_id, int equip_id) {
   const int scroll_type = scroll_id / 10000;
-
   if (scroll_type == 249 || scroll_type == 247) {
     return true;
   }
-
   if (scroll_type != 204 || equip_id / 1000000 != 1) {
     return false;
   }
-
   if (((scroll_id / 100 == 20490 || IsBlackUpgradeItem(scroll_id)) &&
-
        !IsPetEquipItem(equip_id)) ||
-
       IsHyperUpgradeItem(scroll_id) ||
-
       IsItemOptionUpgradeItem(scroll_id)) {
     return true;
   }
-
   const int scroll_category = (scroll_id - 2040000) / 100;
-
   const int equip_category = equip_id / 10000 % 100;
-
   if (IsAccUpgradeItem(scroll_id)) {
     return equip_category >= 11 && equip_category <= 13;
   }
-
   if (IsNewUpgradeItem(scroll_id) || IsDurabilityUpgradeItem(scroll_id)) {
     switch (scroll_category % 10) {
       case 0:
-
         return equip_category >= 30 && equip_category <= 39;
-
       case 1:
-
         return equip_category >= 40 && equip_category <= 49;
-
       case 2:
-
         return equip_category == 0 ||
-
                (equip_category > 3 && equip_category <= 10);
-
       case 3:
-
         switch (equip_category) {
           case 1:
-
           case 2:
-
           case 3:
-
           case 11:
-
           case 12:
-
           case 13:
-
           case 14:
-
             return true;
-
           default:
-
             return false;
         }
-
       default:
-
         return true;
     }
   }
-
   return scroll_category == equip_category;
 }
 
 }  // namespace
 
-
 bool EquipGameInstance::CheckEquip(const std::u16string& id) {
   auto r = id.substr(0, 2);
-
   if (r == u"01") {
     return true;
   }
-
   return false;
 }
 
-
 std::polymorphic<GameItem> EquipGameInstance::LoadItem(
-
     const std::u16string& id) {
   // 点装是装饰栏道具（GameDecoItem），不是普通装备；否则拾取/任务奖励会
   // 落进装备栏（maplegd ItemData.get_tab 的 Deco 规则）。
@@ -201,143 +163,78 @@ std::polymorphic<GameItem> EquipGameInstance::LoadItem(
     deco.id = id;
     return std::polymorphic<GameItem>(deco);
   }
-
   GameEquipItem eqp;
-
   eqp.type = ItemEnum::kEquip;
-
   eqp.id = id;
-
   auto r = std::polymorphic<GameItem>(eqp);
-
   return r;
 }
 
-
 std::u16string EquipGameInstance::LoadEquipType(const std::u16string& id) {
   auto result = id.substr(1, 3);
-
   static const std::flat_map<std::u16string, std::u16string> equip_type = {
-
       // Accessory
-
       {u"101", u"Accessory"},
-
       {u"102", u"Accessory"},
-
       {u"103", u"Accessory"},
-
       {u"112", u"Accessory"},
-
       {u"113", u"Accessory"},
-
       {u"114", u"Accessory"},
-
       {u"115", u"Accessory"},
-
       // Cap
-
       {u"100", u"Cap"},
-
       // Cape
-
       {u"110", u"Cape"},
-
       // Coat
-
       {u"104", u"Coat"},
-
       // Glove
-
       {u"108", u"Glove"},
-
       // Longcoat
-
       {u"105", u"Longcoat"},
-
       // Pants
-
       {u"106", u"Pants"},
-
       // PetEquip
-
       {u"180", u"PetEquip"},
-
       {u"181", u"PetEquip"},
-
       // Ring
-
       {u"111", u"Ring"},
-
       // Shield
-
       {u"109", u"Shield"},
-
       // Shoes
-
       {u"107", u"Shoes"},
-
       // TamingMob
-
       {u"190", u"TamingMob"},
-
       {u"191", u"TamingMob"},
-
       {u"193", u"TamingMob"},
-
       // Weapon
-
       {u"130", u"Weapon"},
-
       {u"131", u"Weapon"},
-
       {u"132", u"Weapon"},
-
       {u"133", u"Weapon"},
-
       {u"137", u"Weapon"},
-
       {u"138", u"Weapon"},
-
       {u"140", u"Weapon"},
-
       {u"141", u"Weapon"},
-
       {u"142", u"Weapon"},
-
       {u"143", u"Weapon"},
-
       {u"144", u"Weapon"},
-
       {u"145", u"Weapon"},
-
       {u"146", u"Weapon"},
-
       {u"147", u"Weapon"},
-
       {u"148", u"Weapon"},
-
       {u"149", u"Weapon"},
-
       {u"160", u"Weapon"},
-
       {u"170", u"Weapon"},
-
       {u"000", u"Body"},
-
       {u"001", u"Head"},
-
       {u"002", u"Face"},
-
       {u"003", u"Hair"},
-
   };
   if (equip_type.contains(result)) {
     return equip_type.at(result);
   }
   return u"";
 }
-
 
 // 饰品的细分槽位：v95 的装备窗现金页有 faceacc / eyeacc / earacc 三个槽，
 // 分别对应 Character.wz/Accessory/<id>.img/info/islot 的 Af / Ay / Ae。
@@ -364,10 +261,8 @@ EquipGameInstance::AccessoryPart EquipGameInstance::LoadAccessoryPart(
   return AccessoryPart::kOther;
 }
 
-
 std::u16string EquipGameInstance::LoadEquipTypeName(const std::u16string& id) {
   auto type = LoadEquipType(id);
-
   // 武器再细分一次：weapon/type 的键是 4 位前缀（0130 → 单手剑）。
   // 0148/0149/0160 这类本地数据里没有的武器前缀会取不到，交给下面的
   // equipTypeWeapon 兜底成「武器」，不再空指针解引用。
@@ -378,7 +273,6 @@ std::u16string EquipGameInstance::LoadEquipTypeName(const std::u16string& id) {
       return weapon_type;
     }
   }
-
   // 其余类别走双语资源里的 equipType<Type>（帽子 / 上衣 / 套服 …）。
   if (!type.empty()) {
     auto type_name = WzResource::LoadMSString(u"equipType" + type);
@@ -386,30 +280,22 @@ std::u16string EquipGameInstance::LoadEquipTypeName(const std::u16string& id) {
       return type_name;
     }
   }
-
   return type;
 }
 
-
 wz::Node* EquipGameInstance::LoadEquipInfo(const std::u16string& id) {
   static std::flat_map<std::u16string, wz::Node*> cache;
-
   if (!cache.contains(id)) {
     auto equip_type = LoadEquipType(id);
-
     if (equip_type.empty() || WzResource::character_ == nullptr) {
       cache[id] = nullptr;
-
     } else {
       cache[id] =
-
           WzResource::character_->find(equip_type + u"/" + id + u".img/info");
     }
   }
-
   return cache[id];
 }
-
 
 bool EquipGameInstance::IsCashEquip(const std::u16string& id) {
   // cache 放在 LoadEquipInfo 里，这里只多做一次 info/cash 读取；背包每帧
@@ -481,9 +367,7 @@ int32_t EquipGameInstance::LoadRingStyle(const GameCharacter& g,
   return def;
 }
 
-
 EquipGameInstance::WeaponType EquipGameInstance::LoadWeaponType(
-
     const GameCharacter& g_character) {
   // 调试覆盖：只影响技能前置判断，不影响绘制。
   if (debug_weapon_type_.has_value()) {
@@ -492,24 +376,18 @@ EquipGameInstance::WeaponType EquipGameInstance::LoadWeaponType(
   if (!g_character.weapon.has_value()) {
     return WeaponType::kNone;
   }
-
   auto g_weapon = g_character.weapon->id;
-
   auto g_weapon_info = EquipGameInstance::LoadEquipInfo(g_weapon);
   if (g_weapon_info == nullptr) {
     return WeaponType::kNone;
   }
-
   auto attack_type =
       static_cast<wz::Property<int16_t>*>(g_weapon_info->get_child(u"attack"))
           ->get();
-
   return (WeaponType)attack_type;
 }
 
-
 EquipGameInstance::WeaponEnum EquipGameInstance::LoadWeaponEnum(
-
     const std::u16string& id) {
   // 调试覆盖（只影响技能前置判断）。
   if (debug_weapon_enum_.has_value()) {
@@ -518,13 +396,10 @@ EquipGameInstance::WeaponEnum EquipGameInstance::LoadWeaponEnum(
   if (id.empty()) {
     return WeaponEnum::kNone;
   }
-
   // 装备 id 形如 "013xxxxx"：大类码 = id / 10000，低两位即武器类别（130 �?30�?
   std::string s{id.begin(), id.end()};
-
   return static_cast<WeaponEnum>((std::stoi(s) / 10000) % 100);
 }
-
 
 // 095 IsAbleToEquip：双手武器和盾互斥（装备窗的空盾槽据此盖 wearDisabled）。
 bool EquipGameInstance::IsTwoHandedWeapon(const std::u16string& id) {
@@ -536,38 +411,26 @@ bool EquipGameInstance::IsTwoHandedWeapon(const std::u16string& id) {
          weapon == WeaponEnum::kKnuckle || weapon == WeaponEnum::kGun;
 }
 
-
 std::u16string EquipGameInstance::LoadEquipName(const std::u16string& id) {
   static auto str_node = WzResource::LoadStringNode(u"Eqp.img/ClassicWorld");
-
   auto type = LoadEquipType(id);
-
   if (str_node == nullptr || type.empty()) {
     return u"";
   }
-
   auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
-
   std::u16string result(view.begin(), view.end());
-
   auto* type_node = str_node->get_child(type);
-
   if (type_node == nullptr) {
     return u"";
   }
-
   auto* entry = type_node->get_child(result);
-
   if (entry == nullptr) {
     return u"";
   }
-
   auto* str = entry->get_child(u"name");
-
   if (str == nullptr || str->type != wz::Type::String) {
     return u"";
   }
-
   return static_cast<wz::Property<std::u16string>*>(str)->get();
 }
 
@@ -585,270 +448,175 @@ int EquipGameInstance::LoadEquipGrade(const GameEquipItem& equip) {
   return grade;
 }
 
-
 std::u16string EquipGameInstance::LoadEquipDesc(const std::u16string& id) {
   static auto str_node = WzResource::LoadStringNode(u"Eqp.img/ClassicWorld");
-
   auto type = LoadEquipType(id);
-
   if (str_node == nullptr || type.empty()) {
     return u"";
   }
-
   auto view = id | std::views::drop_while([](char16_t c) { return c == u'0'; });
-
   std::u16string result(view.begin(), view.end());
-
   auto* type_node = str_node->get_child(type);
-
   if (type_node == nullptr) {
     return u"";
   }
-
   auto* entry = type_node->get_child(result);
-
   if (entry == nullptr) {
     return u"";
   }
-
   auto str = entry->get_child(u"desc");
-
   if (str == nullptr) {
     return u"";
   }
-
   return TextGameInstance::LoadRstr(str);
 }
 
-
 std::flat_set<JobType> EquipGameInstance::LoadEquipJob(
-
     const std::u16string& id) {
   std::flat_set<JobType> r;
-
   auto equip_info = EquipGameInstance::LoadEquipInfo(id);
-
   auto req_job = ReadEquipInt(equip_info, u"reqJob");
-
   // 095 IsAbleToEquip：reqJob=-1 表示"仅初心者"可穿（职业位掩码取反后
   // 落到 0 位——初心者专属装备）；0 = 全职业；1/2/4/8 = 战/法/弓/飞。
   if (req_job == 0) {
     r = {
-
         JobType::kBeginner, JobType::kWarrior, JobType::kMagician,
-
         JobType::kBowman,   JobType::kThief,
-
     };
-
   } else if (req_job == -1) {
     r.insert(JobType::kBeginner);
-
   } else {
     if (req_job & 1) {
       r.insert(JobType::kWarrior);
     }
-
     if (req_job & 2) {
       r.insert(JobType::kMagician);
     }
-
     if (req_job & 4) {
       r.insert(JobType::kBowman);
     }
-
     if (req_job & 8) {
       r.insert(JobType::kThief);
     }
   }
-
   return r;
 }
 
-
 std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadEquipInc(
-
     const std::u16string& id) {
   std::flat_map<EquipGameInstance::IncType, int> r;
-
   auto equip_info = LoadEquipInfo(id);
-
   // 095 RegisterEquipItemInfo 的全套 inc 字段（本地 WZ 实测：武器用
   // incWAT/incMAD/incCRD，防具用 incPDD，其余字段按 095 标准名补全，
   // 数据缺失时自然为 0）。注意魔攻字段是 incMAD（incMMP 是 MP 上限）。
   static const std::flat_map<std::u16string, IncType> incs = {
-
       {u"attackSpeed", EquipGameInstance::IncType::kWeaponSpeed},
-
       {u"incWAT", EquipGameInstance::IncType::kWeaponPad},
-
       {u"incMAD", EquipGameInstance::IncType::kWeaponMad},
-
       {u"incPDD", EquipGameInstance::IncType::kPdd},
-
       {u"incMDD", EquipGameInstance::IncType::kMdd},
-
       {u"incACC", EquipGameInstance::IncType::kAcc},
-
       {u"incEVA", EquipGameInstance::IncType::kEva},
-
       {u"incSTR", EquipGameInstance::IncType::kStr},
-
       {u"incDEX", EquipGameInstance::IncType::kDex},
-
       {u"incINT", EquipGameInstance::IncType::kInt},
-
       {u"incLUK", EquipGameInstance::IncType::kLuk},
-
       {u"incMHP", EquipGameInstance::IncType::kMhp},
-
       {u"incMMP", EquipGameInstance::IncType::kMmp},
-
       {u"incSpeed", EquipGameInstance::IncType::kSpeed},
-
       {u"incJump", EquipGameInstance::IncType::kJump},
-
   };
-
   if (equip_info == nullptr) {
     return r;
   }
-
   for (auto [k, v] : incs) {
     if (equip_info->get_children()->contains(k)) {
       auto node = equip_info->get_child(k);
-
       r[v] = static_cast<wz::Property<int>*>(node)->get();
     }
   }
-
   return r;
 }
 
-
 std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadScrollInc(
-
     const std::u16string& id) {
   std::flat_map<EquipGameInstance::IncType, int> r;
-
   auto scroll_info = ItemGameInstance::LoadItemInfo(id, 0);
-
   // 存档里可能存在已删除/未知卷轴 id，缺失时按无加成处理，避免统计属性崩溃。
   if (scroll_info == nullptr) {
     return r;
   }
-
   static const std::flat_map<std::u16string, IncType> incs = {
-
       {u"incWAT", EquipGameInstance::IncType::kWeaponPad},
-
       {u"incMAD", EquipGameInstance::IncType::kWeaponMad},
-
       {u"incPDD", EquipGameInstance::IncType::kPdd},
-
       {u"incMDD", EquipGameInstance::IncType::kMdd},
-
       {u"incACC", EquipGameInstance::IncType::kAcc},
-
       {u"incEVA", EquipGameInstance::IncType::kEva},
-
       {u"incSTR", EquipGameInstance::IncType::kStr},
-
       {u"incDEX", EquipGameInstance::IncType::kDex},
-
       {u"incINT", EquipGameInstance::IncType::kInt},
-
       {u"incLUK", EquipGameInstance::IncType::kLuk},
-
       {u"incMHP", EquipGameInstance::IncType::kMhp},
-
       {u"incMMP", EquipGameInstance::IncType::kMmp},
-
       {u"incSpeed", EquipGameInstance::IncType::kSpeed},
-
       {u"incJump", EquipGameInstance::IncType::kJump},
-
       {u"incCRT", EquipGameInstance::IncType::kCrtr},
-
   };
-
   for (auto [k, v] : incs) {
     if (scroll_info->get_children()->contains(k)) {
       auto node = scroll_info->get_child(k);
-
       r[v] = static_cast<wz::Property<int>*>(node)->get();
     }
   }
-
   return r;
 }
 
-
 uint8_t EquipGameInstance::LoadEquipTuc(const std::u16string& id) {
   auto equip_info = LoadEquipInfo(id);
-
   // 点装/商城里的装备可能没有 info 或 tuc 字段（不可砸卷），缺失时按 0 处理，
   // 避免 tooltip 等调用方直接解引用空节点。
   if (equip_info == nullptr) {
     return 0;
   }
-
   auto* tuc = equip_info->get_child(u"tuc");
-
   if (tuc == nullptr || tuc->type != wz::Type::Int) {
     return 0;
   }
-
   return static_cast<uint8_t>(static_cast<wz::Property<int>*>(tuc)->get());
 }
 
-
 void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
-
                                  int slot) {
   auto type = LoadEquipType(equip.id);
-
   if (type == u"Accessory") {
     CharacterGameInstance::AddAccessory(character, equip.id);
     *CharacterGameInstance::AccessoryField(character, equip.id) = equip;
-
   } else if (type == u"Cap") {
     CharacterGameInstance::AddCap(character, equip.id);
-
     character.cap = equip;
-
   } else if (type == u"Cape") {
     CharacterGameInstance::AddCape(character, equip.id);
-
     character.cape = equip;
-
   } else if (type == u"Coat") {
     // 上衣和套服互斥；裤子保留。
     character.longcoat.reset();
     CharacterGameInstance::AddCoat(character, equip.id);
-
     character.coat = equip;
-
   } else if (type == u"Glove") {
     CharacterGameInstance::AddGlove(character, equip.id);
-
     character.glove = equip;
-
   } else if (type == u"Longcoat") {
     // 套服占用上衣 + 裤子两个槽位。
     character.coat.reset();
     character.pant.reset();
     CharacterGameInstance::AddLongcoat(character, equip.id);
-
     character.longcoat = equip;
-
   } else if (type == u"Pants") {
     // 裤子和套服互斥；上衣保留。
     character.longcoat.reset();
     CharacterGameInstance::AddPants(character, equip.id);
-
     character.pant = equip;
-
   } else if (type == u"Ring") {
     // 095：4 个戒指槽（kRing0~3）。slot -1 = 背包双击按空槽顺位，
     // 0~3 = 装备栏指定槽位（由 UI 点击时传入）。
@@ -882,7 +650,6 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
     }
   } else if (type == u"Shield") {
     CharacterGameInstance::AddShield(character, equip.id);
-
     // 095 IsAbleToEquip：穿盾时若当前武器是双手武器，卸武器并放回背包。
     if (character.weapon.has_value()) {
       auto wenum = LoadWeaponEnum(character.weapon->id);
@@ -897,14 +664,10 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
         PackageGameInstance::AddItem(w_item);
       }
     }
-
     character.shield = equip;
-
   } else if (type == u"Shoes") {
     CharacterGameInstance::AddShoes(character, equip.id);
-
     character.shoes = equip;
-
   } else if (type == u"Weapon") {
     // 095 IsAbleToEquip：穿双手武器时卸盾并放回背包。
     {
@@ -923,7 +686,6 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
       }
     }
     CharacterGameInstance::AddWeapon(character, equip.id);
-
     character.weapon = equip;
   } else if (type == u"PetEquip") {
     // 宠物装备：095 里挂在角色的宠物装备槽上，画在宠物身上。
@@ -931,9 +693,7 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
   }
 }
 
-
 bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
-
                                       GameCharacter& character, int slot) {
   auto show = [](const std::u16string& text) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
@@ -944,51 +704,35 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
     auto s = std::to_string(v);
     return std::u16string{s.begin(), s.end()};
   };
-
   auto equip_info = LoadEquipInfo(equip.id);
-
   // 宠物装备走 maplegd ServerEquipment.fits_pet 那一套校验（见下）。
   const bool is_pet_equip = LoadEquipType(equip.id) == u"PetEquip";
-
   if (!is_pet_equip && !FitsGenderImpl(equip.id, character.gender)) {
-    show(u"You cannot equip this item because your gender does not match.");
+    show(WzResource::LoadMSString(
+        u"equip2/t0",
+        u"You cannot equip this item because your gender does not match."));
     return false;
   }
-
   auto require_job = ReadEquipInt(equip_info, u"reqJob");
-
   auto require_lv = ReadEquipInt(equip_info, u"reqLevel");
-
   auto require_str = ReadEquipInt(equip_info, u"reqSTR");
-
   auto require_dex = ReadEquipInt(equip_info, u"reqDEX");
-
   auto require_int = ReadEquipInt(equip_info, u"reqINT");
-
   auto require_luk = ReadEquipInt(equip_info, u"reqLUK");
-
-
   auto jobs = EquipGameInstance::LoadEquipJob(equip.id);
-
   auto job = JobSkillGameInstance::LoadSkiTree(character.job);
-
   bool job_r = false;
-
   for (auto j : job) {
     if (jobs.contains(j)) {
       job_r = true;
-
       break;
     }
   }
-
   if (!job_r) {
     show(WzResource::LoadMSString(u"equipJobLimit"));
     return false;
   }
-
   auto lv = character.level;
-
   // 宠物装备的 reqLevel 判的是**宠物等级**（maplegd ServerEquipment.fits_pet），
   // 不是角色等级，所以跳过角色等级那一道。
   if (!is_pet_equip && lv < require_lv) {
@@ -996,46 +740,38 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
          WzResource::LoadMSString(u"itemLevelTooLowSuffix"));
     return false;
   }
-
   // 095：能力值要求比较的是总属性（含装备/增益），不是 AP 加点。
   auto str_ap = CharacterStatGameInstance::GetStrPoint();
-
   if (static_cast<int>(str_ap) < require_str) {
     show(WzResource::LoadMSString(u"notEnoughStrPrefix") + num(require_str) +
          WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
-
   auto dex_ap = CharacterStatGameInstance::GetDexPoint();
-
   if (static_cast<int>(dex_ap) < require_dex) {
     show(WzResource::LoadMSString(u"notEnoughDexPrefix") + num(require_dex) +
          WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
-
   auto int_ap = CharacterStatGameInstance::GetIntPoint();
-
   if (static_cast<int>(int_ap) < require_int) {
     show(WzResource::LoadMSString(u"notEnoughIntPrefix") + num(require_int) +
          WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
-
   auto luk_ap = CharacterStatGameInstance::GetLukPoint();
-
   if (static_cast<int>(luk_ap) < require_luk) {
     show(WzResource::LoadMSString(u"notEnoughLukPrefix") + num(require_luk) +
          WzResource::LoadMSString(u"notEnoughSuffix"));
     return false;
   }
-
   // maplegd ServerEquipment.fits_pet：宠物装备要 ① 有一只宠物在场、
   // ② 装备图里有这只宠物（Character/PetEquip/<id>.img/<宠物 id>）、
   // ③ 宠物等级 ≥ info/reqLevel。
   if (is_pet_equip) {
     if (PetGameInstance::data_.empty()) {
-      show(u"You need to summon a pet first.");
+      show(WzResource::LoadMSString(u"equip2/t1",
+                                    u"You need to summon a pet first."));
       return false;
     }
     const auto& pet = PetGameInstance::data_.front();
@@ -1053,7 +789,6 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
       return false;
     }
   }
-
   // 095：4 个戒指槽全满时不能再穿（slot -1 顺位填充的前提）。
   if (LoadEquipType(equip.id) == u"Ring" && slot == -1 &&
       character.ring0.has_value() && character.ring1.has_value() &&
@@ -1061,41 +796,29 @@ bool EquipGameInstance::AddEquipLimit(GameEquipItem& equip,
     show(WzResource::LoadMSString(u"equipRingLimit"));
     return false;
   }
-
   AddEquip(equip, character, slot);
-
   return true;
 }
 
-
 bool EquipGameInstance::AddEquipDeco(GameDecoItem& deco,
-
                                      GameCharacter& character, int slot) {
   if (AddEquipDecoLimit(deco, character, slot)) {
     auto type = LoadEquipType(deco.id);
-
     if (type == u"Accessory") {
       CharacterGameInstance::AddAccessoryDeco(character, deco.id);
       *CharacterGameInstance::AccessoryDecoField(character, deco.id) = deco;
-
     } else if (type == u"Cap") {
       CharacterGameInstance::AddCapDeco(character, deco.id);
-
     } else if (type == u"Cape") {
       CharacterGameInstance::AddCapeDeco(character, deco.id);
-
     } else if (type == u"Coat") {
       CharacterGameInstance::AddCoatDeco(character, deco.id);
-
     } else if (type == u"Glove") {
       CharacterGameInstance::AddGloveDeco(character, deco.id);
-
     } else if (type == u"Longcoat") {
       CharacterGameInstance::AddLongcoatDeco(character, deco.id);
-
     } else if (type == u"Pants") {
       CharacterGameInstance::AddPantsDeco(character, deco.id);
-
     } else if (type == u"Ring") {
       // 现金页有 ring1~4 四个戒指槽：指定槽就放指定槽，否则按空槽顺位。
       std::optional<GameDecoItem>* rings[4] = {
@@ -1117,7 +840,6 @@ bool EquipGameInstance::AddEquipDeco(GameDecoItem& deco,
           }
         }
       }
-
     } else if (type == u"PetEquip") {
       // 点装宠物装备：挂到角色的宠物装备槽（渲染/加成读 GameEquipItem）。
       GameEquipItem equip;
@@ -1126,23 +848,17 @@ bool EquipGameInstance::AddEquipDeco(GameDecoItem& deco,
       character.pet_equip = equip;
     } else if (type == u"Shield") {
       CharacterGameInstance::AddShieldDeco(character, deco.id);
-
     } else if (type == u"Shoes") {
       CharacterGameInstance::AddShoesDeco(character, deco.id);
-
     } else if (type == u"Weapon") {
       CharacterGameInstance::AddWeaponDeco(character, deco.id);
     }
-
     return true;
   }
-
   return false;
 }
 
-
 bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
-
                                           GameCharacter& character, int slot) {
   auto show = [](const std::u16string& text) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
@@ -1150,40 +866,35 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
     NoticeUiSystem::Open();
   };
   auto type = LoadEquipType(deco.id);
-
   if (type != u"PetEquip" && !FitsGenderImpl(deco.id, character.gender)) {
-    show(u"You cannot equip this item because your gender does not match.");
+    show(WzResource::LoadMSString(
+        u"equip2/t2",
+        u"You cannot equip this item because your gender does not match."));
     return false;
   }
-
   if (type == u"Weapon") {
     if (!character.weapon.has_value()) {
       show(WzResource::LoadMSString(u"equipWeaponFirst"));
       return false;
     }
-
     auto equip_info = LoadEquipInfo(deco.id);
     if (equip_info == nullptr) {
       show(WzResource::LoadMSString(u"equipCashWeaponMismatch"));
       return false;
     }
-
     std::u16string sub = character.weapon->id.substr(2, 2);
-
     if (!equip_info->find(u"../" + sub)) {
       show(WzResource::LoadMSString(u"equipCashWeaponMismatch"));
       return false;
     }
     return true;
   }
-
   if (type == u"Ring" && slot == -1 && character.ring0_deco.has_value() &&
       character.ring1_deco.has_value() && character.ring2_deco.has_value() &&
       character.ring3_deco.has_value()) {
     show(WzResource::LoadMSString(u"equipRingLimit"));
     return false;
   }
-
   // 点装宠物装备和普通宠物装备同一套校验（maplegd ServerEquipment.fits_pet）：
   // ① 宠物在场 ② 装备图里有这只宠物 ③ 宠物等级 ≥ reqLevel。
   if (type == u"PetEquip") {
@@ -1196,7 +907,8 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
       }
     }
     if (PetGameInstance::data_.empty()) {
-      show(u"You need to summon a pet first.");
+      show(WzResource::LoadMSString(u"equip2/t3",
+                                    u"You need to summon a pet first."));
       return false;
     }
     const auto& pet = PetGameInstance::data_.front();
@@ -1216,16 +928,12 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
       return false;
     }
   }
-
   return true;
 }
 
-
 std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
-
     const std::u16string& id, GameCharacter& character) {
   std::vector<GameEquipItem> r;
-
   // A two-handed weapon and a shield share a slot (095 IsAbleToEquip):
   // equipping one also unequips the other, so both have to be reported to
   // the caller or its free-slot check under-counts by one.
@@ -1237,26 +945,21 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
            w == WeaponEnum::kCrossbow || w == WeaponEnum::kClaw ||
            w == WeaponEnum::kKnuckle || w == WeaponEnum::kGun;
   };
-
   auto type = LoadEquipType(id);
-
   if (type == u"Accessory") {
     // 只顶掉同类饰品（脸饰 / 眼饰 / 耳饰各占一个槽）。
     auto* field = CharacterGameInstance::AccessoryField(character, id);
     if (field->has_value()) {
       r.push_back(field->value());
     }
-
   } else if (type == u"Cap") {
     if (character.cap.has_value()) {
       r.push_back(character.cap.value());
     }
-
   } else if (type == u"Cape") {
     if (character.cape.has_value()) {
       r.push_back(character.cape.value());
     }
-
   } else if (type == u"Coat") {
     // 上衣与套服共用 Clothes 槽：穿上衣时套服也要一起脱下。
     if (character.coat.has_value()) {
@@ -1265,22 +968,18 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
     if (character.longcoat.has_value()) {
       r.push_back(character.longcoat.value());
     }
-
   } else if (type == u"Glove") {
     if (character.glove.has_value()) {
       r.push_back(character.glove.value());
     }
-
   } else if (type == u"Longcoat") {
     // 套服占用上衣 + 裤子两个槽位。
     if (character.coat.has_value()) {
       r.push_back(character.coat.value());
     }
-
     if (character.pant.has_value()) {
       r.push_back(character.pant.value());
     }
-
   } else if (type == u"Pants") {
     if (character.pant.has_value()) {
       r.push_back(character.pant.value());
@@ -1288,7 +987,6 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
     if (character.longcoat.has_value()) {
       r.push_back(character.longcoat.value());
     }
-
   } else if (type == u"Ring") {
     if (character.ring0.has_value())
       r.push_back(character.ring0.value());
@@ -1298,9 +996,7 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
       r.push_back(character.ring2.value());
     if (character.ring3.has_value())
       r.push_back(character.ring3.value());
-
     return r;
-
   } else if (type == u"Shield") {
     if (character.shield.has_value()) {
       r.push_back(character.shield.value());
@@ -1308,12 +1004,10 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
     if (character.weapon.has_value() && is_2h(character.weapon->id)) {
       r.push_back(character.weapon.value());
     }
-
   } else if (type == u"Shoes") {
     if (character.shoes.has_value()) {
       r.push_back(character.shoes.value());
     }
-
   } else if (type == u"Weapon") {
     if (character.weapon.has_value()) {
       r.push_back(character.weapon.value());
@@ -1326,34 +1020,26 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
       r.push_back(character.pet_equip.value());
     }
   }
-
   return r;
 }
 
-
 std::vector<GameDecoItem> EquipGameInstance::LoadDecoSlot(
-
     const std::u16string& id, GameCharacter& character, int slot) {
   std::vector<GameDecoItem> r;
-
   auto type = LoadEquipType(id);
-
   if (type == u"Accessory") {
     auto* field = CharacterGameInstance::AccessoryDecoField(character, id);
     if (field->has_value()) {
       r.push_back(field->value());
     }
-
   } else if (type == u"Cap") {
     if (character.cap_deco.has_value()) {
       r.push_back(character.cap_deco.value());
     }
-
   } else if (type == u"Cape") {
     if (character.cape_deco.has_value()) {
       r.push_back(character.cape_deco.value());
     }
-
   } else if (type == u"Coat") {
     // 上衣和套服共用衣服槽：穿上衣时把点装长袍也退回背包。
     if (character.coat_deco.has_value()) {
@@ -1362,12 +1048,10 @@ std::vector<GameDecoItem> EquipGameInstance::LoadDecoSlot(
     if (character.longcoat_deco.has_value()) {
       r.push_back(character.longcoat_deco.value());
     }
-
   } else if (type == u"Glove") {
     if (character.glove_deco.has_value()) {
       r.push_back(character.glove_deco.value());
     }
-
   } else if (type == u"Longcoat") {
     // 套服占上衣 + 裤子，并顶掉原来的点装长袍。
     if (character.coat_deco.has_value()) {
@@ -1379,12 +1063,10 @@ std::vector<GameDecoItem> EquipGameInstance::LoadDecoSlot(
     if (character.longcoat_deco.has_value()) {
       r.push_back(character.longcoat_deco.value());
     }
-
   } else if (type == u"Pants") {
     if (character.pant_deco.has_value()) {
       r.push_back(character.pant_deco.value());
     }
-
   } else if (type == u"Ring") {
     std::optional<GameDecoItem>* rings[4] = {
         &character.ring0_deco, &character.ring1_deco,
@@ -1394,7 +1076,6 @@ std::vector<GameDecoItem> EquipGameInstance::LoadDecoSlot(
         r.push_back(rings[slot]->value());
       }
     }
-
   } else if (type == u"PetEquip") {
     // 点装宠物装备穿在身上时是 GameEquipItem，卸下时回到点装栏。
     if (character.pet_equip.has_value()) {
@@ -1403,204 +1084,154 @@ std::vector<GameDecoItem> EquipGameInstance::LoadDecoSlot(
       deco.expire = character.pet_equip->expire;
       r.push_back(deco);
     }
-
   } else if (type == u"Shield") {
     if (character.shield_deco.has_value()) {
       r.push_back(character.shield_deco.value());
     }
-
   } else if (type == u"Shoes") {
     if (character.shoes_deco.has_value()) {
       r.push_back(character.shoes_deco.value());
     }
-
   } else if (type == u"Weapon") {
     if (character.weapon_deco.has_value()) {
       r.push_back(character.weapon_deco.value());
     }
   }
-
   return r;
 }
 
-
 std::vector<GameEquipItem> EquipGameInstance::LoadEquips(
-
     const GameCharacter& c) {
   std::vector<GameEquipItem> v;
-
   if (c.cap.has_value()) {
     v.push_back(c.cap.value());
   }
-
   if (c.cape.has_value()) {
     v.push_back(c.cape.value());
   }
-
   if (c.coat.has_value()) {
     v.push_back(c.coat.value());
   }
-
   if (c.longcoat.has_value()) {
     v.push_back(c.longcoat.value());
   }
-
   if (c.weapon.has_value()) {
     v.push_back(c.weapon.value());
   }
-
   if (c.pant.has_value()) {
     v.push_back(c.pant.value());
   }
-
   if (c.shield.has_value()) {
     v.push_back(c.shield.value());
   }
-
   if (c.shoes.has_value()) {
     v.push_back(c.shoes.value());
   }
-
   if (c.ring0.has_value()) {
     v.push_back(c.ring0.value());
   }
-
   if (c.ring1.has_value()) {
     v.push_back(c.ring1.value());
   }
-
   if (c.ring2.has_value()) {
     v.push_back(c.ring2.value());
   }
-
   if (c.ring3.has_value()) {
     v.push_back(c.ring3.value());
   }
-
   if (c.pet_equip.has_value()) {
     v.push_back(c.pet_equip.value());
   }
-
   // 饰品：脸饰 / 眼饰 / 耳饰各占一个槽（原来这里漏了 accessory，读档会丢）。
   if (c.face_accessory.has_value()) {
     v.push_back(c.face_accessory.value());
   }
-
   if (c.eye_accessory.has_value()) {
     v.push_back(c.eye_accessory.value());
   }
-
   if (c.accessory.has_value()) {
     v.push_back(c.accessory.value());
   }
-
   return v;
 }
-
 
 std::vector<GameDecoItem> EquipGameInstance::LoadDecos(const GameCharacter& c) {
   std::vector<GameDecoItem> v;
-
   if (c.coat_deco.has_value()) {
     v.push_back(c.coat_deco.value());
   }
-
   if (c.cap_deco.has_value()) {
     v.push_back(c.cap_deco.value());
   }
-
   if (c.pant_deco.has_value()) {
     v.push_back(c.pant_deco.value());
   }
-
   if (c.shoes_deco.has_value()) {
     v.push_back(c.shoes_deco.value());
   }
-
   if (c.shield_deco.has_value()) {
     v.push_back(c.shield_deco.value());
   }
-
   if (c.cape_deco.has_value()) {
     v.push_back(c.cape_deco.value());
   }
-
   if (c.accessory_deco.has_value()) {
     v.push_back(c.accessory_deco.value());
   }
-
   if (c.eye_accessory_deco.has_value()) {
     v.push_back(c.eye_accessory_deco.value());
   }
-
   if (c.face_accessory_deco.has_value()) {
     v.push_back(c.face_accessory_deco.value());
   }
-
   if (c.glove_deco.has_value()) {
     v.push_back(c.glove_deco.value());
   }
-
   if (c.longcoat_deco.has_value()) {
     v.push_back(c.longcoat_deco.value());
   }
-
   if (c.weapon_deco.has_value()) {
     v.push_back(c.weapon_deco.value());
   }
-
   if (c.ring0_deco.has_value()) {
     v.push_back(c.ring0_deco.value());
   }
-
   if (c.ring1_deco.has_value()) {
     v.push_back(c.ring1_deco.value());
   }
-
   if (c.ring2_deco.has_value()) {
     v.push_back(c.ring2_deco.value());
   }
-
   if (c.ring3_deco.has_value()) {
     v.push_back(c.ring3_deco.value());
   }
-
   return v;
 }
 
-
 int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
   int scroll_id = 0;
-
   int equip_id = 0;
-
   try {
     scroll_id = std::stoi(std::string{s.id.begin(), s.id.end()});
-
     equip_id = std::stoi(std::string{eqp.id.begin(), eqp.id.end()});
-
   } catch (...) {
     CursorGameInstance::cursor_hand_ = std::nullopt;
-
     return false;
   }
-
   // maplegd ItemWindow.try_scroll：死亡状态不能砸卷。
   if (CharacterStatGameInstance::GetHp() <= 0) {
     CursorGameInstance::cursor_hand_ = std::nullopt;
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"You can't do it once you're dead.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"equip2/t4", u"You can't do it once you're dead.");
     NoticeUiSystem::Open();
     return false;
   }
-
   if (!IsCorrectUpgradeEquip(scroll_id, equip_id)) {
     // 卷轴和装备类型不匹配：清空鼠标手上的卷轴。
     CursorGameInstance::cursor_hand_ = std::nullopt;
-
     return false;
   }
-
   // 卷轴要求的装备等级区间（maplegd reqEquipLevelMin/Max）。缺失时跳过。
   if (auto* scroll_info = ItemGameInstance::LoadItemInfo(s.id, 0);
       scroll_info != nullptr) {
@@ -1616,16 +1247,13 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
     if ((low > 0 && equip_level < low) || (high > 0 && equip_level > high)) {
       CursorGameInstance::cursor_hand_ = std::nullopt;
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ =
-          u"Equipment level does not meet scroll requirements.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"equip2/t5", u"Equipment level does not meet scroll requirements.");
       NoticeUiSystem::Open();
       return false;
     }
   }
-
-
   auto tuc = EquipGameInstance::LoadEquipTuc(eqp.id);
-
   // 095 ItemOptionModifyEquipItem：只有成功才消耗 tuc，失败不消耗。
   int success_count = 0;
   for (const auto& s : eqp.scroll) {
@@ -1640,44 +1268,35 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
     NoticeUiSystem::Open();
     return false;
   }
-
   auto item_info = ItemGameInstance::LoadItemInfo(s.id, 0);
   if (item_info == nullptr) {
     CursorGameInstance::cursor_hand_ = std::nullopt;
     return false;
   }
-
   int success = 100;
   if (item_info->get_child(u"success")) {
     success = static_cast<wz::Property<int>*>(item_info->get_child(u"success"))
                   ->get();
   }
-
   int cursed = 0;
   if (item_info->get_child(u"cursed")) {
     cursed =
         static_cast<wz::Property<int>*>(item_info->get_child(u"cursed"))->get();
   }
-
   std::uniform_int_distribution<int> dist(0, 99);
   const bool scroll_success = dist(RandomGameInstance::gen_) < success;
-
   // 095：cursed 是失败时的破坏概率（百分数），不是布尔值。
   bool destroyed = false;
   if (!scroll_success && cursed > 0) {
     std::uniform_int_distribution<int> cursed_dist(1, 100);
     destroyed = cursed_dist(RandomGameInstance::gen_) <= cursed;
   }
-
   // 诅咒卷只有成功时才把装备标记为诅咒（名字变色）。
   eqp.scroll.push_back({s.id, scroll_success, cursed > 0 && scroll_success});
-
   // 卷轴记录属于角色装备数据：同步给服务端，
   // 否则 ClientCharacterInfo 查询和新进图玩家拿到的是砸卷前的属性。
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-
   auto& sf = CharacterGameInstance::self_;
-
   if (destroyed) {
     // 卷轴失败且触发诅咒：装备被破坏（穿戴中则直接卸下）。
     bool was_equipped = false;
@@ -1703,24 +1322,19 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
     AudioGameInstance::PlayNow(scroll_success ? u"Game.img/EnchantSuccess"
                                               : u"Game.img/EnchantFailure");
   }
-
   fbs::StateT st;
   st.state = fbs::StateEnum_ITEM_USE;
   st.val = scroll_id;
   st.sub_val = 1;
   CharacterLogicSystem::ccs_.payload.push_back(
       std::make_unique<fbs::StateT>(st));
-
   s.num -= 1;
   if (s.num == 0) {
     s.id = u"";
   }
-
   CharacterStatGameInstance::Update();
-
   return 1;
 }
-
 
 int EquipGameInstance::UseEquip(int i, int slot) {
   if (CharacterLogicSystem::IsAlert()) {
@@ -1729,49 +1343,32 @@ int EquipGameInstance::UseEquip(int i, int slot) {
     return 0;
   }
   auto& equips = PackageGameInstance::data_[(int)ItemEnum::kEquip];
-
   auto& itm = equips[i];
-
   auto& sf = CharacterGameInstance::self_;
-
   auto& eq = static_cast<GameEquipItem&>(*itm);
-
   auto ev = EquipGameInstance::LoadEquipSlot(eq.id, sf);
-
   auto blank_slot = PackageGameInstance::LoadEmptyIndex((int)ItemEnum::kEquip);
-
   blank_slot.push_back(i);
-
   std::ranges::sort(blank_slot);
-
   if (blank_slot.size() < ev.size()) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kEquipNoSpace;
-
     NoticeUiSystem::Open();
-
     return 0;
   }
-
   if (!EquipGameInstance::AddEquipLimit(eq, sf, slot)) {
     return 0;
   }
-
   // 先清空当前装备槽，再把被替换下来的装备放回背包。
   // 如果 blank_slot 里正好包含当前槽 i，原来的顺序会先写入旧装备，
   // 随后 itm->id = "" 又把旧装备清掉。
   itm->id = u"";
-
   for (int32_t i = 0; i < ev.size(); i++) {
     equips[blank_slot[i]] = std::polymorphic<GameItem>(ev[i]);
   }
-
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-
   CharacterStatGameInstance::Update();
-
   return 1;
 }
-
 
 int EquipGameInstance::UseDeco(int i, int slot) {
   if (CharacterLogicSystem::IsAlert()) {
@@ -1780,33 +1377,21 @@ int EquipGameInstance::UseDeco(int i, int slot) {
     return 0;
   }
   auto& equips = PackageGameInstance::data_[(int)ItemEnum::kDeco];
-
   auto& itm = equips[i];
-
   auto& sf = CharacterGameInstance::self_;
-
   auto& de = static_cast<GameDecoItem&>(*itm);
-
   auto ev = EquipGameInstance::LoadDecoSlot(de.id, sf, slot);
-
   auto blank_slot = PackageGameInstance::LoadEmptyIndex((int)ItemEnum::kDeco);
-
   blank_slot.push_back(i);
-
   std::ranges::sort(blank_slot);
-
   if (blank_slot.size() < ev.size()) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kEquipNoSpace;
-
     NoticeUiSystem::Open();
-
     return 0;
   }
-
   if (!EquipGameInstance::AddEquipDeco(de, sf, slot)) {
     return 0;
   }
-
   // 上衣/套服共用衣服槽：被顶掉的一侧已经随 ev 退回背包，这里把身上的字段清掉，
   // 否则会变成「背包里一件、身上还挂着一件」（点装长袍叠点装上衣/裤子时）。
   const auto type = LoadEquipType(de.id);
@@ -1816,93 +1401,67 @@ int EquipGameInstance::UseDeco(int i, int slot) {
     sf.coat_deco.reset();
     sf.pant_deco.reset();
   }
-
   // 先清空当前装饰槽，再放回被替换的装饰装备。
   itm->id = u"";
-
   for (int32_t i = 0; i < ev.size(); i++) {
     equips[blank_slot[i]] = std::polymorphic<GameItem>(ev[i]);
   }
-
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-
   return 1;
 }
 
-
 std::optional<GameEquipItem>* EquipGameInstance::LoadEquip(int index) {
   std::optional<GameEquipItem>* equip = nullptr;
-
   auto& self = CharacterGameInstance::self_;
-
   switch ((EquipMouseIndex)index) {
     case EquipMouseIndex::kCap: {
       equip = &self.cap;
-
       break;
     }
-
     case EquipMouseIndex::kEarcc: {
       equip = &self.accessory;
       break;
     }
-
     case EquipMouseIndex::kEyeAcc: {
       equip = &self.eye_accessory;
       break;
     }
-
     case EquipMouseIndex::kFaceAcc: {
       equip = &self.face_accessory;
       break;
     }
-
     case EquipMouseIndex::kClothes: {
       if (self.coat.has_value()) {
         equip = &self.coat;
       } else {
         equip = &self.longcoat;
       }
-
       break;
     }
-
     case EquipMouseIndex::kPants: {
       equip = &self.pant;
-
       break;
     }
-
     case EquipMouseIndex::kShoes: {
       equip = &self.shoes;
-
       break;
     }
-
     case EquipMouseIndex::kGloves: {
       equip = &self.glove;
-
       break;
     }
-
     case EquipMouseIndex::kCape: {
       equip = &self.cape;
-
       break;
     }
-
     case EquipMouseIndex::kShield: {
       equip = &self.shield;
-
       break;
     }
-
     case EquipMouseIndex::kWeapon: {
       equip = &self.weapon;
-
       break;
     }
-
     case EquipMouseIndex::kRing0: {
       equip = &self.ring0;
       break;
@@ -1919,54 +1478,41 @@ std::optional<GameEquipItem>* EquipGameInstance::LoadEquip(int index) {
       equip = &self.ring3;
       break;
     }
-
     case EquipMouseIndex::kPetEquip: {
       equip = &self.pet_equip;
-
       break;
     }
-
     case EquipMouseIndex::kPetHpPotion:
     case EquipMouseIndex::kPetMpPotion: {
       // 宠物药剂槽不是装备槽，返回一个空的占位。
       static std::optional<GameEquipItem> empty_potion_equip;
       equip = &empty_potion_equip;
-
       break;
     }
   }
-
   return equip;
 }
 
-
 std::optional<GameDecoItem>* EquipGameInstance::LoadDeco(int index) {
   std::optional<GameDecoItem>* deco;
-
   auto& self = CharacterGameInstance::self_;
-
   switch ((EquipMouseIndex)index) {
     case EquipMouseIndex::kCap: {
       deco = &self.cap_deco;
-
       break;
     }
-
     case EquipMouseIndex::kEarcc: {
       deco = &self.accessory_deco;
       break;
     }
-
     case EquipMouseIndex::kEyeAcc: {
       deco = &self.eye_accessory_deco;
       break;
     }
-
     case EquipMouseIndex::kFaceAcc: {
       deco = &self.face_accessory_deco;
       break;
     }
-
     case EquipMouseIndex::kClothes: {
       // 点装长袍和点装上衣共用衣服槽；人物渲染优先长袍，这里保持一致。
       if (self.longcoat_deco.has_value()) {
@@ -1974,46 +1520,32 @@ std::optional<GameDecoItem>* EquipGameInstance::LoadDeco(int index) {
       } else {
         deco = &self.coat_deco;
       }
-
       break;
     }
-
     case EquipMouseIndex::kPants: {
       deco = &self.pant_deco;
-
       break;
     }
-
     case EquipMouseIndex::kShoes: {
       deco = &self.shoes_deco;
-
       break;
     }
-
     case EquipMouseIndex::kGloves: {
       deco = &self.glove_deco;
-
       break;
     }
-
     case EquipMouseIndex::kCape: {
       deco = &self.cape_deco;
-
       break;
     }
-
     case EquipMouseIndex::kShield: {
       deco = &self.shield_deco;
-
       break;
     }
-
     case EquipMouseIndex::kWeapon: {
       deco = &self.weapon_deco;
-
       break;
     }
-
     case EquipMouseIndex::kRing0: {
       deco = &self.ring0_deco;
       break;
@@ -2030,28 +1562,22 @@ std::optional<GameDecoItem>* EquipGameInstance::LoadDeco(int index) {
       deco = &self.ring3_deco;
       break;
     }
-
     case EquipMouseIndex::kPetEquip: {
       // 宠物装备没有对应的点装（deco）槽，返回一个空的占位。
       static std::optional<GameDecoItem> empty_deco;
       deco = &empty_deco;
-
       break;
     }
-
     case EquipMouseIndex::kPetHpPotion:
     case EquipMouseIndex::kPetMpPotion: {
       // 宠物药剂槽不是点装，返回一个空的占位（tooltip 由 RenderInfo 跳过）。
       static std::optional<GameDecoItem> empty_potion_deco;
       deco = &empty_potion_deco;
-
       break;
     }
   }
-
   return deco;
 }
-
 
 int EquipGameInstance::UnuseEquip(int i) {
   if (CharacterLogicSystem::IsAlert()) {
@@ -2079,24 +1605,16 @@ int EquipGameInstance::UnuseEquip(int i) {
       }
     }
   }
-
   if (!PackageGameInstance::AddItem(eqp)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kEquipNoSpace;
-
     NoticeUiSystem::Open();
-
     return 0;
   }
-
   *equip_ptr = std::nullopt;
-
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-
   CharacterStatGameInstance::Update();
-
   return 1;
 }
-
 
 int EquipGameInstance::UnuseDeco(int i) {
   if (CharacterLogicSystem::IsAlert()) {
@@ -2109,21 +1627,14 @@ int EquipGameInstance::UnuseDeco(int i) {
     return 0;
   }
   auto eqp = std::polymorphic<GameItem>(deco->value());
-
   if (!PackageGameInstance::AddItem(eqp)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kEquipNoSpace;
-
     NoticeUiSystem::Open();
-
     return 0;
   }
-
   (*LoadDeco(i)) = std::nullopt;
-
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-
   return 1;
 }
-
 
 }  // namespace sdlms

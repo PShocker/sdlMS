@@ -11,6 +11,7 @@
 #include "src/common/flatbuffers/server.h"
 #include "src/common/request/client_request.h"
 #include "src/common/response/server_response.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server/server_messenger.h"
 #include "src/server/server_instance/server_client_instance.h"
 #include "src/server/server_main.h"
@@ -462,19 +463,30 @@ void ServerMessengerInstance::HandleServer(
     case 4: {
       switch (r.x) {
         case 1:  // String[792]：- 向'%s'玩家传递了招待邀请。
-          add_name(u"- 向'%s'玩家传递了招待邀请。", r.player.get());
+          add_name(WzResource::LoadMSString(u"messenger/t0",
+                                            u"- 向'%s'玩家传递了招待邀请。"),
+                   r.player.get());
           return;
         case 0:  // String[793]：- 找不到'%s'玩家。
-          add_name(u"- 找不到'%s'玩家。", r.player.get(), 2);
+          add_name(
+              WzResource::LoadMSString(u"messenger/t1", u"- 找不到'%s'玩家。"),
+              r.player.get(), 2);
           return;
         case 2:
-          add_name(u"-%s玩家已在聊天室。", r.player.get());
+          add_name(
+              WzResource::LoadMSString(u"messenger/t2", u"-%s玩家已在聊天室。"),
+              r.player.get());
           return;
         case 3:
-          MapleChatUiSystem::AddChat(u"- 聊天室人员已满。", 2);
+          MapleChatUiSystem::AddChat(
+              WzResource::LoadMSString(u"messenger/t3", u"- 聊天室人员已满。"),
+              2);
           return;
         case 4:  // String[822]：- 请输入另外角色名。
-          MapleChatUiSystem::AddChat(u"- 请输入另外角色名。", 2);
+          MapleChatUiSystem::AddChat(
+              WzResource::LoadMSString(u"messenger/t4",
+                                       u"- 请输入另外角色名。"),
+              2);
           return;
         default:
           return;
@@ -484,10 +496,14 @@ void ServerMessengerInstance::HandleServer(
     case 5: {
       if (r.x == 1) {
         // String[794]：'%s'玩家现在是拒绝聊天状态。
-        add_name(u"'%s'玩家现在是拒绝聊天状态。", r.player.get(), 2);
+        add_name(WzResource::LoadMSString(u"messenger/t5",
+                                          u"'%s'玩家现在是拒绝聊天状态。"),
+                 r.player.get(), 2);
       } else {
         // String[795]：'%s'玩家拒绝了邀请。
-        add_name(u"'%s'玩家拒绝了邀请。", r.player.get(), 2);
+        add_name(
+            WzResource::LoadMSString(u"messenger/t6", u"'%s'玩家拒绝了邀请。"),
+            r.player.get(), 2);
       }
       return;
     }

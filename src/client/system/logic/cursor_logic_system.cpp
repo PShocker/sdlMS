@@ -137,20 +137,23 @@ std::vector<std::u16string> BuildDropQuestions(int tab,
   std::vector<std::u16string> questions;
   auto* info = LoadDropInfo(tab, id);
   if (ReadInfoInt(info, u"quest") != 0) {
-    questions.emplace_back(
+    questions.emplace_back(WzResource::LoadMSString(
+        u"drop/t0",
         u"This item can't be taken back once thrown away, and the quest "
-        u"cannot be completed. Will you still drop it?");
+        u"cannot be completed. Will you still drop it?"));
   }
   if (tab == static_cast<int>(ItemEnum::kInstall) &&
       id.starts_with(u"0301")) {
-    questions.emplace_back(
+    questions.emplace_back(WzResource::LoadMSString(
+        u"drop/t1",
         u"You might not get this item again after you throw it away. "
-        u"Are you sure you want to throw it away?");
+        u"Are you sure you want to throw it away?"));
   }
   if (ReadInfoInt(info, u"tradeBlock") != 0) {
-    questions.emplace_back(
+    questions.emplace_back(WzResource::LoadMSString(
+        u"drop/t2",
         u"This item can't be taken back once thrown away. Will you still "
-        u"drop it?");
+        u"drop it?"));
   }
   return questions;
 }
@@ -264,7 +267,8 @@ void StartHandDrop() {
   // maplegd：死亡状态不能丢东西。
   if (CharacterStatGameInstance::GetHp() <= 0) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"You can't do it once you're dead.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"drop/t3", u"You can't do it once you're dead.");
     NoticeUiSystem::Open();
     CursorGameInstance::cursor_hand_ = std::nullopt;
     return;
@@ -272,7 +276,8 @@ void StartHandDrop() {
   const uint32_t map_id = SceneSystemInstance::map_id_;
   if (MapInfoGameInstance::IsDropDisabled(map_id)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"You cannot drop the item here.";
+    NoticeUiSystem::notice_text_ =
+        WzResource::LoadMSString(u"drop/t4", u"You cannot drop the item here.");
     NoticeUiSystem::Open();
     CursorGameInstance::cursor_hand_ = std::nullopt;
     return;
@@ -955,21 +960,23 @@ void ApplySkinSalon(const std::u16string& npc_id) {
   }
   auto label = [](int skin) {
     const auto s = std::to_string(skin + 1);
-    return std::u16string(u"肤色 ") + std::u16string(s.begin(), s.end());
+    return std::u16string(WzResource::LoadMSString(u"cursor/t0", u"肤色 ")) +
+           std::u16string(s.begin(), s.end());
   };
   const GameCharacter before = CharacterGameInstance::self_;
   CharacterGameInstance::SetSkin(static_cast<uint8_t>(select));
-  AvatarResultUiSystem::Open(before, CharacterGameInstance::self_,
-                             label(before_skin), label(select), npc_id,
-                             u"肤色结果");
+  AvatarResultUiSystem::Open(
+      before, CharacterGameInstance::self_, label(before_skin), label(select),
+      npc_id, WzResource::LoadMSString(u"cursor/t1", u"肤色结果"));
 }
 
 void ShowSkinSalon(const std::u16string& npc_id) {
-  std::u16string text = u"想换成哪种肤色？";
+  std::u16string text =
+      WzResource::LoadMSString(u"cursor/t2", u"想换成哪种肤色？");
   for (int i = 0; i < 7; ++i) {
     text += u"\n#L";
     text += static_cast<char16_t>(u'0' + i);
-    text += u"#肤色 ";
+    text += WzResource::LoadMSString(u"cursor/t3", u"#肤色 ");
     text += static_cast<char16_t>(u'1' + i);
     text += u"#l";
   }
@@ -1048,8 +1055,10 @@ std::u16string LoadQuestGreeting(const std::u16string& npc_id) {
     for (const auto& [id, quest] : QuestGameInstance::progress_quests_) {
       (void)quest;
       if (QuestGameInstance::LoadJobTestArea(id).has_value()) {
-        return u"你的考验还没有结束。\n"
-               u"把 30 颗试炼珠带回来，我才能承认你的实力。";
+        return WzResource::LoadMSString(
+            u"cursor/t4",
+            u"你的考验还没有结束。\n"
+            u"把 30 颗试炼珠带回来，我才能承认你的实力。");
       }
     }
   }
@@ -1190,8 +1199,8 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
           };
           NpcDlgUiSystem::on_no_ = [] { NpcDlgUiSystem::Close(); };
           NpcDlgUiSystem::time_ = Window::dt_now_;
-          NpcDlgUiSystem::text_ =
-              u"你的考验还没有完成。\n要重新进入试炼场吗？";
+          NpcDlgUiSystem::text_ = WzResource::LoadMSString(
+              u"cursor/t5", u"你的考验还没有完成。\n要重新进入试炼场吗？");
           NpcDlgUiSystem::Open();
           return true;
         }

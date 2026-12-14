@@ -458,11 +458,16 @@ void MinigameCardUiSystem::RenderScore() {
     const uint32_t draw = my_draw_;
     const uint32_t score = pair_score_[slot];
 
+    // 表格四行：总分 / 胜场 / 负场 / 平场。文案读 sdlMS.wz（minigame2/*）。
     const std::u16string values[4] = {
-        std::u16string{U16FromNum(score)} + u" \u5206",
+        std::u16string{U16FromNum(score)} +
+            WzResource::LoadMSString(u"minigame2/scoreSuffix", u" \u5206"),
         std::u16string{U16FromNum(win)}, std::u16string{U16FromNum(lose)},
         std::u16string{U16FromNum(draw)}};
-    const char16_t* labels[4] = {nullptr, u"\u80dc", u"\u8d1f", u"\u5e73"};
+    const std::u16string labels[4] = {
+        u"", WzResource::LoadMSString(u"minigame2/win", u"\u80dc"),
+        WzResource::LoadMSString(u"minigame2/lose", u"\u8d1f"),
+        WzResource::LoadMSString(u"minigame2/draw", u"\u5e73")};
 
     Freetype::LoadColor(40, 40, 40, 255);
     for (int row = 0; row < 4; ++row) {
@@ -472,7 +477,7 @@ void MinigameCardUiSystem::RenderScore() {
       const float vw = Freetype::LoadW(values[row]);
       Freetype::DrawLine(values[row],
                          std::floor(pos_.x + kScoreCx[slot] - vw / 2.0f), ty);
-      if (labels[row] != nullptr) {
+      if (!labels[row].empty()) {
         Freetype::LoadColor(70, 80, 100, 255);
         const float lw = Freetype::LoadW(labels[row]);
         Freetype::DrawLine(labels[row],
@@ -538,7 +543,8 @@ void MinigameCardUiSystem::SendChat() {
     return;
   }
   // 服务端只把消息转给对方，自己这条要本地回显。
-  AddChat(CharacterGameInstance::self_.name + u" : " + chat_input_.text);
+  AddChat(CharacterGameInstance::self_.name +
+          WzResource::LoadMSString(u"chatSep", u" : ") + chat_input_.text);
   fbs::ClientCharacterMinigameT m;
   m.step = 5;
   m.chat = {chat_input_.text.begin(), chat_input_.text.end()};

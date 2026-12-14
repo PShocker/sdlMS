@@ -134,9 +134,11 @@ void MegaphoneDlgUiSystem::EventButtonOk() {
     if (kind == 0) {
       prefix = u"";
     } else if (kind == 1) {
-      prefix = u"[Super Megaphone] ";
+      prefix =
+          WzResource::LoadMSString(u"megaphone/super", u"[Super Megaphone] ");
     } else if (kind == 6) {
-      prefix = u"[Item Megaphone] ";
+      prefix =
+          WzResource::LoadMSString(u"megaphone/item", u"[Item Megaphone] ");
     }
     fbs::ClientCharacterChatT cct;
     cct.map_id = SceneSystemInstance::map_id_;
@@ -207,10 +209,8 @@ void MegaphoneDlgUiSystem::RenderBackgrnd() {
 void MegaphoneDlgUiSystem::RenderText() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  auto text = WzResource::LoadMSString(u"megaphonePrompt");
-  if (text.empty()) {
-    text = u"Enter your message:";
-  }
+  auto text =
+      WzResource::LoadMSString(u"megaphonePrompt", u"Enter your message:");
   auto w = Freetype::LoadW(text);
   Freetype::DrawLine(text, pos_.x + (kWinW - w) / 2, pos_.y + kPromptY);
 }

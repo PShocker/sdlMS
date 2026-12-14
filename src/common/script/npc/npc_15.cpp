@@ -4,9 +4,11 @@
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <utility>
 
 namespace sdlms {
@@ -17,15 +19,30 @@ constexpr uint32_t kRequiredLevel = 8;
 constexpr uint64_t kMesoCost = 150;
 constexpr uint32_t kTargetMap = 10000000;
 
-constexpr char16_t kLevelNotEnough[] = u"等级不够";
-constexpr char16_t kLevelEnough[] = u"恭喜你,可以离开这里了";
-constexpr char16_t kAskLeave[] = u"是否愿意花费150meso离开这里";
-constexpr char16_t kGoodLuck[] = u"祝你好运";
-constexpr char16_t kNotEnoughMeso[] = u"金币不够";
+// 对话文案放在 sdlMS.wz 的 String_cn/String_en.img（npc_15/t0..t4）。
+std::u16string LevelNotEnough() {
+  return WzResource::LoadMSString(u"npc_15/t0", u"等级不够");
+}
+
+std::u16string LevelEnough() {
+  return WzResource::LoadMSString(u"npc_15/t1", u"恭喜你,可以离开这里了");
+}
+
+std::u16string AskLeave() {
+  return WzResource::LoadMSString(u"npc_15/t2", u"是否愿意花费150meso离开这里");
+}
+
+std::u16string GoodLuck() {
+  return WzResource::LoadMSString(u"npc_15/t3", u"祝你好运");
+}
+
+std::u16string NotEnoughMeso() {
+  return WzResource::LoadMSString(u"npc_15/t4", u"金币不够");
+}
 
 void CloseDialog() { NpcDlgUiSystem::Close(); }
 
-void ShowResult(const char16_t* text, std::function<void()> on_ok) {
+void ShowResult(const std::u16string& text, std::function<void()> on_ok) {
   NpcDlgUiSystem::text_ = text;
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kOk;
   NpcDlgUiSystem::on_ok_ = std::move(on_ok);
@@ -35,7 +52,7 @@ void ShowResult(const char16_t* text, std::function<void()> on_ok) {
 void LeaveHere() {
   // 结果页不可回退，这里再确认一次，避免动画期间状态变化导致扣款后无法传送。
   if (PackageGameInstance::meso_ < kMesoCost) {
-    ShowResult(kNotEnoughMeso, CloseDialog);
+    ShowResult(NotEnoughMeso(), CloseDialog);
     return;
   }
   PackageGameInstance::meso_ -= kMesoCost;
@@ -45,17 +62,17 @@ void LeaveHere() {
 
 void OnYes() {
   if (PackageGameInstance::meso_ < kMesoCost) {
-    ShowResult(kNotEnoughMeso, CloseDialog);
+    ShowResult(NotEnoughMeso(), CloseDialog);
     return;
   }
-  ShowResult(kGoodLuck, LeaveHere);
+  ShowResult(GoodLuck(), LeaveHere);
 }
 
 void OnNext() {
   if (NpcDlgUiSystem::index_ != 1) {
     return;
   }
-  NpcDlgUiSystem::text_ = kAskLeave;
+  NpcDlgUiSystem::text_ = AskLeave();
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
   NpcDlgUiSystem::time_ = Window::dt_now_;
 }
@@ -75,9 +92,9 @@ void Npc15(std::any) {
   NpcDlgUiSystem::on_ok_ = nullptr;
 
   if (CharacterGameInstance::self_.level < kRequiredLevel) {
-    NpcDlgUiSystem::text_ = kLevelNotEnough;
+    NpcDlgUiSystem::text_ = LevelNotEnough();
   } else {
-    NpcDlgUiSystem::text_ = kLevelEnough;
+    NpcDlgUiSystem::text_ = LevelEnough();
     NpcDlgUiSystem::max_index_ = 1;
     NpcDlgUiSystem::cb_ = OnNext;
   }

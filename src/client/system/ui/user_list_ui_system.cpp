@@ -504,7 +504,7 @@ u16string LocationText() {
   if (name.empty()) {
     name = u"?";
   }
-  return u"My Location - " + name;
+  return WzResource::LoadMSString(u"userlist2/t0", u"My Location - ") + name;
 }
 
 // ---------------------------------------------------------------------------
@@ -559,12 +559,16 @@ void RenderPartyPage(float wx, float wy) {
   const PartyState state = LoadPartyState();
   if (state.in_party) {
     const u16string pickup =
-        u"Pick-Up Rights: " +
-        u16string(UserListUiSystem::pickup_all_ ? u"All" : u"Party Leader");
+        WzResource::LoadMSString(u"userlist2/t1", u"Pick-Up Rights: ") +
+        u16string(
+            UserListUiSystem::pickup_all_
+                ? u"All"
+                : WzResource::LoadMSString(u"userlist2/t2", u"Party Leader"));
     DrawTextRight(pickup, wx + kPickupRight, wy + kPickupTop, kTextBlack,
                   kTextBlack, kTextBlack);
-    DrawTextRight(u"Display HP", wx + kShowHpRight, wy + kShowHpTop, kTextBlack,
-                  kTextBlack, kTextBlack);
+    DrawTextRight(WzResource::LoadMSString(u"userlist2/t3", u"Display HP"),
+                  wx + kShowHpRight, wy + kShowHpTop, kTextBlack, kTextBlack,
+                  kTextBlack);
     RenderCheckBox(wx + kShowHpBoxX, wy + kShowHpBoxY);
   }
   for (const char16_t* name :
@@ -591,7 +595,8 @@ void RenderBuddyPage(float wx, float wy) {
   RenderTexAt(u"Basic.img/BtMin/normal/0", group_x + kGroupToggleX,
               group_y + kGroupToggleY);
   const u16string group_text =
-      u"Default Group (" + U16FromNum(count) + u"/" + U16FromNum(count) + u")";
+      WzResource::LoadMSString(u"userlist2/t4", u"Default Group (") +
+      U16FromNum(count) + u"/" + U16FromNum(count) + u")";
   DrawText(group_text, group_x + kGroupTextX + 1.0f,
            group_y + kGroupTextY + 1.0f, kGroupShadowR, kGroupShadowG,
            kGroupShadowB);
@@ -633,8 +638,9 @@ void RenderBuddyPage(float wx, float wy) {
   DrawText(CutToWidth(LocationText(), location_rb.x - location_lt.x),
            wx + page_lt.x + location_lt.x, wy + page_lt.y + location_lt.y,
            kFooterR, kFooterG, kFooterB);
-  DrawTextRight(u"My Status: Online", wx + page_lt.x + status.x,
-                wy + page_lt.y + status.y, kFooterR, kFooterG, kFooterB);
+  DrawTextRight(WzResource::LoadMSString(u"userlist2/t5", u"My Status: Online"),
+                wx + page_lt.x + status.x, wy + page_lt.y + status.y, kFooterR,
+                kFooterG, kFooterB);
   const BuddyState state{
       .has_selection = UserListUiSystem::buddy_selected_ >= 0 &&
                        UserListUiSystem::buddy_selected_ < count,
@@ -869,7 +875,9 @@ void AskChangeLeader() {
                        member.player.character->name.end()};
   const uint64_t target = member.player.client_id;
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = u"要把队长转让给 " + name + u" 吗？";
+  NoticeUiSystem::notice_text_ =
+      WzResource::LoadMSString(u"user_list/t0", u"要把队长转让给 ") + name +
+      WzResource::LoadMSString(u"user_list/t1", u" 吗？");
   NoticeUiSystem::on_confirm_ = [target] {
     fbs::ClientCharacterPartyT cp;
     cp.step = 5;

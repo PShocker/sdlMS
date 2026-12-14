@@ -22,7 +22,8 @@ static void Q1002e(std::any data) {
   NpcDlgUiSystem::time_ = Window::dt_now_;
   NpcDlgUiSystem::act_exp_ = 5;
   NpcDlgUiSystem::act_item_ = {{u"02010000", 10}};
-  NpcDlgUiSystem::text_ = u"q1002e complete";
+  NpcDlgUiSystem::text_ =
+      WzResource::LoadMSString(u"npc1002e/t0", u"q1002e complete");
   return;
 };
 

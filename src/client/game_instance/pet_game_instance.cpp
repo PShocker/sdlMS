@@ -232,8 +232,10 @@ void PetGameInstance::DecayHungerOnce() {
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
   NoticeUiSystem::notice_text_ =
       name +
-      u" returned home due to hunger. Use the 'Pet Snack' sold from the "
-      u"nearest General Store to increase its Fullness.";
+      WzResource::LoadMSString(
+          u"pet2/t0",
+          u" returned home due to hunger. Use the 'Pet Snack' sold from the "
+          u"nearest General Store to increase its Fullness.");
   NoticeUiSystem::Open();
 }
 
@@ -268,8 +270,10 @@ bool PetGameInstance::ValidateExpire() {
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
   NoticeUiSystem::notice_text_ =
       name +
-      u" turned into a doll because their magic duration has ended.\r\n"
-      u"Use Water of Life items to revive them.";
+      WzResource::LoadMSString(
+          u"pet2/t1",
+          u" turned into a doll because their magic duration has ended.\r\n"
+          u"Use Water of Life items to revive them.");
   NoticeUiSystem::Open();
   return true;
 }
@@ -792,16 +796,18 @@ void PetGameInstance::Toggle(const std::u16string& item_id) {
   // 娃娃（寿命到期的宠物）不能召唤。
   if (MapInfoGameInstance::IsPetDisabled(SceneSystemInstance::map_id_)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = u"You cannot use a pet in this location.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"pet2/t2", u"You cannot use a pet in this location.");
     NoticeUiSystem::Open();
     return;
   }
   if (auto owned = pets_.find(id);
       owned != pets_.end() && IsPetDead(owned->second)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"pet2/t3",
         u"Cannot move because the magic duration has ended.\r\n"
-        u"Use the Water of Life to revive them.";
+        u"Use the Water of Life to revive them.");
     NoticeUiSystem::Open();
     return;
   }
@@ -926,8 +932,9 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
   // food_fits：没列 id 的食物任何宠物都能吃。
   if (listed && !fits) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
-        u"Your pet cannot consume this food.\r\nPlease check again.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"pet2/t4",
+        u"Your pet cannot consume this food.\r\nPlease check again.");
     NoticeUiSystem::Open();
     return false;
   }
@@ -1524,8 +1531,8 @@ bool PetGameInstance::RenameActive(const std::u16string& name) {
 void PetGameInstance::UseNameTag(std::polymorphic<GameItem>& itm) {
   if (!active_ || pet_id_.empty()) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
-        u"You do not have a pet that can use this skill.";
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"pet2/t5", u"You do not have a pet that can use this skill.");
     NoticeUiSystem::Open();
     return;
   }
@@ -1558,7 +1565,8 @@ void PetGameInstance::UseLifeWater(std::polymorphic<GameItem>& itm) {
     }
   }
   if (target == nullptr) {
-    notice(u"This pet does not need to be revived.");
+    notice(WzResource::LoadMSString(u"pet2/t6",
+                                    u"This pet does not need to be revived."));
     return;
   }
   // 095 生命之水：宠物复活，寿命按模板 info/life 重新开始。
@@ -1582,7 +1590,7 @@ void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
     NoticeUiSystem::Open();
   };
   if (!active_ || pet_id_.empty()) {
-    notice(u"No active pet.");
+    notice(WzResource::LoadMSString(u"pet2/t7", u"No active pet."));
     return;
   }
   auto* state = ActivePet();
@@ -1591,7 +1599,8 @@ void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
     return;
   }
   if (!CanTakeSkill(pet_id_, state->skill, flag)) {
-    notice(u"You do not have a pet that can use this skill.");
+    notice(WzResource::LoadMSString(
+        u"pet2/t8", u"You do not have a pet that can use this skill."));
     return;
   }
   state->skill |= flag;
@@ -1601,7 +1610,8 @@ void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
   }
   ItemGameInstance::DecItemById(itm->id);
   if (pet != nullptr) {
-    auto line = pet->name + u"'s skill has been added.";
+    auto line = pet->name + WzResource::LoadMSString(
+                                u"pet2/t9", u"'s skill has been added.");
     notice(line);
   }
   SendToServer();

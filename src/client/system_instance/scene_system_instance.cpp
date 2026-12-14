@@ -78,6 +78,7 @@
 #include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system/ui/screen_notice_ui_system.h"
 #include "src/client/system/ui/statusbar_ui_system.h"
+#include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/system_instance/cash_shop_system_instance.h"
 #include "src/client/system_instance/fade_system_instance.h"
 #include "src/client/system_instance/game_save_system_instance.h"
@@ -274,6 +275,12 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   // maplegd crafting_client.gd::on_map_left：切图时结束正在进行的制作
   //（服务端那边也已经停了，这里只是清理本地状态和角色动作）。
   CraftUiSystem::CancelCraft();
+  // 换图 = 离开交易房间（095 MiniRoom OnLeave / maplegd on_left_map）。
+  // 必须先于下面重建 render_systems_：交易窗会被整表覆盖掉，
+  // 那样既不会通知对方，押着的物品也没有回滚点。
+  if (TradeUiSystem::IsOpen()) {
+    TradeUiSystem::CancelAndClose();
+  }
   SceneSystemInstance::map_id_ = map_id;
   // 进入游戏后重新开始心跳，避免沿用上一次登录的超时时间。
   ServerHeartbeatInstance::host_heartbeat = 0;
@@ -361,6 +368,9 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       SummonEntityGameInstance::Run,
       RegionSkillGameInstance::Run,
       WeatherGameInstance::Run,
+      // 交易窗的每帧守卫（死亡/换图/对方离开/锁定超时会取消交易）。
+      // 放在 logic 里而不是 Render 里：渲染循环直接遍历 render_systems_。
+      TradeUiSystem::Run,
   };
   System::render_systems_ = {
       RenderGame,
@@ -459,6 +469,10 @@ void SceneSystemInstance::EnterQuit() {
 
 void SceneSystemInstance::QuitPrepare() {
   // 退出到登录页前保存当前角色，包括任务和背包状态。
+  // 交易里押着的物品是"离身"的，必须先回滚再存档，否则这部分会丢。
+  if (TradeUiSystem::IsOpen() || !TradeUiSystem::my_offers_.empty()) {
+    TradeUiSystem::Close();
+  }
   GameSaveSystemInstance::SaveGame();
   // 原来这里发 ClientScene{map_id=0}，服务端只会 CleanClient（把人从场景里
   // 摘掉并广播 ServerCharacterOut），clients_/宠物/交易这些全局状态还留着，
@@ -471,6 +485,10 @@ void SceneSystemInstance::QuitPrepare() {
 }
 
 void SceneSystemInstance::EnterCashShop() {
+  // 进商城也是换图：交易按"离开地图"处理。
+  if (TradeUiSystem::IsOpen()) {
+    TradeUiSystem::CancelAndClose();
+  }
   CashShopSystemInstance::Enter();
   FadeSystemInstance::EnterOut();
   FadeSystemInstance::EnterOut();

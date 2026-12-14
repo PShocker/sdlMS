@@ -51,32 +51,48 @@ constexpr uint8_t kTextDarkB = 0x6B;
 
 struct TextEntry {
   const char16_t* vector;
-  const char16_t* text;
+  std::u16string text;
   bool bold;  // 风格名用粗黑体，说明用深蓝
 };
 
 // maplegd TEXT_LINES（SID_DEFAULTKEYSETTING_1..7）。
-constexpr TextEntry kTexts[] = {
-    {u"vector:text1",
-     u"Please select the key settings you want.\nEach type may have different "
-     u"shortcut keys.",
-     false},
-    {u"vector:text2", u"Classic Style", true},
-    {u"vector:text3",
-     u"Traditional layout using Arrow keys for movement and the Ins/Del/Home "
-     u"cluster for Quickslots.",
-     false},
-    {u"vector:text4", u"Modern Style", true},
-    {u"vector:text5",
-     u"Action-game layout using WASD for movement and QERT / ZXCV for "
-     u"Quickslots.",
-     false},
-    {u"vector:text6", u"Compact Classic Style", true},
-    {u"vector:text7",
-     u"Laptop-friendly layout using Arrow keys for movement without the "
-     u"Ins/Del/Home cluster.",
-     false},
-};
+// 文案在 sdlMS.wz（keysetup/*），首次使用时读取，避免静态初始化早于 WZ 加载。
+const std::vector<TextEntry>& KeySettingTexts() {
+  static const std::vector<TextEntry> kTexts = {
+      {u"vector:text1",
+       WzResource::LoadMSString(u"keysetup/t0",
+                                u"Please select the key settings you "
+                                u"want.\nEach type may have different "
+                                u"shortcut keys."),
+       false},
+      {u"vector:text2",
+       WzResource::LoadMSString(u"keysetup/t1", u"Classic Style"), true},
+      {u"vector:text3",
+       WzResource::LoadMSString(u"keysetup/t2",
+                                u"Traditional layout using Arrow keys for "
+                                u"movement and the Ins/Del/Home "
+                                u"cluster for Quickslots."),
+       false},
+      {u"vector:text4",
+       WzResource::LoadMSString(u"keysetup/t3", u"Modern Style"), true},
+      {u"vector:text5",
+       WzResource::LoadMSString(
+           u"keysetup/t4",
+           u"Action-game layout using WASD for movement and QERT / ZXCV for "
+           u"Quickslots."),
+       false},
+      {u"vector:text6",
+       WzResource::LoadMSString(u"keysetup/t5", u"Compact Classic Style"),
+       true},
+      {u"vector:text7",
+       WzResource::LoadMSString(
+           u"keysetup/t6",
+           u"Laptop-friendly layout using Arrow keys for movement without the "
+           u"Ins/Del/Home cluster."),
+       false},
+  };
+  return kTexts;
+}
 
 // 按词折行：返回每一行的文本（maplegd UiRichText.wrap）。
 std::vector<std::u16string> Wrap(const std::u16string& text, float max_w) {
@@ -140,7 +156,7 @@ void DefaultKeySettingUiSystem::RenderBackgrnd() {
 
 void DefaultKeySettingUiSystem::RenderTexts() {
   Freetype::LoadSize(kFontSize);
-  for (const auto& entry : kTexts) {
+  for (const auto& entry : KeySettingTexts()) {
     const auto at = WzResource::LoadFpoint(WzResource::ui_->find(
         std::u16string(u"KeyBindings.img/defaultKeySettingDlg/") +
         entry.vector));

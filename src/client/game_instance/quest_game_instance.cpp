@@ -54,26 +54,35 @@ void EnsureJobIntroQuests() {
     return;
   }
 
+  // 文案读 sdlMS.wz（quest2/*）。
   struct JobQuest {
     const char16_t* id;
-    const char16_t* name;
-    const char16_t* desc;
+    std::u16string name;
+    std::u16string desc;
     int category;
     int level;
     int npc;
   };
   const JobQuest quests[] = {
-      {u"job100", u"Warrior's Path",
-       u"Dances with Balrog in Perion can grant you the power of a Warrior.",
+      {u"job100", WzResource::LoadMSString(u"quest2/t0", u"Warrior's Path"),
+       WzResource::LoadMSString(u"quest2/t1",
+                                u"Dances with Balrog in Perion can grant you "
+                                u"the power of a Warrior."),
        100, 10, 511},
-      {u"job200", u"Magician's Path",
-       u"Grendel in Ellinia can grant you the power of a Magician.", 101, 8,
-       313},
-      {u"job300", u"Bowman's Path",
-       u"Athena Pierce in Henesys can grant you the power of a Bowman.", 102,
-       10, 221},
-      {u"job400", u"Thief's Path",
-       u"The Dark Lord in Kerning City can grant you the power of a Thief.",
+      {u"job200", WzResource::LoadMSString(u"quest2/t2", u"Magician's Path"),
+       WzResource::LoadMSString(
+           u"quest2/t3",
+           u"Grendel in Ellinia can grant you the power of a Magician."),
+       101, 8, 313},
+      {u"job300", WzResource::LoadMSString(u"quest2/t4", u"Bowman's Path"),
+       WzResource::LoadMSString(
+           u"quest2/t5",
+           u"Athena Pierce in Henesys can grant you the power of a Bowman."),
+       102, 10, 221},
+      {u"job400", WzResource::LoadMSString(u"quest2/t6", u"Thief's Path"),
+       WzResource::LoadMSString(u"quest2/t7",
+                                u"The Dark Lord in Kerning City can grant you "
+                                u"the power of a Thief."),
        103, 10, 411},
   };
 

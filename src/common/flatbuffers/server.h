@@ -3118,6 +3118,8 @@ struct ServerCharacterTradeT : public ::flatbuffers::NativeTable {
   std::vector<fbs::ItemUnionUnion> payload{};
   uint64_t meso = 0;
   std::string msg{};
+  uint64_t trade_id = 0;
+  uint8_t reason = 0;
   ServerCharacterTradeT() = default;
   ServerCharacterTradeT(const ServerCharacterTradeT &o);
   ServerCharacterTradeT(ServerCharacterTradeT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -3133,7 +3135,9 @@ struct ServerCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
     VT_PAYLOAD_TYPE = 8,
     VT_PAYLOAD = 10,
     VT_MESO = 12,
-    VT_MSG = 14
+    VT_MSG = 14,
+    VT_TRADE_ID = 16,
+    VT_REASON = 18
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -3171,6 +3175,18 @@ struct ServerCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   ::flatbuffers::String *mutable_msg() {
     return GetPointer<::flatbuffers::String *>(VT_MSG);
   }
+  uint64_t trade_id() const {
+    return GetField<uint64_t>(VT_TRADE_ID, 0);
+  }
+  bool mutate_trade_id(uint64_t _trade_id = 0) {
+    return SetField<uint64_t>(VT_TRADE_ID, _trade_id, 0);
+  }
+  uint8_t reason() const {
+    return GetField<uint8_t>(VT_REASON, 0);
+  }
+  bool mutate_reason(uint8_t _reason = 0) {
+    return SetField<uint8_t>(VT_REASON, _reason, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3185,6 +3201,8 @@ struct ServerCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
            VerifyField<uint64_t>(verifier, VT_MESO, 8) &&
            VerifyOffset(verifier, VT_MSG) &&
            verifier.VerifyString(msg()) &&
+           VerifyField<uint64_t>(verifier, VT_TRADE_ID, 8) &&
+           VerifyField<uint8_t>(verifier, VT_REASON, 1) &&
            verifier.EndTable();
   }
   ServerCharacterTradeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -3214,6 +3232,12 @@ struct ServerCharacterTradeBuilder {
   void add_msg(::flatbuffers::Offset<::flatbuffers::String> msg) {
     fbb_.AddOffset(ServerCharacterTrade::VT_MSG, msg);
   }
+  void add_trade_id(uint64_t trade_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterTrade::VT_TRADE_ID, trade_id, 0);
+  }
+  void add_reason(uint8_t reason) {
+    fbb_.AddElement<uint8_t>(ServerCharacterTrade::VT_REASON, reason, 0);
+  }
   explicit ServerCharacterTradeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3232,13 +3256,17 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTrade(
     ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> payload_type = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<void>>> payload = 0,
     uint64_t meso = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> msg = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> msg = 0,
+    uint64_t trade_id = 0,
+    uint8_t reason = 0) {
   ServerCharacterTradeBuilder builder_(_fbb);
+  builder_.add_trade_id(trade_id);
   builder_.add_meso(meso);
   builder_.add_msg(msg);
   builder_.add_payload(payload);
   builder_.add_payload_type(payload_type);
   builder_.add_player(player);
+  builder_.add_reason(reason);
   builder_.add_step(step);
   return builder_.Finish();
 }
@@ -3250,7 +3278,9 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTradeDir
     const std::vector<uint8_t> *payload_type = nullptr,
     const std::vector<::flatbuffers::Offset<void>> *payload = nullptr,
     uint64_t meso = 0,
-    const char *msg = nullptr) {
+    const char *msg = nullptr,
+    uint64_t trade_id = 0,
+    uint8_t reason = 0) {
   auto payload_type__ = payload_type ? _fbb.CreateVector<uint8_t>(*payload_type) : 0;
   auto payload__ = payload ? _fbb.CreateVector<::flatbuffers::Offset<void>>(*payload) : 0;
   auto msg__ = msg ? _fbb.CreateString(msg) : 0;
@@ -3261,7 +3291,9 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTradeDir
       payload_type__,
       payload__,
       meso,
-      msg__);
+      msg__,
+      trade_id,
+      reason);
 }
 
 ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTrade(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterTradeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -6473,7 +6505,9 @@ inline ServerCharacterTradeT::ServerCharacterTradeT(const ServerCharacterTradeT 
         player((o.player) ? new fbs::PlayerT(*o.player) : nullptr),
         payload(o.payload),
         meso(o.meso),
-        msg(o.msg) {
+        msg(o.msg),
+        trade_id(o.trade_id),
+        reason(o.reason) {
 }
 
 inline ServerCharacterTradeT &ServerCharacterTradeT::operator=(ServerCharacterTradeT o) FLATBUFFERS_NOEXCEPT {
@@ -6482,6 +6516,8 @@ inline ServerCharacterTradeT &ServerCharacterTradeT::operator=(ServerCharacterTr
   std::swap(payload, o.payload);
   std::swap(meso, o.meso);
   std::swap(msg, o.msg);
+  std::swap(trade_id, o.trade_id);
+  std::swap(reason, o.reason);
   return *this;
 }
 
@@ -6500,6 +6536,8 @@ inline void ServerCharacterTrade::UnPackTo(ServerCharacterTradeT *_o, const ::fl
   { auto _e = payload(); if (_e) { _o->payload.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->payload[_i].value = fbs::ItemUnionUnion::UnPack(_e->Get(_i), payload_type()->GetEnum<ItemUnion>(_i), _resolver); } } else { _o->payload.resize(0); } }
   { auto _e = meso(); _o->meso = _e; }
   { auto _e = msg(); if (_e) _o->msg = _e->str(); }
+  { auto _e = trade_id(); _o->trade_id = _e; }
+  { auto _e = reason(); _o->reason = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTrade(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterTradeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6516,6 +6554,8 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> ServerCharacterTrade::Pack(::
   auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<void>>(_o->payload.size(), [](size_t i, _VectorArgs *__va) { return __va->__o->payload[i].Pack(*__va->__fbb, __va->__rehasher); }, &_va) : 0;
   auto _meso = _o->meso;
   auto _msg = _o->msg.empty() ? 0 : _fbb.CreateString(_o->msg);
+  auto _trade_id = _o->trade_id;
+  auto _reason = _o->reason;
   return fbs::CreateServerCharacterTrade(
       _fbb,
       _step,
@@ -6523,7 +6563,9 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> ServerCharacterTrade::Pack(::
       _payload_type,
       _payload,
       _meso,
-      _msg);
+      _msg,
+      _trade_id,
+      _reason);
 }
 
 inline ServerCharacterMvT::ServerCharacterMvT(const ServerCharacterMvT &o)

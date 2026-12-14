@@ -12,9 +12,9 @@ class PopupTipGameInstance {
 
  public:
   static void AddTip(PopupTipEnums type, fbs::PlayerT player_t);
+  // 交易邀请（带服务端下发的交易单号）。
+  static void AddTradeTip(uint64_t trade_id, fbs::PlayerT player_t);
   static void AddQuestTip(const std::u16string& id);
-  // 五子棋房间内的悔棋/求和请求（FadeYesNo 确认框）。
-  static void AddOmokTip(uint8_t kind, fbs::PlayerT player_t);
   // MapleChat 聊天邀请（095 CUIFadeYesNo CreateMSMInvite）。
   static void AddMapleChatTip(uint64_t sn, fbs::PlayerT player_t);
 

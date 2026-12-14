@@ -76,6 +76,10 @@ class WzResource {
   // 相当于叠了两层 alpha（maplegd ItemSlot.shadow_alpha_twice），
   // 背包格仍用正常版本。
   static SDL_Texture* LoadTextureAlphaSquared(wz::Node* node);
+  // 这个节点跟完 _inlink / _outlink / UOL 之后，是不是一块真的有像素的画布
+  // （宽高都大于 1）。新版资源把「没有图」的槽位压成一块 1x1 的占位画布，
+  // 只判「节点存在」会把它们当成有图。商城的空图案商品就靠这个剔掉。
+  static bool HasCanvasArt(wz::Node* node);
   static SDL_FPoint LoadFpoint(wz::Node* node);
   // 按当前语言查找 String_cn.img / String_en.img，缺失时回退 String.img。
   static wz::Node* LoadMSNode(const std::u16string& key);

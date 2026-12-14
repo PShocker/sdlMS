@@ -155,26 +155,39 @@ uint32_t CraftSkillId(uint8_t tab) {
   return 92000000u + 10000u * static_cast<uint32_t>(tab);
 }
 
+// 专业名/工具名读
+// sdlMS.wz（craft/cat/<n>、craft/tool/<n>），数组首次使用时读取。
 std::u16string CraftCategoryName(uint8_t tab) {
-  static const std::array<const char16_t*, 6> names = {
-      u"Smithing",     u"Weaponcrafting", u"Tailoring",
-      u"Woodcrafting", u"Leatherworking", u"Arcanforge"};
+  static const std::array<std::u16string, 6> names = {
+      WzResource::LoadMSString(u"craft/cat/0", u"Smithing"),
+      WzResource::LoadMSString(u"craft/cat/1", u"Weaponcrafting"),
+      WzResource::LoadMSString(u"craft/cat/2", u"Tailoring"),
+      WzResource::LoadMSString(u"craft/cat/3", u"Woodcrafting"),
+      WzResource::LoadMSString(u"craft/cat/4", u"Leatherworking"),
+      WzResource::LoadMSString(u"craft/cat/5", u"Arcanforge")};
   return names[std::min<size_t>(tab, names.size() - 1)];
 }
 
 std::u16string CraftToolName(uint8_t tab) {
-  static const std::array<const char16_t*, 6> names = {
-      u"Forge", u"Forge",        u"Tailor Bench",
-      u"Saw",   u"Tanning Rack", u"Arcane Station"};
+  static const std::array<std::u16string, 6> names = {
+      WzResource::LoadMSString(u"craft/tool/0", u"Forge"),
+      WzResource::LoadMSString(u"craft/tool/1", u"Forge"),
+      WzResource::LoadMSString(u"craft/tool/2", u"Tailor Bench"),
+      WzResource::LoadMSString(u"craft/tool/3", u"Saw"),
+      WzResource::LoadMSString(u"craft/tool/4", u"Tanning Rack"),
+      WzResource::LoadMSString(u"craft/tool/5", u"Arcane Station")};
   return names[std::min<size_t>(tab, names.size() - 1)];
 }
 
 std::u16string CraftHint(uint8_t tab) {
   if (tab == 5) {
-    return u"You can craft them near the Arcane Station in Ellinia and "
-           u"Sleepywood.";
+    return WzResource::LoadMSString(
+        u"craft/t3",
+        u"You can craft them near the Arcane Station in Ellinia and "
+        u"Sleepywood.");
   }
-  return u"Craft items using the materials in your inventory";
+  return WzResource::LoadMSString(
+      u"craft/t4", u"Craft items using the materials in your inventory");
 }
 
 float ButtonW(wz::Node* node) {
@@ -306,7 +319,8 @@ void CraftUiSystem::RenderLevel() {
       }
     }
   }
-  Text(u"LEVEL " + Num(level), pos_.x + 44, pos_.y + 58, 12);
+  Text(WzResource::LoadMSString(u"statLevelUpper") + u" " + Num(level),
+       pos_.x + 44, pos_.y + 58, 12);
   auto pct = std::format("{:.2f}%", ratio * 100.0f);
   Text({pct.begin(), pct.end()}, pos_.x + 295, pos_.y + 58, 12);
 }
@@ -369,18 +383,30 @@ void CraftUiSystem::RenderApprenticePage() {
   Window::Render(cover_texture, nullptr, &cover_rect);
 
   // maplegd MASTERS / MASTER_TOWNS / Crafting.PROFESSION_NAMES。
+  // 师傅名、城镇名、专业名都读 sdlMS.wz，数组首次使用时读取。
   static const std::array<const char16_t*, 6> master_ids = {
-      u"0000504", u"0000503", u"0000303",
-      u"0000208", u"0000401", u"0000602"};
-  static const std::array<const char16_t*, 6> master_names = {
-      u"Silas Irons", u"Mr. Thunder", u"Francois",
-      u"Vicious", u"JM From tha Streetz", u"Chrishama"};
-  static const std::array<const char16_t*, 6> towns = {
-      u"Perion", u"Perion", u"Ellinia",
-      u"Henesys", u"Kerning City", u"Sleepywood"};
-  static const std::array<const char16_t*, 6> professions = {
-      u"Smithing", u"Weaponcrafting", u"Tailoring",
-      u"Woodcrafting", u"Leatherworking", u"Arcforge"};
+      u"0000504", u"0000503", u"0000303", u"0000208", u"0000401", u"0000602"};
+  static const std::array<std::u16string, 6> master_names = {
+      WzResource::LoadMSString(u"craft/master/0", u"Silas Irons"),
+      WzResource::LoadMSString(u"craft/master/1", u"Mr. Thunder"),
+      WzResource::LoadMSString(u"craft/master/2", u"Francois"),
+      WzResource::LoadMSString(u"craft/master/3", u"Vicious"),
+      WzResource::LoadMSString(u"craft/master/4", u"JM From tha Streetz"),
+      WzResource::LoadMSString(u"craft/master/5", u"Chrishama")};
+  static const std::array<std::u16string, 6> towns = {
+      WzResource::LoadMSString(u"craft/town/0", u"Perion"),
+      WzResource::LoadMSString(u"craft/town/1", u"Perion"),
+      WzResource::LoadMSString(u"craft/town/2", u"Ellinia"),
+      WzResource::LoadMSString(u"craft/town/3", u"Henesys"),
+      WzResource::LoadMSString(u"craft/town/4", u"Kerning City"),
+      WzResource::LoadMSString(u"craft/town/5", u"Sleepywood")};
+  static const std::array<std::u16string, 6> professions = {
+      WzResource::LoadMSString(u"craft/prof/0", u"Smithing"),
+      WzResource::LoadMSString(u"craft/prof/1", u"Weaponcrafting"),
+      WzResource::LoadMSString(u"craft/prof/2", u"Tailoring"),
+      WzResource::LoadMSString(u"craft/prof/3", u"Woodcrafting"),
+      WzResource::LoadMSString(u"craft/prof/4", u"Leatherworking"),
+      WzResource::LoadMSString(u"craft/prof/5", u"Arcforge")};
 
   // 师傅立绘：stand 首帧，脚（帧的 canvas origin）踩在封面中心。
   // NPC img 名是 7 位 id + ".img"（Npc.wz 根节点名形如 0000504.img）。
@@ -404,12 +430,17 @@ void CraftUiSystem::RenderApprenticePage() {
 
   // SP 6035 / 6034：招募文案 + 等级提示，两行以封面宽度居中。
   const std::array<std::u16string, 2> lines = {
-      std::u16string(master_names[selected_tab_]) + u" in " +
+      master_names[selected_tab_] +
+          WzResource::LoadMSString(u"craft/in", u" in ") +
           towns[selected_tab_] +
-          u" is looking for an apprentice to teach " +
-          professions[selected_tab_] + u".",
-      u"It seems you'll need to be at least level 10 to become his "
-      u"apprentice."};
+          WzResource::LoadMSString(u"craft/t9",
+                                   u" is looking for an apprentice to teach ") +
+          professions[selected_tab_] +
+          WzResource::LoadMSString(u"craft/sentenceEnd", u"."),
+      WzResource::LoadMSString(
+          u"craft/t10",
+          u"It seems you'll need to be at least level 10 to become his "
+          u"apprentice.")};
   Freetype::LoadSize(12);
   Freetype::LoadBold(false);
   for (size_t i = 0; i < lines.size(); ++i) {
@@ -493,7 +524,7 @@ void CraftUiSystem::RenderRecipes() {
     }
     Text(name, static_cast<float>(static_cast<int>(x) + 42),
          static_cast<float>(static_cast<int>(y) + 1), 12);
-    Text(u"LEVEL " + Num(recipe.level),
+    Text(WzResource::LoadMSString(u"statLevelUpper") + u" " + Num(recipe.level),
          static_cast<float>(static_cast<int>(x) + 42),
          static_cast<float>(static_cast<int>(y) + 19), 12, 80, 80, 80);
     SDL_FRect hit{static_cast<float>(x), static_cast<float>(y), kRecipeW,
@@ -536,8 +567,9 @@ void CraftUiSystem::RenderDetail() {
                                   static_cast<int>(pos_.y) + 156);
   }
   Text(result_name, pos_.x + 268, pos_.y + 131, 14, 255, 255, 255, true);
-  Text(u"Craft " + Num(recipe.result.count) + u" " + result_name, pos_.x + 268,
-       pos_.y + 150, 12, 225, 225, 225);
+  Text(WzResource::LoadMSString(u"craft/t11", u"Craft ") +
+           Num(recipe.result.count) + u" " + result_name,
+       pos_.x + 268, pos_.y + 150, 12, 225, 225, 225);
 
   Text(CraftToolName(selected_tab_), pos_.x + 207, pos_.y + 210, 12);
 
@@ -676,9 +708,12 @@ void CraftUiSystem::RenderTooltip() {
     if (level >= 1 && level < CraftGameInstance::kMaxCraftLevel &&
         SDL_PointInRectFloat(&Window::mouse_pos_, &gauge_rect)) {
       const auto text =
-          u"To level up " + CraftCategoryName(selected_tab_) +
-          u" further, your character must be level " +
-          Num(static_cast<uint32_t>(5 * (level + 1))) + u".";
+          WzResource::LoadMSString(u"craft/t12", u"To level up ") +
+          CraftCategoryName(selected_tab_) +
+          WzResource::LoadMSString(u"craft/t13",
+                                   u" further, your character must be level ") +
+          Num(static_cast<uint32_t>(5 * (level + 1))) +
+          WzResource::LoadMSString(u"craft/sentenceEnd", u".");
       TooltipUiSystem::RenderStr(text, mouse_x + 15, mouse_y + 15);
       return;
     }
@@ -687,9 +722,11 @@ void CraftUiSystem::RenderTooltip() {
       if (*hover_recipe_ < recipes.size() &&
           recipes[*hover_recipe_].level > level) {
         const auto text =
-            CraftCategoryName(selected_tab_) + u" Level " +
+            CraftCategoryName(selected_tab_) +
+            WzResource::LoadMSString(u"craft/t14", u" Level ") +
             Num(recipes[*hover_recipe_].level) +
-            u" or higher is required to craft.";
+            WzResource::LoadMSString(u"craft/t15",
+                                     u" or higher is required to craft.");
         TooltipUiSystem::RenderStr(text, mouse_x + 15, mouse_y + 15);
         return;
       }
@@ -893,7 +930,7 @@ void CraftUiSystem::EventCraft(bool all) {
   last_request_time_ = Window::dt_now_;
   // 检查顺序与提示文案对齐 maplegd：材料/追加材料、金币、背包空间、技能等级
   // 弹提示框；工具距离只走聊天栏系统提示（不弹窗）。
-  auto show_notice = [](const char16_t* text) {
+  auto show_notice = [](const std::u16string& text) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
     NoticeUiSystem::notice_text_ = text;
     NoticeUiSystem::Open();
@@ -907,7 +944,8 @@ void CraftUiSystem::EventCraft(bool all) {
       const uint64_t now_ms =
           static_cast<uint64_t>(std::time(nullptr)) * 1000;
       if (now_ms < it->second) {
-        show_notice(u"An error occurred. Please try again.");
+        show_notice(WzResource::LoadMSString(
+            u"craft/t16", u"An error occurred. Please try again."));
         return;
       }
       craft_cooldowns_.erase(it);
@@ -925,25 +963,33 @@ void CraftUiSystem::EventCraft(bool all) {
       break;
     }
     case CraftCheck::kMaterials: {
-      show_notice(u"You do not have enough materials to craft this item.");
+      show_notice(WzResource::LoadMSString(
+          u"craft/t17",
+          u"You do not have enough materials to craft this item."));
       return;
     }
     case CraftCheck::kMeso: {
-      show_notice(u"You do not have enough mesos to craft this item.");
+      show_notice(WzResource::LoadMSString(
+          u"craft/t18", u"You do not have enough mesos to craft this item."));
       return;
     }
     case CraftCheck::kRoom: {
-      show_notice(
-          u"You do not have enough inventory space to craft this item.");
+      show_notice(WzResource::LoadMSString(
+          u"craft/t19",
+          u"You do not have enough inventory space to craft this item."));
       return;
     }
     case CraftCheck::kSkill: {
-      show_notice(u"Your skill level is not high enough to craft this item.");
+      show_notice(WzResource::LoadMSString(
+          u"craft/t20",
+          u"Your skill level is not high enough to craft this item."));
       return;
     }
     case CraftCheck::kNotNear: {
-      // sdlMS 要求所有失败都用 NoticeUi 弹框（maplegd 是走聊天栏，这里按需求改）。
-      show_notice(u"Crafting is only available near crafting tools.");
+      // sdlMS 要求所有失败都用 NoticeUi 弹框（maplegd
+      // 是走聊天栏，这里按需求改）。
+      show_notice(WzResource::LoadMSString(
+          u"craft/t21", u"Crafting is only available near crafting tools."));
       return;
     }
   }
@@ -1031,8 +1077,9 @@ bool CraftUiSystem::Run() {
     const auto result_id = ItemId(pending.item_id);
     if (!HasRoomForResult(result_id)) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
-      NoticeUiSystem::notice_text_ =
-          u"You do not have enough inventory space to craft this item.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"craft/t22",
+          u"You do not have enough inventory space to craft this item.");
       NoticeUiSystem::Open();
       CancelCraft();
       return true;
@@ -1042,8 +1089,8 @@ bool CraftUiSystem::Run() {
     // 金币中途不够 → 回错误码并整轮 stop（这里对应弹框 + CancelCraft）。
     if (PackageGameInstance::meso_ < pending.meso) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
-      NoticeUiSystem::notice_text_ =
-          u"You do not have enough mesos to craft this item.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"craft/t23", u"You do not have enough mesos to craft this item.");
       NoticeUiSystem::Open();
       CancelCraft();
       return true;
@@ -1063,8 +1110,9 @@ bool CraftUiSystem::Run() {
     }
     if (lacking_materials) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
-      NoticeUiSystem::notice_text_ =
-          u"You do not have enough materials to craft this item.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"craft/t24",
+          u"You do not have enough materials to craft this item.");
       NoticeUiSystem::Open();
       CancelCraft();
       return true;
@@ -1094,8 +1142,9 @@ bool CraftUiSystem::Run() {
       // 理论上 HasRoomForResult 已经拦住，这里兜底：材料已经扣了，至少要让
       // 玩家知道并停止整轮，避免继续白扣。
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
-      NoticeUiSystem::notice_text_ =
-          u"You do not have enough inventory space to craft this item.";
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"craft/t25",
+          u"You do not have enough inventory space to craft this item.");
       NoticeUiSystem::Open();
       CancelCraft();
       return true;

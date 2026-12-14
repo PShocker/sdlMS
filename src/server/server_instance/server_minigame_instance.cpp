@@ -1,7 +1,6 @@
 #include "src/server/server_instance/server_minigame_instance.h"
 
 #include "src/client/game_instance/audio_game_instance.h"
-#include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/system/ui/minigame_card_ui_system.h"
 #include "src/client/system/ui/minigame_omok_ui_system.h"
 #include "src/client/system/ui/miniroom_balloon_ui_system.h"
@@ -233,7 +232,8 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
           // 房间已满 / 正在对局。
           fbs::ServerCharacterMinigameT m = MakeStep(12);
           m.x = r.x;
-          std::u16string text = u"房间里已经有人在对局了。";
+          std::u16string text = WzResource::LoadMSString(
+              u"minigame/t0", u"房间里已经有人在对局了。");
           m.chat = {text.begin(), text.end()};
           SendTo(client_id, m);
           return;
@@ -249,7 +249,8 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
         if (!room.password.empty() && input != room.password) {
           fbs::ServerCharacterMinigameT m = MakeStep(12);
           m.x = r.x;
-          std::u16string text = u"密码不正确。";
+          std::u16string text =
+              WzResource::LoadMSString(u"minigame/t1", u"密码不正确。");
           m.chat = {text.begin(), text.end()};
           SendTo(client_id, m);
           return;
@@ -772,7 +773,8 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         C::chat_log_.clear();
         C::ResetRound();
         C::Open();
-        C::AddChat(u"已进入配对卡房间，等待对手。");
+        C::AddChat(WzResource::LoadMSString(u"minigame/t2",
+                                            u"已进入配对卡房间，等待对手。"));
         return;
       }
       M::phase_ = M::Phase::kWaiting;
@@ -785,7 +787,8 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       M::chat_log_.clear();
       M::ResetRound();
       M::Open();
-      M::AddChat(u"已进入五子棋房间，等待对手。");
+      M::AddChat(WzResource::LoadMSString(u"minigame/t3",
+                                          u"已进入五子棋房间，等待对手。"));
       return;
     }
     // 对手进入。
@@ -806,7 +809,8 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         C::phase_ = C::Phase::kReady;
         C::ResetRound();
         C::Open();
-        C::AddChat(C::peer_name_ + u" 进入了房间。");
+        C::AddChat(C::peer_name_ +
+                   WzResource::LoadMSString(u"minigame/t4", u" 进入了房间。"));
         AudioGameInstance::PlayNow(u"MiniGame.img/Enter");
         return;
       }
@@ -822,7 +826,8 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       M::phase_ = M::Phase::kReady;
       M::ResetRound();
       M::Open();
-      M::AddChat(M::peer_name_ + u" 进入了房间。");
+      M::AddChat(M::peer_name_ +
+                 WzResource::LoadMSString(u"minigame/t5", u" 进入了房间。"));
       AudioGameInstance::PlayNow(u"MiniGame.img/Enter");
       return;
     }
@@ -840,7 +845,8 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         C::my_ready_ = false;
         C::phase_ = C::Phase::kWaiting;
         C::ResetRound();
-        C::AddChat(u"对方离开了房间。");
+        C::AddChat(
+            WzResource::LoadMSString(u"minigame/t6", u"对方离开了房间。"));
         return;
       }
       if (M::my_slot_ == 1) {
@@ -854,7 +860,7 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       M::my_ready_ = false;
       M::phase_ = M::Phase::kWaiting;
       M::ResetRound();
-      M::AddChat(u"对方离开了房间。");
+      M::AddChat(WzResource::LoadMSString(u"minigame/t7", u"对方离开了房间。"));
       return;
     }
     // 开局（五子棋：color=本人棋色；卡片：cards=牌面，x=先手，color=本人slot）。
@@ -876,7 +882,10 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         // 开局预览：先全背面，再按顺序逐张翻开，最后一张停 5s 后全体翻回。
         C::preview_start_ = Window::dt_now_;
         C::turn_deadline_ = Window::dt_now_ + C::kPreviewMs + kTurnTimeoutMs;
-        C::AddChat(C::my_turn_ ? u"对局开始，你先翻。" : u"对局开始，对方先翻。");
+        C::AddChat(C::my_turn_ ? WzResource::LoadMSString(u"minigame/t8",
+                                                          u"对局开始，你先翻。")
+                               : WzResource::LoadMSString(
+                                     u"minigame/t9", u"对局开始，对方先翻。"));
         AudioGameInstance::PlayNow(u"MiniGame.img/Enter");
         return;
       }
@@ -887,8 +896,11 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       M::peer_ready_ = false;
       M::ResetRound();
       M::turn_deadline_ = Window::dt_now_ + kTurnTimeoutMs;
-      M::AddChat(M::my_color_ == 0 ? u"对局开始，你执黑先行。"
-                                   : u"对局开始，对方执黑先行。");
+      M::AddChat(M::my_color_ == 0
+                     ? WzResource::LoadMSString(u"minigame/t10",
+                                                u"对局开始，你执黑先行。")
+                     : WzResource::LoadMSString(u"minigame/t11",
+                                                u"对局开始，对方执黑先行。"));
       AudioGameInstance::PlayNow(u"MiniGame.img/Enter");
       return;
     }
@@ -924,11 +936,14 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
         C::my_draw_ = r.draw;
         if (r.x == 2) {
           C::result_ = 2;
-          C::AddChat(u"平局。");
+          C::AddChat(WzResource::LoadMSString(u"minigame/t12", u"平局。"));
           AudioGameInstance::PlayNow(u"MiniGame.img/Draw");
         } else {
           C::result_ = r.x == C::my_slot_ ? 0 : 1;
-          C::AddChat(C::result_ == 0 ? u"你赢了。" : u"你输了。");
+          C::AddChat(
+              C::result_ == 0
+                  ? WzResource::LoadMSString(u"minigame/t13", u"你赢了。")
+                  : WzResource::LoadMSString(u"minigame/t14", u"你输了。"));
           AudioGameInstance::PlayNow(C::result_ == 0 ? u"MiniGame.img/Win"
                                                      : u"MiniGame.img/Loose");
         }
@@ -944,11 +959,14 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       M::result_winner_color_ = r.x;
       if (r.x == 2) {
         M::result_ = 2;
-        M::AddChat(u"平局。");
+        M::AddChat(WzResource::LoadMSString(u"minigame/t15", u"平局。"));
         AudioGameInstance::PlayNow(u"MiniGame.img/Draw");
       } else {
         M::result_ = r.x == M::my_color_ ? 0 : 1;
-        M::AddChat(M::result_ == 0 ? u"你赢了。" : u"你输了。");
+        M::AddChat(
+            M::result_ == 0
+                ? WzResource::LoadMSString(u"minigame/t16", u"你赢了。")
+                : WzResource::LoadMSString(u"minigame/t17", u"你输了。"));
         AudioGameInstance::PlayNow(M::result_ == 0 ? u"MiniGame.img/Win"
                                                    : u"MiniGame.img/Loose");
       }
@@ -964,14 +982,15 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       if (C::phase_ != C::Phase::kIdle && M::phase_ == M::Phase::kIdle) {
         C::peer_ready_ = (r.color != C::my_slot_) && r.x != 0;
         if (C::peer_ready_) {
-          C::AddChat(u"对方已准备。");
+          C::AddChat(
+              WzResource::LoadMSString(u"minigame/t18", u"对方已准备。"));
           AudioGameInstance::PlayNow(u"MiniGame.img/Ready");
         }
         return;
       }
       M::peer_ready_ = (r.color != M::my_slot_) && r.x != 0;
       if (M::peer_ready_) {
-        M::AddChat(u"对方已准备。");
+        M::AddChat(WzResource::LoadMSString(u"minigame/t19", u"对方已准备。"));
         AudioGameInstance::PlayNow(u"MiniGame.img/Ready");
       }
       return;
@@ -1051,8 +1070,28 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
     }
     // 求和请求（095 OnTieRequest）。
     case 10: {
-      if (r.player != nullptr) {
-        PopupTipGameInstance::AddOmokTip(8, *r.player);
+      if (r.player != nullptr && r.player->character != nullptr) {
+        std::u16string name{r.player->character->name.begin(),
+                            r.player->character->name.end()};
+        // 原本走状态栏提示气泡（PopupTipEnums::kMinigame），那条已经删掉：
+        // 现在和"悔棋请求"一样用 095 的 CUINotice Yes/No 对话框，
+        // OK/Cancel 回 step 9（x=1 同意 / x=0 拒绝）。
+        NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+        NoticeUiSystem::notice_text_ =
+            name + u" " + WzResource::LoadMSString(u"popupMinigameDraw");
+        NoticeUiSystem::on_confirm_ = [] {
+          fbs::ClientCharacterMinigameT m;
+          m.step = 9;
+          m.x = 1;
+          ClientRequest::SendToHost(m);
+        };
+        NoticeUiSystem::on_cancel_ = [] {
+          fbs::ClientCharacterMinigameT m;
+          m.step = 9;
+          m.x = 0;
+          ClientRequest::SendToHost(m);
+        };
+        NoticeUiSystem::Open();
       }
       return;
     }
@@ -1061,13 +1100,15 @@ void ServerMinigameInstance::HandleServer(uint64_t client_id,
       if (C::phase_ != C::Phase::kIdle && M::phase_ == M::Phase::kIdle) {
         C::draw_pending_ = false;
         if (r.x == 0) {
-          C::AddChat(u"对方拒绝了求和。");
+          C::AddChat(
+              WzResource::LoadMSString(u"minigame/t20", u"对方拒绝了求和。"));
         }
         return;
       }
       M::draw_pending_ = false;
       if (r.x == 0) {
-        M::AddChat(u"对方拒绝了求和。");
+        M::AddChat(
+            WzResource::LoadMSString(u"minigame/t21", u"对方拒绝了求和。"));
       }
       return;
     }

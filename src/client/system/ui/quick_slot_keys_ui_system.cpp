@@ -55,11 +55,21 @@ constexpr uint8_t kSlotFontSize = 12;
 constexpr uint8_t kLabelFontSize = 11;
 constexpr const char16_t* kSetKey = u"Set Key";
 // StringPool 1091 / 1092（WZ 英文 UI，和 QuickSlot.img 的英文文案一致）。
-constexpr const char16_t* kAskSwap =
-    u"The key is already assigned to another quick slot. Do you want to swap "
-    u"the assignments?";
-constexpr const char16_t* kAskRevert =
-    u"Do you want to cancel the edit and revert the changes?";
+// 文案在 sdlMS.wz（quickslot/*），首次使用时读取。
+const std::u16string& AskSwapText() {
+  static const std::u16string text = WzResource::LoadMSString(
+      u"quickslotMsg/t0",
+      u"The key is already assigned to another quick slot. Do you want to swap "
+      u"the assignments?");
+  return text;
+}
+
+const std::u16string& AskRevertText() {
+  static const std::u16string text = WzResource::LoadMSString(
+      u"quickslotMsg/t1",
+      u"Do you want to cancel the edit and revert the changes?");
+  return text;
+}
 constexpr int kTopRowFrom = 8;
 
 // 快捷栏号 → 按键按钮的 id（button:slot%d），以及按钮在对话框里的位置。
@@ -227,7 +237,7 @@ void QuickSlotKeysUiSystem::EventButtonConfirm() {
 
 void QuickSlotKeysUiSystem::AskRevert() {
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = kAskRevert;
+  NoticeUiSystem::notice_text_ = AskRevertText();
   NoticeUiSystem::on_confirm_ = [] { Close(); };
   NoticeUiSystem::on_cancel_ = nullptr;
   NoticeUiSystem::Open();
@@ -270,7 +280,7 @@ bool QuickSlotKeysUiSystem::EventWaitKey(SDL_Event* event) {
   // 这个键已经在别的槽位上：问一句要不要交换（SP 1091）。
   const int other_index = static_cast<int>(std::distance(keys_.begin(), other));
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ = kAskSwap;
+  NoticeUiSystem::notice_text_ = AskSwapText();
   NoticeUiSystem::on_confirm_ = [slot, other_index, pc] {
     const int old = keys_[static_cast<size_t>(slot)];
     keys_[static_cast<size_t>(other_index)] = old;

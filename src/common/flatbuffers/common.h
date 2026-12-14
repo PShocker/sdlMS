@@ -2406,6 +2406,7 @@ struct EquipT : public ::flatbuffers::NativeTable {
   typedef Equip TableType;
   uint32_t equip_id = 0;
   std::vector<std::unique_ptr<fbs::EquipScrollT>> scroll{};
+  uint64_t expire = 0;
   EquipT() = default;
   EquipT(const EquipT &o);
   EquipT(EquipT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2417,7 +2418,8 @@ struct Equip FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef EquipBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_EQUIP_ID = 4,
-    VT_SCROLL = 6
+    VT_SCROLL = 6,
+    VT_EXPIRE = 8
   };
   uint32_t equip_id() const {
     return GetField<uint32_t>(VT_EQUIP_ID, 0);
@@ -2431,6 +2433,12 @@ struct Equip FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::EquipScroll>> *mutable_scroll() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::EquipScroll>> *>(VT_SCROLL);
   }
+  uint64_t expire() const {
+    return GetField<uint64_t>(VT_EXPIRE, 0);
+  }
+  bool mutate_expire(uint64_t _expire = 0) {
+    return SetField<uint64_t>(VT_EXPIRE, _expire, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2438,6 +2446,7 @@ struct Equip FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_SCROLL) &&
            verifier.VerifyVector(scroll()) &&
            verifier.VerifyVectorOfTables(scroll()) &&
+           VerifyField<uint64_t>(verifier, VT_EXPIRE, 8) &&
            verifier.EndTable();
   }
   EquipT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2455,6 +2464,9 @@ struct EquipBuilder {
   void add_scroll(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::EquipScroll>>> scroll) {
     fbb_.AddOffset(Equip::VT_SCROLL, scroll);
   }
+  void add_expire(uint64_t expire) {
+    fbb_.AddElement<uint64_t>(Equip::VT_EXPIRE, expire, 0);
+  }
   explicit EquipBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2469,8 +2481,10 @@ struct EquipBuilder {
 inline ::flatbuffers::Offset<Equip> CreateEquip(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t equip_id = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::EquipScroll>>> scroll = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::EquipScroll>>> scroll = 0,
+    uint64_t expire = 0) {
   EquipBuilder builder_(_fbb);
+  builder_.add_expire(expire);
   builder_.add_scroll(scroll);
   builder_.add_equip_id(equip_id);
   return builder_.Finish();
@@ -2479,12 +2493,14 @@ inline ::flatbuffers::Offset<Equip> CreateEquip(
 inline ::flatbuffers::Offset<Equip> CreateEquipDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t equip_id = 0,
-    const std::vector<::flatbuffers::Offset<fbs::EquipScroll>> *scroll = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::EquipScroll>> *scroll = nullptr,
+    uint64_t expire = 0) {
   auto scroll__ = scroll ? _fbb.CreateVector<::flatbuffers::Offset<fbs::EquipScroll>>(*scroll) : 0;
   return fbs::CreateEquip(
       _fbb,
       equip_id,
-      scroll__);
+      scroll__,
+      expire);
 }
 
 ::flatbuffers::Offset<Equip> CreateEquip(::flatbuffers::FlatBufferBuilder &_fbb, const EquipT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2549,6 +2565,7 @@ struct ItemT : public ::flatbuffers::NativeTable {
   typedef Item TableType;
   uint32_t item_id = 0;
   uint32_t item_num = 0;
+  uint64_t expire = 0;
 };
 
 struct Item FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2556,7 +2573,8 @@ struct Item FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ItemBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_ITEM_ID = 4,
-    VT_ITEM_NUM = 6
+    VT_ITEM_NUM = 6,
+    VT_EXPIRE = 8
   };
   uint32_t item_id() const {
     return GetField<uint32_t>(VT_ITEM_ID, 0);
@@ -2570,11 +2588,18 @@ struct Item FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_item_num(uint32_t _item_num = 0) {
     return SetField<uint32_t>(VT_ITEM_NUM, _item_num, 0);
   }
+  uint64_t expire() const {
+    return GetField<uint64_t>(VT_EXPIRE, 0);
+  }
+  bool mutate_expire(uint64_t _expire = 0) {
+    return SetField<uint64_t>(VT_EXPIRE, _expire, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_ITEM_ID, 4) &&
            VerifyField<uint32_t>(verifier, VT_ITEM_NUM, 4) &&
+           VerifyField<uint64_t>(verifier, VT_EXPIRE, 8) &&
            verifier.EndTable();
   }
   ItemT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2592,6 +2617,9 @@ struct ItemBuilder {
   void add_item_num(uint32_t item_num) {
     fbb_.AddElement<uint32_t>(Item::VT_ITEM_NUM, item_num, 0);
   }
+  void add_expire(uint64_t expire) {
+    fbb_.AddElement<uint64_t>(Item::VT_EXPIRE, expire, 0);
+  }
   explicit ItemBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2606,8 +2634,10 @@ struct ItemBuilder {
 inline ::flatbuffers::Offset<Item> CreateItem(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t item_id = 0,
-    uint32_t item_num = 0) {
+    uint32_t item_num = 0,
+    uint64_t expire = 0) {
   ItemBuilder builder_(_fbb);
+  builder_.add_expire(expire);
   builder_.add_item_num(item_num);
   builder_.add_item_id(item_id);
   return builder_.Finish();
@@ -6329,7 +6359,8 @@ inline ::flatbuffers::Offset<EquipScroll> EquipScroll::Pack(::flatbuffers::FlatB
 }
 
 inline EquipT::EquipT(const EquipT &o)
-      : equip_id(o.equip_id) {
+      : equip_id(o.equip_id),
+        expire(o.expire) {
   scroll.reserve(o.scroll.size());
   for (const auto &scroll_ : o.scroll) { scroll.emplace_back((scroll_) ? new fbs::EquipScrollT(*scroll_) : nullptr); }
 }
@@ -6337,6 +6368,7 @@ inline EquipT::EquipT(const EquipT &o)
 inline EquipT &EquipT::operator=(EquipT o) FLATBUFFERS_NOEXCEPT {
   std::swap(equip_id, o.equip_id);
   std::swap(scroll, o.scroll);
+  std::swap(expire, o.expire);
   return *this;
 }
 
@@ -6351,6 +6383,7 @@ inline void Equip::UnPackTo(EquipT *_o, const ::flatbuffers::resolver_function_t
   (void)_resolver;
   { auto _e = equip_id(); _o->equip_id = _e; }
   { auto _e = scroll(); if (_e) { _o->scroll.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->scroll[_i]) { _e->Get(_i)->UnPackTo(_o->scroll[_i].get(), _resolver); } else { _o->scroll[_i] = std::unique_ptr<fbs::EquipScrollT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->scroll.resize(0); } }
+  { auto _e = expire(); _o->expire = _e; }
 }
 
 inline ::flatbuffers::Offset<Equip> CreateEquip(::flatbuffers::FlatBufferBuilder &_fbb, const EquipT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6363,10 +6396,12 @@ inline ::flatbuffers::Offset<Equip> Equip::Pack(::flatbuffers::FlatBufferBuilder
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const EquipT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _equip_id = _o->equip_id;
   auto _scroll = _o->scroll.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::EquipScroll>> (_o->scroll.size(), [](size_t i, _VectorArgs *__va) { return CreateEquipScroll(*__va->__fbb, __va->__o->scroll[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _expire = _o->expire;
   return fbs::CreateEquip(
       _fbb,
       _equip_id,
-      _scroll);
+      _scroll,
+      _expire);
 }
 
 inline DecoT *Deco::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -6406,6 +6441,7 @@ inline void Item::UnPackTo(ItemT *_o, const ::flatbuffers::resolver_function_t *
   (void)_resolver;
   { auto _e = item_id(); _o->item_id = _e; }
   { auto _e = item_num(); _o->item_num = _e; }
+  { auto _e = expire(); _o->expire = _e; }
 }
 
 inline ::flatbuffers::Offset<Item> CreateItem(::flatbuffers::FlatBufferBuilder &_fbb, const ItemT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6418,10 +6454,12 @@ inline ::flatbuffers::Offset<Item> Item::Pack(::flatbuffers::FlatBufferBuilder &
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ItemT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _item_id = _o->item_id;
   auto _item_num = _o->item_num;
+  auto _expire = _o->expire;
   return fbs::CreateItem(
       _fbb,
       _item_id,
-      _item_num);
+      _item_num,
+      _expire);
 }
 
 inline DropT *Drop::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

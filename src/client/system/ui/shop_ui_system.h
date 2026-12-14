@@ -1,9 +1,9 @@
 #pragma once
 
-#include "src/client/system/ui/component/ui_component.h"
 #include "src/client/game/game_item.h"
 #include "src/client/game/game_npc.h"
 #include "src/client/game/game_shop.h"
+#include "src/client/system/ui/component/ui_component.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
@@ -20,7 +20,7 @@ class ShopUiSystem : public UiComponentHost<ShopUiSystem> {
   static void RenderBackgrnd();
 
   static void RenderItem(std::vector<GameShopItem>& items, int page,
-                         SDL_FPoint p);
+                         bool is_sell);
 
   static void RenderItems();
   static void RenderMeso();
@@ -29,11 +29,9 @@ class ShopUiSystem : public UiComponentHost<ShopUiSystem> {
   static void RenderAvatar();
   static void RenderPkgItems();
 
-  static void RenderActiveItem();
-
   static void RenderItemInfo(std::polymorphic<GameItem>& item);
 
-  static std::optional<int> EventItemClick(SDL_Event* event, SDL_FPoint p);
+  static std::optional<int> EventItemClick(bool is_sell);
   static bool EventItem(SDL_Event* event);
 
   static void EventClose();
@@ -43,8 +41,6 @@ class ShopUiSystem : public UiComponentHost<ShopUiSystem> {
   static void BuyItem(int index);
   static void SellItem(int index);
   static bool EventUI(SDL_Event* event);
-
-
 
 
   static SDL_FPoint LoadWh();

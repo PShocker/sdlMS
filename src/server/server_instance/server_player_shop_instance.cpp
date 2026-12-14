@@ -6,6 +6,7 @@
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/response/server_response.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_client_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
 
@@ -105,7 +106,7 @@ void ServerPlayerShopInstance::HandleClient(uint64_t client_id,
       shop.x = r.pos_x;
       shop.y = r.pos_y;
       if (shop.title.empty()) {
-        shop.title = u"商店";
+        shop.title = WzResource::LoadMSString(u"player_shop_srv/t0", u"商店");
       }
       for (const auto& g : r.goods) {
         if (shop.goods.size() >= ServerPlayerShop::kMaxGoods) {
@@ -138,7 +139,8 @@ void ServerPlayerShopInstance::HandleClient(uint64_t client_id,
       auto it = data_.find(r.to_id);
       if (it == data_.end()) {
         fbs::ServerCharacterShopT m = MakeStep(6);
-        std::u16string text = u"对方没有在摆摊。";
+        std::u16string text = WzResource::LoadMSString(u"player_shop_srv/t1",
+                                                       u"对方没有在摆摊。");
         m.chat = {text.begin(), text.end()};
         SendTo(client_id, m);
         return;

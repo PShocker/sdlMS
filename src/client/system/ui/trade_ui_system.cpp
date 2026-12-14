@@ -3,6 +3,7 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
@@ -13,10 +14,11 @@
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
-#include "src/client/system/ui/notice_ui_system.h"
-#include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/component/scroll.h"
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/package_ui_system.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/freetype/freetype.h"
@@ -25,10 +27,12 @@
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
+#include <wz/Node.h>
+#include <wz/Property.h>
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <ranges>
@@ -44,6 +48,8 @@ constexpr float kCellW = 39.0f;
 constexpr float kCellH = 37.0f;
 constexpr int kGridCols = 3;
 constexpr int kGridRows = 3;
+// 交易格上限（maplegd ServerTrades.CELLS）
+constexpr int kMaxCells = kGridCols * kGridRows;
 
 constexpr float kOtherGridX = 7.0f;
 constexpr float kOtherGridY = 130.0f;
@@ -77,6 +83,7 @@ constexpr float kChatW = 240.0f;
 constexpr float kChatH = 216.0f;
 constexpr float kChatLineH = 16.0f;
 constexpr int kChatMaxLines = 13;
+constexpr int kChatMaxChars = 70;
 // 留言滚动条（WZ: vector:scrollBar_lt=(543,23), scrollBarLength=214）
 constexpr float kScrollX = 543.0f;
 constexpr float kScrollY = 23.0f;
@@ -91,6 +98,17 @@ constexpr float kWarnX = 20.0f;
 constexpr float kWarnY = 294.0f;
 constexpr float kWarnW = 252.0f;
 constexpr float kWarnH = 106.0f;
+
+// 交易手续费：收币方按 5% 扣（maplegd
+// ServerTrades.FEE_PERCENT，向下取整、无下限无档位， 与窗口里那段 "a 5% fee
+// will be deducted" 的提示一致）。
+constexpr uint64_t kFeePercent = 5;
+// 按下 TRADE 之后等成交的上限：UDP 丢一个 step 4 就会永远等下去，兜底取消。
+constexpr uint64_t kLockTimeoutMs = 15 * 1000;
+
+uint64_t FeeOf(uint64_t amount) {
+  return amount * kFeePercent / 100;
+}
 
 std::u16string Id8(int v) {
   auto s = std::format("{:08d}", v);
@@ -126,6 +144,63 @@ SDL_Texture* LoadItemIconById(const std::u16string& id) {
   return nullptr;
 }
 
+// 物品 id -> 背包页（与 PackageGameInstance::LoadItem 的分派一致）
+int TabOfItemId(const std::u16string& id) {
+  const auto type = ItemGameInstance::LoadItemType(id);
+  if (type == u"Equip") {
+    return static_cast<int>(ItemEnum::kEquip);
+  }
+  if (type == u"Consume") {
+    return static_cast<int>(ItemEnum::kConsume);
+  }
+  if (type == u"Ins" || type == u"TamingMob") {
+    return static_cast<int>(ItemEnum::kInstall);
+  }
+  if (type == u"Deco") {
+    return static_cast<int>(ItemEnum::kDeco);
+  }
+  if (type == u"Cash" || type == u"Pet" || type == u"Special") {
+    return static_cast<int>(ItemEnum::kCash);
+  }
+  return static_cast<int>(ItemEnum::kEtc);
+}
+
+std::polymorphic<GameItem> EmptyItem() {
+  return std::polymorphic<GameItem>(GameItem{});
+}
+
+// 读 info/<key> 的整数（缺字段返回 0）
+int ReadInfoInt(const std::u16string& id, const char16_t* key) {
+  auto* info = ItemGameInstance::LoadItemInfo(id, 0);
+  if (info == nullptr) {
+    return 0;
+  }
+  auto* node = info->get_child(key);
+  if (node == nullptr || node->type != wz::Type::Int) {
+    return 0;
+  }
+  return static_cast<wz::Property<int>*>(node)->get();
+}
+
+// 一物一件（item.info/only）：只能持有一件的道具（maplegd is_tradable
+// 之外的第二道闸）。
+bool IsOnlyItem(const std::u16string& id) {
+  return ReadInfoInt(id, u"only") != 0;
+}
+
+bool PackageHasItemId(const std::u16string& id) {
+  for (auto& page : PackageGameInstance::data_) {
+    for (auto& itm : page) {
+      if (!itm->id.empty() && itm->id == id) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// 交易格里的物品对象 ->
+// 网络包（带上卷轴与到期时间，过期道具不能过一手就变永久）
 fbs::ItemUnionUnion ToUnion(std::polymorphic<GameItem>& item) {
   fbs::ItemUnionUnion u;
   if (item->id.empty()) {
@@ -134,6 +209,7 @@ fbs::ItemUnionUnion ToUnion(std::polymorphic<GameItem>& item) {
   if (item->type == ItemEnum::kEquip) {
     fbs::EquipT et;
     et.equip_id = std::stoi(std::string{item->id.begin(), item->id.end()});
+    et.expire = item->expire;
     auto& eq = static_cast<GameEquipItem&>(*item);
     for (auto& sc : eq.scroll) {
       fbs::EquipScrollT est;
@@ -145,63 +221,190 @@ fbs::ItemUnionUnion ToUnion(std::polymorphic<GameItem>& item) {
   } else {
     fbs::ItemT it;
     it.item_id = std::stoi(std::string{item->id.begin(), item->id.end()});
-    it.item_num = ItemGameInstance::LoadItemNum(item);
+    it.item_num =
+        static_cast<uint32_t>(std::max(1, ItemGameInstance::LoadItemNum(item)));
+    it.expire = item->expire;
     u.Set(it);
   }
   return u;
 }
 
-// std::string(UTF-8) -> std::u16string
-std::u16string ToU16Str(const std::string& s) {
-  std::u16string out;
-  out.reserve(s.size());
-  for (char c : s) {
-    out.push_back(static_cast<char16_t>(static_cast<unsigned char>(c)));
+// 网络包 -> 物品对象（与 ToUnion 对称）
+std::polymorphic<GameItem> FromUnion(const fbs::ItemUnionUnion& u) {
+  if (u.type == fbs::ItemUnion_Equip) {
+    auto* et = u.AsEquip();
+    if (et == nullptr) {
+      return EmptyItem();
+    }
+    GameEquipItem e;
+    e.id = Id8(static_cast<int>(et->equip_id));
+    e.expire = et->expire;
+    for (auto& sc : et->scroll) {
+      if (sc != nullptr) {
+        e.scroll.push_back({Id8(static_cast<int>(sc->scroll_id)), sc->success});
+      }
+    }
+    return std::polymorphic<GameItem>(std::in_place_type<GameEquipItem>, e);
   }
-  return out;
+  if (u.type == fbs::ItemUnion_Item) {
+    auto* it = u.AsItem();
+    if (it == nullptr) {
+      return EmptyItem();
+    }
+    auto item = ItemGameInstance::LoadItem(Id8(static_cast<int>(it->item_id)),
+                                           it->item_num);
+    item->expire = it->expire;
+    return item;
+  }
+  return EmptyItem();
 }
 
-void SendOffer() {
-  if (TradeUiSystem::other_id_ == 0) {
-    return;
+// 目标页里找能容纳 num 个 id 的位置（不动真背包，只做可行性判断）
+bool TrialPlace(std::vector<std::polymorphic<GameItem>>& page, int slot_count,
+                const std::u16string& id, int num) {
+  const int slot_max = std::max(1, ItemGameInstance::LoadSlotMax(id));
+  const auto type = ItemGameInstance::LoadItemType(id);
+  const bool stackable = type == u"Consume" || type == u"Etc" ||
+                         type == u"Cash" || type == u"Pet" ||
+                         type == u"Special";
+  const int limit = std::min(slot_count, static_cast<int>(page.size()));
+  if (!stackable) {
+    for (int i = 0; i < limit; ++i) {
+      if (page[i]->id.empty()) {
+        page[i] = ItemGameInstance::LoadItem(id, 1);
+        return true;
+      }
+    }
+    return false;
   }
-  fbs::ClientCharacterTradeT ct;
-  ct.to_id = TradeUiSystem::other_id_;
-  ct.step = 10;
-  ct.meso = TradeUiSystem::my_meso_;
-  for (auto& o : TradeUiSystem::my_offers_) {
-    auto& vec = PackageGameInstance::data_[o.tab];
-    if (o.index >= vec.size() || vec[o.index]->id.empty()) {
+  int need = num;
+  // 先并入同 id 未满的堆
+  for (int i = 0; i < limit && need > 0; ++i) {
+    if (page[i]->id != id) {
       continue;
     }
-    auto u = ToUnion(vec[o.index]);
-    // 可堆叠物品：把本次交易数量写进 item_num
-    if (auto* it = u.AsItem(); it != nullptr) {
-      it->item_num = o.count;
+    const int have = ItemGameInstance::LoadItemNum(page[i]);
+    const int add = std::clamp(slot_max - have, 0, need);
+    if (add > 0) {
+      ItemGameInstance::SetItemNum(page[i], have + add);
+      need -= add;
     }
-    ct.payload.push_back(u);
   }
-  ClientRequest::SendToHost(ct);
+  // 再占空格
+  for (int i = 0; i < limit && need > 0; ++i) {
+    if (!page[i]->id.empty()) {
+      continue;
+    }
+    const int add = std::min(slot_max, need);
+    page[i] = ItemGameInstance::LoadItem(id, static_cast<uint32_t>(add));
+    need -= add;
+  }
+  return need <= 0;
 }
 
-// 参考图里的三条防骗提示
-constexpr const char16_t* kWarningLines[] = {
-    u"When trading mesos, beware of fraud.",
-    u"Exchanging in-game assets or services",
-    u"for cash, gift cards or physical goods",
-    u"violates the EULA and may result in",
-    u"a permanent ban. Resulting losses",
-    u"cannot be restored.",
-    u"Please be aware that a 5% fee",
-    u"will be deducted from meso transactions.",
-};
+// 能不能把把 payload + meso 全收下（maplegd _check_receive）
+bool CanReceive(const std::vector<fbs::ItemUnionUnion>& payload,
+                uint64_t meso) {
+  if (PackageGameInstance::meso_ + meso > kMesoMax) {
+    return false;
+  }
+  auto trial = PackageGameInstance::data_;  // polymorphic 值语义：深拷贝
+  std::vector<std::u16string> seen;
+  for (const auto& u : payload) {
+    auto item = FromUnion(u);
+    if (item->id.empty()) {
+      continue;
+    }
+    if (IsOnlyItem(item->id)) {
+      if (PackageHasItemId(item->id) || std::ranges::contains(seen, item->id)) {
+        return false;
+      }
+    }
+    seen.push_back(item->id);
+    const int tab = TabOfItemId(item->id);
+    const int num = std::max(1, ItemGameInstance::LoadItemNum(item));
+    if (!TrialPlace(trial[tab], PackageGameInstance::GetSlotCount(tab),
+                    item->id, num)) {
+      return false;
+    }
+  }
+  return true;
+}
 
-void DrawPlate(float x, float y, float w, float h) {
-  SDL_FRect r{x, y, w, h};
-  SDL_SetRenderDrawColor(Window::renderer_, 74, 106, 163, 255);
-  Window::FillRect(&r);
-  SDL_SetRenderDrawColor(Window::renderer_, 168, 196, 240, 255);
-  Window::DrawRect(&r);
+void ShowNotice(const std::u16string& text, bool close_trade) {
+  NoticeUiSystem::Close();
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::close_trade_with_notice_ = close_trade;
+  NoticeUiSystem::notice_text_ = text;
+  NoticeUiSystem::Open();
+}
+
+void PlayClick() {
+  AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+}
+
+// 成交时把一件收到的物品放进去：先按正常规则，放不下再往隐藏格塞，绝不丢件。
+void LandItem(std::polymorphic<GameItem>& item) {
+  if (item->id.empty()) {
+    return;
+  }
+  if (PackageGameInstance::AddItem(item).has_value()) {
+    return;
+  }
+  const int tab = TabOfItemId(item->id);
+  for (auto& slot : PackageGameInstance::data_[tab]) {
+    if (slot->id.empty()) {
+      slot = item;
+      return;
+    }
+  }
+  for (auto& page : PackageGameInstance::data_) {
+    for (auto& slot : page) {
+      if (slot->id.empty()) {
+        slot = item;
+        return;
+      }
+    }
+  }
+}
+
+// 把一件物品放回玩家手里：优先原槽位，其次正常入包，最后塞隐藏格。
+void PutBack(std::polymorphic<GameItem>& item, uint8_t src_tab,
+             uint32_t src_index) {
+  if (item->id.empty()) {
+    return;
+  }
+  if (src_tab < PackageGameInstance::data_.size()) {
+    auto& vec = PackageGameInstance::data_[src_tab];
+    if (src_index < vec.size() && vec[src_index]->id.empty()) {
+      vec[src_index] = item;
+      return;
+    }
+  }
+  LandItem(item);
+}
+
+// 参考图里的三条防骗提示（文案在 sdlMS.wz 的 trade2/*，首次使用时读取）
+constexpr size_t kWarningLineCount = 8;
+
+const std::u16string* WarningLines() {
+  static const std::u16string kLines[] = {
+      WzResource::LoadMSString(u"trade2/t0",
+                               u"When trading mesos, beware of fraud."),
+      WzResource::LoadMSString(u"trade2/t1",
+                               u"Exchanging in-game assets or services"),
+      WzResource::LoadMSString(u"trade2/t2",
+                               u"for cash, gift cards or physical goods"),
+      WzResource::LoadMSString(u"trade2/t3",
+                               u"violates the EULA and may result in"),
+      WzResource::LoadMSString(u"trade2/t4",
+                               u"a permanent ban. Resulting losses"),
+      WzResource::LoadMSString(u"trade2/t5", u"cannot be restored."),
+      WzResource::LoadMSString(u"trade2/t6", u"Please be aware that a 5% fee"),
+      WzResource::LoadMSString(u"trade2/t7",
+                               u"will be deducted from meso transactions."),
+  };
+  return kLines;
 }
 
 }  // namespace
@@ -217,17 +420,34 @@ bool TradeUiSystem::CursorIn() {
   return SDL_PointInRectFloat(&mouse, &pos_rect);
 }
 
-void TradeUiSystem::Close() {
+void TradeUiSystem::CloseVisual() {
   const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   other_id_ = 0;
+  trade_id_ = 0;
+  seq_ = 0;
+  waiting_ = false;
+  partner_joined_ = false;
+  partner_left_ = false;
+  my_locked_ = false;
+  other_locked_ = false;
+  lock_time_ = 0;
+  open_map_id_ = 0;
+  settled_ = false;
   // 交易期间 InputSystem::HandleActionInput 会直接丢弃按键事件，残留的方向键
   // 收不到 key-up；关闭时清空，避免人物一直朝某个方向走。
   KeyboardInputSystem::Reset();
   if (was_open) {
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    PlayClick();
   }
+}
+
+void TradeUiSystem::Close() {
+  // 关窗 = 这单作废：押在交易里的东西全部还回去（离身模型的回滚点）。
+  ReturnOffers();
+  pending_return_ = false;
+  CloseVisual();
 }
 
 void TradeUiSystem::Open() {
@@ -249,20 +469,29 @@ void TradeUiSystem::Open() {
     CharacterLogicSystem::RunFaceAction(self_preview_, u"default");
     self_preview_.flip = 0;
 
-    my_offers_.clear();
+    // Open() 也可能直接盖掉一单还没关干净的交易：先把东西还回去再清状态。
+    pending_return_ = false;
+    ReturnOffers();
     other_payload_.clear();
-    my_meso_ = 0;
     other_meso_ = 0;
     my_locked_ = false;
     other_locked_ = false;
+    lock_time_ = 0;
+    other_locked_ = false;
     waiting_ = false;
+    partner_joined_ = false;
     partner_left_ = false;
+    settled_ = false;
+    seq_ = 0;
+    open_map_id_ = SceneSystemInstance::map_id_;
     messages_.clear();
+    chat_scroll_ = 0;
+    chat_drag_ = false;
     chat_input_.text.clear();
     chat_input_.composition.clear();
     chat_input_.cur = 0;
     chat_input_.cur_next.reset();
-    chat_input_.max_size = 60;
+    chat_input_.max_size = kChatMaxChars;
     chat_input_.font_size = 12;
     chat_input_.font_color = {20, 20, 20, 255};
     // 光标改成黑色，方便在白色输入框里看清
@@ -288,7 +517,7 @@ void TradeUiSystem::Open() {
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
     if (!was_open) {
-      AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+      PlayClick();
     }
   }
 }
@@ -302,6 +531,21 @@ void TradeUiSystem::Toggle() {
   }
 }
 
+bool TradeUiSystem::IsOpen() {
+  return std::ranges::contains(System::render_systems_, &Render);
+}
+
+bool TradeUiSystem::ChatFocused() {
+  return IsOpen() && chat_input_.active;
+}
+
+bool TradeUiSystem::CanOffer() {
+  // maplegd TradeWindow.can_offer：对方在场 + 自己没按过 TRADE。
+  // 邀请还没被接受的阶段（waiting_）不算"在场"，否则报价会在服务端建对时被清空。
+  return IsOpen() && partner_joined_ && !partner_left_ && other_id_ != 0 &&
+         !my_locked_;
+}
+
 void TradeUiSystem::RenderBackgrnd() {
   static auto backgrnd = WzResource::LoadTexture(
       WzResource::ui_->find(u"Trade.img/TradingRoom/backgrnd"));
@@ -311,16 +555,14 @@ void TradeUiSystem::RenderBackgrnd() {
 }
 
 void TradeUiSystem::RenderGrids() {
-  // (comment restored)
-for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
-                  i < kGridCols * kGridRows;
+  // 自己的物品格：直接画交易格里那份离身持有的物品（和背包已经没有关系了）
+  for (int i = 0; i < static_cast<int>(my_offers_.size()) && i < kMaxCells;
        ++i) {
-    const auto& o = my_offers_[i];
-    auto& vec = PackageGameInstance::data_[o.tab];
-    if (o.index >= vec.size() || vec[o.index]->id.empty()) {
+    auto& o = my_offers_[i];
+    if (o.item->id.empty()) {
       continue;
     }
-    auto* tex = LoadItemIconById(vec[o.index]->id);
+    auto* tex = LoadItemIconById(o.item->id);
     if (tex == nullptr) {
       continue;
     }
@@ -330,27 +572,29 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
                 static_cast<float>(tex->w), static_cast<float>(tex->h)};
     Window::Render(tex, nullptr, &r);
     // 数量渲染直接用背包那套（Basic.img/ItemNo 数字贴图）
-    if (o.count > 1) {
-      PackageUiSystem::RenderNumber(o.count, static_cast<int>(x) + 1,
+    const int num = ItemGameInstance::LoadItemNum(o.item);
+    if (num > 1) {
+      PackageUiSystem::RenderNumber(num, static_cast<int>(x) + 1,
                                     static_cast<int>(y) + 20);
     }
   }
 
   // 对方的物品格
-  for (int i = 0; i < static_cast<int>(other_payload_.size()) &&
-                  i < kGridCols * kGridRows;
+  for (int i = 0; i < static_cast<int>(other_payload_.size()) && i < kMaxCells;
        ++i) {
     const auto& u = other_payload_[i];
     std::u16string id;
+    uint32_t num = 1;
     if (u.type == fbs::ItemUnion_Item) {
       auto* it = u.AsItem();
       if (it != nullptr) {
-        id = Id8(it->item_id);
+        id = Id8(static_cast<int>(it->item_id));
+        num = it->item_num;
       }
     } else if (u.type == fbs::ItemUnion_Equip) {
       auto* et = u.AsEquip();
       if (et != nullptr) {
-        id = Id8(et->equip_id);
+        id = Id8(static_cast<int>(et->equip_id));
       }
     }
     if (id.empty()) {
@@ -366,19 +610,15 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
                 static_cast<float>(tex->w), static_cast<float>(tex->h)};
     Window::Render(tex, nullptr, &r);
     // 对方格子也显示数量（数字样式与背包一致）
-    if (u.type == fbs::ItemUnion_Item) {
-      if (auto* it = u.AsItem(); it != nullptr && it->item_num > 1) {
-        PackageUiSystem::RenderNumber(it->item_num,
-                                      static_cast<int>(x) + 1,
-                                      static_cast<int>(y) + 20);
-      }
+    if (num > 1) {
+      PackageUiSystem::RenderNumber(num, static_cast<int>(x) + 1,
+                                    static_cast<int>(y) + 20);
     }
   }
 
   // 对方确认了：对方的格子也盖一层白色遮罩（双方都能看到确认状态）
   if (other_locked_) {
-    SDL_FRect o{pos_.x + kOtherGridX, pos_.y + kOtherGridY, kMyGridW,
-                kMyGridH};
+    SDL_FRect o{pos_.x + kOtherGridX, pos_.y + kOtherGridY, kMyGridW, kMyGridH};
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 165);
     Window::FillRect(&o);
@@ -392,51 +632,48 @@ for (int i = 0; i < static_cast<int>(my_offers_.size()) &&
     Window::FillRect(&r);
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_NONE);
   }
-  }
+}
+
 void TradeUiSystem::RenderAvatars() {
   auto& camera = CameraGameInstance::camera_;
-  // (comment restored)
-if (waiting_ || partner_left_) {
-    auto& cam2 = CameraGameInstance::camera_;
-    self_preview_.pos.x = static_cast<float>(
-        static_cast<int>(cam2.x + pos_.x + kMyAvatarX));
-    self_preview_.pos.y = static_cast<float>(
-        static_cast<int>(cam2.y + pos_.y + kMyAvatarY));
+  if (waiting_ || partner_left_) {
+    // 对方还没进来 / 已经走了：只画自己
+    self_preview_.pos.x =
+        static_cast<float>(static_cast<int>(camera.x + pos_.x + kMyAvatarX));
+    self_preview_.pos.y =
+        static_cast<float>(static_cast<int>(camera.y + pos_.y + kMyAvatarY));
     CharacterRenderSystem::RenderCharacter(self_preview_);
     return;
   }
   // 左边（对方）的人物翻转朝向右边，和 095 交易窗一致
   other_.flip = 1;
-  other_.pos.x = static_cast<float>(static_cast<int>(camera.x + pos_.x +
-                                                     kOtherAvatarX));
+  other_.pos.x =
+      static_cast<float>(static_cast<int>(camera.x + pos_.x + kOtherAvatarX));
   other_.pos.y =
       static_cast<float>(static_cast<int>(camera.y + pos_.y + kOtherAvatarY));
   CharacterRenderSystem::RenderCharacter(other_);
   // 自己朝左（不翻转）
   self_preview_.flip = 0;
-  self_preview_.pos.x = static_cast<float>(static_cast<int>(camera.x + pos_.x +
-                                                           kMyAvatarX));
-  self_preview_.pos.y = static_cast<float>(
-      static_cast<int>(camera.y + pos_.y + kMyAvatarY));
+  self_preview_.pos.x =
+      static_cast<float>(static_cast<int>(camera.x + pos_.x + kMyAvatarX));
+  self_preview_.pos.y =
+      static_cast<float>(static_cast<int>(camera.y + pos_.y + kMyAvatarY));
   CharacterRenderSystem::RenderCharacter(self_preview_);
 }
 
 void TradeUiSystem::RenderNames() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  // (comment restored)
-auto draw_centered = [&](const std::u16string& name, float plate_x,
+  auto draw_centered = [&](const std::u16string& name, float plate_x,
                            float plate_y, float plate_w, float plate_h) {
     const float w = Freetype::LoadW(name);
     Freetype::DrawLine(
         name, std::round(plate_x + (plate_w - w) / 2.0f),
         std::round(plate_y + (plate_h - 12.0f) / 2.0f - 4.0f));
   };
-  //
   if (waiting_ || partner_left_) {
-    // (comment restored)
-SDL_FRect plate{pos_.x + kOtherNameX, pos_.y + kOtherNameY, kNameW,
-                    kNameH};
+    // 对方缺席：只画名牌底板，不写字
+    SDL_FRect plate{pos_.x + kOtherNameX, pos_.y + kOtherNameY, kNameW, kNameH};
     SDL_SetRenderDrawColor(Window::renderer_, 225, 223, 213, 255);
     Window::FillRect(&plate);
   } else {
@@ -446,36 +683,37 @@ SDL_FRect plate{pos_.x + kOtherNameX, pos_.y + kOtherNameY, kNameW,
   draw_centered(CharacterGameInstance::self_.name, pos_.x + kMyNameX,
                 pos_.y + kMyNameY, kNameW, kNameH);
 }
+
 void TradeUiSystem::RenderMeso() {
-  //
   Freetype::LoadSize(12);
   Freetype::LoadColor(30, 30, 30, 255);
-  //
   const float text_y =
       std::round(pos_.y + kOtherMesoY + (kMesoH - 12.0f) / 2.0f - 4.0f);
-  // (restored)
-{
+  {
     // 金币显示用千位分隔，规则和背包一致
-    auto t = ToU16Str(TextGameInstance::FormatWithCommas(other_meso_));
-    Freetype::DrawLine(t,
-                       std::round(pos_.x + kOtherMesoX + kMesoW - 8 -
-                                  Freetype::LoadW(t)),
-                       text_y);
+    auto t = TextGameInstance::LoadU16str(
+        TextGameInstance::FormatWithCommas(other_meso_).c_str());
+    Freetype::DrawLine(
+        t, std::round(pos_.x + kOtherMesoX + kMesoW - 8 - Freetype::LoadW(t)),
+        text_y);
   }
   {
-    auto t = ToU16Str(TextGameInstance::FormatWithCommas(my_meso_));
-    Freetype::DrawLine(t,
-                       std::round(pos_.x + kMyMesoX + kMesoW - 8 -
-                                  Freetype::LoadW(t)),
-                       text_y);
+    auto t = TextGameInstance::LoadU16str(
+        TextGameInstance::FormatWithCommas(my_meso_).c_str());
+    Freetype::DrawLine(
+        t, std::round(pos_.x + kMyMesoX + kMesoW - 8 - Freetype::LoadW(t)),
+        text_y);
   }
 }
+
 void TradeUiSystem::RenderWarning() {
   static auto icon = WzResource::LoadTexture(
       WzResource::ui_->find(u"Trade.img/TradeWarning/icon"));
   Freetype::LoadSize(12);
   float y = pos_.y + kWarnY + 3;
-  for (const char16_t* line : kWarningLines) {
+  const std::u16string* warning_lines = WarningLines();
+  for (size_t i = 0; i < kWarningLineCount; ++i) {
+    const std::u16string& line = warning_lines[i];
     if (icon != nullptr) {
       SDL_FRect r{pos_.x + kWarnX + 6, y, static_cast<float>(icon->w),
                   static_cast<float>(icon->h)};
@@ -486,6 +724,7 @@ void TradeUiSystem::RenderWarning() {
     y += 12;
   }
 }
+
 void TradeUiSystem::RenderChatScroll() {
   const int total = static_cast<int>(messages_.size());
   const int max_scroll = std::max(0, total - kChatMaxLines);
@@ -497,31 +736,138 @@ void TradeUiSystem::RenderChatScroll() {
   scroll.Render();
 }
 
-void TradeUiSystem::OpenTradeCount(uint8_t tab, uint32_t index,
-                                   int max_num) {
+// ---------------------------------------------------------------- 报价（离身）
+
+std::u16string TradeUiSystem::DecodeChat(const std::string& utf8) {
+  return TextGameInstance::LoadU16str(utf8.c_str());
+}
+
+std::string TradeUiSystem::EncodeChat(const std::u16string& text) {
+  return TextGameInstance::LoadU8str(text);
+}
+
+void TradeUiSystem::SendOffer() {
+  if (other_id_ == 0) {
+    return;
+  }
+  fbs::ClientCharacterTradeT ct;
+  ct.to_id = other_id_;
+  ct.trade_id = trade_id_;
+  ct.step = 10;
+  ct.meso = my_meso_;
+  ct.seq = ++seq_;
+  for (auto& o : my_offers_) {
+    if (o.item->id.empty()) {
+      continue;
+    }
+    ct.payload.push_back(ToUnion(o.item));
+  }
+  ClientRequest::SendToHost(ct);
+}
+
+void TradeUiSystem::ReturnOffers() {
+  for (auto& o : my_offers_) {
+    std::polymorphic<GameItem> item = o.item;
+    PutBack(item, o.src_tab, o.src_index);
+  }
+  my_offers_.clear();
+  // 金币原样还回钱包：这是自己的钱，允许回到上限以上（maplegd _return_all）
+  if (my_meso_ > 0) {
+    PackageGameInstance::meso_ += my_meso_;
+    my_meso_ = 0;
+  }
+}
+
+bool TradeUiSystem::TakeOffer(uint8_t tab, uint32_t index, uint32_t count) {
+  if (!CanOffer()) {
+    return false;
+  }
+  if (static_cast<int>(my_offers_.size()) >= kMaxCells) {
+    return false;  // 3x3 满格（maplegd the_tenth_item_finds_no_cell）
+  }
+  if (tab >= PackageGameInstance::data_.size()) {
+    return false;
+  }
+  auto& vec = PackageGameInstance::data_[tab];
+  if (index >= vec.size() || vec[index]->id.empty()) {
+    return false;
+  }
+  auto& src = vec[index];
+  const int have = std::max(1, ItemGameInstance::LoadItemNum(src));
+  const bool whole = static_cast<ItemEnum>(tab) == ItemEnum::kEquip ||
+                     static_cast<ItemEnum>(tab) == ItemEnum::kDeco ||
+                     static_cast<ItemEnum>(tab) == ItemEnum::kInstall ||
+                     have <= 1 || ItemGameInstance::IsRechargeable(src->id) ||
+                     count >= static_cast<uint32_t>(have);
+
+  TradeOffer offer;
+  offer.src_tab = tab;
+  offer.src_index = index;
+  offer.item = src;  // 拷一份
+  if (whole) {
+    ItemGameInstance::SetItemNum(offer.item, have);
+    src = EmptyItem();  // 整格摘走
+  } else {
+    ItemGameInstance::SetItemNum(offer.item, static_cast<int>(count));
+    ItemGameInstance::DecItemNum(src, static_cast<int>(count));
+  }
+  my_offers_.push_back(std::move(offer));
+  AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+  SendOffer();
+  return true;
+}
+
+void TradeUiSystem::ReturnOfferAt(int index) {
+  if (index < 0 || index >= static_cast<int>(my_offers_.size())) {
+    return;
+  }
+  TradeOffer offer = std::move(my_offers_[index]);
+  my_offers_.erase(my_offers_.begin() + index);
+  PutBack(offer.item, offer.src_tab, offer.src_index);
+  AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+}
+
+void TradeUiSystem::SetMesoOffer(uint64_t want) {
+  if (!CanOffer()) {
+    return;
+  }
+  // 先把上一次报价还回钱包，再按新数额扣（离身：钱包里的钱才是"手上的钱"）
+  PackageGameInstance::meso_ += my_meso_;
+  my_meso_ = 0;
+  const uint64_t amount =
+      std::min<uint64_t>({want, PackageGameInstance::meso_, kMesoMax});
+  PackageGameInstance::meso_ -= amount;
+  my_meso_ = amount;
+  SendOffer();
+}
+
+void TradeUiSystem::OpenTradeCount(uint8_t tab, uint32_t index, int max_num) {
   if (max_num <= 0) {
     return;
   }
   NoticeUiSystem::Close();
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
+  NoticeUiSystem::close_trade_with_notice_ = false;
   NoticeUiSystem::notice_text_ =
       WzResource::LoadMSString(u"tradeEnterCountPrefix") +
       ToU16(static_cast<uint64_t>(max_num)) +
       WzResource::LoadMSString(u"tradeEnterCountSuffix");
   NoticeUiSystem::number_value_ = static_cast<uint64_t>(max_num);
   NoticeUiSystem::on_confirm_ = [tab, index, max_num] {
+    // 对话框挂着的这段时间里交易可能已经结束/换人：落地前再查一遍
+    if (!TradeUiSystem::CanOffer()) {
+      return;
+    }
     const uint64_t v = NoticeUiSystem::LoadInputNumber();
     const uint32_t cnt =
         static_cast<uint32_t>(std::clamp<uint64_t>(v, 1, max_num));
-    my_offers_.push_back({tab, index, cnt});
-    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-    SendOffer();
+    TradeUiSystem::TakeOffer(tab, index, cnt);
   };
   NoticeUiSystem::Open();
 }
 
 bool TradeUiSystem::OfferPackageItem(uint8_t tab, uint32_t index) {
-  if (my_locked_ || other_id_ == 0) {
+  if (!CanOffer()) {
     return false;
   }
   if (tab >= PackageGameInstance::data_.size()) {
@@ -531,53 +877,42 @@ bool TradeUiSystem::OfferPackageItem(uint8_t tab, uint32_t index) {
   if (index >= vec.size() || vec[index]->id.empty()) {
     return false;
   }
-  // 同一个背包格子只能放进交易格一次。
-  const bool dup = std::ranges::any_of(
-      my_offers_, [tab, index](const TradeOffer& o) {
-        return o.tab == tab && o.index == index;
-      });
-  if (dup) {
+  if (static_cast<int>(my_offers_.size()) >= kMaxCells) {
+    ShowNotice(
+        WzResource::LoadMSString(u"tradeCellFull", u"Trade window is full."),
+        false);
     return false;
   }
   const auto& id = vec[index]->id;
   if (ItemGameInstance::IsTradeBlockItem(id)) {
     CursorGameInstance::cursor_hand_ = std::nullopt;
-    NoticeUiSystem::Close();
-    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ =
-        WzResource::LoadMSString(u"tradeBlockItem");
-    NoticeUiSystem::Open();
+    ShowNotice(WzResource::LoadMSString(u"tradeBlockItem"), false);
     return false;
   }
-  int num = ItemGameInstance::LoadItemNum(vec[index]);
-  std::u16string sid = id;
-  while (!sid.empty() && sid.front() == u'0') {
-    sid.erase(sid.begin());
-  }
-  const bool whole = sid.starts_with(u"207");
+  const int num = std::max(1, ItemGameInstance::LoadItemNum(vec[index]));
+  // 飞镖/子弹（207xxxx/233xxxx）当整体交易：整组直接进交易格，不填数量。
+  const bool whole = ItemGameInstance::IsRechargeable(id);
   if (num <= 1 || whole) {
-    my_offers_.push_back(
-        {tab, index, static_cast<uint32_t>(num > 0 ? num : 1)});
-    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-    SendOffer();
-    return true;
+    return TakeOffer(tab, index, static_cast<uint32_t>(num));
   }
   OpenTradeCount(tab, index, num);
   return true;
 }
 
 void TradeUiSystem::EventMesoInput() {
-  if (my_locked_) {
+  if (!CanOffer()) {
     return;
   }
-  // 095：点金币图标弹出输入框，键入金额
+  // 095：点金币图标弹出输入框，键入金额（默认填当前已押的数额，0 = 没押）
   NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kStorageCount;
+  NoticeUiSystem::close_trade_with_notice_ = false;
   NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeEnterMeso");
   NoticeUiSystem::number_value_ = my_meso_;
   NoticeUiSystem::on_confirm_ = [] {
-    const uint64_t v = NoticeUiSystem::LoadInputNumber();
-    my_meso_ = std::min<uint64_t>(v, PackageGameInstance::meso_);
-    SendOffer();
+    if (!TradeUiSystem::CanOffer()) {
+      return;
+    }
+    TradeUiSystem::SetMesoOffer(NoticeUiSystem::LoadInputNumber());
   };
   NoticeUiSystem::Open();
 }
@@ -590,26 +925,163 @@ void TradeUiSystem::SendSay() {
     chat_input_.cur_next.reset();
     return;
   }
+  const std::u16string text = chat_input_.text;
   fbs::ClientCharacterTradeT ct;
   ct.to_id = other_id_;
+  ct.trade_id = trade_id_;
+  ct.seq = ++seq_;
   ct.step = 11;
-  ct.msg = {chat_input_.text.begin(), chat_input_.text.end()};
+  // 留言走 UTF-8（逐字节截断会把中文/韩文变成乱码）
+  ct.msg = EncodeChat(text);
   ClientRequest::SendToHost(ct);
-  messages_.push_back(CharacterGameInstance::self_.name + u" : " +
-                      chat_input_.text);
-  chat_scroll_ = std::max(0, static_cast<int>(messages_.size()) - kChatMaxLines);
+  messages_.push_back(CharacterGameInstance::self_.name + u" : " + text);
+  chat_scroll_ =
+      std::max(0, static_cast<int>(messages_.size()) - kChatMaxLines);
   chat_input_.text.clear();
   chat_input_.composition.clear();
   chat_input_.cur = 0;
   chat_input_.cur_next.reset();
 }
 
-bool TradeUiSystem::ChatFocused() {
-  return IsOpen() && chat_input_.active;
+std::u16string TradeUiSystem::RefusalText(uint8_t reason,
+                                          const fbs::PlayerT* player) {
+  std::u16string who;
+  if (player != nullptr && player->character != nullptr) {
+    who.assign(player->character->name.begin(), player->character->name.end());
+  }
+  auto with_name = [&who](std::u16string pattern) {
+    const auto pos = pattern.find(u"%s");
+    if (pos == std::u16string::npos) {
+      return pattern;
+    }
+    pattern.replace(pos, 2, who);
+    return pattern;
+  };
+  switch (reason) {
+    case 1: {  // kReasonNotFound
+      return WzResource::LoadMSString(u"tradeNotFound",
+                                      u"Unable to find the character.");
+    }
+    case 2: {  // kReasonBusy
+      return with_name(WzResource::LoadMSString(
+          u"tradeBusy", u"'%s' is doing something else right now."));
+    }
+    case 4: {  // kReasonNotAccepting
+      return with_name(WzResource::LoadMSString(
+          u"tradeNotAccepting",
+          u"'%s' is currently not accepting any invitation."));
+    }
+    case 5: {  // kReasonLater
+      return WzResource::LoadMSString(u"tradeInviteLater",
+                                      u"Please invite later.");
+    }
+    default: {  // kReasonDeclined
+      return WzResource::LoadMSString(u"tradeRejected");
+    }
+  }
 }
 
-bool TradeUiSystem::IsOpen() {
-  return std::ranges::contains(System::render_systems_, &Render);
+// ---------------------------------------------------------------- 结算
+
+void TradeUiSystem::ApplyTrade(uint64_t trade_id) {
+  // 幂等 + 归属校验：UDP 可能重复/迟到送达，没有这两道闸就会重复加物品。
+  // pending_return_ = 自己已经按了取消、但还在宽限期内：这时仍然照常结算，
+  // 因为服务端已经按"成交"把同一份报价发给了对方（见 CancelAndClose）。
+  const bool reconciling =
+      pending_return_ && trade_id != 0 && trade_id == trade_id_;
+  if ((!IsOpen() && !reconciling) || settled_) {
+    return;
+  }
+  if (trade_id != 0 && trade_id_ != 0 && trade_id != trade_id_) {
+    return;
+  }
+  settled_ = true;
+  pending_return_ = false;
+  // 收币方按 5% 手续费结算（出币方全额支出，差额销毁）。
+  const uint64_t received_meso = other_meso_ - FeeOf(other_meso_);
+  // 这一步**不做"失败就不成交"**：服务端已经把成交决定发出去了，对方那一份
+  // 的 step 4
+  // 里带着我的报价，它会照常落地。此时我若拒收，我的东西既回了我的包、
+  // 又进了对方的包 =
+  // 复制。空间/一物一件/金币上限一律在确认前（EventButtonTrade）
+  // 预检拦下，这里只负责"能塞就塞，绝不丢件"。
+  for (auto& u : other_payload_) {
+    auto item = FromUnion(u);
+    LandItem(item);
+  }
+  PackageGameInstance::meso_ =
+      std::min<uint64_t>(PackageGameInstance::meso_ + received_meso, kMesoMax);
+  my_offers_.clear();
+  other_payload_.clear();
+  my_meso_ = 0;
+  other_meso_ = 0;
+  my_locked_ = false;
+  other_locked_ = false;
+  // 095：交易成功提示
+  ShowNotice(WzResource::LoadMSString(u"tradeSuccess"), false);
+  Close();
+}
+
+void TradeUiSystem::CancelAndClose() {
+  if (other_id_ != 0) {
+    fbs::ClientCharacterTradeT ct;
+    ct.to_id = other_id_;
+    ct.trade_id = trade_id_;
+    ct.seq = ++seq_;
+    ct.step = 3;
+    ClientRequest::SendToHost(ct);
+  }
+  // 先不把押金还回去：取消包和"对方成交"包在 UDP 上可能交叉，
+  // 若这里就退还，对方那边又照常收下我的报价 → 复制。
+  // 留 3 秒宽限：期间真收到 step 4 就照常结算（认服务端的结论），
+  // 没收到再由 Run() 把东西还回来。
+  const bool hold = !my_offers_.empty() || my_meso_ > 0;
+  const uint64_t keep_trade_id = trade_id_;
+  CloseVisual();
+  if (hold) {
+    pending_return_ = true;
+    pending_until_ = Window::dt_now_ + 1500;
+    trade_id_ = keep_trade_id;  // 留着让迟到的 step 4 还能对上单号
+  } else {
+    ReturnOffers();
+  }
+}
+
+void TradeUiSystem::RunGuards() {
+  // 死亡 / 换图：095 与 maplegd 都是直接关房（on_left_map / dying）
+  if (CharacterStatGameInstance::GetHp() <= 0 ||
+      (open_map_id_ != 0 && SceneSystemInstance::map_id_ != open_map_id_)) {
+    CancelAndClose();
+    return;
+  }
+  // 对方已经不在本图（走了/掉线）：交易不再成立
+  if (partner_joined_ && !partner_left_ && other_id_ != 0 &&
+      !CharacterGameInstance::others_.contains(other_id_)) {
+    CancelAndClose();
+    return;
+  }
+  // 按下 TRADE 后长时间等不到成交（step 4 丢包）：兜底取消，别把人永久锁住
+  if (my_locked_ && lock_time_ != 0 &&
+      Window::dt_now_ > lock_time_ + kLockTimeoutMs) {
+    CancelAndClose();
+    return;
+  }
+}
+
+// ---------------------------------------------------------------- 渲染/交互
+
+bool TradeUiSystem::Run() {
+  const uint64_t now = Window::dt_now_;
+  // 取消宽限期到了：确认服务端没把这单做成，把押金还回去。
+  if (pending_return_ && now > pending_until_) {
+    pending_return_ = false;
+    ReturnOffers();
+    trade_id_ = 0;
+  }
+  if (IsOpen()) {
+    RunGuards();
+  }
+  return true;
 }
 
 bool TradeUiSystem::Render() {
@@ -619,7 +1091,6 @@ bool TradeUiSystem::Render() {
   RenderGrids();
   RenderMeso();
 
-  //
   Freetype::LoadSize(12);
   Freetype::LoadColor(30, 30, 30, 255);
   {
@@ -632,8 +1103,7 @@ bool TradeUiSystem::Render() {
                              static_cast<float>(i) * kChatLineH);
     }
   }
-  // (comment restored)
-if (waiting_) {
+  if (waiting_) {
     Freetype::LoadSize(12);
     Freetype::LoadColor(120, 120, 120, 255);
     Freetype::DrawLine(WzResource::LoadMSString(u"tradeWaiting"),
@@ -646,11 +1116,11 @@ if (waiting_) {
   RenderUI();
   return true;
 }
+
 UIComponents& TradeUiSystem::GetComponent() {
   components_.clear();
 
-  // (comment restored)
-auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
+  auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
                      bool center_x) {
     if (node == nullptr) {
       return;
@@ -691,7 +1161,9 @@ auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
     if (!components_.empty()) {
       auto* b = std::get_if<Button>(&components_.back());
       if (b != nullptr) {
-        b->enable = !my_locked_;
+        // 对方还没进来 / 已经走了 / 自己按过：都不给点（maplegd
+        // _refresh_buttons）
+        b->enable = CanOffer();
       }
     }
   }
@@ -703,7 +1175,8 @@ auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
   {
     float cw = 18.0f;
     float ch = 16.0f;
-    if (auto* node = WzResource::ui_->find(u"Trade.img/TradingRoom/button:coin")) {
+    if (auto* node =
+            WzResource::ui_->find(u"Trade.img/TradingRoom/button:coin")) {
       if (auto* tex_node = node->find(u"normal/0")) {
         if (auto* tex = WzResource::LoadTexture(tex_node)) {
           cw = static_cast<float>(tex->w);
@@ -711,58 +1184,61 @@ auto add_btn = [&](wz::Node* node, Button::Callback cb, float cx, float cy,
         }
       }
     }
-    SDL_FRect coin{std::floor(pos_.x + 151.0f), std::floor(pos_.y + 243.0f),
-                   cw, ch};
-    Button button{.node = nullptr, .rect = coin, .enable = !my_locked_,
+    SDL_FRect coin{std::floor(pos_.x + 151.0f), std::floor(pos_.y + 243.0f), cw,
+                   ch};
+    Button button{.node = nullptr,
+                  .rect = coin,
+                  .enable = CanOffer(),
                   .focused = CursorIn()};
     button.callback = EventMesoInput;
     components_.push_back(button);
   }
 
-  // (restored)
-add_btn(WzResource::ui_->find(u"Trade.img/TradingRoom/button:enter"),
+  add_btn(WzResource::ui_->find(u"Trade.img/TradingRoom/button:enter"),
           EventButtonSay, 500, 251, false);
 
   return components_;
 }
+
 void TradeUiSystem::EventButtonTrade() {
-  if (other_id_ == 0 || my_locked_) {
+  if (!CanOffer()) {
     return;
   }
-  // 点 TRADE 先弹 NoticeUi 确认，确认后才锁定并进入白色遮罩状态
+  // 点 TRADE 先弹通用 Yes/No 确认（kConfirm：它不会连带关掉交易窗，
+  // 用 kShopNotice 的话 NoticeUiSystem::Close 会把整扇窗一起收掉）。
   NoticeUiSystem::Close();
-  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
+  NoticeUiSystem::close_trade_with_notice_ = false;
   NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeConfirm");
   NoticeUiSystem::on_confirm_ = [] {
+    if (!TradeUiSystem::CanOffer()) {
+      return;
+    }
+    // 按下确认之前先自检：背包放不下对方的报价 / 一物一件 / 金币超上限时
+    // 干脆不确认（免得成交时把自己的东西白送出去）。
+    const uint64_t recv =
+        TradeUiSystem::other_meso_ - FeeOf(TradeUiSystem::other_meso_);
+    if (!CanReceive(TradeUiSystem::other_payload_, recv)) {
+      ShowNotice(WzResource::LoadMSString(u"tradeCannotReceive",
+                                          u"You cannot make the trade now."),
+                 false);
+      return;
+    }
     TradeUiSystem::my_locked_ = true;
+    TradeUiSystem::lock_time_ = Window::dt_now_;
     fbs::ClientCharacterTradeT ct;
     ct.to_id = TradeUiSystem::other_id_;
+    ct.trade_id = TradeUiSystem::trade_id_;
+    ct.seq = ++TradeUiSystem::seq_;
     ct.step = 2;  // 确认/锁定
     ClientRequest::SendToHost(ct);
   };
   NoticeUiSystem::Open();
 }
 
-
-
 void TradeUiSystem::EventButtonReset() {
   // 095：CANCEL = 取消整笔交易（通知对方，双方弹提示后关窗）
-  if (other_id_ != 0) {
-    fbs::ClientCharacterTradeT ct;
-    ct.to_id = other_id_;
-    ct.step = 3;
-    ClientRequest::SendToHost(ct);
-  }
-  my_offers_.clear();
-  my_meso_ = 0;
-  waiting_ = false;
-  //
-  Close();
-}
-
-void TradeUiSystem::EventButtonCoin() {
-  my_meso_ = std::min<uint64_t>(my_meso_ + 1000, PackageGameInstance::meso_);
-  SendOffer();
+  CancelAndClose();
 }
 
 void TradeUiSystem::EventButtonNoop() {}
@@ -775,69 +1251,8 @@ void TradeUiSystem::EventButtonClose() {
   EventButtonReset();
 }
 
-void TradeUiSystem::ApplyTrade() {
-  // 移除自己放出的物品
-  for (auto& o : my_offers_) {
-    if (o.tab >= PackageGameInstance::data_.size()) {
-      continue;
-    }
-    auto& vec = PackageGameInstance::data_[o.tab];
-    if (o.index >= vec.size() || vec[o.index]->id.empty()) {
-      continue;
-    }
-    // 只扣掉本次交易的数量，剩下的留在背包里
-    const int have = ItemGameInstance::LoadItemNum(vec[o.index]);
-    if (o.count >= static_cast<uint32_t>(have)) {
-      vec[o.index]->id.clear();
-    } else {
-      ItemGameInstance::DecItemNum(vec[o.index], static_cast<int>(o.count));
-    }
-  }
-  // 加入对方给出的物品
-  for (auto& u : other_payload_) {
-    if (u.type == fbs::ItemUnion_Equip) {
-      auto* et = u.AsEquip();
-      if (et == nullptr) {
-        continue;
-      }
-      GameEquipItem e;
-      e.id = Id8(et->equip_id);
-      for (auto& sc : et->scroll) {
-        if (sc != nullptr) {
-          e.scroll.push_back({Id8(sc->scroll_id), sc->success});
-        }
-      }
-      std::polymorphic<GameItem> item(std::in_place_type<GameEquipItem>, e);
-      PackageGameInstance::AddItem(item);
-    } else if (u.type == fbs::ItemUnion_Item) {
-      auto* it = u.AsItem();
-      if (it == nullptr) {
-        continue;
-      }
-      auto item = ItemGameInstance::LoadItem(Id8(it->item_id), it->item_num);
-      PackageGameInstance::AddItem(item);
-    }
-  }
-  my_offers_.clear();
-  other_payload_.clear();
-  my_locked_ = false;
-  // 095：交易成功提示
-  NoticeUiSystem::Close();
-  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeSuccess");
-  NoticeUiSystem::Open();
-  // 金币结算
-  if (my_meso_ > 0 && PackageGameInstance::meso_ >= my_meso_) {
-    PackageGameInstance::meso_ -= my_meso_;
-  }
-  // 095：金币上限 int32，交易收入封顶。
-  PackageGameInstance::meso_ =
-      std::min(PackageGameInstance::meso_ + other_meso_, kMesoMax);
-  my_meso_ = 0;
-  other_meso_ = 0;
-}
-
 bool TradeUiSystem::EventUI(SDL_Event* event) {
+  (void)event;
   return DispatchButtonClick(GetComponent(), true);
 }
 
@@ -888,9 +1303,9 @@ bool TradeUiSystem::Event(SDL_Event* event) {
         const float dy = event->motion.y - chat_drag_y0_;
         const float rows_per_px =
             static_cast<float>(max_scroll) / static_cast<float>(kScrollLen);
-        chat_scroll_ = std::clamp(
-            chat_drag_scroll0_ - static_cast<int>(dy * rows_per_px), 0,
-            max_scroll);
+        chat_scroll_ =
+            std::clamp(chat_drag_scroll0_ - static_cast<int>(dy * rows_per_px),
+                       0, max_scroll);
         return true;
       }
       break;
@@ -946,8 +1361,7 @@ bool TradeUiSystem::Event(SDL_Event* event) {
             chat_scroll_ = std::clamp(chat_scroll_ - 1, 0, max_scroll);
           } else if (on_arrow_down) {
             chat_scroll_ = std::clamp(chat_scroll_ + 1, 0, max_scroll);
-          } else if (rel_y < thumb_top &&
-                     thumb_top > 0.0f) {
+          } else if (rel_y < thumb_top && thumb_top > 0.0f) {
             // 滑块上方：上翻一页
             chat_scroll_ = std::clamp(chat_scroll_ - thumb_rows, 0, max_scroll);
           } else if (rel_y > thumb_top + static_cast<float>(thumb_h)) {
@@ -955,8 +1369,8 @@ bool TradeUiSystem::Event(SDL_Event* event) {
             chat_scroll_ = std::clamp(chat_scroll_ + thumb_rows, 0, max_scroll);
           } else {
             const uint32_t page = scroll.Click(mouse);
-            chat_scroll_ = std::clamp(max_scroll - static_cast<int>(page), 0,
-                                      max_scroll);
+            chat_scroll_ =
+                std::clamp(max_scroll - static_cast<int>(page), 0, max_scroll);
             chat_drag_ = true;
             chat_drag_scroll0_ = chat_scroll_;
             chat_drag_y0_ = mouse.y;
@@ -969,10 +1383,10 @@ bool TradeUiSystem::Event(SDL_Event* event) {
         if (chat_input_.active) {
           return true;
         }
-        // 已确认（锁定）后不能再改报价，但按钮仍要能点（CANCEL 必须可用）
-        const int grid_count = my_locked_ ? 0 : kGridCols * kGridRows;
-        // 点自己的格子：有物品就拿回手里，没物品且手里有背包物品就放进去
-        for (int i = 0; i < grid_count; ++i) {
+        // 自己的 3x3 物品格：
+        //  · 有物品 → 点一下取回背包（095 可以单件拿回，不用整单取消）
+        //  · 空格 → 手里抓着背包物品就放进去
+        for (int i = 0; i < kMaxCells; ++i) {
           SDL_FRect cell{pos_.x + kMyGridX + (i % kGridCols) * kCellW,
                          pos_.y + kMyGridY + (i / kGridCols) * kCellH, kCellW,
                          kCellH};
@@ -980,63 +1394,22 @@ bool TradeUiSystem::Event(SDL_Event* event) {
             continue;
           }
           if (i < static_cast<int>(my_offers_.size())) {
-            // 交易格里的物品不能再被选取/取回，点了也没反应
-            return true;
-          }
-          if (!CursorGameInstance::cursor_hand_.has_value()) {
-            return true;
-          }
-          {
-            const auto hand = CursorGameInstance::cursor_hand_.value();
-            if (hand.type == CursorGameInstance::CursorHandType::kPackage) {
-              auto& pvec = PackageGameInstance::data_[hand.val];
-              if (hand.sub_val >= pvec.size() || pvec[hand.sub_val]->id.empty()) {
-                CursorGameInstance::cursor_hand_.reset();
-                return true;
-              }
-              const int num = ItemGameInstance::LoadItemNum(pvec[hand.sub_val]);
-              // 同一个背包格子只能放进交易格一次（不允许多次重复放同一物品）
-              const bool dup = std::ranges::any_of(
-                  my_offers_, [&](const TradeOffer& o) {
-                    return o.tab == hand.val && o.index == hand.sub_val;
-                  });
-              if (dup) {
-                // 同一件物品已经在交易格里了：直接丢弃这次拖拽（不播放不存在的音效）
-                CursorGameInstance::cursor_hand_.reset();
-                return true;
-              }
-              // 095 IsTradeBlockItem/IsQuestItem：封印与任务道具不能交易。
-              if (ItemGameInstance::IsTradeBlockItem(pvec[hand.sub_val]->id)) {
-                CursorGameInstance::cursor_hand_.reset();
-                NoticeUiSystem::Close();
-                NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-                NoticeUiSystem::notice_text_ =
-                    WzResource::LoadMSString(u"tradeBlockItem");
-                NoticeUiSystem::Open();
-                return true;
-              }
-              // 飞镖当作整体交易：整组直接进交易格，不填数量。
-              // 物品 id 可能是 "2070000" / "02070000" 等，先去掉前导 0 再判断。
-              std::u16string sid = pvec[hand.sub_val]->id;
-              while (!sid.empty() && sid.front() == u'0') {
-                sid.erase(sid.begin());
-              }
-              const bool whole = sid.starts_with(u"207");
-              CursorGameInstance::cursor_hand_.reset();
-              if (num <= 1 || whole) {
-                my_offers_.push_back(
-                    {static_cast<uint8_t>(hand.val),
-                     static_cast<uint32_t>(hand.sub_val),
-                     static_cast<uint32_t>(num > 0 ? num : 1)});
-                AudioGameInstance::PlayNow(u"UI.img/DragEnd");
-                SendOffer();
-              } else {
-                // 可堆叠物品：先确认/输入交易数量
-                OpenTradeCount(static_cast<uint8_t>(hand.val),
-                               static_cast<uint32_t>(hand.sub_val), num);
-              }
+            if (CanOffer()) {
+              ReturnOfferAt(i);
+              SendOffer();
             }
+            return true;
           }
+          if (!CanOffer() || !CursorGameInstance::cursor_hand_.has_value()) {
+            return true;
+          }
+          const auto hand = CursorGameInstance::cursor_hand_.value();
+          if (hand.type != CursorGameInstance::CursorHandType::kPackage) {
+            return true;
+          }
+          CursorGameInstance::cursor_hand_.reset();
+          OfferPackageItem(static_cast<uint8_t>(hand.val),
+                           static_cast<uint32_t>(hand.sub_val));
           return true;
         }
         EventUI(event);

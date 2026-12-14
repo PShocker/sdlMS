@@ -1,10 +1,11 @@
 #include "src/server/server_system/server_party_quest_system.h"
 
+#include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
-#include "src/client/game_instance/character_game_instance.h"
 #include "src/client/window/window.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server/server_scene.h"
 #include "src/server/server_instance/server_client_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
@@ -77,15 +78,17 @@ void ServerPartyQuestSystem::WarpMembers(const ServerPartyQuestRun& run,
 std::u16string ServerPartyQuestSystem::ReasonText(PartyQuestStart result) {
   switch (result) {
     case PartyQuestStart::kNoParty:
-      return u"需要先组队。";
+      return WzResource::LoadMSString(u"pq/t0", u"需要先组队。");
     case PartyQuestStart::kNotLeader:
-      return u"只有队长才能开始组队任务。";
+      return WzResource::LoadMSString(u"pq/t1", u"只有队长才能开始组队任务。");
     case PartyQuestStart::kMemberCount:
-      return u"组队任务需要恰好 4 名队员，且都在同一张地图。";
+      return WzResource::LoadMSString(
+          u"pq/t2", u"组队任务需要恰好 4 名队员，且都在同一张地图。");
     case PartyQuestStart::kLevel:
-      return u"所有队员都需要 21 级以上。";
+      return WzResource::LoadMSString(u"pq/t3", u"所有队员都需要 21 级以上。");
     case PartyQuestStart::kFull:
-      return u"暂时没有空闲的任务副本，稍后再试。";
+      return WzResource::LoadMSString(u"pq/t4",
+                                      u"暂时没有空闲的任务副本，稍后再试。");
     default:
       return u"";
   }
@@ -323,20 +326,35 @@ uint32_t ServerPartyQuestSystem::LoadQuestion(uint64_t client_id) {
 std::u16string ServerPartyQuestSystem::LoadQuestionText(uint32_t question) {
   // 与参考项目 KerningPartyQuest.QUESTIONS 相同的 7 句问题。
   static const std::u16string texts[kKpqQuestionCount] = {
-      u"Collect the same number of coupons as the minimum level required to "
-      u"make the first job advancement as warrior.",
-      u"Collect the same number of coupons as the minimum level required to "
-      u"make the first job advancement as a magician.",
-      u"Collect the same number of coupons as the minimum amount of STR "
-      u"needed to make the first job advancement as a warrior.",
-      u"Collect the same number of coupons as the minimum amount of INT "
-      u"needed to make the first job advancement as a magician.",
-      u"Collect the same number of coupons as the minimum amount of DEX "
-      u"needed to make the first job advancement as a bowman.",
-      u"Collect the same number of coupons as the minimum amount of DEX "
-      u"needed to make the first job advancement as a thief.",
-      u"Collect the same number of coupons as the amount of EXP needed to "
-      u"advance from level 1 to level 2.",
+      WzResource::LoadMSString(u"pq2/t0",
+                               u"Collect the same number of coupons as the "
+                               u"minimum level required to "
+                               u"make the first job advancement as warrior."),
+      WzResource::LoadMSString(
+          u"pq2/t1",
+          u"Collect the same number of coupons as the minimum level required "
+          u"to "
+          u"make the first job advancement as a magician."),
+      WzResource::LoadMSString(
+          u"pq2/t2",
+          u"Collect the same number of coupons as the minimum amount of STR "
+          u"needed to make the first job advancement as a warrior."),
+      WzResource::LoadMSString(
+          u"pq2/t3",
+          u"Collect the same number of coupons as the minimum amount of INT "
+          u"needed to make the first job advancement as a magician."),
+      WzResource::LoadMSString(
+          u"pq2/t4",
+          u"Collect the same number of coupons as the minimum amount of DEX "
+          u"needed to make the first job advancement as a bowman."),
+      WzResource::LoadMSString(
+          u"pq2/t5",
+          u"Collect the same number of coupons as the minimum amount of DEX "
+          u"needed to make the first job advancement as a thief."),
+      WzResource::LoadMSString(
+          u"pq2/t6",
+          u"Collect the same number of coupons as the amount of EXP needed to "
+          u"advance from level 1 to level 2."),
   };
   if (question >= kKpqQuestionCount) {
     return u"";

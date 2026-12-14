@@ -1,5 +1,6 @@
 #include "src/common/script/npc/cab_common.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 namespace sdlms {
 
@@ -23,9 +24,10 @@ static void CabEllinia(std::any) {
   NpcDlgUiSystem::on_no_ = nullptr;
   NpcDlgUiSystem::on_ok_ = nullptr;
   NpcDlgUiSystem::text_ =
-      u"要去哪里？\n"
-      u"#L0#送我去魔法密林站（坐船去天空之城）#l\n"
-      u"#L1#叫车去别的城镇#l";
+      WzResource::LoadMSString(u"cab_ellinia_301/t0",
+                               u"要去哪里？\n"
+                               u"#L0#送我去魔法密林站（坐船去天空之城）#l\n"
+                               u"#L1#叫车去别的城镇#l");
   NpcDlgUiSystem::time_ = Window::dt_now_;
   NpcDlgUiSystem::cb_ = [] {
     if (NpcDlgUiSystem::LoadSelect() == 0) {

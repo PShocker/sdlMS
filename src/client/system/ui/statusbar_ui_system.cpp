@@ -68,8 +68,13 @@ constexpr float kChatTargetW = 82.0f;
 constexpr float kChatTargetHead = 5.0f;
 constexpr float kChatTargetRow = 18.0f;
 constexpr int kChatTargetCount = 2;
-const char16_t* const kChatTargetText[kChatTargetCount] = {u"/To All(/s)",
-                                                           u"/To Party(/p)"};
+// 聊天目标下拉两行文案读 sdlMS.wz（chatTarget/*），首次使用时读取。
+const std::u16string* ChatTargetText() {
+  static const std::u16string kText[kChatTargetCount] = {
+      WzResource::LoadMSString(u"chatTarget/all", u"/To All(/s)"),
+      WzResource::LoadMSString(u"chatTarget/party", u"/To Party(/p)")};
+  return kText;
+}
 constexpr GameChatEnum kChatTargetValue[kChatTargetCount] = {
     GameChatEnum::kMap, GameChatEnum::kParty};
 
@@ -601,9 +606,10 @@ void StatusbarUiSystem::RenderChatTargetMenu() {
        menu.y + kChatTargetHead + kChatTargetRow * kChatTargetCount);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
+  const std::u16string* target_text = ChatTargetText();
   for (int i = 0; i < kChatTargetCount; ++i) {
     // maplegd 的文字格在行顶 +4；DrawLine 的 y 是行盒顶部（字形约 +5）。
-    Freetype::DrawLine(kChatTargetText[i], menu.x + 4.0f,
+    Freetype::DrawLine(target_text[i], menu.x + 4.0f,
                        menu.y + kChatTargetHead + kChatTargetRow * i + 2.0f);
   }
 }
@@ -648,8 +654,11 @@ void StatusbarUiSystem::EventButtonCashshop() {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
       NoticeUiSystem::notice_text_ =
           WzResource::GetLanguage() == WzLanguage::kEnglish
-              ? u"You cannot enter the Cash Shop during battle."
-              : u"战斗或受击状态下无法进入现金商店。";
+              ? WzResource::LoadMSString(
+                    u"statusbar2/t0",
+                    u"You cannot enter the Cash Shop during battle.")
+              : WzResource::LoadMSString(u"statusbar/t0",
+                                         u"战斗或受击状态下无法进入现金商店。");
       NoticeUiSystem::Open();
       return;
     }
@@ -1286,7 +1295,8 @@ void StatusbarUiSystem::EventChatSend() {
     if (arg.empty() || arg.size() > 8 ||
         !std::all_of(arg.begin(), arg.end(),
                      [](char16_t c) { return c >= u'0' && c <= u'9'; })) {
-      say(u"- 用法：/give <道具ID>（8 位以内数字）");
+      say(WzResource::LoadMSString(u"statusbar/t1",
+                                   u"- 用法：/give <道具ID>（8 位以内数字）"));
       Reset();
       return;
     }
@@ -1295,12 +1305,12 @@ void StatusbarUiSystem::EventChatSend() {
       id.insert(0, 8 - id.size(), u'0');
     }
     if (id == u"00000000") {
-      say(u"- /give 不能给金币。");
+      say(WzResource::LoadMSString(u"statusbar/t2", u"- /give 不能给金币。"));
       Reset();
       return;
     }
     if (!ItemGameInstance::HasItemData(id)) {
-      say(u"- 没有这个道具：" + id);
+      say(WzResource::LoadMSString(u"statusbar/t3", u"- 没有这个道具：") + id);
       Reset();
       return;
     }
@@ -1318,12 +1328,13 @@ void StatusbarUiSystem::EventChatSend() {
         count = 1;
       }
       if (!PackageGameInstance::AddNewItem(item).has_value()) {
-        say(u"- 背包已满，放不下 " + name + u"。");
+        say(WzResource::LoadMSString(u"statusbar/t4", u"- 背包已满，放不下 ") +
+            name + WzResource::LoadMSString(u"statusbar/t5", u"。"));
         return;
       }
       auto num_str = std::to_string(count);
-      say(u"- 已获得 " + name + u" x" +
-          std::u16string{num_str.begin(), num_str.end()});
+      say(WzResource::LoadMSString(u"statusbar/t6", u"- 已获得 ") + name +
+          u" x" + std::u16string{num_str.begin(), num_str.end()});
     };
     if (EquipGameInstance::CheckEquip(id)) {
       // 装备只给 1 件（属性由装备实例自己按 WZ 生成）。
@@ -1355,7 +1366,8 @@ void StatusbarUiSystem::EventChatSend() {
   const bool to_party = chat_target_ == GameChatEnum::kParty;
   if (to_party) {
     if (!PartyGameInstance::data_.has_value()) {
-      PushSystemChat(u"You have yet to join a party.");
+      PushSystemChat(WzResource::LoadMSString(
+          u"statusbar2/t2", u"You have yet to join a party."));
       Reset();
       return;
     }
@@ -1368,9 +1380,10 @@ void StatusbarUiSystem::EventChatSend() {
     }
     // maplegd PartyClient.send_chat：没有别的在线队员时只在本地提示。
     if (!others_online) {
-      PushSystemChat(
+      PushSystemChat(WzResource::LoadMSString(
+          u"statusbar2/t3",
           u"Either the party doesn't exist or no member of your party is "
-          u"logged on.");
+          u"logged on."));
       Reset();
       return;
     }

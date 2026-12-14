@@ -6,6 +6,7 @@
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
+#include "src/common/wz/wz_resource.h"
 
 #include <cstdint>
 #include <functional>
@@ -166,8 +167,11 @@ inline void ShowScript(const std::u16string& npc_id, const std::u16string& text,
 inline void RideCab(uint32_t map, uint64_t cost, const std::u16string& npc_id) {
   // 结果页不可回退，这里再确认一次，避免动画期间状态变化导致扣款后无法传送。
   if (PackageGameInstance::meso_ < cost) {
-    ShowScript(npc_id, u"金币好像不够。\n抱歉，没有金币就坐不了出租车了。",
-               NpcDlgUiSystem::NpcDlgButton::kOk);
+    ShowScript(
+        npc_id,
+        WzResource::LoadMSString(
+            u"RideCab/t0", u"金币好像不够。\n抱歉，没有金币就坐不了出租车了。"),
+        NpcDlgUiSystem::NpcDlgButton::kOk);
     return;
   }
   PackageGameInstance::meso_ -= cost;
@@ -183,14 +187,18 @@ inline void RegularConfirm(const RegularCab& cab, const CabDest& dest) {
   const std::u16string npc_id = cab.npc_id;
   ShowScript(
       npc_id,
-      u"这就出发去" + name + u"吗？\n车费是 " + Num(cost) +
-          u" 金币，没问题吧？",
+      WzResource::LoadMSString(u"RegularConfirm/t0", u"这就出发去") + name +
+          WzResource::LoadMSString(u"RegularConfirm/t1", u"吗？\n车费是 ") +
+          Num(cost) +
+          WzResource::LoadMSString(u"RegularConfirm/t2", u" 金币，没问题吧？"),
       NpcDlgUiSystem::NpcDlgButton::kYesNo, nullptr,
       [map = dest.map, cost, npc_id] { RideCab(map, cost, npc_id); },
       [npc_id] {
         ShowScript(
             npc_id,
-            u"这个城镇也有不少值得逛的地方。\n想去别的城镇时再来找我吧。",
+            WzResource::LoadMSString(
+                u"RegularConfirm/t3",
+                u"这个城镇也有不少值得逛的地方。\n想去别的城镇时再来找我吧。"),
             NpcDlgUiSystem::NpcDlgButton::kOk);
       });
 }
@@ -210,10 +218,12 @@ inline void RegularSelect(const RegularCab* cab) {
   std::u16string text;
   if (IsBeginner()) {
     // 095 "We have a special 90% discount for beginners."：只收一成车费。
-    text += u"初心者可以享受一折优惠。";
+    text += WzResource::LoadMSString(u"RegularSelect/t0",
+                                     u"初心者可以享受一折优惠。");
   }
   // 095 "Choose your destination, for fees will change from place to place."
-  text += u"要去哪里？车费因目的地而不同。\n";
+  text += WzResource::LoadMSString(u"RegularSelect/t1",
+                                   u"要去哪里？车费因目的地而不同。\n");
   for (size_t i = 0; i < cab->count; ++i) {
     const auto& d = cab->dests[i];
     text += u"\n#L";
@@ -222,7 +232,7 @@ inline void RegularSelect(const RegularCab* cab) {
     text += TownName(d.map);
     text += u" (";
     text += Num(Fare(d.cost));
-    text += u" 金币)#l";
+    text += WzResource::LoadMSString(u"RegularSelect/t2", u" 金币)#l");
   }
 
   NpcDlgUiSystem::Close();
@@ -249,10 +259,13 @@ inline void RegularStart(const RegularCab* cab) {
   }
   const std::u16string npc_id = cab->npc_id;
   // 095 "Hello, I drive the Regular Cab. ..."
-  ShowScript(npc_id,
-             u"你好，我是普通出租车的司机。\n想又快又安全地在城镇之间移动的话，"
-             u"就来坐我的出租车吧，价格公道。",
-             NpcDlgUiSystem::NpcDlgButton::kOk, [cab] { RegularSelect(cab); });
+  ShowScript(
+      npc_id,
+      WzResource::LoadMSString(
+          u"RegularStart/t0",
+          u"你好，我是普通出租车的司机。\n想又快又安全地在城镇之间移动的话，"
+          u"就来坐我的出租车吧，价格公道。"),
+      NpcDlgUiSystem::NpcDlgButton::kOk, [cab] { RegularSelect(cab); });
 }
 
 }  // namespace sdlms::cab

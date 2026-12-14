@@ -8,6 +8,7 @@
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -34,20 +35,12 @@ constexpr uint32_t kChiefResidence = 20001001;
 struct ThirdJob {
   const char16_t* from;  // 二转职业 id
   const char16_t* to;    // 三转职业 id
-  const char16_t* name;  // 三转职业名
 };
 
 constexpr ThirdJob kThirdJobs[] = {
-    {u"110", u"111", u"十字军"},
-    {u"120", u"121", u"白骑士"},
-    {u"130", u"131", u"龙骑士"},
-    {u"210", u"211", u"火毒巫师"},
-    {u"220", u"221", u"冰雷巫师"},
-    {u"230", u"231", u"祭司"},
-    {u"310", u"311", u"游侠"},
-    {u"320", u"321", u"狙击手"},
-    {u"410", u"411", u"隐士"},
-    {u"420", u"421", u"侠盗"},
+    {u"110", u"111"}, {u"120", u"121"}, {u"130", u"131"}, {u"210", u"211"},
+    {u"220", u"221"}, {u"230", u"231"}, {u"310", u"311"}, {u"320", u"321"},
+    {u"410", u"411"}, {u"420", u"421"},
 };
 
 const ThirdJob* ThirdJobOf(const std::u16string& job) {
@@ -100,33 +93,50 @@ void ApplyThirdJob(const std::u16string& npc_id, const ThirdJob& job) {
   // 下一帧把新职业同步给服务器和同地图玩家。
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
   AudioGameInstance::PlayNow(u"Game.img/JobChanged");
-  ShowText(npc_id, u"很好，你已经是一名合格的#r" + std::u16string(job.name) +
-                       u"#k了。\n新的技能已经可以学习，去开辟属于你的道路吧。"
-                       u"\n（技能窗第 4 页可以查看三转技能）");
+  ShowText(npc_id,
+           WzResource::LoadMSString(u"job_advance_3rd/t0",
+                                    u"很好，你已经是一名合格的#r") +
+               JobSkillGameInstance::LoadJobName(job.to) +
+               WzResource::LoadMSString(
+                   u"job_advance_3rd/t1",
+                   u"#k了。\n新的技能已经可以学习，去开辟属于你的道路吧。"
+                   u"\n（技能窗第 4 页可以查看三转技能）"));
 }
 
 // 四个艾尔纳斯教官共用：class_digit 是职业 id 的首位。
 void ThirdJobAdvance(const std::u16string& npc_id, char16_t class_digit) {
   const auto& self = CharacterGameInstance::self_;
   if (self.job.empty() || self.job.size() != 3) {
-    ShowText(npc_id, u"先去完成一转和二转吧，之后再来找我。");
+    ShowText(npc_id,
+             WzResource::LoadMSString(u"job_advance_3rd/t2",
+                                      u"先去完成一转和二转吧，之后再来找我。"));
     return;
   }
   if (self.job[0] != class_digit) {
-    ShowText(npc_id, u"我不是你这个职业的导师。\n去找你自己职业的教官吧。");
+    ShowText(npc_id,
+             WzResource::LoadMSString(
+                 u"job_advance_3rd/t3",
+                 u"我不是你这个职业的导师。\n去找你自己职业的教官吧。"));
     return;
   }
   if (IsThirdJob(self.job)) {
-    ShowText(npc_id, u"你已经完成三转了，好好运用新学到的力量吧。");
+    ShowText(npc_id, WzResource::LoadMSString(
+                         u"job_advance_3rd/t4",
+                         u"你已经完成三转了，好好运用新学到的力量吧。"));
     return;
   }
   const ThirdJob* job = ThirdJobOf(self.job);
   if (job == nullptr) {
-    ShowText(npc_id, u"先去完成二转，再来考虑三转的事吧。");
+    ShowText(npc_id,
+             WzResource::LoadMSString(u"job_advance_3rd/t5",
+                                      u"先去完成二转，再来考虑三转的事吧。"));
     return;
   }
   if (self.level < kThirdJobLevel) {
-    ShowText(npc_id, u"三转需要达到 #b70 级#k。\n你现在还差得远，先继续修炼吧。");
+    ShowText(npc_id,
+             WzResource::LoadMSString(
+                 u"job_advance_3rd/t6",
+                 u"三转需要达到 #b70 级#k。\n你现在还差得远，先继续修炼吧。"));
     return;
   }
   NpcDlgUiSystem::Close();
@@ -141,15 +151,19 @@ void ThirdJobAdvance(const std::u16string& npc_id, char16_t class_digit) {
   NpcDlgUiSystem::cb_ = nullptr;
   NpcDlgUiSystem::on_yes_ = [npc_id, job = *job] { ApplyThirdJob(npc_id, job); };
   NpcDlgUiSystem::on_no_ = [npc_id] {
-    ShowText(npc_id, u"想好了再来找我。三转的机会不会跑掉。");
+    ShowText(npc_id,
+             WzResource::LoadMSString(u"job_advance_3rd/t7",
+                                      u"想好了再来找我。三转的机会不会跑掉。"));
   };
   NpcDlgUiSystem::time_ = Window::dt_now_;
   NpcDlgUiSystem::text_ =
-      u"你已经通过了二转的考验，也积累了足够的实力。\n"
-      u"要转职为 #r" +
-      std::u16string(job->name) +
-      u"#k 吗？\n"
-      u"三转之后就可以学习新的技能了。";
+      WzResource::LoadMSString(u"job_advance_3rd/t8",
+                               u"你已经通过了二转的考验，也积累了足够的实力。\n"
+                               u"要转职为 #r") +
+      JobSkillGameInstance::LoadJobName(job->to) +
+      WzResource::LoadMSString(u"job_advance_3rd/t9",
+                               u"#k 吗？\n"
+                               u"三转之后就可以学习新的技能了。");
   NpcDlgUiSystem::Open();
 }
 
@@ -163,11 +177,15 @@ void Arec1107(std::any) { ThirdJobAdvance(u"0001107", u'4'); }
 // 城镇二转教官：指路到艾尔纳斯。
 void TownInstructor(std::any, const std::u16string& npc_id,
                     const char16_t* name) {
-  ShowText(npc_id, u"想进行三转的话，请去#b艾尔纳斯#k的"
-                   u"#b村长家（Chief's Residence）#k找#r" +
-                       std::u16string(name) +
-                       u"#k。\n"
-                       u"就在雪原城镇艾尔纳斯，从天空之城坐船过去。");
+  ShowText(npc_id,
+           WzResource::LoadMSString(u"job_advance_3rd/t10",
+                                    u"想进行三转的话，请去#b艾尔纳斯#k的"
+                                    u"#b村长家（Chief's Residence）#k找#r") +
+               std::u16string(name) +
+               WzResource::LoadMSString(
+                   u"job_advance_3rd/t11",
+                   u"#k。\n"
+                   u"就在雪原城镇艾尔纳斯，从天空之城坐船过去。"));
 }
 
 void Npc227(std::any) { TownInstructor(std::any{}, u"0000227", u"Rene"); }

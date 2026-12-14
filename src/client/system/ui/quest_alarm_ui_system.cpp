@@ -442,7 +442,9 @@ void QuestAlarmUiSystem::EventButtonAuto() { auto_ = !auto_; }
 void QuestAlarmUiSystem::EventButtonMax() {
   if (quests_.empty()) {
     MapleChatUiSystem::AddChat(
-        Str("There are no quests in the quest helper."), 1);
+        WzResource::LoadMSString(u"questalarm2/t0",
+                                 u"There are no quests in the quest helper."),
+        1);
     return;
   }
   max_ = true;
@@ -468,8 +470,10 @@ bool QuestAlarmUiSystem::EventUI(SDL_Event* event) {
       RemoveQuest(row.id);
       MapleChatUiSystem::AddChat(
           u"[" + name +
-              Str("] It has been excluded from the auto alarm and it will not "
-                  "be automatically registered until you re-log-on."),
+              WzResource::LoadMSString(
+                  u"questalarm2/t1",
+                  u"] It has been excluded from the auto alarm and it will not "
+                  u"be automatically registered until you re-log-on."),
           1);
       AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
       return true;

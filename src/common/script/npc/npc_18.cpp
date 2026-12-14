@@ -3,6 +3,7 @@
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
+#include "src/common/wz/wz_resource.h"
 
 namespace sdlms {
 
@@ -11,16 +12,25 @@ namespace sdlms {
 // 之后改说 String 的 d1。
 namespace {
 
-const char16_t* const kPages[] = {
-    u"这里是地图岛东北部的小镇阿默斯特。\n"
-    u"这里有武器店和杂货店；南港那边有港口，停着叫维多利亚号的大船，"
-    u"还能找到防具店。",
-    u"前几天我向武器店的西德借了一把锤子，结果锤子断了。\n"
-    u"我该怎么办才好啊？",
-};
+// 两页对话文案在 sdlMS.wz 的 String_cn/String_en.img（npc_18/t0..t1）；
+// 首次使用时读取，避免静态初始化早于 WZ 加载。
+const std::u16string* Pages() {
+  static const std::u16string kPages[] = {
+      WzResource::LoadMSString(
+          u"npc_18/t0",
+          u"这里是地图岛东北部的小镇阿默斯特。\n"
+          u"这里有武器店和杂货店；南港那边有港口，停着叫维多利亚号的大船，"
+          u"还能找到防具店。"),
+      WzResource::LoadMSString(
+          u"npc_18/t1",
+          u"前几天我向武器店的西德借了一把锤子，结果锤子断了。\n"
+          u"我该怎么办才好啊？"),
+  };
+  return kPages;
+}
 
 void State() {
-  NpcDlgUiSystem::text_ = kPages[NpcDlgUiSystem::index_];
+  NpcDlgUiSystem::text_ = Pages()[NpcDlgUiSystem::index_];
   NpcDlgUiSystem::time_ = Window::dt_now_;
 }
 
