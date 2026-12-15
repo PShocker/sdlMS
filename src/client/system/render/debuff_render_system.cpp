@@ -18,8 +18,9 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
   switch (type) {
     case GameDebuff::DebuffType::kDizz: {
       // 新资源里这张图的条目名是 Attacktype.img（小写 t）。
+      // 帧在 level/<n>/mob 下；直接取 level/1 会在 get_child(index) 得到空指针。
       static auto node =
-          WzResource::skill_->find(u"Attacktype.img/1001/level/1");
+          WzResource::skill_->find(u"Attacktype.img/1001/level/1/mob");
       n = node;
       break;
     }
@@ -180,7 +181,13 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
   auto data = TrapGameInstance::LoadAnimateIndex(delays);
   auto index = data.index;
   n = n->get_child(std::to_string(index));
+  if (n == nullptr) {
+    return;
+  }
   auto t = WzResource::LoadTexture(n);
+  if (t == nullptr) {
+    return;
+  }
   auto origin = WzResource::LoadFpoint(n->get_child(u"origin"));
   SDL_FRect pos_rect = {
       .x = pos.x - origin.x,
@@ -205,7 +212,8 @@ void DebuffRenderSystem::RenderCharacter(GameCharacter& character) {
 void DebuffRenderSystem::RenderMob(GameMob& mob) {
   for (auto k : mob.debuffs | std::views::keys) {
     SDL_FPoint pos = mob.pos;
-    if (k == GameDebuff::DebuffType::kThreaten ||
+    if (k == GameDebuff::DebuffType::kDizz ||
+        k == GameDebuff::DebuffType::kThreaten ||
         k == GameDebuff::DebuffType::kSlow ||
         k == GameDebuff::DebuffType::kPoison ||
         k == GameDebuff::DebuffType::kBurn) {

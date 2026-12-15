@@ -1502,6 +1502,73 @@ std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
   return dts;
 }
 
+std::vector<fbs::DropT> ServerMobInstance::CreateStolenDrop(
+    const std::u16string& mob_id, float x, float y, int page,
+    uint64_t owner) {
+  std::vector<fbs::DropT> result;
+  auto mob_drops = LoadMobDrops(mob_id);
+  std::vector<const MobDrop*> pool;
+  double total_rate = 0.0;
+  for (const auto& drop : mob_drops) {
+    // maplegd ServerField._drop_stolen：只从 items 行里挑，永远不偷金币；
+    // 概率为 0 的行也不参与。
+    if (drop.id == u"00000000" || drop.rate <= 0.0f) {
+      continue;
+    }
+    // 与普通掉落相同的任务道具 / only 道具过滤（只对本地玩家有任务数据）。
+    if (owner == ServerMain::local_addr_) {
+      if (auto* info = ItemGameInstance::LoadItemInfo(drop.id, 0);
+          info != nullptr) {
+        auto read_int = [info](const char16_t* key) {
+          auto* node = info->get_child(key);
+          return node != nullptr && node->type == wz::Type::Int
+                     ? static_cast<wz::Property<int32_t>*>(node)->get()
+                     : 0;
+        };
+        if (read_int(u"quest") != 0 &&
+            !QuestGameInstance::WantsItem(drop.id)) {
+          continue;
+        }
+        if (read_int(u"only") != 0 &&
+            PackageGameInstance::LoadItemNum(drop.id) > 0) {
+          continue;
+        }
+      }
+    }
+    pool.push_back(&drop);
+    total_rate += static_cast<double>(drop.rate);
+  }
+  if (pool.empty() || total_rate <= 0.0) {
+    return result;
+  }
+  std::uniform_real_distribution<double> pick(0.0, total_rate);
+  double roll = pick(RandomGameInstance::gen_);
+  const MobDrop* chosen = pool.back();
+  for (const MobDrop* drop : pool) {
+    roll -= static_cast<double>(drop->rate);
+    if (roll < 0.0) {
+      chosen = drop;
+      break;
+    }
+  }
+  fbs::DropT dt;
+  dt.x1 = x;
+  dt.y1 = y;
+  dt.page = page;
+  if (ItemGameInstance::CheckItem(chosen->id)) {
+    fbs::ItemT it;
+    it.item_id = std::stoi(std::string{chosen->id.begin(), chosen->id.end()});
+    it.item_num = 1;
+    dt.drop.Set(it);
+  } else {
+    fbs::EquipT et;
+    et.equip_id = std::stoi(std::string{chosen->id.begin(), chosen->id.end()});
+    dt.drop.Set(et);
+  }
+  result.push_back(dt);
+  return result;
+}
+
 namespace {
 
 struct PendingMobDebuff {

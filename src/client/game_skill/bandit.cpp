@@ -3,6 +3,7 @@
 #include "src/client/game/game_mob.h"
 #include "src/client/game/game_skill.h"
 #include "src/client/game/game_triangle.h"
+#include "src/client/game_skill/bandit_attack.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -28,6 +29,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <flat_map>
 #include <flat_set>
 #include <memory>
 #include <random>
@@ -91,23 +93,24 @@ void StunMob(uint32_t mob_index, uint64_t delay, uint64_t duration) {
 }
 
 // 095 Steal：偷取成功时从怪物掉落表中掉出一件物品。
+// maplegd ServerField._drop_stolen：按掉落行的 chance 加权选一件，不含金币，
+// 数量为 1；任务道具只在任务还需要时出现，only 道具持有中不再掉。
 void DropStolenItem(const GameMob& mob, uint64_t delay) {
-  auto dts = ServerMobInstance::CreateMobDts(mob.id, mob.pos.x, mob.pos.y,
-                                             mob.page,
-                                             ServerMain::local_addr_);
+  auto dts = ServerMobInstance::CreateStolenDrop(
+      mob.id, mob.pos.x, mob.pos.y, mob.page, ServerMain::local_addr_);
   if (dts.empty()) {
     return;
   }
-  std::uniform_int_distribution<size_t> pick(0, dts.size() - 1);
-  const size_t index = pick(RandomGameInstance::gen_);
   const uint32_t map_id = SceneSystemInstance::map_id_;
-  auto drops = ServerDropInstance::CreateDts({dts[index]}, map_id);
+  auto drops = ServerDropInstance::CreateDts(dts, map_id);
   if (drops.empty()) {
     return;
   }
   // 偷取物品在攻击命中 delay 后才掉落。
   for (const auto& dt : drops) {
-    ServerDropInstance::SaveDelayDrop(map_id, delay, *dt);
+    // maplegd _set_owner：偷取物先给盗贼，组队时同队可拾取。
+    ServerDropInstance::SaveDelayDrop(map_id, delay, *dt,
+                                      ServerMain::local_addr_, true);
   }
 }
 
@@ -125,8 +128,8 @@ void DaggerMastery() {
         SkillInt(u"4200000", lv, u"mastery", 0));
     // CW 文案（h1）：「短刀熟练度等级1，暴击率+1%，1%概率免疫击退」
     // → x（1~20）是暴击率（maplegd Passives.MASTERIES 把 4200000 的 x 映射到
-    //   critical_rate），prop（1~20）是免疫击退概率（Stance；本工程还没有
-    //   玩家被击退的机制，暂未消费）。
+    //   critical_rate），prop（1~20）是免疫击退概率（Stance，由
+    //   RunBeingHit 消费）。
     CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
         std::max(0, SkillInt(u"4200000", lv, u"x", 0))));
   };
@@ -156,6 +159,7 @@ void EndBooster() {
 void DaggerBooster() {
   GameSkill g_skill;
   g_skill.id = u"4201000";
+  g_skill.fall = true;
   g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -206,11 +210,9 @@ void DaggerBooster() {
 // 4201001 Haste
 void Haste() {
   GameSkill g_skill;
+  g_skill.fall = true;
   g_skill.climb = true;
   g_skill.id = u"4201001";
-  g_skill.can_use = [](int) {
-    return IsDagger(CharacterGameInstance::self_);
-  };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.speed = std::max(0, SkillInt(u"4201001", lv, u"indieSpeed", 0));
     stat.jump = std::max(0, SkillInt(u"4201001", lv, u"indieJump", 0));
@@ -223,12 +225,11 @@ void Haste() {
   };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
-    // client_id != 0 表示服务端回调“别人给我施加增益”：此时不能检查
-    // 本机武器（队友可能是法师/弓手），否则非飞侠队友永远收不到 Haste。
-    if (client_id == 0 && !IsDagger(sf)) {
-      return;
+    // 只有本机真实施法才播放施法动作；被队友的 Haste 命中时（client_id
+    // != 0）只需获得属性与 affected，不重播 alert2。
+    if (client_id == 0) {
+      CharacterLogicSystem::RunAction(sf, u"alert2");
     }
-    CharacterLogicSystem::RunAction(sf, u"alert2");
     g_skill.end();
     g_skill.lv = static_cast<uint8_t>(std::clamp(ski_lv, 1, 20));
     g_skill.duration =
@@ -260,10 +261,7 @@ void Haste() {
 void Steal() {
   GameSkill g_skill;
   g_skill.id = u"4201002";
-  g_skill.can_use = [](int) {
-    // 前置（Haste 5 级）走本地 WZ req 表（RunSkill 统一判定）。
-    return IsDagger(CharacterGameInstance::self_);
-  };
+  g_skill.fall = true;
   g_skill.use = [](uint64_t, int ski_lv) {
     static bool in_use = false;
     if (in_use) {
@@ -276,9 +274,6 @@ void Steal() {
     } guard{in_use};
 
     auto& sf = CharacterGameInstance::self_;
-    if (!IsDagger(sf)) {
-      return;
-    }
     CharacterLogicSystem::RunAction(sf, u"swingO2");
 
     // 095：Steal 出手时无论是否偷到，都会在人物处释放影子特效 effect0。
@@ -303,10 +298,28 @@ void Steal() {
 
     const auto delay = SkillGameInstance::LoadSkiTime(sf);
     fbs::ClientCharacterAttackT cat;
+    bool stole = false;
     if (!cm.data.empty()) {
-      bool stole = false;
+      // 095：攻击命中默认使用 Afterimage 的 hit 特效。
+      auto hit_type = AfterimageGameInstance::LoadHitType(sf);
+      const std::string hit_effect =
+          "Afterimage/hit.img/" +
+          std::string(hit_type.begin(), hit_type.end());
+      cat = SkillGameInstance::CreateAttackPayload(
+          cm, sf.pos, delay, 0, hit_effect, "");
+      ClientRequest::SendToHost(cat);
+
+      // maplegd server_field.gd：本包伤害打死怪物时，走 kill 分支，
+      // 不会调用 _debuff，因此这一击不偷取、不眩晕、不加攻。
       for (auto& mob : cm.data) {
-        if (mob.mob.stolen) {
+        int64_t dealt = 0;
+        for (const auto& attack : cat.payload) {
+          if (attack != nullptr && attack->attack != nullptr &&
+              attack->mob_index == mob.mob.index) {
+            dealt += static_cast<int64_t>(attack->attack->num);
+          }
+        }
+        if (mob.mob.stolen || dealt <= 0 || dealt >= mob.mob.hp) {
           continue;
         }
         std::uniform_int_distribution<int> roll(0, 99);
@@ -321,15 +334,6 @@ void Steal() {
         }
       }
 
-      // 095：攻击命中默认使用 Afterimage 的 hit 特效。
-      auto hit_type = AfterimageGameInstance::LoadHitType(sf);
-      const std::string hit_effect =
-          "Afterimage/hit.img/" +
-          std::string(hit_type.begin(), hit_type.end());
-      cat = SkillGameInstance::CreateAttackPayload(
-          cm, sf.pos, delay, 0, hit_effect, "");
-      ClientRequest::SendToHost(cat);
-
       if (stole) {
         // 095：affected 通过技能包同步给地图内所有玩家。
         std::vector<uint64_t> affected{ServerMain::local_addr_};
@@ -343,9 +347,8 @@ void Steal() {
           buff.lv = static_cast<uint8_t>(std::clamp(ski_lv, 1, 30));
           buff.duration = static_cast<uint64_t>(time_sec) * 1000;
           buff.destroy = Window::dt_now_ + buff.duration;
-          buff.buff_stat = [pad](int, SkillBuffStat& stat) {
-            stat.pad += pad;
-          };
+          // indiePad 由 LoadSkiBuffStat 读取；不要再在这里 += 一次，
+          // 否则 Steal 的攻击力加成会翻倍（maplegd 只加一次 IndiePAD）。
           buff.end = []() {
             std::erase_if(SkillGameInstance::ski_,
                           [](const GameSkill& s) {
@@ -371,6 +374,7 @@ void Steal() {
 void SavageBlow() {
   GameSkill g_skill;
   g_skill.id = u"4201003";
+  g_skill.fall = true;
   g_skill.can_use = [](int) { return IsDagger(CharacterGameInstance::self_); };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
@@ -439,7 +443,12 @@ void ApplyNimbleRecovery() {
   if (lv <= 0) {
     return;
   }
-  static uint64_t next_recovery = 0;
+  // maplegd 的 recovery_until_ms 按角色保存；这里同样按角色 id 分开计时。
+  static std::flat_map<uint64_t, uint64_t> next_recovery_by_character;
+  auto& next_recovery = next_recovery_by_character[sf.id];
+  if (CharacterStatGameInstance::GetHp() <= 0) {
+    return;
+  }
   if (Window::dt_now_ < next_recovery) {
     return;
   }
@@ -453,17 +462,28 @@ void ApplyNimbleRecovery() {
       std::max(1, SkillInt(u"4200001", lv, u"cooltime", 30));
   next_recovery = Window::dt_now_ + static_cast<uint64_t>(cool_sec) * 1000;
   const int hp_rate = std::max(0, SkillInt(u"4200001", lv, u"x", 1));
-  const int mp_rate = std::max(0, SkillInt(u"4200001", lv, u"y", 1));
+  // maplegd ServerPassives._recover：y 缺失时按 0（只回 HP）。
+  const int mp_rate = std::max(0, SkillInt(u"4200001", lv, u"y", 0));
   const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
   const int mp_max = std::max(1, CharacterStatGameInstance::GetMpMax());
   if (hp_rate > 0) {
-    CharacterStatGameInstance::SetHp(std::min(
-        hp_max, CharacterStatGameInstance::GetHp() + hp_max * hp_rate / 100));
+    const int old_hp = CharacterStatGameInstance::GetHp();
+    const int new_hp = std::min(hp_max, old_hp + hp_max * hp_rate / 100);
+    CharacterStatGameInstance::SetHp(new_hp);
+    CharacterLogicSystem::ShowHealNumber(new_hp - old_hp);
   }
   if (mp_rate > 0) {
     CharacterStatGameInstance::SetMp(std::min(
         mp_max, CharacterStatGameInstance::GetMp() + mp_max * mp_rate / 100));
   }
+}
+
+int DaggerBoosterAttackSpeed(const GameCharacter& g_character) {
+  if (&g_character == &CharacterGameInstance::self_ && booster_active &&
+      !IsDagger(g_character)) {
+    return booster_base_speed;
+  }
+  return g_character.attack_speed;
 }
 
 }  // namespace sdlms

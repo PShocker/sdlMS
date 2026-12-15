@@ -27,6 +27,11 @@ class ServerMobInstance {
   static std::vector<fbs::DropT> CreateMobDts(const std::u16string& mob_id,
                                               float x, float y, int page,
                                               uint64_t owner);
+  // 4201002 Steal：maplegd ServerField._drop_stolen —— 从怪物掉落表里
+  // 按 chance 加权挑一件（不带金币、数量 1），任务/only 过滤同普通掉落。
+  static std::vector<fbs::DropT> CreateStolenDrop(const std::u16string& mob_id,
+                                                  float x, float y, int page,
+                                                  uint64_t owner);
 
   static void LoadDefaultMob(const std::u16string id, ServerMob& mob);
   static void LoadMob(ServerSceneState& scene);

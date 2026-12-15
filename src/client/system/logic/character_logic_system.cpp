@@ -29,6 +29,7 @@
 #include "src/client/game_instance/triangle_game_instance.h"
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/assassin_attack.h"
+#include "src/client/game_skill/bandit_attack.h"
 #include "src/client/game_skill/fighter_final_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_skill/page_final_attack.h"
@@ -2662,8 +2663,13 @@ float CharacterLogicSystem::LoadAttackSpeed(GameCharacter& g_character) {
   // Weapon Booster 移 2 档 = 度数 -2）。
   // 本函数的返回值是“时间流速倍率”（action_time += delta × speed），
   // 所以取时长缩放的倒数：speed = 16 / (10 + tier)。
+  // 两个 Booster helper 在对应武器不匹配时各自还原到施法前攻速；同一
+  // 角色只会有一个生效，取 max 即可得到 maplegd _get_booster_bonus 的结果。
+  const int booster_speed =
+      std::max(ClawBoosterAttackSpeed(g_character),
+               DaggerBoosterAttackSpeed(g_character));
   const int tier = std::clamp(
-      static_cast<int>(w_speed + ClawBoosterAttackSpeed(g_character)), 0, 10);
+      static_cast<int>(w_speed + booster_speed), 0, 10);
   return 16.0f / (10.0f + static_cast<float>(tier));
 }
 
