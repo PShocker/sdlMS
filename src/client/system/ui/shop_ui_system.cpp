@@ -88,6 +88,12 @@ constexpr uint32_t kScrollLength = 235;
 // 名字/价格 12px，金币栏 11px（maplegd FONT_SIZE / MESO_FONT_SIZE）。
 constexpr uint8_t kShopFontSize = 12;
 constexpr uint8_t kMesoFontSize = 11;
+// 行内两行文字的垂直中心：名字在上半区，价格与下面的金币图标（y+20、高 12）
+// 同中心。DrawLine 的 y 是行盒顶部，字形墨迹中心约在 y + 0.65 * 行高
+// （同 cash_shop_ui_system 的墨迹居中算法）。
+constexpr float kNameCenterY = 9.0f;
+constexpr float kPriceIconTop = 20.0f;
+constexpr float kInkCenterRatio = 0.65f;
 // 未选中的行文字 #333333，选中的行白字（maplegd NORMAL_COLOR /
 // SELECTED_COLOR）。
 constexpr uint8_t kNormalColor = 0x33;
@@ -329,25 +335,34 @@ void ShopUiSystem::RenderItem(std::vector<GameShopItem>& items, int page,
     const int recharge = is_sell ? RechargeCost(item, item_num) : 0;
     const float name_x = is_sell ? kSellNameX : kBuyNameX;
     const float name_width = kNameWidth - (recharge > 0 ? kRechargeReserve : 0);
+    const float price_x = is_sell ? kSellPriceX : kBuyPriceX;
     Freetype::LoadSize(kShopFontSize);
     Freetype::LoadBold(false);
+    const float line_height = Freetype::LoadLh();
+    const float name_y =
+        std::round(y + kNameCenterY - line_height * kInkCenterRatio);
+    const float price_center_y =
+        y + kPriceIconTop + static_cast<float>(meso->h) * 0.5f;
+    const float price_y =
+        std::round(price_center_y - line_height * kInkCenterRatio);
     if (selected_row) {
       Freetype::LoadColor(kSelectedColor, kSelectedColor, kSelectedColor, 255);
     } else {
       Freetype::LoadColor(kNormalColor, kNormalColor, kNormalColor, 255);
     }
-    Freetype::DrawLine(CutName(item_name, name_width), x + name_x, y + 2.0f);
+    Freetype::DrawLine(CutName(item_name, name_width), x + name_x, name_y);
     // 金币图标 + "1,234 Mesos"。
-    SDL_FRect pos_rect{x + name_x, y + 20.0f, static_cast<float>(meso->w),
+    SDL_FRect pos_rect{x + name_x, y + kPriceIconTop,
+                       static_cast<float>(meso->w),
                        static_cast<float>(meso->h)};
     Window::Render(meso, nullptr, &pos_rect);
-    Freetype::DrawLine(GroupDigits(item.price) + meso_suffix,
-                       x + (is_sell ? kSellPriceX : kBuyPriceX), y + 20.0f);
+    Freetype::DrawLine(GroupDigits(item.price) + meso_suffix, x + price_x,
+                       price_y);
     // "Recharge: n" 右对齐到 x=433。
     if (recharge > 0) {
       const std::u16string text = u"Recharge: " + GroupDigits(recharge);
       Freetype::DrawLine(text, x + kRechargeRight - Freetype::LoadW(text),
-                         y + 20.0f);
+                         price_y);
     }
     // 整行都能 hover（买 x 7..205，卖 x 237..435），tooltip 用道具本身。
     SDL_FRect row_rect{
