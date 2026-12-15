@@ -325,7 +325,29 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
     return;
   }
   auto& Mobs = ServerSceneInstance::scenes_.at(map_id).mobs;
-  for (const auto& a : r.payload) {
+
+  // maplegd server_field.handle_attack 在攻击收包时就按这一招的总伤害
+  // 决定击杀，之后的新飞行道具不能再命中。这里用"当前 HP - 队列里尚未
+  // 落地的伤害"做同样的提前判定：一旦确定会死，就立刻锁定 killed 以及
+  // 击杀时仍在飞的命中的最后时刻；受击队列本身仍按原来的 due 语义落地，
+  // 死亡动画由 RunHitting 等这些命中落地后再开始。
+  auto pending_damage = [](const ServerMob& mob) {
+    int64_t damage = 0;
+    for (const auto& [hit_time, hit] : mob.hits) {
+      (void)hit_time;
+      if (!hit.settled && hit.hit_num > 0) {
+        damage += hit.hit_num;
+      }
+    }
+    return damage;
+  };
+
+  // 先按收包瞬间的目标状态筛出有效命中；同一个包里的多段命中一视同仁。
+  std::vector<bool> accepted(r.payload.size(), false);
+  std::flat_set<uint32_t> touched_set;
+  std::vector<std::pair<uint32_t, int64_t>> touched;
+  for (size_t i = 0; i < r.payload.size(); ++i) {
+    const auto& a = r.payload[i];
     // 客户端权威架构：数值校验在客户端，服务端只做归属转发；
     // 但 mob_index 是客户端可控的，越界 at() 会把主机进程打崩，
     // 这里按“目标不存在”丢弃（294/295 同理防空指针）。
@@ -333,11 +355,24 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
       continue;
     }
     auto& mob = Mobs.at(a->mob_index);
-    // 死亡 / 渐显复活 / 伤害已把 HP 打到 0：不再接受新命中。
+    // 死亡 / 渐显复活 / 已预定击杀 / 伤害已把 HP 打到 0：不再接受新命中。
     // 击杀那一招的多段命中在同一个包里，早已入队，仍会按 due 落地。
-    if (mob.dead || mob.reviving || mob.killed || mob.hp <= 0) {
+    if (mob.dead || mob.reviving || mob.killed || mob.kill_pending ||
+        mob.hp <= 0) {
       continue;
     }
+    accepted[i] = true;
+    if (touched_set.insert(a->mob_index).second) {
+      touched.emplace_back(a->mob_index, pending_damage(mob));
+    }
+  }
+
+  for (size_t i = 0; i < r.payload.size(); ++i) {
+    if (!accepted[i]) {
+      continue;
+    }
+    const auto& a = r.payload[i];
+    auto& mob = Mobs.at(a->mob_index);
     auto mob_info = MobGameInstance::LoadMobInfo(mob.id);
     // 095 CMob::GetPushedDamage：info/pushed 是受击/击退的伤害门槛。
     // 缺字段按 0 处理（任何伤害都能打出受击反应），不能把整次伤害丢掉。
@@ -376,11 +411,37 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
           std::max(hit_it->second.knockback_speed, mh.knockback_speed);
     }
   }
+
+  // 这一招加上已经在飞的伤害足以击杀：像 maplegd 服务端一样立刻把目标
+  // 预定了，后续飞行道具在收包时就会被拒绝。这里不提前改 killed；等
+  // RunHitting 把 HP 打到 0 时仍按原受击逻辑设置 killed_until，等待
+  // 击杀时已经在飞的命中落地（和 maplegd 客户端 _take_hits 一致）。
+  std::vector<uint32_t> killed_mobs;
+  for (const auto& [mob_index, before] : touched) {
+    auto& mob = Mobs.at(mob_index);
+    if (mob.killed || mob.kill_pending || mob.hp <= 0) {
+      continue;
+    }
+    const int64_t after = pending_damage(mob);
+    if (before < mob.hp && after >= mob.hp && !mob.hits.empty()) {
+      mob.kill_pending = true;
+      killed_mobs.push_back(mob_index);
+    }
+  }
+
   // 转发
   const auto& clients = ServerSceneInstance::scenes_.at(map_id).clients;
   fbs::ServerCharacterAttackT t;
   t.client_id = client_id;
-  t.payload = std::move(r.payload);
+  t.killed_mobs = std::move(killed_mobs);
+  for (size_t i = 0; i < r.payload.size(); ++i) {
+    if (accepted[i]) {
+      t.payload.push_back(std::move(r.payload[i]));
+    }
+  }
+  if (t.payload.empty()) {
+    return;
+  }
   for (auto c : clients) {
     ServerResponse::SendToClient(c, t);
   }
@@ -827,6 +888,14 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
     MobHit.insert(mob.index);
     EffectGameInstance::data_[7].emplace_back(d);
   }
+  // 服务端在攻击收包时已经算出了这一招会击杀的怪；先让这一招自己的
+  // 命中演出按上面的延迟照常播放，再把它们标成 killed，之后的攻击/
+  // 技能命中不会再排进来（maplegd Mob.queue 拒绝 _killed 之后的命中）。
+  for (uint32_t mob_index : r.killed_mobs) {
+    if (Mobs.contains(mob_index)) {
+      Mobs.at(mob_index).mob.killed = true;
+    }
+  }
 }
 
 void ServerCharacterInstance::HandleSki(
@@ -975,7 +1044,9 @@ void ServerCharacterInstance::HandleSki(
           .z = false,
       };
       if (mob.contains(s->mob)) {
-        mob[s->mob].mob.effect.push_back(e2);
+        if (!mob[s->mob].mob.killed) {
+          mob[s->mob].mob.effect.push_back(e2);
+        }
       } else {
         e2.flip = flip;
         auto page = g_character->page;

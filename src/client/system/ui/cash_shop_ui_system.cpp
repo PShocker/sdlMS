@@ -4362,7 +4362,8 @@ void CashShopUiSystem::RenderAvatar() {
   camera.x = -g_cash_shop_pos.x;
   camera.y = -g_cash_shop_pos.y;
   // 宠物：在场宠物（或试用宠物）都走地图同一套 PetRenderSystem；
-  // 地面跟随的画在角色之前（在主人身后）、挂背的画在角色之后（和地图一致）。
+  // 地面宠物画在角色之前（在主人身后）；主人在梯子上时挂背的宠物
+  // 改由角色之后的一趟绘制（和地图一致）。
   // petOn/petOff 藏起来、或 takeoff 拿掉时不画。
   {
     // 先决定这一帧要画哪些宠物，再临时替换全局列表（PetRenderSystem 读它）。
@@ -4383,7 +4384,7 @@ void CashShopUiSystem::RenderAvatar() {
     PetGameInstance::data_ = std::move(draw);
     PetGameInstance::others_.clear();
     // 和地图一样分两趟（scene_system_instance.cpp:159 / 199）：
-    // 地面跟随的宠物画在角色之前（在主人身后），挂背上的画在角色之后。
+    // 地面宠物画在角色之前（在主人身后）；挂背的宠物在角色之后绘制。
     // 预览台只有 page 0（假 foothold / self.page 都归 0）。
     PetRenderSystem::Render(0, false);
     CharacterRenderSystem::RenderCharacter(self);

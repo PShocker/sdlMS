@@ -1629,7 +1629,8 @@ void PetGameInstance::AutoSpeakRandom() {
   SendActionToServer(u"", dialog);
 }
 
-// maplegd pets.gd Pets.is_valid_name：1~12 字、可输入字符、最多 1 个空格。
+// 1~12 字、最多 1 个空格。maplegd 的 TextFilter 只收 ASCII，本客户端按玩家
+// 要求允许中文，因此只排除控制字符。
 bool PetGameInstance::IsValidPetName(const std::u16string& name) {
   if (name.empty() || name.size() > 12) {
     return false;
@@ -1640,7 +1641,7 @@ bool PetGameInstance::IsValidPetName(const std::u16string& name) {
       ++spaces;
       continue;
     }
-    // 控制字符不可输入；其余按可输入处理（本客户端没有 TextFilter 数据）。
+    // 控制字符不可输入；其余（含中文）可用。
     if (c < 0x20) {
       return false;
     }

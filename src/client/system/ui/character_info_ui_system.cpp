@@ -603,7 +603,8 @@ void CharacterInfoUiSystem::RenderPetInfo() {
       // 字号按项目要求统一 12（maplegd 的 LABEL_SIZE 是 11）。
       Freetype::LoadSize(12);
       Freetype::LoadColor(0x4A, 0x6A, 0xAF, 255);
-      Freetype::DrawLine(u"ReqLv", box_x + layout.equip_level_label.x,
+      Freetype::DrawLine(WzResource::LoadMSString(u"statReqLv", u"ReqLv"),
+                         box_x + layout.equip_level_label.x,
                          box_y + layout.equip_level_label.y - 2);
       Freetype::LoadColor(0, 0, 0, 255);
       auto* req_node = info->get_child(u"reqLevel");
@@ -627,11 +628,14 @@ void CharacterInfoUiSystem::RenderPetInfo() {
     std::u16string value;
   };
   const std::array<Row, 4> rows = {{
-      {u"TYPE", layout.type, PetGameInstance::LoadPetName(pet.id)},
+      {WzResource::LoadMSString(u"statType", u"TYPE"), layout.type,
+       PetGameInstance::LoadPetName(pet.id)},
       {WzResource::LoadMSString(u"statLevelUpper", u"LEVEL"), layout.level,
        to_u16(pet.level)},
-      {u"CLOSENESS", layout.closeness, to_u16(pet.closeness)},
-      {u"FULLNESS", layout.fullness, to_u16(pet.fullness)},
+      {WzResource::LoadMSString(u"statCloseness", u"CLOSENESS"),
+       layout.closeness, to_u16(pet.closeness)},
+      {WzResource::LoadMSString(u"statFullness", u"FULLNESS"), layout.fullness,
+       to_u16(pet.fullness)},
   }};
   // 信息页惯例：DrawLine 的 y 取 vector.y - 2（行框顶到字形的偏移）。
   for (const auto& row : rows) {

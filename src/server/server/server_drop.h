@@ -18,6 +18,8 @@ struct ServerDrop {
   //（party_share = true 时含同队，对应 ownType=1 的怪掉落）可拾取。
   uint64_t owner = 0;
   bool party_share = false;
+  // 人物主动丢出的物品（玩家丢物），宠物不主动拾取。
+  bool from_character = false;
 };
 
 }  // namespace sdlms

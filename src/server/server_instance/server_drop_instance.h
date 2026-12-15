@@ -19,7 +19,8 @@ class ServerDropInstance {
   // true 时同队可拾取（怪掉落的 ownType=1 语义）。落地 15 秒保护期内
   // 非归属者拾取会被服务端拒绝。
   static void SaveDrop(uint64_t map_id, const fbs::DropT& drop,
-                       uint64_t owner = 0, bool party_share = false);
+                       uint64_t owner = 0, bool party_share = false,
+                       bool from_character = false);
   static void SaveDelayDrop(uint64_t map_id, uint64_t d,
                             const fbs::DropT& drop, uint64_t owner = 0,
                             bool party_share = false);

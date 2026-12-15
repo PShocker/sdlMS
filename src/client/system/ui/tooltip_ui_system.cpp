@@ -79,7 +79,8 @@ static std::u16string BuildItemExtraText(const GameItem& item) {
   if (read_int(u"only") != 0) {
     append(WzResource::LoadMSString(u"tooltip2/t0", u"One-of-a-kind Item"));
   }
-  if (read_int(u"quest") != 0) {
+  // 其他栏（Etc）的任务道具不显示额外的“任务道具”说明。
+  if (read_int(u"quest") != 0 && item.type != ItemEnum::kEtc) {
     append(WzResource::LoadMSString(u"tooltip2/t1", u"Quest Item"));
   }
   if (read_int(u"tradeBlock") != 0) {

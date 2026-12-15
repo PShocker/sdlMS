@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
@@ -37,6 +38,11 @@ constexpr float kBtnFromBottom = 30;
 constexpr float kBtnOkFromRight = 106;
 constexpr float kBtnCancelFromRight = 56;
 constexpr float kPromptY = 22;
+constexpr float kPromptX = 63;
+constexpr float kPromptLinePitch = 15;
+// maplegd megaphone_dialog.gd：CHECK_AT(19,94) 加 CHECK_SHIFT(2,1)。
+constexpr float kWhisperX = 21;
+constexpr float kWhisperY = 95;
 
 // 扩音器种类：itemId % 10（0 普通、1 超级、6 道具扩音器）。道具 id 是十进制
 // 数字串，取末位即可，不用 stoul（避免非数字 id 抛异常）。
@@ -49,6 +55,24 @@ int MegaphoneKind(const std::u16string& item_id) {
 
 // 超级扩音器的框更高（backgrnd2 266x156）。
 float WinHOf(int kind) { return kind == 1 ? kSuperH : kNormalH; }
+
+std::vector<std::u16string> SplitPromptLines(const std::u16string& text) {
+  std::vector<std::u16string> lines;
+  size_t start = 0;
+  while (true) {
+    const size_t e = text.find_first_of(u"\r\n", start);
+    if (e == std::u16string::npos) {
+      lines.push_back(text.substr(start));
+      break;
+    }
+    lines.push_back(text.substr(start, e - start));
+    start = e + 1;
+    if (text[e] == u'\r' && start < text.size() && text[start] == u'\n') {
+      ++start;
+    }
+  }
+  return lines;
+}
 
 }  // namespace
 
@@ -73,6 +97,14 @@ void MegaphoneDlgUiSystem::Open(const std::u16string& item_id) {
   pos_.x = static_cast<float>((camera.w - kWinW) / 2);
   pos_.y =
       static_cast<float>((camera.h - WinHOf(MegaphoneKind(item_id_))) / 2);
+  whisper_ = CheckBox{};
+  whisper_.rect = SDL_FRect{
+      pos_.x + kWhisperX,
+      pos_.y + kWhisperY,
+      12,
+      12,
+  };
+  whisper_.checked = true;
 
   input_ = TextInput{
       .max_size = 60,
@@ -82,10 +114,11 @@ void MegaphoneDlgUiSystem::Open(const std::u16string& item_id) {
       .active = false,
       .r =
           SDL_Rect{
-              static_cast<int>(pos_.x + kInput.x + 4),
-              static_cast<int>(pos_.y + kInput.y + 2),
-              static_cast<int>(kInput.w - 8),
-              static_cast<int>(kInput.h - 4),
+              // UiTheme.BLACK_EDIT_INSET (content margin 2,1)，字体 12 黑。
+              static_cast<int>(pos_.x + kInput.x + 2),
+              static_cast<int>(pos_.y + kInput.y + 1),
+              static_cast<int>(kInput.w - 4),
+              static_cast<int>(kInput.h),
           },
       .pos = {0, 0},
       .font_color = {0, 0, 0, 255},
@@ -121,8 +154,10 @@ void MegaphoneDlgUiSystem::Close() {
 }
 
 void MegaphoneDlgUiSystem::EventButtonOk() {
-  if (input_.text.empty()) {
-    Close();
+  // maplegd：空白输入时点 OK 什么也不做（窗口不关）。
+  if (std::ranges::all_of(input_.text, [](char16_t c) {
+        return c == u' ' || c == u'\t' || c == u'\r' || c == u'\n';
+      })) {
     return;
   }
   if (!item_id_.empty()) {
@@ -209,10 +244,16 @@ void MegaphoneDlgUiSystem::RenderBackgrnd() {
 void MegaphoneDlgUiSystem::RenderText() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  auto text =
-      WzResource::LoadMSString(u"megaphonePrompt", u"Enter your message:");
-  auto w = Freetype::LoadW(text);
-  Freetype::DrawLine(text, pos_.x + (kWinW - w) / 2, pos_.y + kPromptY);
+  auto text = WzResource::LoadMSString(
+      u"megaphonePrompt",
+      u"What would you like to say in\r\nMegaphone?");
+  // maplegd megaphone_dialog.gd：提示固定在 (63,22)，不是居中；多行每行 15px。
+  const auto lines = SplitPromptLines(text);
+  for (size_t i = 0; i < lines.size(); ++i) {
+    Freetype::DrawLine(lines[i], pos_.x + kPromptX,
+                       pos_.y + kPromptY +
+                           static_cast<float>(i) * kPromptLinePitch);
+  }
 }
 
 void MegaphoneDlgUiSystem::RenderInput() {
@@ -225,6 +266,9 @@ bool MegaphoneDlgUiSystem::Render() {
   RenderBackgrnd();
   RenderText();
   RenderInput();
+  if (MegaphoneKind(item_id_) == 1) {
+    whisper_.Render();
+  }
   RenderUI();
   return true;
 }
@@ -238,8 +282,13 @@ bool MegaphoneDlgUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-      if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
-        EventUI(event);
+      if (event->button.button == SDL_BUTTON_LEFT) {
+        if (MegaphoneKind(item_id_) == 1 && whisper_.Hover()) {
+          whisper_.checked = !whisper_.checked;
+          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+        } else if (CursorIn()) {
+          EventUI(event);
+        }
       }
       break;
     }

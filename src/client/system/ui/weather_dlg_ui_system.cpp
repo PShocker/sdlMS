@@ -19,17 +19,94 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
 namespace {
 
-// 095 CUtilDlgEx：窗口宽 529，最小高 190。素材 t/c/s 竖向三段拼接。
-constexpr float kWinW = 529;
-constexpr float kWinH = 190;
-constexpr SDL_FRect kInput{25, 66, 479, 22};
-constexpr SDL_FRect kBtnOk{413, 154, 46, 18};
-constexpr SDL_FRect kBtnCancel{467, 154, 46, 18};
+// maplegd ui/name_prompt_dialog.gd（NamePromptDialog）。天气道具的附加信息
+// 输入框用这一套版面（ItemUseClient._ask_weather -> hud.ask_text）。
+constexpr float kWinW = 266.0f;
+constexpr float kHeightExtra = 97.0f;
+constexpr float kPromptX = 18.0f;
+constexpr float kPromptY = 21.0f;
+constexpr float kPromptLineHeight = 18.0f;
+constexpr float kPromptWrapWidth = 230.0f;
+constexpr float kEditX = 21.0f;
+constexpr float kEditFromBottom = 63.0f;
+constexpr float kEditW = 222.0f;
+constexpr float kEditH = 18.0f;
+constexpr float kButtonW = 47.0f;
+constexpr float kButtonH = 18.0f;
+constexpr float kOkFromRight = 104.0f;
+constexpr float kCancelFromRight = 55.0f;
+constexpr float kButtonFromBottom = 31.0f;
+// maplegd WeatherItems.MAX_LENGTH。
+constexpr int kMaxMessageLength = 35;
+
+std::u16string TrimMessage(const std::u16string& text) {
+  size_t begin = 0;
+  size_t end = text.size();
+  auto is_space = [](char16_t c) {
+    return c == u' ' || c == u'\t' || c == u'\r' || c == u'\n';
+  };
+  while (begin < end && is_space(text[begin])) {
+    ++begin;
+  }
+  while (end > begin && is_space(text[end - 1])) {
+    --end;
+  }
+  return text.substr(begin, end - begin);
+}
+
+// maplegd NamePromptDialog._wrap：按空格折行；显式换行照抄。
+std::vector<std::u16string> WrapPrompt(const std::u16string& text) {
+  Freetype::LoadSize(12);
+  std::vector<std::u16string> lines;
+  auto append_paragraph = [&](const std::u16string& paragraph) {
+    std::u16string line;
+    size_t p = 0;
+    while (p <= paragraph.size()) {
+      const size_t space = paragraph.find(u' ', p);
+      const std::u16string word =
+          paragraph.substr(p, space == std::u16string::npos
+                                  ? std::u16string::npos
+                                  : space - p);
+      const std::u16string candidate =
+          line.empty() ? word : line + u" " + word;
+      if (!line.empty() && Freetype::LoadW(candidate) > kPromptWrapWidth) {
+        lines.push_back(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+      if (space == std::u16string::npos) {
+        break;
+      }
+      p = space + 1;
+    }
+    lines.push_back(line);
+  };
+
+  size_t start = 0;
+  while (true) {
+    const size_t e = text.find_first_of(u"\r\n", start);
+    if (e == std::u16string::npos) {
+      append_paragraph(text.substr(start));
+      break;
+    }
+    append_paragraph(text.substr(start, e - start));
+    start = e + 1;
+    if (text[e] == u'\r' && start < text.size() && text[start] == u'\n') {
+      ++start;
+    }
+  }
+  if (lines.empty()) {
+    lines.push_back(u"");
+  }
+  return lines;
+}
 
 }  // namespace
 
@@ -38,11 +115,14 @@ bool WeatherDlgUiSystem::IsOpen() {
 }
 
 bool WeatherDlgUiSystem::CursorIn() {
-  SDL_FRect pos_rect{pos_.x, pos_.y, kWinW, kWinH};
+  SDL_FRect pos_rect{pos_.x, pos_.y, kWinW, win_h_};
   return SDL_PointInRectFloat(&Window::mouse_pos_, &pos_rect);
 }
 
 void WeatherDlgUiSystem::Open(const std::u16string& item_id) {
+  if (IsOpen()) {
+    return;
+  }
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it == System::render_systems_.end()) {
@@ -50,32 +130,39 @@ void WeatherDlgUiSystem::Open(const std::u16string& item_id) {
   }
   item_id_ = item_id;
 
+  const std::u16string prompt = WzResource::LoadMSString(
+      u"weatherPrompt", u"Please enter the attached message");
+  prompt_lines_ = WrapPrompt(prompt);
+  win_h_ = static_cast<float>(prompt_lines_.size()) * kPromptLineHeight +
+           kHeightExtra;
+
   auto& camera = CameraGameInstance::camera_;
   pos_.x = static_cast<float>((camera.w - kWinW) / 2);
-  pos_.y = static_cast<float>((camera.h - kWinH) / 2);
+  pos_.y = static_cast<float>((camera.h - win_h_) / 2);
 
   input_ = TextInput{
-      .max_size = 35,
+      .max_size = kMaxMessageLength,
       .text = u"",
       .composition = u"",
       .disable = false,
       .active = false,
       .r =
           SDL_Rect{
-              static_cast<int>(pos_.x + kInput.x + 4),
-              static_cast<int>(pos_.y + kInput.y + 2),
-              static_cast<int>(kInput.w - 8),
-              static_cast<int>(kInput.h - 4),
+              static_cast<int>(pos_.x + kEditX + 3),
+              static_cast<int>(pos_.y + win_h_ - kEditFromBottom),
+              static_cast<int>(kEditW - 6),
+              static_cast<int>(kEditH),
           },
       .pos = {0, 0},
-      .font_color = {255, 255, 255, 255},
-      .cur_color = {255, 255, 255, 255},
+      .font_color = {0, 0, 0, 255},
+      .cur_color = {0, 0, 0, 255},
       .font_size = 12,
   };
   input_.type.set(TextInput::kDigit);
   input_.type.set(TextInput::kLetter);
   input_.type.set(TextInput::kSymbol);
   input_.type.set(TextInput::kIme);
+  input_.cur = 0;
 
   System::render_systems_.insert(it, Render);
   System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -91,35 +178,35 @@ void WeatherDlgUiSystem::RestoreKeyboard() {
   input_.Close();
   if (std::ranges::find(System::event_systems_, &KeyboardInputSystem::Event) ==
       System::event_systems_.end()) {
-    System::event_systems_.push_back(KeyboardInputSystem::Event);
+    System::event_systems_.push_back(&KeyboardInputSystem::Event);
   }
 }
 
 void WeatherDlgUiSystem::Close() {
   RestoreKeyboard();
   item_id_.clear();
+  prompt_lines_.clear();
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
 }
 
 void WeatherDlgUiSystem::EventButtonOk() {
-  // 095：输入为空（trim 后）视为取消。
-  if (input_.text.empty()) {
-    Close();
+  const std::u16string message = TrimMessage(input_.text);
+  const std::u16string item_id = item_id_;
+  // maplegd：NamePromptDialog 先关窗；空文本的 ask_text 回调什么都不做。
+  Close();
+  if (message.empty() || item_id.empty()) {
     return;
   }
-  if (!item_id_.empty()) {
-    fbs::ClientCharacterWeatherT m;
-    m.map_id = SceneSystemInstance::map_id_;
-    m.item_id = static_cast<uint32_t>(std::stoul(std::string{
-        item_id_.begin(), item_id_.end()}));
-    m.message = {input_.text.begin(), input_.text.end()};
-    ClientRequest::SendToHost(m);
-    AudioGameInstance::PlayNow(u"Game.img/UseShopItem");
-    // 现金道具使用即消耗（095 服务端 CP 消耗后回包；本地存档同步扣除）。
-    ItemGameInstance::DecItemById(item_id_);
-  }
-  Close();
+  fbs::ClientCharacterWeatherT m;
+  m.map_id = SceneSystemInstance::map_id_;
+  m.item_id = static_cast<uint32_t>(
+      std::stoul(std::string{item_id.begin(), item_id.end()}));
+  m.message = {message.begin(), message.end()};
+  ClientRequest::SendToHost(m);
+  AudioGameInstance::PlayNow(u"Game.img/UseShopItem");
+  // 现金道具使用即消耗（095 服务端 CP 消耗后回包；本地存档同步扣除）。
+  ItemGameInstance::DecItemById(item_id);
 }
 
 void WeatherDlgUiSystem::EventButtonCancel() { Close(); }
@@ -139,8 +226,14 @@ UIComponents& WeatherDlgUiSystem::GetComponent() {
     b.rect.y += pos_.y;
     components_.push_back(b);
   };
-  add_button(u"UtilDlgEx.img/UtilDlgEx/BtOK", kBtnOk, EventButtonOk);
-  add_button(u"UtilDlgEx.img/UtilDlgEx/BtNo", kBtnCancel, EventButtonCancel);
+  add_button(u"Basic.img/BtOK2",
+             SDL_FRect{kWinW - kOkFromRight,
+                       win_h_ - kButtonFromBottom, kButtonW, kButtonH},
+             EventButtonOk);
+  add_button(u"Basic.img/BtCancel2",
+             SDL_FRect{kWinW - kCancelFromRight,
+                       win_h_ - kButtonFromBottom, kButtonW, kButtonH},
+             EventButtonCancel);
   return components_;
 }
 
@@ -150,12 +243,14 @@ bool WeatherDlgUiSystem::EventUI(SDL_Event* event) {
 
 void WeatherDlgUiSystem::RenderBackgrnd() {
   static auto t =
-      WzResource::LoadTexture(WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/t"));
+      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice1/t"));
   static auto c =
-      WzResource::LoadTexture(WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/c"));
+      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice1/c"));
   static auto s =
-      WzResource::LoadTexture(WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/s"));
-
+      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice1/s"));
+  if (t == nullptr || c == nullptr || s == nullptr) {
+    return;
+  }
   SDL_FRect rect{
       pos_.x,
       pos_.y,
@@ -164,17 +259,18 @@ void WeatherDlgUiSystem::RenderBackgrnd() {
   };
   Window::Render(t, nullptr, &rect);
 
+  // maplegd NamePromptDialog 用 TextureRect 拉伸 c 段。
   rect = {
       pos_.x,
-      pos_.y + t->h,
+      pos_.y + static_cast<float>(t->h),
       static_cast<float>(c->w),
-      kWinH - t->h - s->h,
+      win_h_ - static_cast<float>(t->h) - static_cast<float>(s->h),
   };
-  Window::RenderTiled(c, nullptr, 1, &rect);
+  Window::Render(c, nullptr, &rect);
 
   rect = {
       pos_.x,
-      pos_.y + kWinH - s->h,
+      pos_.y + win_h_ - static_cast<float>(s->h),
       static_cast<float>(s->w),
       static_cast<float>(s->h),
   };
@@ -184,22 +280,25 @@ void WeatherDlgUiSystem::RenderBackgrnd() {
 void WeatherDlgUiSystem::RenderText() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  auto text = WzResource::LoadMSString(u"weatherPrompt");
-  auto w = Freetype::LoadW(text);
-  Freetype::DrawLine(text, pos_.x + (kWinW - w) / 2, pos_.y + 36);
+  for (size_t i = 0; i < prompt_lines_.size(); ++i) {
+    Freetype::DrawLine(
+        prompt_lines_[i], pos_.x + kPromptX,
+        pos_.y + kPromptY + static_cast<float>(i) * kPromptLineHeight);
+  }
 }
 
 void WeatherDlgUiSystem::RenderInput() {
-  SDL_FRect rect{
-      pos_.x + kInput.x,
-      pos_.y + kInput.y,
-      kInput.w,
-      kInput.h,
+  // UiTheme.BOXED_EDIT：底色 #EEEEEE，1px 边框 #A5A198，黑字。
+  SDL_FRect box{
+      pos_.x + kEditX,
+      pos_.y + win_h_ - kEditFromBottom,
+      kEditW,
+      kEditH,
   };
-  SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
-  Window::FillRect(&rect);
-  SDL_SetRenderDrawColor(Window::renderer_, 210, 210, 210, 255);
-  Window::DrawRect(&rect);
+  SDL_SetRenderDrawColor(Window::renderer_, 0xEE, 0xEE, 0xEE, 255);
+  Window::FillRect(&box);
+  SDL_SetRenderDrawColor(Window::renderer_, 0xA5, 0xA1, 0x98, 255);
+  Window::DrawRect(&box);
   input_.Render();
 }
 
@@ -212,11 +311,10 @@ bool WeatherDlgUiSystem::Render() {
 }
 
 bool WeatherDlgUiSystem::Event(SDL_Event* event) {
-  // 095 CUtilDlgEx 是模态窗：事件不向下层透传。
+  // 模态窗：事件不向下层透传。
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
-        // 点在输入框内聚焦；点在其他位置时 TextInput 自己失焦。
         input_.Event(event);
       }
       break;

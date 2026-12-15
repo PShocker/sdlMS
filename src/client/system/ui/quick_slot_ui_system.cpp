@@ -630,6 +630,12 @@ void QuickSlotUiSystem::DropAtCursor() {
     AudioGameInstance::PlayNow(u"UI.img/DragEnd");
     return;
   }
+  // 目标格原来的绑定：放下新绑定后跟着光标（maplegd KeyDrag 的换位）。
+  std::optional<GameInput> previous;
+  if (auto old = KeyboardGameInstance::data_.find(*target);
+      old != KeyboardGameInstance::data_.end()) {
+    previous = old->second;
+  }
   // 同一个技能/道具只留一个快捷键（maplegd QuickSlotWindow._drop_on）。
   std::vector<SDL_Scancode> duplicated;
   for (const auto& [other, other_input] : KeyboardGameInstance::data_) {
@@ -648,7 +654,17 @@ void QuickSlotUiSystem::DropAtCursor() {
   if (from_key && hand.val != static_cast<uint32_t>(*target)) {
     KeyboardGameInstance::data_.erase(static_cast<SDL_Scancode>(hand.val));
   }
-  CursorGameInstance::cursor_hand_ = std::nullopt;
+  if (previous.has_value() &&
+      !(previous->type == input->type && previous->val == input->val)) {
+    CursorGameInstance::cursor_hand_ = {
+        .type = CursorGameInstance::CursorHandType::kKeybind,
+        .val = SDL_SCANCODE_UNKNOWN,
+        .sub_val = 0,
+        .input = previous,
+    };
+  } else {
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+  }
   AudioGameInstance::PlayNow(u"UI.img/DragEnd");
 }
 
@@ -678,9 +694,18 @@ bool QuickSlotUiSystem::Event(SDL_Event* event) {
         if (CursorGameInstance::cursor_hand_net_.has_value()) {
           break;
         }
+        // maplegd QuickSlotWindow._gui_input：左键按下提起绑定，下一次左键
+        // 按下才放下/解绑（不是松手就放回原位，否则单击永远“选不中”）。
+        if (CursorGameInstance::cursor_hand_.has_value() &&
+            CursorGameInstance::cursor_hand_->type ==
+                CursorGameInstance::CursorHandType::kKeybind) {
+          DropAtCursor();
+          r = false;
+          break;
+        }
         if (CursorGameInstance::cursor_ui_ == Render) {
-          // 按下就提起绑定：松手在同格=不变，松手在别格=换位，
-          // 松手在窗口外=解绑（maplegd KeySlot 的 KeyDrag）。
+          // 未持有绑定时按下：把格子里选中的绑定提起来，等下一次按下再
+          // 放到别的格子或解绑（maplegd QuickSlotWindow 的 KeyDrag）。
           BeginDragAtCursor();
           r = false;
         }
@@ -694,11 +719,13 @@ bool QuickSlotUiSystem::Event(SDL_Event* event) {
       }
       if (event->button.button == SDL_BUTTON_LEFT) {
         const bool over = CursorGameInstance::cursor_ui_ == Render;
+        // 快捷栏绑定已在按下时处理（见上）；松手仍保留背包/技能拖入的放下。
         const bool dragging_key =
             CursorGameInstance::cursor_hand_.has_value() &&
             CursorGameInstance::cursor_hand_->type ==
                 CursorGameInstance::CursorHandType::kKeybind;
-        if (over || dragging_key) {
+        if (over && CursorGameInstance::cursor_hand_.has_value() &&
+            !dragging_key) {
           DropAtCursor();
           r = false;
         }

@@ -884,12 +884,14 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
     }
     mob.alpha = 0;
     mob.gauge.reset();
+    mob.killed = false;
     mob.revive_time = Window::dt_now_;
   }
 
   auto MobType = MobLogicSystem::LoadActionType(mob.action);
   switch (MobType) {
     case MobLogicSystem::ActionEnum::kDie: {
+      mob.killed = true;
       mob.debuffs = {};
       AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Die", mob.pos);
       break;
@@ -958,6 +960,7 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
 
 void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
   auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
+  mob.killed = true;
   // maplegd _award_exp：Curse（124）把本次经验（含队伍加成）减半。
   const bool cursed = CharacterGameInstance::self_.debuffs.contains(
       GameDebuff::DebuffType::kCurse);

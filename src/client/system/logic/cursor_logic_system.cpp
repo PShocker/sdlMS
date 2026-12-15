@@ -136,7 +136,9 @@ std::vector<std::u16string> BuildDropQuestions(int tab,
                                                const std::u16string& id) {
   std::vector<std::u16string> questions;
   auto* info = LoadDropInfo(tab, id);
-  if (ReadInfoInt(info, u"quest") != 0) {
+  // 其他栏（Etc）的任务道具丢弃时不弹额外的确认提示。
+  if (tab != static_cast<int>(ItemEnum::kEtc) &&
+      ReadInfoInt(info, u"quest") != 0) {
     questions.emplace_back(WzResource::LoadMSString(
         u"drop/t0",
         u"This item can't be taken back once thrown away, and the quest "

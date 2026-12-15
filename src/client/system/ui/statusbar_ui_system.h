@@ -30,6 +30,9 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static SDL_FPoint LoadWh();
 
   static void EventChatSend();
+  // maplegd ChatInput._remember / _browse_history：最多 8 条，Up/Down 翻阅。
+  static void RememberChat(const std::u16string& line);
+  static void BrowseChatHistory(int step);
 
   // 开发用：依次释放各职业的组队增益（跳过前置条件），用于验证 buff 同步。
   static void DebugCastNextPartyBuff();
@@ -75,6 +78,8 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static UIComponents& GetComponent();
   static inline std::optional<GameChatEnum> chat_type_;
   static inline TextInput chat_;
+  static inline std::vector<std::u16string> chat_history_;
+  static inline size_t chat_history_idx_ = 0;
 
   static void Reset();
   static bool Render();

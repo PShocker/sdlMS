@@ -52,6 +52,10 @@ struct GameMob {
 
   int64_t max_hp = 0;
 
+  // maplegd Mob._killed：服务端已判定这只怪会死（还在等飞行中的命中落地），
+  // 之后的命中不再演出；复活时清掉。
+  bool killed = false;
+
   uint8_t page = 0;
   bool flip = false;
   // A thief's Steal already landed on this mob (reference: ServerMob.stolen).

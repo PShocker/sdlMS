@@ -156,7 +156,8 @@ bool SceneSystemInstance::RenderGame() {
     for (auto& ball : BallGameInstance::data_[i]) {
       BallRenderSystem::Render(ball);
     }
-    // 地面跟随的宠物画在角色之前（在主人身后）；挂背上的宠物画在角色之后。
+    // 地面宠物画在角色之前（在主人身后）；主人在绳子/梯子上时宠物
+    // 挂在背上，改由角色之后的一趟绘制（先人物后宠物）。
     PetRenderSystem::Render(static_cast<uint8_t>(i), false);
     for (auto& character : character_array[i]) {
       // 影分身（4111001）：使用 Skill/411.img/skill/4111001/special 里的

@@ -2809,6 +2809,7 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.hits.clear();
       mob.dots.clear();
       mob.killed = false;
+      mob.kill_pending = false;
       mob.killed_until = 0;
       mob.killed_by = 0;
       mob.target_id = 0;

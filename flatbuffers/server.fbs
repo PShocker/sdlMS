@@ -126,6 +126,9 @@ table ServerMobEvent {
 table ServerCharacterAttack {
     client_id:uint64;
     payload:[CharacterAttack];
+    // 本次攻击已判定击杀、但死亡动画仍在等飞行命中落地的怪物。
+    // 客户端据此提前进入 maplegd 的 Mob._killed 状态，丢弃之后的命中演出。
+    killed_mobs:[uint32];
 }
 
 table ServerCharacterSkill {
@@ -386,4 +389,3 @@ table ServerCharacterWeather {
     duration:uint32;
     message:[uint16];
 }
-

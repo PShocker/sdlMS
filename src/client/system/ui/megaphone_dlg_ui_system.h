@@ -1,5 +1,6 @@
 #pragma once
 
+#include "src/client/system/ui/component/check_box.h"
 #include "src/client/system/ui/component/ui_component.h"
 
 #include <SDL3/SDL_events.h>
@@ -27,6 +28,8 @@ class MegaphoneDlgUiSystem : public UiComponentHost<MegaphoneDlgUiSystem> {
   static inline std::u16string item_id_;
   static inline TextInput input_{};
   static inline SDL_FPoint pos_;
+  // 超级扩音器的 "DISPLAY WHISPER ICON" 勾选框（maplegd 默认勾选）。
+  static inline CheckBox whisper_{};
 
  public:
   static UIComponents& GetComponent();

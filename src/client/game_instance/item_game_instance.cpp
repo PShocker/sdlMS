@@ -1451,6 +1451,9 @@ bool ItemGameInstance::UseConsumeItem(std::polymorphic<GameItem>& itm) {
 // 效果道具 501xxxx：开关切换（095 ServerEffectItems）。
 // 当前已激活的效果道具 id；0 = 无。切换后发服务端持久化。
 static inline std::u16string g_active_effect_item_;
+// maplegd ItemUseClient.EFFECT_ITEM_GAP_MS：上次开启后 2 秒内不再响应。
+static inline bool g_effect_item_on_at_recorded_ = false;
+static inline uint64_t g_effect_item_on_at_ = 0;
 
 uint32_t ItemGameInstance::GetActiveEffectItem() {
   if (g_active_effect_item_.empty()) {
@@ -1476,10 +1479,20 @@ void ItemGameInstance::UseEffectItem(std::polymorphic<GameItem>& itm) {
   if (!sf.morph.empty()) {
     return;
   }
+  constexpr uint64_t kEffectItemGapMs = 2000;
+  const uint64_t now = Window::dt_now_;
+  if (g_effect_item_on_at_recorded_ &&
+      now - g_effect_item_on_at_ < kEffectItemGapMs) {
+    return;
+  }
   uint32_t item_id = static_cast<uint32_t>(
       std::stoul(std::string{itm->id.begin(), itm->id.end()}));
   // 已在激活状态则关闭，否则开启。
   uint32_t shown = (g_active_effect_item_ == itm->id) ? 0 : item_id;
+  if (shown != 0) {
+    g_effect_item_on_at_recorded_ = true;
+    g_effect_item_on_at_ = now;
+  }
   SetActiveEffectItem(shown);
   // 通过 ClientCharacterState 通知服务端持久化。
   fbs::StateT st;
@@ -1490,10 +1503,7 @@ void ItemGameInstance::UseEffectItem(std::polymorphic<GameItem>& itm) {
       std::make_unique<fbs::StateT>(st));
   CharacterLogicSystem::ccs_.map_id = SceneSystemInstance::map_id_;
   ClientRequest::SendToHost(CharacterLogicSystem::ccs_);
-  // 本地存档同步扣除（开启时消耗道具）。
-  if (shown != 0) {
-    DecItemById(itm->id);
-  }
+  // maplegd ServerEffectItems：效果道具是开关型现金道具，不消耗。
 }
 
 // 重置卷轴 505xxxx：AP 重置（5050100）/ SP 重置（5051001）。

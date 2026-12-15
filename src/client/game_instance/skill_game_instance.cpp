@@ -834,6 +834,11 @@ bool SkillGameInstance::IsInfinityActive() {
 
 void SkillGameInstance::AddMissEffect(const CheckMobs::Mobs& mob,
                                                uint64_t delay) {
+  // maplegd Mob.queue：已经被服务端判定击杀的目标不再接新的 MISS。
+  if (auto it = MobGameInstance::data_.find(mob.mob.index);
+      it != MobGameInstance::data_.end() && it->second.mob.killed) {
+    return;
+  }
   DamageData data{
       .num = 0,
       .type = DamageData::DamageColor::kMiss,

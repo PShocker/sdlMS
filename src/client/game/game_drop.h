@@ -54,6 +54,8 @@ struct GameDrop {
   // locally, not sent to the server), so nothing will ever pick it up and no
   // server message will tell it to fade. It fades by itself while it rises.
   bool local_fade = false;
+  // 人物主动丢出来的物品（ServerCharacterDrop），宠物不自动捡。
+  bool from_character = false;
   // When the toss started: the fade runs linearly from here to the top of the
   // arc, where alpha reaches 0 and the drop is erased.
   uint64_t local_fade_from = 0;

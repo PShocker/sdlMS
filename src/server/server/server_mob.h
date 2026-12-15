@@ -204,6 +204,9 @@ struct ServerMob {
   // 伤害已把 HP 打到 0（还没播完死亡）：不再接受新命中；死亡等
   // killed_until —— 击杀时"已在队列里"的最后一段命中时刻。
   bool killed = false;
+  // maplegd 服务端在攻击收包时就判定击杀：这只怪已经被某一招预定击杀，
+  // 后续新命中不再接受；真正的 killed 仍由 RunHitting 在命中把 HP 打到 0 时设置。
+  bool kill_pending = false;
   uint64_t killed_until = 0;
   uint64_t killed_by = 0;  // 打出最后一击的 client_id（经验/掉落归属）
 

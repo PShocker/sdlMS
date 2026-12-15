@@ -333,7 +333,9 @@ void FindDropTarget(GamePet& pet) {
   const float right = static_cast<float>(std::max(fh.x1, fh.x2));
   float best = std::numeric_limits<float>::infinity();
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
-    if (drop.type != GameDrop::DropEnum::kLand || drop.local_fade) {
+    // 玩家扔出来的物品留给玩家手动捡，宠物不主动去捡。
+    if (drop.type != GameDrop::DropEnum::kLand || drop.local_fade ||
+        drop.from_character) {
       continue;
     }
     const bool is_meso = drop.data->id == u"00000000";
@@ -676,7 +678,9 @@ void PetLogicSystem::RunPick(GamePet& pet) {
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
     // Client-side effect drops (a discarded deco item) do not exist on the
     // server, so a pick request for them would only bounce back.
-    if (drop.type != GameDrop::DropEnum::kLand || drop.local_fade) {
+    // 玩家扔出来的物品留给玩家手动捡，宠物不主动去捡。
+    if (drop.type != GameDrop::DropEnum::kLand || drop.local_fade ||
+        drop.from_character) {
       continue;
     }
     const bool is_meso = drop.data->id == u"00000000";
@@ -865,8 +869,9 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     const bool need_hp = (ability & PetGameInstance::kAbilityConsumeHP) != 0 &&
                          hp > 0 && hp_max > 0 && hp_warn > 0 &&
                          100 * hp < hp_warn * hp_max;
+    // MP 见底（0）也要能补；只有人物死亡（HP 为 0）时才不自动用 MP 药。
     const bool need_mp = (ability & PetGameInstance::kAbilityConsumeMP) != 0 &&
-                         mp > 0 && mp_max > 0 && mp_warn > 0 &&
+                         hp > 0 && mp_max > 0 && mp_warn > 0 &&
                          100 * mp < mp_warn * mp_max;
     if ((need_hp || need_mp) && Window::dt_now_ >= next_potion) {
       if (PetGameInstance::UseAutoPotion(need_hp, need_mp)) {

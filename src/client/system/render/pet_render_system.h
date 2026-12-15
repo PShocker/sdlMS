@@ -7,7 +7,8 @@ namespace sdlms {
 class PetRenderSystem {
  public:
   // 按页绘制这一页的宠物：hanging=false 画在角色之前（在主人身后），
-  // hanging=true 画在角色之后（095 HangOnBack 挂在背上时盖在身体上）。
+  // hanging=true 画在角色之后。主人在绳子/梯子上时，宠物挂在背上
+  // （pet.hang_back），固定走 hanging=true 这一趟（先人物、后宠物）。
   static bool Render(uint8_t page, bool hanging);
 
   // 095 CPet::OnNameChanged -> CLife::MakeNameTag：宠物脚下的名字。

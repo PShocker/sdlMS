@@ -96,7 +96,7 @@ void DrawPetEquip(const GamePet& pet, const GameCharacter& owner) {
 }
 
 // 画一只宠物：本体 + 宠物装备 + 说话气泡（+ 地面名签）。
-bool RenderPet(GamePet& pet, const GameCharacter& owner, bool hanging) {
+bool RenderPet(GamePet& pet, const GameCharacter& owner) {
   auto* pet_node = PetGameInstance::LoadPetNode(pet.id);
   if (pet_node == nullptr) {
     return false;
@@ -152,7 +152,8 @@ bool RenderPet(GamePet& pet, const GameCharacter& owner, bool hanging) {
     };
     ChatballoonRenderSystem::Render(pet.chatballoon.value(), balloon_base);
   }
-  if (!hanging) {
+  // 挂在主人背上（绳子/梯子上）时不显示宠物名签，和 095 的 HangOnBack 一致。
+  if (!pet.hang_back) {
     PetRenderSystem::RenderNametag(pet);
   }
   return true;
@@ -162,8 +163,9 @@ bool RenderPet(GamePet& pet, const GameCharacter& owner, bool hanging) {
 
 bool PetRenderSystem::Render(uint8_t page, bool hanging) {
   auto& self = CharacterGameInstance::self_;
-  // maplegd PetClient（Options 的 Pets Back）：开时所有宠物都画在角色之前
-  // （即身后），关时保留 095 的挂背/地面分趟。
+  // maplegd PetClient（Options 的 Pets Back）：开时地面宠物画在角色之前
+  // （即身后），关时保留 095 的地面分趟。主人在绳子/梯子上时（hang_back），
+  // 宠物挂在背上，固定先画人物、再画宠物，不受该开关影响。
   const bool pets_back = OptionUiSystem::AppliedValue(
                              static_cast<uint8_t>(
                                  OptionUiSystem::TabEnum::kGraphic),
@@ -171,6 +173,11 @@ bool PetRenderSystem::Render(uint8_t page, bool hanging) {
   auto should_draw = [&](const GamePet& pet) {
     if (pet.page != page) {
       return false;
+    }
+    // 主人上绳/梯时宠物挂在背上，固定走角色之后的一趟（先人物后宠物），
+    // 不受 Pets Back 开关影响。
+    if (pet.hang_back) {
+      return hanging;
     }
     if (pets_back) {
       return !hanging;
@@ -181,7 +188,7 @@ bool PetRenderSystem::Render(uint8_t page, bool hanging) {
     if (!should_draw(pet)) {
       continue;
     }
-    RenderPet(pet, self, hanging);
+    RenderPet(pet, self);
   }
   for (auto&& [client_id, pet] : PetGameInstance::others_) {
     auto it = CharacterGameInstance::others_.find(client_id);
@@ -191,7 +198,7 @@ bool PetRenderSystem::Render(uint8_t page, bool hanging) {
     if (!should_draw(pet)) {
       continue;
     }
-    RenderPet(pet, it->second.g_character, hanging);
+    RenderPet(pet, it->second.g_character);
   }
   return true;
 }

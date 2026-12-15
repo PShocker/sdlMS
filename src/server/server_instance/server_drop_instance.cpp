@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <flat_set>
 #include <format>
 #include <optional>
 #include <utility>
@@ -33,6 +34,10 @@ namespace {
 
 // 095 ITEM_EXPIRE 之外的拾取保护：掉落落地 15 秒内归属者独占。
 constexpr uint64_t kDropProtectMs = 15000;
+
+// 本局内人物丢出来的掉落物 id。重新进图时服务器会把这些掉落物再下发
+// 一次，靠这个集合认出它们，客户端才不会让宠物又去主动捡。
+std::flat_set<uint64_t> g_character_drop_ids;
 
 // 两个玩家是否在同一队伍（095 ownType=1 的怪掉落队友共享拾取）。
 bool IsSameParty(uint64_t a, uint64_t b) {
@@ -77,7 +82,8 @@ float ServerDropInstance::CalAvailableTime(float y1, float y2) {
 }
 
 void ServerDropInstance::SaveDrop(uint64_t map_id, const fbs::DropT& drop,
-                                  uint64_t owner, bool party_share) {
+                                  uint64_t owner, bool party_share,
+                                  bool from_character) {
   auto& scene = ServerSceneInstance::scenes_[map_id];
   ServerDrop sd;
   sd.dt = drop;
@@ -86,6 +92,7 @@ void ServerDropInstance::SaveDrop(uint64_t map_id, const fbs::DropT& drop,
   sd.available = Window::dt_now_ + CalAvailableTime(drop.y1, drop.y2) * 1000;
   sd.owner = owner;
   sd.party_share = party_share;
+  sd.from_character = from_character;
   scene.drops.emplace(drop.random_id, sd);
 }
 
@@ -111,7 +118,7 @@ void ServerDropInstance::HandleClientDrop(uint64_t client_id,
   auto dts = CreateDts({*r.payload}, map_id);
   for (const auto& dt : dts) {
     // 095 ownType=0：玩家丢弃物 15 秒内仅本人可拾取。
-    SaveDrop(map_id, *dt, client_id, false);
+    SaveDrop(map_id, *dt, client_id, false, true);
   }
   const auto& clients = ServerSceneInstance::scenes_[map_id].clients;
   fbs::ServerCharacterDropT t;
@@ -131,6 +138,14 @@ void ServerDropInstance::HandlePick(uint64_t client_id,
       // 095 TryPickUpDrop：落地 15 秒保护期内只有归属者可拾取
       //（party_share 的怪掉落含同队）。非归属者按“已被捡走”回失败包。
       const auto& sd = scene.drops[r.random_id];
+      // 人物丢出来的物品只能由玩家手动拾取，宠物捡取请求一律拒绝。
+      if (r.pet_index >= 0 && sd.from_character) {
+        fbs::ServerCharacterPickT t;
+        t.random_id = 0;
+        t.client_id = client_id;
+        ServerResponse::SendToClient(client_id, t);
+        return;
+      }
       if (sd.owner != 0 && sd.owner != client_id &&
           Window::dt_now_ < sd.available + kDropProtectMs &&
           (!sd.party_share || !IsSameParty(sd.owner, client_id))) {
@@ -258,6 +273,9 @@ void ServerDropInstance::HandleServerDt(const fbs::DropT& dt) {
 void ServerDropInstance::HandleServerSceneDt(const fbs::DropT& dt) {
   HandleServerDt(dt);
   auto& drop = DropGameInstance::data_.at(dt.random_id);
+  if (g_character_drop_ids.contains(dt.random_id)) {
+    drop.from_character = true;
+  }
   drop.hspeed = 0;
   drop.pos.x = dt.x2;
   drop.pos.y = dt.y2;
@@ -334,6 +352,11 @@ void ServerDropInstance::HandleServerDrop(uint64_t client_id,
   // 余额不足时不创建地面掉落，也不播掉落音效。
   if (!skip_drop) {
     HandleServerDt(*r.payload);
+    if (auto it = DropGameInstance::data_.find(r.payload->random_id);
+        it != DropGameInstance::data_.end()) {
+      it->second.from_character = true;
+      g_character_drop_ids.insert(r.payload->random_id);
+    }
     AudioGameInstance::PlayNow(
         u"Game.img/DropItem",
         SDL_FPoint{r.payload->x1, r.payload->y1});

@@ -1930,6 +1930,7 @@ struct ServerCharacterAttackT : public ::flatbuffers::NativeTable {
   typedef ServerCharacterAttack TableType;
   uint64_t client_id = 0;
   std::vector<std::unique_ptr<fbs::CharacterAttackT>> payload{};
+  std::vector<uint32_t> killed_mobs{};
   ServerCharacterAttackT() = default;
   ServerCharacterAttackT(const ServerCharacterAttackT &o);
   ServerCharacterAttackT(ServerCharacterAttackT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1941,7 +1942,8 @@ struct ServerCharacterAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   typedef ServerCharacterAttackBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CLIENT_ID = 4,
-    VT_PAYLOAD = 6
+    VT_PAYLOAD = 6,
+    VT_KILLED_MOBS = 8
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -1955,6 +1957,12 @@ struct ServerCharacterAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>> *mutable_payload() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>> *>(VT_PAYLOAD);
   }
+  const ::flatbuffers::Vector<uint32_t> *killed_mobs() const {
+    return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_KILLED_MOBS);
+  }
+  ::flatbuffers::Vector<uint32_t> *mutable_killed_mobs() {
+    return GetPointer<::flatbuffers::Vector<uint32_t> *>(VT_KILLED_MOBS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -1962,6 +1970,8 @@ struct ServerCharacterAttack FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyVector(payload()) &&
            verifier.VerifyVectorOfTables(payload()) &&
+           VerifyOffset(verifier, VT_KILLED_MOBS) &&
+           verifier.VerifyVector(killed_mobs()) &&
            verifier.EndTable();
   }
   ServerCharacterAttackT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1979,6 +1989,9 @@ struct ServerCharacterAttackBuilder {
   void add_payload(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>>> payload) {
     fbb_.AddOffset(ServerCharacterAttack::VT_PAYLOAD, payload);
   }
+  void add_killed_mobs(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> killed_mobs) {
+    fbb_.AddOffset(ServerCharacterAttack::VT_KILLED_MOBS, killed_mobs);
+  }
   explicit ServerCharacterAttackBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1993,9 +2006,11 @@ struct ServerCharacterAttackBuilder {
 inline ::flatbuffers::Offset<ServerCharacterAttack> CreateServerCharacterAttack(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t client_id = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>>> payload = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterAttack>>> payload = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> killed_mobs = 0) {
   ServerCharacterAttackBuilder builder_(_fbb);
   builder_.add_client_id(client_id);
+  builder_.add_killed_mobs(killed_mobs);
   builder_.add_payload(payload);
   return builder_.Finish();
 }
@@ -2003,12 +2018,15 @@ inline ::flatbuffers::Offset<ServerCharacterAttack> CreateServerCharacterAttack(
 inline ::flatbuffers::Offset<ServerCharacterAttack> CreateServerCharacterAttackDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t client_id = 0,
-    const std::vector<::flatbuffers::Offset<fbs::CharacterAttack>> *payload = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::CharacterAttack>> *payload = nullptr,
+    const std::vector<uint32_t> *killed_mobs = nullptr) {
   auto payload__ = payload ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterAttack>>(*payload) : 0;
+  auto killed_mobs__ = killed_mobs ? _fbb.CreateVector<uint32_t>(*killed_mobs) : 0;
   return fbs::CreateServerCharacterAttack(
       _fbb,
       client_id,
-      payload__);
+      payload__,
+      killed_mobs__);
 }
 
 ::flatbuffers::Offset<ServerCharacterAttack> CreateServerCharacterAttack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterAttackT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -5997,7 +6015,8 @@ inline ::flatbuffers::Offset<ServerMobEvent> ServerMobEvent::Pack(::flatbuffers:
 }
 
 inline ServerCharacterAttackT::ServerCharacterAttackT(const ServerCharacterAttackT &o)
-      : client_id(o.client_id) {
+      : client_id(o.client_id),
+        killed_mobs(o.killed_mobs) {
   payload.reserve(o.payload.size());
   for (const auto &payload_ : o.payload) { payload.emplace_back((payload_) ? new fbs::CharacterAttackT(*payload_) : nullptr); }
 }
@@ -6005,6 +6024,7 @@ inline ServerCharacterAttackT::ServerCharacterAttackT(const ServerCharacterAttac
 inline ServerCharacterAttackT &ServerCharacterAttackT::operator=(ServerCharacterAttackT o) FLATBUFFERS_NOEXCEPT {
   std::swap(client_id, o.client_id);
   std::swap(payload, o.payload);
+  std::swap(killed_mobs, o.killed_mobs);
   return *this;
 }
 
@@ -6019,6 +6039,7 @@ inline void ServerCharacterAttack::UnPackTo(ServerCharacterAttackT *_o, const ::
   (void)_resolver;
   { auto _e = client_id(); _o->client_id = _e; }
   { auto _e = payload(); if (_e) { _o->payload.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->payload[_i]) { _e->Get(_i)->UnPackTo(_o->payload[_i].get(), _resolver); } else { _o->payload[_i] = std::unique_ptr<fbs::CharacterAttackT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->payload.resize(0); } }
+  { auto _e = killed_mobs(); if (_e) { _o->killed_mobs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->killed_mobs[_i] = _e->Get(_i); } } else { _o->killed_mobs.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterAttack> CreateServerCharacterAttack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterAttackT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6031,10 +6052,12 @@ inline ::flatbuffers::Offset<ServerCharacterAttack> ServerCharacterAttack::Pack(
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterAttackT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
   auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterAttack>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateCharacterAttack(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _killed_mobs = _o->killed_mobs.size() ? _fbb.CreateVector(_o->killed_mobs) : 0;
   return fbs::CreateServerCharacterAttack(
       _fbb,
       _client_id,
-      _payload);
+      _payload,
+      _killed_mobs);
 }
 
 inline ServerCharacterSkillT::ServerCharacterSkillT(const ServerCharacterSkillT &o)

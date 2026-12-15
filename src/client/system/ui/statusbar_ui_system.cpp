@@ -942,15 +942,20 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
           ChatLogUiSystem::Toggle();
           if (chat_type_.has_value()) {
+            const std::u16string line = chat_.text;
+            // maplegd ChatInput._submit：斜杠命令（含本地调试命令）也会进历史。
+            if (!line.empty()) {
+              RememberChat(line);
+            }
             // 聊天目标切换指令：/p /party /a /all（只换目标，输入框留着继续打）。
-            if (chat_.text == u"/p" || chat_.text == u"/party") {
+            if (line == u"/p" || line == u"/party") {
               SetChatTarget(GameChatEnum::kParty);
               chat_.text.clear();
               chat_.cur = 0;
               r = false;
               break;
             }
-            if (chat_.text == u"/a" || chat_.text == u"/all") {
+            if (line == u"/a" || line == u"/all") {
               SetChatTarget(GameChatEnum::kMap);
               chat_.text.clear();
               chat_.cur = 0;
@@ -966,9 +971,24 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
             // 沿用上一次选的目标（maplegd 的 target 跨开合保留）。
             chat_type_ = chat_target_;
             chat_.Active();
+            chat_history_idx_ = chat_history_.size();
             KeyboardInputSystem::Reset();
           }
           r = false;
+          break;
+        }
+        case SDL_SCANCODE_UP: {
+          if (chat_.active) {
+            BrowseChatHistory(-1);
+            r = false;
+          }
+          break;
+        }
+        case SDL_SCANCODE_DOWN: {
+          if (chat_.active) {
+            BrowseChatHistory(1);
+            r = false;
+          }
           break;
         }
         case SDL_SCANCODE_TAB: {
@@ -1194,7 +1214,7 @@ void StatusbarUiSystem::EventChatSend() {
   // 095 私聊：/w 名字 内容
   // ===== 开发用指令（仅本地，不走网络）=====
   //   /job 110            切换职业（如 100/110/230/410...）
-  //   /lv 120             切换人物等级（1～200）
+  //   /lv 120             切换人物等级（1～200），并重置 AP
   //   /skill 1101004 20   学习/设置技能等级
   //   /cast 1101004       直接释放技能（等价于点技能）
   // 调试：/item 2000000 100  给自己发可堆叠物品（测试交易数量输入）
@@ -1247,7 +1267,9 @@ void StatusbarUiSystem::EventChatSend() {
         const int level = std::clamp(
             std::stoi(std::string(arg.begin(), arg.end())), 1, 200);
         CharacterGameInstance::self_.level = level;
-        CharacterStatGameInstance::Update();
+        // 手动改等级不经过正常升级流程，AP 仍停在旧等级；把已分配 AP
+        // 全部还回，并按新等级重算总 AP（与 AP 重置卷轴同一语义）。
+        CharacterStatGameInstance::ResetAp();
         JobSkillGameInstance::RecalculateRemainSp();
       } catch (...) {
       }
@@ -1449,6 +1471,39 @@ void StatusbarUiSystem::EventChatSend() {
   cct.payload->payload = {chat_.text.begin(), chat_.text.end()};
   ClientRequest::SendToHost(cct);
   Reset();
+}
+
+void StatusbarUiSystem::RememberChat(const std::u16string& line) {
+  // maplegd ChatInput.HISTORY_SIZE = 8；连续重复的行不重复记。
+  constexpr size_t kHistorySize = 8;
+  if (line.empty()) {
+    chat_history_idx_ = chat_history_.size();
+    return;
+  }
+  if (chat_history_.empty() || chat_history_.back() != line) {
+    chat_history_.push_back(line);
+    if (chat_history_.size() > kHistorySize) {
+      chat_history_.erase(chat_history_.begin());
+    }
+  }
+  chat_history_idx_ = chat_history_.size();
+}
+
+void StatusbarUiSystem::BrowseChatHistory(int step) {
+  if (chat_history_.empty()) {
+    return;
+  }
+  const int size = static_cast<int>(chat_history_.size());
+  const int index = std::clamp(
+      static_cast<int>(chat_history_idx_) + step, 0, size);
+  chat_history_idx_ = static_cast<size_t>(index);
+  if (chat_history_idx_ < chat_history_.size()) {
+    chat_.text = chat_history_[chat_history_idx_];
+  } else {
+    chat_.text.clear();
+  }
+  chat_.cur = static_cast<int>(chat_.text.size());
+  chat_.composition.clear();
 }
 
 void StatusbarUiSystem::Reset() {
