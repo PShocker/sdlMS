@@ -4,7 +4,6 @@
 #include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
-#include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/scroll.h"
 #include "src/client/system/ui/option_ui_system.h"
@@ -29,16 +28,17 @@ namespace sdlms {
 namespace {
 
 // ---- maplegd ChatLogView 版式（src/ui/chat_log_view.gd） ----
-// 窗口 566 x 82（日志区 65 + 顶栏 17），底边落在状态栏 y=7 那条线上
-// （CHAT_LOG_BOTTOM），左边 x=4（CHAT_LOG_LEFT）；日志区从窗口顶 15 开始
-// （CONTENT_TOP）；行高 = 字号 + 2，行从日志区底部往上排；文字左边 9、
-// 宽 525（右到 534）；滚动条在窗口 (551, 15)、长 65。
+// 窗口宽 566，左边 x=4（CHAT_LOG_LEFT）；背景底边落在状态栏 y=7
+// （CHAT_LOG_BOTTOM），但行/滚动条只到 y=5：状态栏的边框从 y=5 起不透明，
+// 日志窗画在状态栏之下，多出的 2px 背景会被状态栏白条盖住（maplegd
+// ChatLogView 被 move_child 到状态栏子节点最底层）。背景高度按整行取
+// （最多 82，默认字号下是 5 行 x 14 = 70）；行高 = 字号 + 2，行从背景顶部
+// 开始往下排；文字左边 9、宽 525（右到 534）。
 constexpr float kLogLeft = 4.0f;
 constexpr float kLogBottom = 7.0f;
+constexpr float kLogContentBottom = 5.0f;
 constexpr float kLogWidth = 566.0f;
-constexpr float kLogHeight = 82.0f;
-constexpr float kLogContentTop = 15.0f;
-constexpr float kLogAreaHeight = 65.0f;
+constexpr float kLogMaxHeight = 82.0f;
 constexpr float kLogTextLeft = 9.0f;
 constexpr float kLogTextWidth = 525.0f;
 constexpr float kLogScrollLeft = 551.0f;
@@ -48,23 +48,24 @@ float LogRowHeight() {
 }
 
 int LogVisibleLines() {
-  return std::max(1, static_cast<int>(kLogAreaHeight / LogRowHeight()));
+  return std::max(1, static_cast<int>(kLogMaxHeight / LogRowHeight()));
 }
 
-// 聊天记录窗的顶边（base_y = 状态栏顶边）。
-float LogTop(float base_y) { return base_y + kLogBottom - kLogHeight; }
-
-// 日志区里第 slot 行（0 = 最上一行）的行顶，相对窗口顶。
-float LogRowTop(int slot, int visible) {
-  return kLogContentTop + kLogAreaHeight -
-         static_cast<float>(visible - slot) * LogRowHeight();
+// 背景/滚动条高度：整行高度，避免最底下一行下面还露出半行背景。
+float LogHeight() {
+  return static_cast<float>(LogVisibleLines()) * LogRowHeight();
 }
 
-// 当前页在日志里的首行、可见行数和顶部空行数。
+// 聊天记录内容/滚动条的顶边（base_y = 状态栏顶边）。内容底边在
+// kLogContentBottom，背景再多铺 2px 到 kLogBottom。
+float LogTop(float base_y) {
+  return base_y + kLogContentBottom - LogHeight();
+}
+
+// 当前页在日志里的首行和可见行数。
 struct LogPage {
   int start = 0;
   int count = 0;
-  int empty = 0;
 };
 
 LogPage LoadLogPage(int total) {
@@ -75,7 +76,6 @@ LogPage LoadLogPage(int total) {
   LogPage out;
   out.start = std::max(0, end - visible);
   out.count = end - out.start;
-  out.empty = visible - out.count;
   return out;
 }
 
@@ -150,7 +150,7 @@ std::vector<std::u16string> ChatLogUiSystem::LoadChatLines() {
 
 void ChatLogUiSystem::RenderChats() {
   const auto lines = LoadChatLines();
-  // 行高跟字号走（maplegd 是字高 + 2）；日志区固定 65px，字号越大行数越少。
+  // 行高跟字号走（maplegd 是字高 + 2）；日志区铺满 82px，字号越大行数越少。
   const float row_height = LogRowHeight();
   const int visible_lines = LogVisibleLines();
   const int total = static_cast<int>(lines.size());
@@ -167,8 +167,7 @@ void ChatLogUiSystem::RenderChats() {
   Freetype::LoadSize(chat_font_size_);
   for (int i = 0; i < page.count; ++i) {
     const int line = page.start + i;
-    const float row_top =
-        log_top + LogRowTop(page.empty + i, visible_lines);
+    const float row_top = log_top + static_cast<float>(i) * row_height;
     // DrawStr 的 y 是行盒顶部：字形顶部比它高约 4px（maplegd 的文字格从
     // 行顶 -1 开始），所以行盒 y 取 row_top - 2。
     const float y = row_top - 2.0f;
@@ -177,7 +176,7 @@ void ChatLogUiSystem::RenderChats() {
       SDL_SetRenderDrawColor(Window::renderer_, 70, 110, 180, 150);
       SDL_FRect select_rect{
           base_x + kLogLeft + 7.0f,
-          row_top - 2.0f,
+          row_top,
           541.0f,
           row_height,
       };
@@ -201,9 +200,10 @@ void ChatLogUiSystem::RenderBackgrnd() {
   if (chatbackgrnd1 == nullptr) {
     return;
   }
-  // maplegd 的背景只铺日志区（窗口顶 15 往下），这里没有顶栏素材，铺满整窗。
+  // maplegd 的日志窗背景从内容顶铺到状态栏 y=7，但行和滚动条只到 y=5；
+  // 多出来的 2px 会画在状态栏白条下面（日志窗整体在状态栏之下）。
   SDL_FRect pos_rect{base_x + kLogLeft, LogTop(base_y), kLogWidth,
-                     kLogHeight};
+                     LogHeight() + (kLogBottom - kLogContentBottom)};
 
   Window::Render(chatbackgrnd1, nullptr, &pos_rect);
 }
@@ -216,8 +216,11 @@ bool ChatLogUiSystem::Render() {
 }
 
 void ChatLogUiSystem::Open() {
+  // maplegd 的 ChatLogView 是状态栏子节点中最底层的一个（move_child(view, 0)）：
+  // 日志背景/内容画在状态栏之下，状态栏的白条和顶部边框盖住日志窗底部多出的
+  // 2px 背景，避免日志背景压到聊天输入条上。
   auto it =
-      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
+      std::ranges::find(System::render_systems_, &StatusbarUiSystem::Render);
   if (it != System::render_systems_.end()) {
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -247,7 +250,7 @@ bool ChatLogUiSystem::CursorIn() {
       base_x + kLogLeft,
       LogTop(base_y),
       kLogWidth,
-      kLogHeight,
+      LogHeight(),
   };
   return SDL_PointInRectFloat(&Window::mouse_pos_, &rect);
 }
@@ -267,10 +270,9 @@ UIComponents& ChatLogUiSystem::GetComponent() {
   bool top = cursor_in == Render && !CursorGameInstance::modal_overlay_;
   // 展开的聊天记录窗用自己的滚动条素材（CW 把聊天条素材拆到了 ChatLog.img，
   // 095 里 scroll 也在 ChatLog.img/scroll，部件名与 Basic.img/VScr4 一致）。
-  Scroll scroll(first, total, static_cast<int32_t>(kLogAreaHeight),
+  Scroll scroll(first, total, static_cast<int32_t>(LogHeight()),
                 static_cast<uint32_t>(visible), u"ChatLog.img/scroll");
-  scroll.pos = {base_x + kLogLeft + kLogScrollLeft,
-                LogTop(base_y) + kLogContentTop};
+  scroll.pos = {base_x + kLogLeft + kLogScrollLeft, LogTop(base_y)};
   scroll.top = top;
   components_.push_back(scroll);
   return components_;
@@ -333,10 +335,9 @@ bool ChatLogUiSystem::Event(SDL_Event* event) {
           if (event->button.x >= text_x &&
               event->button.x < text_x + kLogTextWidth) {
             const int slot = static_cast<int>(
-                (event->button.y - (LogTop(base_y) + kLogContentTop)) /
-                LogRowHeight());
-            if (slot >= page.empty && slot < page.empty + page.count) {
-              selected_line_ = page.start + slot - page.empty;
+                (event->button.y - LogTop(base_y)) / LogRowHeight());
+            if (slot >= 0 && slot < page.count) {
+              selected_line_ = page.start + slot;
             }
           }
           DispatchScrollDragStart(GetComponent(), vscroll_drag,

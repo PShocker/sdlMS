@@ -89,22 +89,30 @@ void CursorRenderSystem::RenderHand() {
         break;
       }
       case CursorGameInstance::CursorHandType::kKeybind: {
-        if (KeyboardGameInstance::data_.contains((SDL_Scancode)hand.val)) {
-          auto& input = KeyboardGameInstance::data_.at((SDL_Scancode)hand.val);
-          if (input.type == "skill") {
-            std::u16string ski_id{input.val.begin(), input.val.end()};
+        // 换位时被顶下来的旧绑定只存在 hand.input 里（不属于任何键），
+        // 画法要和从键位/快捷栏上直接提起的绑定一致。
+        const GameInput* binding = nullptr;
+        if (hand.input.has_value()) {
+          binding = &hand.input.value();
+        } else if (KeyboardGameInstance::data_.contains(
+                       (SDL_Scancode)hand.val)) {
+          binding = &KeyboardGameInstance::data_.at((SDL_Scancode)hand.val);
+        }
+        if (binding != nullptr) {
+          if (binding->type == "skill") {
+            std::u16string ski_id{binding->val.begin(), binding->val.end()};
             auto ski_node = SkillGameInstance::LoadSkiNode(ski_id);
             auto icon = WzResource::LoadTexture(ski_node->get_child(u"icon"));
             render_icon(icon, 172);  // 技能透明度不同
-          } else if (input.type == "item") {
-            std::u16string item_id{input.val.begin(), input.val.end()};
+          } else if (binding->type == "item") {
+            std::u16string item_id{binding->val.begin(), binding->val.end()};
             auto info = ItemGameInstance::LoadItemInfo(item_id, 0);
             auto icon = WzResource::LoadTexture(info->get_child(u"icon"));
             render_icon(icon, 172);  // 技能透明度不同
           } else {
             auto x = Window::mouse_pos_.x - 16;
             auto y = Window::mouse_pos_.y - 16;
-            QuickSlotUiSystem::RenderInputIcon(input, x, y, 172);
+            QuickSlotUiSystem::RenderInputIcon(*binding, x, y, 172);
           }
         } else {
           auto x = Window::mouse_pos_.x - 16;

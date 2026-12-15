@@ -140,6 +140,9 @@ class CharacterLogicSystem {
   static bool RunHarvest(GameCharacter& g_character);  // or npc talk
 
   static void RunBeingHit(float x, uint64_t num);
+  // 本地角色回复 HP 的蓝色数字（对齐 maplegd user_effect_heal /
+  // ServerPassives 的 Drain 与 Critical Recovery 反馈）。
+  static void ShowHealNumber(int32_t amount);
 
   static void RunSitChair(GameCharacter& g_character, const std::u16string& id);
   static void RunUnsitChair(GameCharacter& g_character);

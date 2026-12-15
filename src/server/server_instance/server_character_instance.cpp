@@ -932,6 +932,10 @@ void ServerCharacterInstance::HandleSki(
   if (ski_id3.length() < 7) {
     ski_id3.insert(0, 7 - ski_id3.length(), u'0');
   }
+  // affected 是给"被队友施加增益"的受术者播的；施法者自己播技能
+  // 的 effect/effect0（maplegd server_buffs.gd 对 session 不推 affected）。
+  const uint64_t caster_id =
+      client_id == 0 ? ServerMain::local_addr_ : client_id;
 
   g_character->skill = ski_id3;
   auto skills = SkillGameInstance::Skis();
@@ -1044,9 +1048,7 @@ void ServerCharacterInstance::HandleSki(
           .z = false,
       };
       if (mob.contains(s->mob)) {
-        if (!mob[s->mob].mob.killed) {
-          mob[s->mob].mob.effect.push_back(e2);
-        }
+        mob[s->mob].mob.effect.push_back(e2);
       } else {
         e2.flip = flip;
         auto page = g_character->page;
@@ -1067,7 +1069,7 @@ void ServerCharacterInstance::HandleSki(
             client_id == 0 ? ServerMain::local_addr_ : client_id;
         skills.at(ski_id3).use(apply_id, ski_lv);
       }
-      if (c != nullptr) {
+      if (c != nullptr && s->player != caster_id) {
         GameEffect e = {
             .id = ski_id3,
             .index = 0,

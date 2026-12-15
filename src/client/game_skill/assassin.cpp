@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <flat_map>
 #include <memory>
 #include <random>
 #include <string>
@@ -80,7 +81,7 @@ static void ClawMastery() {
     // CW 文案（h1）：「拳套熟练度等级1，攻击力+1，5%概率回收已使用的飞镖」
     // → x（1~20）是攻击力加成（maplegd Passives.MASTERIES 把 4100000 的 x
     //   映射到 attack_power），prop（5~25）是回收飞镖概率
-    //   （由 TryClawStarRecovery 消费）。
+    //   （由 SkillGameInstance::ClawMasteryRetrieves 消费）。
     CharacterStatGameInstance::ApplyPassivePad(
         std::max(0, SkillInt(u"4100000", lv, u"x", 0)));
   };
@@ -92,10 +93,8 @@ static void CriticalThrow() {
   GameSkill g_skill;
   g_skill.id = u"4100001";
   g_skill.passive = [](int ski_lv) {
-    const auto& sf = CharacterGameInstance::self_;
-    if (!IsClaw(sf)) {
-      return;
-    }
+    // maplegd 的 4100001 没有武器表（任意武器）；前置 Claw Mastery 3
+    // 由 CharacterStatGameInstance 的被动重算统一检查。
     const int lv = std::clamp(ski_lv, 1, 30);
     CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
         std::max(0, SkillInt(u"4100001", lv, u"crtX", 0))));
@@ -128,6 +127,7 @@ void EndClawBooster() {
 static void ClawBooster() {
   GameSkill g_skill;
   g_skill.id = u"4101000";
+  g_skill.fall = true;
   g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -179,10 +179,8 @@ static void ClawBooster() {
 static void Haste() {
   GameSkill g_skill;
   g_skill.id = u"4101001";
+  g_skill.fall = true;
   g_skill.climb = true;
-  g_skill.can_use = [](int) {
-    return IsClaw(CharacterGameInstance::self_);
-  };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.speed = std::max(0, SkillInt(u"4101001", lv, u"indieSpeed", 0));
     stat.jump = std::max(0, SkillInt(u"4101001", lv, u"indieJump", 0));
@@ -195,12 +193,11 @@ static void Haste() {
   };
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
     auto& sf = CharacterGameInstance::self_;
-    // client_id != 0 表示服务端回调“别人给我施加增益”：此时不能检查
-    // 本机武器（队友可能是法师/弓手），否则非飞侠队友永远收不到 Haste。
-    if (client_id == 0 && !IsClaw(sf)) {
-      return;
+    // 只有本机真实施法才播放施法动作；被队友的 Haste 命中时（client_id
+    // != 0）只需获得属性与 affected，不重播 alert2。
+    if (client_id == 0) {
+      CharacterLogicSystem::RunAction(sf, u"alert2");
     }
-    CharacterLogicSystem::RunAction(sf, u"alert2");
     g_skill.end();
     g_skill.lv = static_cast<uint8_t>(std::clamp(ski_lv, 1, 20));
     g_skill.duration =
@@ -228,6 +225,7 @@ static void Haste() {
 static void Drain() {
   GameSkill g_skill;
   g_skill.id = u"4101002";
+  g_skill.fall = true;
   g_skill.can_use = [](int) {
     return IsClaw(CharacterGameInstance::self_) &&
            PackageGameInstance::LoadActiveBall() != nullptr;
@@ -247,8 +245,11 @@ static void Drain() {
         std::max(0, SkillInt(u"4101002", ski_lv, u"damage", 180));
     const int absorb_rate =
         std::clamp(SkillInt(u"4101002", ski_lv, u"x", 5), 0, 100);
+    // maplegd：技能没有 range 时用爪基础射程 200 + Keen Eyes(4000001)。
+    const int range = 200 + static_cast<int>(
+                                CharacterStatGameInstance::GetThrowRangeBonus());
     auto cm = CharacterLogicSystem::RunAttackCheck(
-        sf, AttackTriangle(350), 1);
+        sf, AttackTriangle(range), 1);
     for (auto& mob : cm.data) {
       mob.hits = {damage};
     }
@@ -257,7 +258,7 @@ static void Drain() {
     auto pos = sf.pos;
     pos.y -= 28;
     SDL_FPoint goal = pos;
-    goal.x += sf.flip ? 350 : -350;
+    goal.x += sf.flip ? range : -range;
     auto cct = BallGameInstance::CreateBallPayload(
         cm, pos, goal, delay, sf.page, 700,
         u"410.img/skill/4101002/effect");
@@ -284,11 +285,25 @@ static void Drain() {
           }
         }
         const int max_hp = std::max(1, CharacterStatGameInstance::GetHpMax());
-        const int heal =
-            std::clamp<int64_t>(actual * absorb_rate / 100, 0, max_hp);
+        // maplegd ServerPassives.on_drain：x% 伤害，同时不超过最大HP的
+        // 1/4、目标怪最大HP和已损失HP。
+        int64_t mob_max_hp = 0;
+        if (!cm.data.empty()) {
+          mob_max_hp = cm.data[0].mob.max_hp;
+        }
+        int64_t heal = std::max<int64_t>(0, actual * absorb_rate / 100);
+        heal = std::min<int64_t>(heal, max_hp / 4);
+        if (mob_max_hp > 0) {
+          heal = std::min<int64_t>(heal, mob_max_hp);
+        }
+        heal = std::min<int64_t>(
+            heal, std::max<int64_t>(0, max_hp - CharacterStatGameInstance::GetHp()));
         if (heal > 0) {
-          CharacterStatGameInstance::SetHp(
-              std::min(max_hp, CharacterStatGameInstance::GetHp() + heal));
+          const int old_hp = CharacterStatGameInstance::GetHp();
+          const int new_hp =
+              std::min(max_hp, old_hp + static_cast<int>(heal));
+          CharacterStatGameInstance::SetHp(new_hp);
+          CharacterLogicSystem::ShowHealNumber(new_hp - old_hp);
         }
       }
     }
@@ -303,6 +318,15 @@ static void Drain() {
 
 }  // namespace
 
+int ClawBoosterAttackSpeed(const GameCharacter& g_character) {
+  if (&g_character == &CharacterGameInstance::self_ && claw_booster_active &&
+      EquipGameInstance::LoadWeaponType(g_character) !=
+          EquipGameInstance::WeaponType::kClaw) {
+    return claw_booster_base_speed;
+  }
+  return g_character.attack_speed;
+}
+
 void ApplyCriticalRecovery() {
   const auto& sf = CharacterGameInstance::self_;
   if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"410")) {
@@ -312,7 +336,12 @@ void ApplyCriticalRecovery() {
   if (lv <= 0) {
     return;
   }
-  static uint64_t next_recovery = 0;
+  // maplegd 的 recovery_until_ms 按角色保存；这里同样按角色 id 分开计时。
+  static std::flat_map<uint64_t, uint64_t> next_recovery_by_character;
+  auto& next_recovery = next_recovery_by_character[sf.id];
+  if (CharacterStatGameInstance::GetHp() <= 0) {
+    return;
+  }
   if (Window::dt_now_ < next_recovery) {
     return;
   }
@@ -328,38 +357,18 @@ void ApplyCriticalRecovery() {
   const int hp_rate =
       std::max(0, SkillInt(u"4100002", lv, u"x", 1));
   const int mp_rate =
-      std::max(0, SkillInt(u"4100002", lv, u"y", 1));
+      std::max(0, SkillInt(u"4100002", lv, u"y", 0));
   const int hp_max = std::max(1, CharacterStatGameInstance::GetHpMax());
   const int mp_max = std::max(1, CharacterStatGameInstance::GetMpMax());
   if (hp_rate > 0) {
-    CharacterStatGameInstance::SetHp(std::min(
-        hp_max, CharacterStatGameInstance::GetHp() + hp_max * hp_rate / 100));
+    const int old_hp = CharacterStatGameInstance::GetHp();
+    const int new_hp = std::min(hp_max, old_hp + hp_max * hp_rate / 100);
+    CharacterStatGameInstance::SetHp(new_hp);
+    CharacterLogicSystem::ShowHealNumber(new_hp - old_hp);
   }
   if (mp_rate > 0) {
     CharacterStatGameInstance::SetMp(std::min(
         mp_max, CharacterStatGameInstance::GetMp() + mp_max * mp_rate / 100));
-  }
-}
-
-
-void TryClawStarRecovery() {
-  const auto& sf = CharacterGameInstance::self_;
-  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"410")) {
-    return;
-  }
-  const int lv = JobSkillGameInstance::LoadSkiLevel(u"4100000");
-  if (lv <= 0) {
-    return;
-  }
-  auto ball = PackageGameInstance::LoadActiveBall();
-  if (ball == nullptr) {
-    return;
-  }
-  const int prop =
-      std::clamp(SkillInt(u"4100000", lv, u"prop", 0), 0, 100);
-  std::uniform_int_distribution<int> roll(0, 99);
-  if (roll(RandomGameInstance::gen_) < prop) {
-    ItemGameInstance::AddItemNum(*ball, 1);
   }
 }
 

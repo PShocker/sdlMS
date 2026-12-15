@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdint>
 #include <flat_map>
+#include <random>
 #include <string>
 
 namespace sdlms {
@@ -593,8 +594,40 @@ int SkillGameInstance::LoadSkiAtkCount(const std::u16string& id, uint8_t lv) {
 
 int SkillGameInstance::LoadSkiBulletConsume(const std::u16string& id,
                                             uint8_t lv) {
-  // 095：bulletConsume 缺省为 1；箭雨/箭爆发 8..4、复仇者 4。
-  return std::max(1, LoadSkiLevelInt(id, lv, u"bulletConsume", 1));
+  // maplegd find_bullet：bulletConsume 缺失或 <=0 时回退 bulletCount，
+  // 二者都没有才按 1。Lucky Seven 等只写 bulletCount 的技能因此需要 2 发。
+  int count = LoadSkiLevelInt(id, lv, u"bulletConsume", 0);
+  if (count <= 0) {
+    count = LoadSkiBallNum(id, lv);
+  }
+  return std::max(1, count);
+}
+
+bool SkillGameInstance::ClawMasteryRetrieves(const std::u16string& item_id) {
+  // maplegd ServerPassives.retrieves_stars：飞镖物品(207xxxx) + 爪；
+  // 已学 4100000 时按 prop 单次判定。调用方每次射击只调用一次。
+  if (EquipGameInstance::LoadWeaponType(CharacterGameInstance::self_) !=
+      EquipGameInstance::WeaponType::kClaw) {
+    return false;
+  }
+  if (!item_id.starts_with(u"0207")) {
+    return false;
+  }
+  const int raw_level =
+      static_cast<int>(JobSkillGameInstance::LoadSkiLevel(u"4100000"));
+  if (raw_level <= 0) {
+    return false;
+  }
+  const int level = std::clamp(raw_level, 1, 20);
+  const int prop =
+      std::clamp(LoadSkiLevelInt(u"4100000", static_cast<uint8_t>(level),
+                                 u"prop", 0),
+                 0, 100);
+  if (prop <= 0) {
+    return false;
+  }
+  std::uniform_int_distribution<int> roll(0, 99);
+  return roll(RandomGameInstance::gen_) < prop;
 }
 
 bool SkillGameInstance::HasAmmo(const std::u16string& id, int lv) {
@@ -643,6 +676,10 @@ bool SkillGameInstance::ConsumeAmmo(const std::u16string& id, int lv) {
   }
   if (ItemGameInstance::LoadItemNum(*ball) < count) {
     return false;
+  }
+  // 成功回收时整发都不扣（不是扣完再加回）。
+  if (ClawMasteryRetrieves((*ball)->id)) {
+    return true;
   }
   ItemGameInstance::DecItemNum(*ball, count);
   return true;
@@ -834,11 +871,6 @@ bool SkillGameInstance::IsInfinityActive() {
 
 void SkillGameInstance::AddMissEffect(const CheckMobs::Mobs& mob,
                                                uint64_t delay) {
-  // maplegd Mob.queue：已经被服务端判定击杀的目标不再接新的 MISS。
-  if (auto it = MobGameInstance::data_.find(mob.mob.index);
-      it != MobGameInstance::data_.end() && it->second.mob.killed) {
-    return;
-  }
   DamageData data{
       .num = 0,
       .type = DamageData::DamageColor::kMiss,
@@ -1210,6 +1242,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     AddMissEffect(miss, delay + miss.delay);
   }
   auto& Mobs = cm.data;
+  bool any_critical = false;
   for (int m = 0; m < Mobs.size(); m++) {
     auto& mob = Mobs[m];
     auto& mb = MobGameInstance::data_.at(mob.mob.index).mob;
@@ -1247,7 +1280,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
           ApplyAmazonJudgement(mob.mob, delay + n * interval + mob.delay);
           ApplyCrossbowAmazonJudgement(mob.mob,
                                        delay + n * interval + mob.delay);
-          ApplyCriticalRecovery();
+          any_critical = true;
         }
       }
       ct.attack->delay = delay + n * interval + mob.delay;
@@ -1283,6 +1316,11 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     // 血条不在这里建：攻击输入这一刻还没到出手帧，提前建会让血条在挥砍
     // 命中之前就冒出来。改由 ServerMobInstance::HandleServerState 在 HP
     // 真正下降（服务端按 attack->delay 的命中时刻结算）时创建。
+  }
+  // maplegd server_field.gd：一个攻击包中任意目标有暴击，服务端只调用一次
+  // Critical Recovery；不能按暴击伤害线重复 roll。
+  if (any_critical) {
+    ApplyCriticalRecovery();
   }
   // 1100001 Axe Mastery：装备斧且学会时，攻击有 prop% 概率让被击中的敌人流血
   //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 5→25、

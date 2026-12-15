@@ -28,6 +28,7 @@
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/game_instance/triangle_game_instance.h"
 #include "src/client/game_skill/crossbow_attack.h"
+#include "src/client/game_skill/assassin_attack.h"
 #include "src/client/game_skill/fighter_final_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_skill/page_final_attack.h"
@@ -242,6 +243,12 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
     if (mob.hp <= 0) {
       continue;
     }
+    // 服务端已经判定这一击会击杀（还在等飞行中的命中落地）：
+    // 后续飞行道具攻击不再把它选作目标（maplegd 的 Mob.queue 会丢弃
+    // _killed 之后的命中，这里直接在选怪阶段跳过）。
+    if (mob.killed) {
+      continue;
+    }
     auto mob_action = MobLogicSystem::LoadActionType(mob.action);
     if (mob_action == MobLogicSystem::ActionEnum::kRevive ||
         mob_action == MobLogicSystem::ActionEnum::kDie) {
@@ -334,6 +341,12 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
       continue;
     }
     if (mob.hp <= 0) {
+      continue;
+    }
+    // 服务端已经判定这一击会击杀（还在等飞行中的命中落地）：
+    // 后续飞行道具攻击不再把它选作目标（maplegd 的 Mob.queue 会丢弃
+    // _killed 之后的命中，这里直接在选怪阶段跳过）。
+    if (mob.killed) {
       continue;
     }
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
@@ -1415,7 +1428,10 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
     }
     // 无形箭：有箭/无箭都不消耗。
     if (ball != nullptr && !soul_arrow) {
-      ItemGameInstance::DecItemNum(*ball, 1);
+      // 4100000 Claw Mastery：每次爪类射击只 roll 一次，成功时整发不扣。
+      if (!SkillGameInstance::ClawMasteryRetrieves((*ball)->id)) {
+        ItemGameInstance::DecItemNum(*ball, 1);
+      }
     }
 
     auto page = g_character.page;
@@ -2647,7 +2663,7 @@ float CharacterLogicSystem::LoadAttackSpeed(GameCharacter& g_character) {
   // 本函数的返回值是“时间流速倍率”（action_time += delta × speed），
   // 所以取时长缩放的倒数：speed = 16 / (10 + tier)。
   const int tier = std::clamp(
-      static_cast<int>(w_speed + g_character.attack_speed), 0, 10);
+      static_cast<int>(w_speed + ClawBoosterAttackSpeed(g_character)), 0, 10);
   return 16.0f / (10.0f + static_cast<float>(tier));
 }
 
@@ -2896,6 +2912,19 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
 }
 
 
+void CharacterLogicSystem::ShowHealNumber(int32_t amount) {
+  if (amount <= 0) {
+    return;
+  }
+  const auto& sf = CharacterGameInstance::self_;
+  fbs::AttackT at;
+  at.x = sf.pos.x - 10;
+  at.y = sf.pos.y - 30;
+  at.type = static_cast<uint8_t>(DamageData::DamageColor::kBlue);
+  at.num = static_cast<uint64_t>(amount);
+  ServerMobInstance::HandleSAttack(0, at);
+}
+
 void CharacterLogicSystem::RunItem(GameCharacter& g_character) {
   if (character_item_input_.empty()) {
     return;
@@ -3093,8 +3122,13 @@ std::vector<uint64_t> CharacterLogicSystem::RunBuffCheck(
       // 就是这种情况）。
       return r;
     }
-    auto c_r = LoadRect(it->second.g_character);
-    if (SDL_HasRectIntersectionFloat(&c_r, &g_r)) {
+    const auto& other = it->second.g_character;
+    // maplegd get_party_mask：坐标点落在技能框内（左闭右开），且跳过死亡队友。
+    if (other.action == u"dead") {
+      continue;
+    }
+    if (other.pos.x >= g_r.x && other.pos.x < g_r.x + g_r.w &&
+        other.pos.y >= g_r.y && other.pos.y < g_r.y + g_r.h) {
       r.push_back(cid);
     }
   }

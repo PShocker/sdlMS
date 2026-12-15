@@ -283,6 +283,10 @@ void CharacterStatGameInstance::UpdateSfSkillStat() {
       if (ski_lv == 0) {
         continue;
       }
+      // maplegd Passives.is_active：被动重算时前置技能不满足就不生效。
+      if (!JobSkillGameInstance::MeetsSkillReq(k)) {
+        continue;
+      }
       if (!skills.contains(k)) {
         continue;
       }

@@ -89,8 +89,12 @@ class SkillGameInstance {
   static int LoadSkiBallNum(const std::u16string& id, uint8_t lv);
   static int LoadSkiMobCount(const std::u16string& id, uint8_t lv);
   static int LoadSkiAtkCount(const std::u16string& id, uint8_t lv);
-  // 弓箭/飞镖技能每发消耗的弹药数（WZ bulletConsume，缺省 1）。
+  // 弓箭/飞镖技能每发消耗的弹药数（WZ bulletConsume；缺省回退 bulletCount，
+  // 二者都没有时为 1，对齐 maplegd find_bullet 的 needed 规则）。
   static int LoadSkiBulletConsume(const std::u16string& id, uint8_t lv);
+  // 4100000 Claw Mastery: weapon claw + throwing stars (207xxxx), one prop
+  // roll per shot; success consumes none (maplegd retrieves_stars).
+  static bool ClawMasteryRetrieves(const std::u16string& item_id);
   // 当前弹药是否足够释放该技能（无弹药道具时 false）。
   static bool HasAmmo(const std::u16string& id, int lv);
   // 扣除弹药（bulletConsume 发）；返回是否成功。

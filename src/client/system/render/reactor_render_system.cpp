@@ -1,5 +1,6 @@
 #include "src/client/system/render/reactor_render_system.h"
 
+#include "src/client/game/frame_anim.h"
 #include "src/client/game/game_reactor.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/window/window.h"
@@ -9,6 +10,7 @@
 #include <wz/Property.h>
 #include <wz/Wz.h>
 
+#include <algorithm>
 #include <string>
 
 namespace sdlms {
@@ -44,10 +46,23 @@ bool ReactorRenderSystem::Render(GameReactor& g_reactor) {
     if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
+      // 帧自带的 a0 / a1 渐隐（花、草药的最后一击；maplegd
+      // SpriteAnimationPlayer.get_frame_alpha）。贴图透明度还要乘上进场渐显的
+      // alpha，忽略 a0 / a1 会让终结帧一直不透明直到被下一状态替换。
+      const int32_t delay = WzGetInt(node->get_child(u"delay"), 100);
+      const float progress =
+          delay > 0 ? std::clamp(static_cast<float>(g_reactor.ani_time) /
+                                     static_cast<float>(delay),
+                                 0.0f, 1.0f)
+                    : 1.0f;
+      const int32_t frame_alpha = FrameNodeAlpha(node, progress);
+      const int32_t alpha = std::clamp(
+          (static_cast<int32_t>(g_reactor.alpha) * frame_alpha + 127) / 255, 0,
+          255);
       // The texture comes out of the shared cache, so the fade must not
       // outlive this draw: any path that renders it without setting an alpha
       // would inherit the reactor fade-in value.
-      SDL_SetTextureAlphaMod(t, g_reactor.alpha);
+      SDL_SetTextureAlphaMod(t, static_cast<uint8_t>(alpha));
       Window::RenderRotated(t, nullptr, &pos_rect, 0,
                                nullptr, (SDL_FlipMode)g_reactor.f);
       SDL_SetTextureAlphaMod(t, 255);
