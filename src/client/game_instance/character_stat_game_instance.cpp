@@ -29,6 +29,13 @@
 
 namespace sdlms {
 
+namespace {
+
+// maplegd CharacterGrowth.RESET_STAT_FLOOR：创建时的每项基础 4 点不参与 AP 重置。
+constexpr uint32_t kBasicStatFloor = 4;
+
+}  // namespace
+
 // ============================================================
 // load
 // ============================================================
@@ -64,6 +71,45 @@ void CharacterStatGameInstance::Load(const CharacterSaveData& cs) {
 
   remain_ap_ = cs.remain_ap;
 
+  // 旧版 AP 重置卷轴会把基础 4 点也清掉，使 STR/DEX/INT/LUK 低于 4。
+  // maplegd 的基础值恒为 4；读档时修复这类旧档并保持总 AP 不变：
+  // 先用剩余 AP 补足基础值，不够时从超过 4 的属性（再不够则从 HP/MP
+  // 加点）里扣回。
+  {
+    uint32_t missing = 0;
+    auto restore_floor = [&](uint32_t& value) {
+      if (value < kBasicStatFloor) {
+        missing += kBasicStatFloor - value;
+        value = kBasicStatFloor;
+      }
+    };
+    restore_floor(str_ap_);
+    restore_floor(dex_ap_);
+    restore_floor(int_ap_);
+    restore_floor(luk_ap_);
+    if (missing > 0) {
+      const uint32_t level =
+          std::max<uint32_t>(1, CharacterGameInstance::self_.level);
+      const uint32_t total_ap = 25 + 5 * (level - 1);
+      const uint32_t used_ap =
+          hp_ap_ + mp_ap_ + str_ap_ + dex_ap_ + int_ap_ + luk_ap_;
+      uint32_t excess = used_ap > total_ap ? used_ap - total_ap : 0;
+      auto trim = [&](uint32_t& value, uint32_t floor) {
+        if (excess == 0 || value <= floor) {
+          return;
+        }
+        const uint32_t take = std::min<uint32_t>(value - floor, excess);
+        value -= take;
+        excess -= take;
+      };
+      trim(str_ap_, kBasicStatFloor);
+      trim(dex_ap_, kBasicStatFloor);
+      trim(int_ap_, kBasicStatFloor);
+      trim(luk_ap_, kBasicStatFloor);
+      trim(hp_ap_, 0);
+      trim(mp_ap_, 0);
+    }
+  }
 
   // JobSkillGameInstance::remain_point_ = {100, 100, 100, 100};
 
@@ -856,18 +902,22 @@ void CharacterStatGameInstance::SetRemainAp(uint32_t n) {
   remain_ap_ = n;
 }
 
-// 一转成功后重置 AP：已分配的 STR/DEX/INT/LUK 与 HP/MP 加点全部返还，
-// 剩余 AP 按等级重算（与 Load 的总 AP 公式保持一致）。
+// 重置 AP（AP 重置卷轴 / 一转）：对标 maplegd CharacterGrowth.reset_ap，
+// 每项基础属性保留 RESET_STAT_FLOOR = 4（创建时的 4 点基础值不返还），
+// 只返还超过 4 的 STR/DEX/INT/LUK 与 HP/MP 加点，剩余 AP 按等级重算
+// （与 Load 的总 AP 公式保持一致）。
 void CharacterStatGameInstance::ResetAp() {
   hp_ap_ = 0;
   mp_ap_ = 0;
-  str_ap_ = 0;
-  dex_ap_ = 0;
-  int_ap_ = 0;
-  luk_ap_ = 0;
+  str_ap_ = std::min<uint32_t>(str_ap_, kBasicStatFloor);
+  dex_ap_ = std::min<uint32_t>(dex_ap_, kBasicStatFloor);
+  int_ap_ = std::min<uint32_t>(int_ap_, kBasicStatFloor);
+  luk_ap_ = std::min<uint32_t>(luk_ap_, kBasicStatFloor);
   const uint32_t total_ap =
       25 + 5 * (std::max<uint32_t>(1, CharacterGameInstance::self_.level) - 1);
-  remain_ap_ = total_ap;
+  const uint32_t used_ap =
+      hp_ap_ + mp_ap_ + str_ap_ + dex_ap_ + int_ap_ + luk_ap_;
+  remain_ap_ = total_ap > used_ap ? total_ap - used_ap : 0;
   Update();
 }
 

@@ -525,6 +525,8 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadEquipInc(
       {u"incMMP", EquipGameInstance::IncType::kMmp},
       {u"incSpeed", EquipGameInstance::IncType::kSpeed},
       {u"incJump", EquipGameInstance::IncType::kJump},
+      {u"incCRT", EquipGameInstance::IncType::kCrtr},
+      {u"incCRD", EquipGameInstance::IncType::kCrtd},
   };
   if (equip_info == nullptr) {
     return r;
@@ -562,6 +564,7 @@ std::flat_map<EquipGameInstance::IncType, int> EquipGameInstance::LoadScrollInc(
       {u"incSpeed", EquipGameInstance::IncType::kSpeed},
       {u"incJump", EquipGameInstance::IncType::kJump},
       {u"incCRT", EquipGameInstance::IncType::kCrtr},
+      {u"incCRD", EquipGameInstance::IncType::kCrtd},
   };
   for (auto [k, v] : incs) {
     if (scroll_info->get_children()->contains(k)) {

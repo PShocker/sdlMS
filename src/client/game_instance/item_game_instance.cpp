@@ -1538,7 +1538,7 @@ void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
       NoticeUiSystem::Open();
       return;
     }
-    // 重置：全部 AP 回到 remain_ap_，属性回到基础 4。
+    // 重置：每项保留基础 4 点，超出部分的 AP 回到 remain_ap_。
     CharacterStatGameInstance::ResetAp();
     DecItemById(itm->id);
   } else if (item_id == 5051001) {

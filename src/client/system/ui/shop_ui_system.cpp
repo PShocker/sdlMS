@@ -140,6 +140,17 @@ static float ShopRowY(int row) {
 // 道具图标：把画布 origin 当锚点落在 (anchor_x, row_y + 34)。
 // 不能按「在 36x36 的格子里居中」画 —— item 的 icon 画布 origin 是左下角，
 // 尺寸不同的道具按格子居中和按 origin 对齐会差 1~2px。
+// 卷轴等图标的节点本身可能是 UOL（例如 02040004 的 icon 指向 02040000 的
+// icon），要先跟到目标节点再读 origin；否则 UOL 节点没有 origin 子节点，
+// 会按 (0,0) 绘制，整行图标往下错 29px，叠到下一行上。
+static wz::Node* ResolveIconNode(wz::Node* node) {
+  for (int depth = 0;
+       node != nullptr && node->type == wz::Type::UOL && depth < 8; ++depth) {
+    node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
+  }
+  return node;
+}
+
 static void DrawItemIcon(wz::Node* canvas, float anchor_x, float row_y) {
   if (canvas == nullptr) {
     return;
@@ -148,7 +159,9 @@ static void DrawItemIcon(wz::Node* canvas, float anchor_x, float row_y) {
   if (texture == nullptr) {
     return;
   }
-  auto origin = WzResource::LoadFpoint(canvas->get_child(u"origin"));
+  auto* origin_node = ResolveIconNode(canvas);
+  auto origin = WzResource::LoadFpoint(
+      origin_node == nullptr ? nullptr : origin_node->get_child(u"origin"));
   SDL_FRect pos_rect{
       anchor_x - origin.x,
       row_y + kIconBottom - origin.y,

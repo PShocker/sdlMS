@@ -311,6 +311,8 @@ float TooltipUiSystem::LoadEquipBottomH(GameEquipItem& equip) {
   if (!desc.empty()) {
     desc_h = Freetype::LoadRh(desc, desc_width, 1.3, std::nullopt) + 18.0f;
   }
+  // 底部高度只按每个 inc 属性一行算；Type/Remaining Enhancements 以及
+  // tooltip 顶部固定区的空间由基础高度 180 覆盖（多算一行会多出一条空白）。
   return h * (equip_inc.size() + 1) + desc_h;
 }
 
@@ -400,143 +402,47 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
     RenderEquipBottomInc(spd_str, val_str, x, y);
   }
 
-  // weapon pad
-  if (equip_inc.contains(EquipGameInstance::IncType::kWeaponPad) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kWeaponPad)) {
-    auto pad_str = WzResource::LoadMSString(u"weaponAttack");
-    auto val = equip_inc[EquipGameInstance::IncType::kWeaponPad];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kWeaponPad)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kWeaponPad);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
+  // 属性行按 maplegd ItemToolTip.STAT_LINES 的顺序显示：基础值 + 已成功卷轴
+  // 的累计值。以前漏了 LUK / MaxHP / MaxMP / Magic Def / Evasion / Critical
+  // Rate / Critical Damage，回避卷轴的 +EVA 不进列表，看起来就只剩鞋子本体
+  // 的物理防御。
+  struct StatLine {
+    EquipGameInstance::IncType type;
+    const char16_t* label;
+  };
+  static constexpr StatLine kStatLines[] = {
+      {EquipGameInstance::IncType::kStr, u"str"},
+      {EquipGameInstance::IncType::kDex, u"dex"},
+      {EquipGameInstance::IncType::kInt, u"int"},
+      {EquipGameInstance::IncType::kLuk, u"luk"},
+      {EquipGameInstance::IncType::kMhp, u"mhp"},
+      {EquipGameInstance::IncType::kMmp, u"mmp"},
+      {EquipGameInstance::IncType::kWeaponPad, u"weaponAttack"},
+      {EquipGameInstance::IncType::kWeaponMad, u"weaponMagic"},
+      {EquipGameInstance::IncType::kPdd, u"pdd"},
+      {EquipGameInstance::IncType::kMdd, u"mdd"},
+      {EquipGameInstance::IncType::kAcc, u"acc"},
+      {EquipGameInstance::IncType::kEva, u"eva"},
+      {EquipGameInstance::IncType::kCrtr, u"crtr"},
+      {EquipGameInstance::IncType::kCrtd, u"crtd"},
+      {EquipGameInstance::IncType::kSpeed, u"speed"},
+      {EquipGameInstance::IncType::kJump, u"jump"},
+  };
+  for (const auto& line : kStatLines) {
+    const bool in_equip = equip_inc.contains(line.type);
+    const bool in_scroll = scroll_inc.contains(line.type);
+    if (!in_equip && !in_scroll) {
+      continue;
     }
-    RenderEquipBottomInc(pad_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  // weapon pdd
-  if (equip_inc.contains(EquipGameInstance::IncType::kPdd) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kPdd)) {
-    auto pdd_str = WzResource::LoadMSString(u"pdd");
-    auto val = equip_inc[EquipGameInstance::IncType::kPdd];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kPdd)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kPdd);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
+    const int base = in_equip ? equip_inc.at(line.type) : 0;
+    std::string val_str = "+" + std::to_string(base);
+    if (in_scroll) {
+      const int added = scroll_inc.at(line.type);
+      val_str = std::format("+{}({}+{})", base + added, base, added);
     }
-    RenderEquipBottomInc(pdd_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  // weapon mad
-  if (equip_inc.contains(EquipGameInstance::IncType::kWeaponMad) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kWeaponMad)) {
-    auto mad_str = WzResource::LoadMSString(u"weaponMagic");
-    auto val = equip_inc[EquipGameInstance::IncType::kWeaponMad];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kWeaponMad)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kWeaponMad);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(mad_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  // acc
-  if (equip_inc.contains(EquipGameInstance::IncType::kAcc) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kAcc)) {
-    auto acc_str = WzResource::LoadMSString(u"acc");
-    auto val = equip_inc[EquipGameInstance::IncType::kAcc];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kAcc)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kAcc);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(acc_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  if (equip_inc.contains(EquipGameInstance::IncType::kStr) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kStr)) {
-    auto str_str = WzResource::LoadMSString(u"str");
-    auto val = equip_inc[EquipGameInstance::IncType::kStr];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kStr)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kStr);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(str_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  if (equip_inc.contains(EquipGameInstance::IncType::kDex) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kDex)) {
-    auto dex_str = WzResource::LoadMSString(u"dex");
-    auto val = equip_inc[EquipGameInstance::IncType::kDex];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kDex)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kDex);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(dex_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  if (equip_inc.contains(EquipGameInstance::IncType::kInt) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kInt)) {
-    auto int_str = WzResource::LoadMSString(u"int");
-    auto val = equip_inc[EquipGameInstance::IncType::kInt];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kInt)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kInt);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(int_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  if (equip_inc.contains(EquipGameInstance::IncType::kSpeed) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kSpeed)) {
-    auto spd_str = WzResource::LoadMSString(u"speed");
-    auto val = equip_inc[EquipGameInstance::IncType::kSpeed];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kSpeed)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kSpeed);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(spd_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
-  }
-
-  if (equip_inc.contains(EquipGameInstance::IncType::kJump) ||
-      scroll_inc.contains(EquipGameInstance::IncType::kJump)) {
-    auto jump_str = WzResource::LoadMSString(u"jump");
-    auto val = equip_inc[EquipGameInstance::IncType::kJump];
-    std::string val_str = "+";
-    if (scroll_inc.contains(EquipGameInstance::IncType::kJump)) {
-      auto val2 = scroll_inc.at(EquipGameInstance::IncType::kJump);
-      val_str = std::format("+{}({}+{})", val + val2, val, val2);
-    } else {
-      val_str = val_str + std::to_string(val);
-    }
-    RenderEquipBottomInc(jump_str,
-                         std::u16string{val_str.begin(), val_str.end()}, x, y);
+    RenderEquipBottomInc(
+        WzResource::LoadMSString(line.label),
+        std::u16string{val_str.begin(), val_str.end()}, x, y);
   }
   // enh
   auto enh_str = WzResource::LoadMSString(u"remainingEnhancements");
