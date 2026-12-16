@@ -24,6 +24,7 @@ struct Button {
   bool focused = true;      // false while another window covers the owning UI
   bool mouse_over = false;  // cursor over the button, refreshed by Hover()
   uint8_t alpha = 255;      // 0-255, used by fading windows
+  bool selected = false;    // keyboard-selected entry, drawn as mouseOver
 
   // Offsets the button rectangle, e.g. by the owning window position.
   void Move(float dx, float dy);

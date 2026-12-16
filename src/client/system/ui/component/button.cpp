@@ -31,6 +31,9 @@ void Button::Render() {
   } else if (Hover()) {
     state =
         (Window::mouse_state_ & SDL_BUTTON_LMASK) ? u"pressed" : u"mouseOver";
+  } else if (selected) {
+    // maplegd 的子菜单用 mouseOver 外观表示键盘当前选中项。
+    state = u"mouseOver";
   }
   auto* texture_node = node->find(state + u"/0");
   bool disabled_fallback = false;

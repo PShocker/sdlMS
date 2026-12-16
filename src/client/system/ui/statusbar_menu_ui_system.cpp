@@ -148,9 +148,10 @@ UIComponents& StatusbarMenuUiSystem::GetComponent() {
     Button button{.node = buttons_nodes[i],
                   .rect = rect,
                   .enable = !disable[i],
-                  .focused = CursorGameInstance::cursor_ui_ == Render &&
-                             !CursorGameInstance::modal_overlay_,
-                  .alpha = static_cast<uint8_t>(alpha_)};
+                  // 菜单本身是模态的：打开期间由它自己处理 hover/点击。
+                  .focused = true,
+                  .alpha = static_cast<uint8_t>(alpha_),
+                  .selected = static_cast<int>(i) == selected_};
     components_.push_back(button);
   }
 
@@ -202,7 +203,8 @@ void StatusbarMenuUiSystem::RenderTitle() {
 }
 
 bool StatusbarMenuUiSystem::Render() {
-  alpha_ += Window::delta_time_;
+  // maplegd StatusSubmenu.FADE_MS = 250。
+  alpha_ += (Window::delta_time_ * 255 + 125) / 250;
   alpha_ = std::min(alpha_, 255);
   RenderBackgrnd();
   RenderUI();
@@ -215,6 +217,8 @@ void StatusbarMenuUiSystem::Open() {
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
     alpha_ = 0;
+    selected_ = 0;
+    hovered_entry_ = -1;
 
     if (!menu_type_.has_value()) {
       menu_type_ = MenuEnums::kMenu;
@@ -238,10 +242,8 @@ void StatusbarMenuUiSystem::Toggle() {
   auto fn = &Render;
   if (std::ranges::contains(System::render_systems_, fn)) {
     Close();
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   } else {
     Open();
-    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
   }
 }
 
@@ -307,9 +309,51 @@ bool StatusbarMenuUiSystem::Event(SDL_Event* event) {
       switch (scan_code) {
         case SDL_SCANCODE_ESCAPE: {
           Close();
-          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
           return false;
-          break;
+        }
+        case SDL_SCANCODE_UP:
+        case SDL_SCANCODE_DOWN: {
+          auto& buttons = GetComponent();
+          const int count = static_cast<int>(buttons.size());
+          if (count > 0) {
+            const int step = scan_code == SDL_SCANCODE_UP ? -1 : 1;
+            const int target = (selected_ + step + count) % count;
+            auto* button =
+                std::get_if<Button>(&buttons[static_cast<size_t>(target)]);
+            // maplegd：上下循环，但下一项禁用时停在原位。
+            if (button != nullptr && button->enable) {
+              selected_ = target;
+            }
+          }
+          return false;
+        }
+        case SDL_SCANCODE_LEFT:
+        case SDL_SCANCODE_RIGHT: {
+          // maplegd：左/右在两个子菜单间切换，并回到第一项。
+          menu_type_ = menu_type_.value() == MenuEnums::kMenu
+                           ? MenuEnums::kShortcut
+                           : MenuEnums::kMenu;
+          selected_ = 0;
+          hovered_entry_ = -1;
+          alpha_ = 0;
+          return false;
+        }
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: {
+          if (event->key.repeat) {
+            return false;
+          }
+          auto& buttons = GetComponent();
+          if (selected_ >= 0 &&
+              selected_ < static_cast<int>(buttons.size())) {
+            auto* button = std::get_if<Button>(
+                &buttons[static_cast<size_t>(selected_)]);
+            if (button != nullptr && button->enable && button->callback) {
+              button->callback();
+              Close();
+            }
+          }
+          return false;
         }
         default: {
           break;
@@ -317,19 +361,29 @@ bool StatusbarMenuUiSystem::Event(SDL_Event* event) {
       }
       break;
     }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-      if (event->button.button == SDL_BUTTON_LEFT) {
-        if (CursorGameInstance::cursor_ui_ == Render) {
+    case SDL_EVENT_MOUSE_MOTION: {
+      const int hover = ButtonHoverIndex(GetComponent());
+      if (hover != hovered_entry_) {
+        if (hover != -1) {
+          AudioGameInstance::PlayNow(u"UI.img/BtMouseOver");
         }
+        hovered_entry_ = hover;
       }
       break;
     }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      break;
+    }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-      if (event->button.button == SDL_BUTTON_LEFT) {
-        if (CursorGameInstance::cursor_ui_ == Render) {
-          EventUI(event);
-        }
+      if (!CursorIn()) {
+        // maplegd：点到菜单外就关闭；这里同时吞掉这次点击，保持模态。
         Close();
+        break;
+      }
+      if (event->button.button == SDL_BUTTON_LEFT) {
+        if (DispatchButtonClick(GetComponent(), true)) {
+          Close();
+        }
       }
       break;
     }

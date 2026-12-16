@@ -36,6 +36,12 @@ namespace sdlms {
 namespace {
 
 // 键盘设置面板里的几个功能（maplegd KeyBindings.img/pid 的 14/22/47/48/202/204-206）。
+void OpenMenu() {
+  StatusbarMenuUiSystem::menu_type_ =
+      StatusbarMenuUiSystem::MenuEnums::kMenu;
+  StatusbarMenuUiSystem::Toggle();
+}
+
 void OpenShortcutMenu() {
   StatusbarMenuUiSystem::menu_type_ =
       StatusbarMenuUiSystem::MenuEnums::kShortcut;
@@ -88,7 +94,7 @@ void InputSystem::HandleUiInput(GameInput& g_input) {
       {"craft", CraftUiSystem::Toggle},
       {"quest", QuestUiSystem::Toggle},
       {"option", OptionUiSystem::Toggle},
-      {"menu", StatusbarMenuUiSystem::Toggle},
+      {"menu", OpenMenu},
       {"miniMap", MinimapUiSystem::Cycle},
       {"buddy", UserListUiSystem::BuddyKey},
       {"toBuddy", UserListUiSystem::BuddyKey},
@@ -111,7 +117,8 @@ void InputSystem::HandleUiInput(GameInput& g_input) {
     static const std::flat_set<std::string> kOwnWindowSound = {
         "worldMap", "menu",   "package", "characterStat", "keyBind",
         "skill",    "equip",  "craft",   "quest",         "option",
-        "buddy",    "toBuddy", "party",  "toParty",       "mapleChat"};
+        "buddy",    "toBuddy", "party",  "toParty",       "mapleChat",
+        "shortCut"};
     if (!kOwnWindowSound.contains(g_input.val)) {
       AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
     }

@@ -553,16 +553,20 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     return active ? dot1 : dot0;
   };
 
-  for (size_t i = 0; i < select_dot.size(); ++i) {
-    const int idx = static_cast<int>(i);
-    SDL_Texture* tex = load_dot(idx == selected || idx == default_select);
-    const SDL_FRect pos{
-        select_dot[i].x,
-        select_dot[i].y,
-        static_cast<float>(tex->w),
-        static_cast<float>(tex->h),
-    };
-    Window::Render(tex, nullptr, &pos);
+  // dry_run（LoadRh 量高度）只计算排版，不能把选项箭头画出来；
+  // 否则量文字时箭头会落在 (0,0) 附近，在 NPC 对话框左上角留下幽灵标识。
+  if (!dry_run) {
+    for (size_t i = 0; i < select_dot.size(); ++i) {
+      const int idx = static_cast<int>(i);
+      SDL_Texture* tex = load_dot(idx == selected || idx == default_select);
+      const SDL_FRect pos{
+          select_dot[i].x,
+          select_dot[i].y,
+          static_cast<float>(tex->w),
+          static_cast<float>(tex->h),
+      };
+      Window::Render(tex, nullptr, &pos);
+    }
   }
 
   // === 下划线 ===
@@ -582,9 +586,11 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     }
   };
 
-  draw_underline(default_select, kOptionColor, true);
-  // 鼠标悬停任何选项都画实线（悬停在当前项上时实线会盖住虚线）。
-  draw_underline(selected, kOptionColor, false);
+  if (!dry_run) {
+    draw_underline(default_select, kOptionColor, true);
+    // 鼠标悬停任何选项都画实线（悬停在当前项上时实线会盖住虚线）。
+    draw_underline(selected, kOptionColor, false);
+  }
 
   // === 返回 ===
   DrawData r;

@@ -418,13 +418,30 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
             .frame;
   }
 
-  auto face = CharacterGameInstance::face_data_.at(g_character.face.id)
-                  .data.at(g_character.face.action);
-  if (CharacterGameInstance::bone_data_.at(action)[action_index].face) {
-    face.data.at(action)[action_index] = {
-        face.data.at(action)[action_index][g_character.face.index],
-    };
-    render_parts.emplace(face.islot, &face);
+  // 个别脸型某个表情缺 map/brow（加载时已跳过该帧），这里按数据是否存在
+  // 安全取脸，避免换脸型后预览某页时 at()/越界闪退。
+  // 注意脸的数据要活到函数末尾：render_parts 只存指针。
+  std::optional<CharacterAvatarRender> face_part;
+  auto face_it = CharacterGameInstance::face_data_.find(g_character.face.id);
+  auto bone_it = CharacterGameInstance::bone_data_.find(action);
+  if (face_it != CharacterGameInstance::face_data_.end() &&
+      bone_it != CharacterGameInstance::bone_data_.end() &&
+      action_index < bone_it->second.size() &&
+      bone_it->second[action_index].face) {
+    auto expression_it =
+        face_it->second.data.find(g_character.face.action);
+    if (expression_it != face_it->second.data.end()) {
+      auto frame_it = expression_it->second.data.find(action);
+      if (frame_it != expression_it->second.data.end() &&
+          action_index < frame_it->second.size() &&
+          g_character.face.index < frame_it->second[action_index].size()) {
+        face_part = expression_it->second;
+        face_part->data.at(action)[action_index] = {
+            frame_it->second[action_index][g_character.face.index],
+        };
+        render_parts.emplace(face_part->islot, &*face_part);
+      }
+    }
   }
 
   // 饰品（Af 脸饰 / Ay 眼饰 / Ae 耳饰 …）的数据由 LoadAccessoryFace 解析，

@@ -46,6 +46,7 @@
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system/ui/revive_ui_system.h"
+#include "src/client/system/ui/royal_salon_ui_system.h"
 #include "src/client/system/ui/minigame_card_ui_system.h"
 #include "src/client/system/ui/minigame_omok_ui_system.h"
 #include "src/client/system/ui/minigame_setup_ui_system.h"
@@ -576,6 +577,12 @@ void CursorLogicSystem::RunCursorUi() {
       if (AvatarResultUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
+    } else if (fn == RoyalSalonUiSystem::Render) {
+      // 皇家美容院是模态窗口。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (RoyalSalonUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
     } else if (fn == StorageUiSystem::Render) {
       // 仓库窗口是模态的：打开期间下层界面不接收输入/hover。
       CursorGameInstance::modal_overlay_ = fn;
@@ -591,6 +598,8 @@ void CursorLogicSystem::RunCursorUi() {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == StatusbarMenuUiSystem::Render) {
+      // ESC 菜单是模态的：打开期间下层不接受输入/hover。
+      CursorGameInstance::modal_overlay_ = fn;
       if (StatusbarMenuUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
@@ -922,6 +931,12 @@ void ConfirmBeautySalon(std::u16string npc_id, bool hair) {
         WzResource::LoadMSString(u"beautyCouponMissingPrefix") + coupon.name +
         WzResource::LoadMSString(u"beautyCouponMissingSuffix");
     NoticeUiSystem::Open();
+    return;
+  }
+
+  // VIP 券（第二档）：打开皇家美容院选款；普通券继续走下面的随机结果。
+  if (select == 1) {
+    RoyalSalonUiSystem::Open(hair);
     return;
   }
 

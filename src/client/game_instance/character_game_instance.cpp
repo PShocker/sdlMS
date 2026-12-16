@@ -22,6 +22,28 @@
 
 namespace sdlms {
 
+namespace {
+
+// 部分转换后的发型/装备把 UOL 指向不存在的 default 节点（如
+// Hair/00030580.img 的 .../default/hairBelowBody）。wzlib 的
+// Property<WzUOL>::get_uol() 会直接解引用空的 parent->find 结果并崩溃，
+// 这里自己逐级解析，解析不到就返回空让调用方跳过该部件。
+wz::Node* ResolveAvatarUol(wz::Node* node) {
+  for (int depth = 0; node != nullptr && node->type == wz::Type::UOL; ++depth) {
+    if (depth >= 16) {
+      return nullptr;
+    }
+    const auto path = static_cast<wz::Property<wz::WzUOL>*>(node)->get().uol;
+    if (path.empty() || node->parent == nullptr) {
+      return nullptr;
+    }
+    node = node->parent->find(path);
+  }
+  return node;
+}
+
+}  // namespace
+
 void CharacterGameInstance::InitCharacterBone() {
   auto character_node = WzResource::character_;
 
@@ -76,8 +98,10 @@ void CharacterGameInstance::InitCharacterBone() {
           for (auto [k, v] : parts) {
             auto part_node = v[0];
             if (part_node->type == wz::Type::UOL) {
-              part_node =
-                  static_cast<wz::Property<wz::WzUOL>*>(part_node)->get_uol();
+              part_node = ResolveAvatarUol(part_node);
+            }
+            if (part_node == nullptr) {
+              continue;
             }
             if (!part_node->get_child(u"z")) {
               continue;
@@ -579,8 +603,11 @@ void CharacterGameInstance::AddFace(GameCharacter& g,
   if (!face_data_.contains(val)) {
     auto character_node = WzResource::character_;
     auto face_node = character_node->find(u"Face/" + val + u".img");
+    if (face_node == nullptr || face_node->get_children() == nullptr) {
+      return;
+    }
     for (auto [k, v] : *face_node->get_children()) {
-      if (k == u"info") {
+      if (k == u"info" || v.empty() || v[0] == nullptr) {
         continue;
       }
       auto& f = face_data_[val];
@@ -603,16 +630,34 @@ void CharacterGameInstance::AddFace(GameCharacter& g,
             } else {
               f_node = f_node->get_child(u"face");
             }
+            if (f_node == nullptr) {
+              break;
+            }
+            if (f_node->type == wz::Type::UOL) {
+              f_node = ResolveAvatarUol(f_node);
+            }
+            if (f_node == nullptr || f_node->type != wz::Type::Canvas) {
+              break;
+            }
+            auto* f_brow_node = f_node->find(u"map/brow");
+            auto* f_origin_node = f_node->get_child(u"origin");
+            // 个别脸型（如 Face/00020041 的 cheers）没有 map/brow，
+            // 不能直接解引用空节点；跳过这一帧，避免预览翻页时闪退。
+            if (f_brow_node == nullptr ||
+                f_brow_node->type != wz::Type::Vector2D ||
+                f_origin_node == nullptr ||
+                f_origin_node->type != wz::Type::Vector2D) {
+              break;
+            }
             CharacterAvatar c;
             auto f_brow = static_cast<wz::Property<wz::WzVec2D>*>(
-                              f_node->find(u"map/brow"))
+                              f_brow_node)
                               ->get();
             c.texture = WzResource::LoadTexture(f_node);
             // 直接写face
             c.z = u"face";
-            auto ori =
-                static_cast<wz::Property<wz::WzVec2D>*>(f_node->find(u"origin"))
-                    ->get();
+            auto ori = static_cast<wz::Property<wz::WzVec2D>*>(f_origin_node)
+                           ->get();
             c.origin = {static_cast<float>(ori.x), static_cast<float>(ori.y)};
             c.pos = {brow_pos.x - f_brow.x, brow_pos.y - f_brow.y};
             vc.push_back(c);
@@ -672,7 +717,7 @@ void CharacterGameInstance::LoadAccessoryFace(const std::u16string& val) {
          depth < 3 && canvas != nullptr && canvas->type != wz::Type::Canvas;
          ++depth) {
       if (canvas->type == wz::Type::UOL) {
-        canvas = static_cast<wz::Property<wz::WzUOL>*>(canvas)->get_uol();
+        canvas = ResolveAvatarUol(canvas);
         continue;
       }
       auto* cc = canvas->get_children();
@@ -821,10 +866,21 @@ void CharacterGameInstance::AddAvatarCache(const std::u16string& val,
     auto child = *node_children;
     child.erase(u"info");
     if (type == u"Hair" || type == u"Cap" || type == u"Head") {
-      child[u"dead"] = {child[u"jump"].at(0)};
+      // 个别造型缺 jump（或 jump 为空）；不能直接 at(0)，否则会抛异常闪退。
+      wz::Node* jump_frame = nullptr;
+      if (auto it = child.find(u"jump");
+          it != child.end() && !it->second.empty()) {
+        jump_frame = it->second[0];
+      }
+      if (jump_frame != nullptr) {
+        child[u"dead"] = {jump_frame};
+      }
     }
     for (auto [k, v] : child) {
       if (!bone_data_.contains(k)) {
+        continue;
+      }
+      if (v.empty() || v[0] == nullptr) {
         continue;
       }
       auto size = bone_data_[k].size();
@@ -835,11 +891,20 @@ void CharacterGameInstance::AddAvatarCache(const std::u16string& val,
         if (frame_node == nullptr) {
           continue;
         }
-        for (auto [bk, bv] : *frame_node->get_children()) {
+        auto* frame_children = frame_node->get_children();
+        if (frame_children == nullptr) {
+          continue;
+        }
+        for (auto [bk, bv] : *frame_children) {
+          if (bv.empty() || bv[0] == nullptr) {
+            continue;
+          }
           auto part_node = bv[0];
           if (part_node->type == wz::Type::UOL) {
-            part_node =
-                static_cast<wz::Property<wz::WzUOL>*>(part_node)->get_uol();
+            part_node = ResolveAvatarUol(part_node);
+          }
+          if (part_node == nullptr) {
+            continue;
           }
           // 有些点装的帧里 canvas 缺 z/origin/map，或者 map 里的骨骼名
           // 在身体数据里不存在；这些都要跳过，不能直接解引用/at。

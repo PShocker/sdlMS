@@ -31,6 +31,8 @@ class StatusbarMenuUiSystem : public UiComponentHost<StatusbarMenuUiSystem> {
   static bool EventUI(SDL_Event* event);
 
   static inline int alpha_;
+  static inline int selected_ = 0;
+  static inline int hovered_entry_ = -1;
 
 
  public:
