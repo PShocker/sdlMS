@@ -424,7 +424,8 @@ SDL_FPoint SceneSystemInstance::LoadPreparePos(const std::u16string& pn,
     return SDL_FPoint{0.0f, 0.0f};
   }
   r = por->pos;
-  r.y -= 5;
+  // maplegd Field.SPAWN_RAISE：换图后落在目标传送门上方 10px，再下落。
+  r.y -= 10;
   return r;
 }
 

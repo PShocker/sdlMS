@@ -462,21 +462,30 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   }
 }
 
+// req 属性素材优先读 sdlMS.wz 的 UI.img（新路径 Tooltip.img/Equip），
+// 其次兼容旧的 UIToolTip.img/Item/Equip；都没有时再回退原 UI.wz。
+static wz::Node* FindEquipReqAsset(const std::u16string& state,
+                                   const std::u16string& key) {
+  if (auto* node =
+          WzResource::ui_->find(u"Tooltip.img/Equip/" + state + u"/" + key)) {
+    return node;
+  }
+  return WzResource::ui_->find(
+      u"UIToolTip.img/Item/Equip/" + state + u"/" + key);
+}
+
 void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
                                      const std::u16string& path, float x,
                                      float y) {
-  static auto equip_node = WzResource::ui_->find(u"UIToolTip.img/Item/Equip");
-  auto color_node = equip_node;
-  SDL_Texture* texture;
-  if (req == 0) {
-    texture = WzResource::LoadTexture(equip_node->find(u"Disabled/" + path));
-    color_node = equip_node->get_child(u"Disabled");
-  } else if (req > val) {
-    texture = WzResource::LoadTexture(equip_node->find(u"Cannot/" + path));
-    color_node = equip_node->get_child(u"Cannot");
-  } else {
-    texture = WzResource::LoadTexture(equip_node->find(u"Can/" + path));
-    color_node = equip_node->get_child(u"Can");
+  const std::u16string state =
+      req == 0 ? u"Disabled" : (req > val ? u"Cannot" : u"Can");
+  auto* label_node = FindEquipReqAsset(state, path);
+  if (label_node == nullptr) {
+    return;
+  }
+  SDL_Texture* texture = WzResource::LoadTexture(label_node);
+  if (texture == nullptr) {
+    return;
   }
   SDL_FRect pos_rect = {
       x,
@@ -489,8 +498,15 @@ void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
   auto req_str = std::to_string(req);
   uint32_t w = 0;
   for (auto c : req_str) {
-    auto num_node = color_node->get_child(std::string{c});
-    auto num_texture = WzResource::LoadTexture(num_node);
+    auto* num_node =
+        FindEquipReqAsset(state, std::u16string(1, static_cast<char16_t>(c)));
+    if (num_node == nullptr) {
+      continue;
+    }
+    auto* num_texture = WzResource::LoadTexture(num_node);
+    if (num_texture == nullptr) {
+      continue;
+    }
     auto num_origin = WzResource::LoadFpoint(num_node->get_child(u"origin"));
     SDL_FRect r = {
         x + 54 + w - num_origin.x,

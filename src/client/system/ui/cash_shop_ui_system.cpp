@@ -783,7 +783,9 @@ SDL_FPoint FindNearestSp(SDL_FPoint from) {
     }
   }
   if (best_dist >= 0.0f) {
-    best.y -= 5;
+    // maplegd 商城退出走 set_field 的 sp 落点，同样按 SPAWN_RAISE = 10
+    // 让角色从传送门上方 10px 落下。
+    best.y -= 10;
   }
   return best;
 }

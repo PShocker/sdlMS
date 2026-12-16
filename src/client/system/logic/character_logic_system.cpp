@@ -1646,7 +1646,8 @@ bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
     }
     const auto& tn = sp->second;
     g_character.pos = tn.pos;
-    g_character.pos.y -= 5;
+    // maplegd ServerField._rescue_fall：掉出地图回到 sp 点落在传送门
+    // 的精确位置，不像主动传送那样再上抬 10px。
     self_hspeed_ = 0;
     self_vspeed_ = 0;
     self_fh_ = 0;
@@ -1714,7 +1715,8 @@ bool CharacterLogicSystem::RunPortal(GameCharacter& g_character) {
             // no change map
             const auto& tn = PortalGameInstance::data_.find(por.tn)->second;
             g_character.pos = tn.pos;
-            g_character.pos.y -= 5;
+            // maplegd PlayerMobility.TELEPORT_DROP：同图传送落点比目标门高 10px。
+            g_character.pos.y -= 10;
             self_hspeed_ = 0;
             self_vspeed_ = 0;
             self_fh_ = 0;

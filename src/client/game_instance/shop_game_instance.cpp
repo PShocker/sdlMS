@@ -10,6 +10,8 @@
 #include <wz/Property.h>
 
 #include <flat_map>
+#include <flat_set>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -88,21 +90,34 @@ GameShop ShopGameInstance::LoadShop(const std::u16string& shop_id) {
 }
 
 const GameShop* ShopGameInstance::LoadNpcShop(const std::u16string& npc_id) {
-  static std::flat_map<std::u16string, GameShop> cache;
-  if (cache.empty()) {
+  // 首次只建立 NPC -> 商店 id 的映射；真正点到某个商店时再加载它的商品。
+  // 不能像旧实现那样在第一次点击 NPC 时一次性加载 Shop.img/ShopNpc 下
+  // 所有商店：当前数据 41 家商店、909 个商品，首次点击会卡约 8 秒。
+  static const std::flat_set<std::u16string> npc_ids = [] {
+    std::flat_set<std::u16string> ids;
     auto node = WzResource::ms_->get_root()->find(u"Shop.img/ShopNpc");
     if (node == nullptr) {
-      return nullptr;
+      return ids;
     }
     for (auto&& [k, v] : *node->get_children()) {
-      auto npc_i = static_cast<wz::Property<std::u16string>*>(v[0])->get();
-      cache.emplace(std::move(npc_i), LoadShop(npc_i));
+      if (v.empty() || v[0] == nullptr) {
+        continue;
+      }
+      ids.insert(static_cast<wz::Property<std::u16string>*>(v[0])->get());
     }
+    return ids;
+  }();
+  if (!npc_ids.contains(npc_id)) {
+    return nullptr;
   }
-  if (cache.contains(npc_id)) {
-    return &cache.at(npc_id);
+
+  // 用节点容器，后续加载其他商店时不会让已经返回给 ShopUiSystem 的指针失效。
+  static std::map<std::u16string, GameShop> cache;
+  auto it = cache.find(npc_id);
+  if (it == cache.end()) {
+    it = cache.emplace(npc_id, LoadShop(npc_id)).first;
   }
-  return nullptr;
+  return &it->second;
 }
 
 bool ShopGameInstance::AddMustItem(std::polymorphic<GameItem>& item) {

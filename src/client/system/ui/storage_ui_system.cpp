@@ -257,23 +257,28 @@ void StorageUiSystem::RenderMeso() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(0, 0, 0, 255);
   // 金币输入框在 backgrnd 里的范围是 y=343..356（高 14），数字要垂直居中：
-  // DrawLine 的 y 是行框顶部，字形大约从 y+5 开始，所以这里减去半行高再微调。
+  // DrawLine 的 y 是行框顶部，12px 宋体数字贴着行框底部，按 14px 输入框
+  // 居中后还要再上移 3px（保持和截图里的输入框视觉中心一致）。
   constexpr float kMesoBoxTop = 343.0f;
   constexpr float kMesoBoxH = 14.0f;
+  constexpr float kMesoRightPad = 4.0f;
   const float line_h = Freetype::LoadLh();
   const float text_y =
-      pos_.y + kMesoBoxTop + (kMesoBoxH - line_h) / 2.0f - 1.0f;
+      pos_.y + kMesoBoxTop + (kMesoBoxH - line_h) / 2.0f - 4.0f;
 
   auto trunk =
       TextGameInstance::FormatWithCommas(StorageGameInstance::storage_.meso);
   std::u16string trunk2{trunk.begin(), trunk.end()};
-  Freetype::DrawLine(trunk2, pos_.x + kMesoTrunkLt.x - Freetype::LoadW(trunk2),
-                     text_y);
+  Freetype::DrawLine(
+      trunk2,
+      pos_.x + kMesoTrunkLt.x - kMesoRightPad - Freetype::LoadW(trunk2),
+      text_y);
 
   auto mine = TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
   std::u16string mine2{mine.begin(), mine.end()};
-  Freetype::DrawLine(mine2, pos_.x + kMesoPkgLt.x - Freetype::LoadW(mine2),
-                     text_y);
+  Freetype::DrawLine(
+      mine2, pos_.x + kMesoPkgLt.x - kMesoRightPad - Freetype::LoadW(mine2),
+      text_y);
 }
 
 void StorageUiSystem::RenderItemInfo() {
