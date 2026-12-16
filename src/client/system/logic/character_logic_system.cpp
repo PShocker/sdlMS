@@ -448,6 +448,14 @@ bool CharacterLogicSystem::RunFaceAction(GameCharacter& g_character,
   return true;
 }
 
+void CharacterLogicSystem::ResetUiPreview(GameCharacter& g_character) {
+  g_character.color = {255, 255, 255, 255};
+  g_character.face.action = u"default";
+  g_character.face.index = 0;
+  g_character.face.time = 0;
+  g_character.face.destroy = 0;
+}
+
 void CharacterLogicSystem::RunWalkAction(GameCharacter& g_character) {
   if (g_character.weapon.has_value()) {
     auto weapon_id = g_character.weapon.value().id;

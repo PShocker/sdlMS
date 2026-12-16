@@ -32,6 +32,10 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
 
   static void EventButtonClose();
   static void EventButtonOk();
+  // 调脚本选项回调。回调里通常会 Close() 当前对话框；先把回调本体拷到
+  // 局部再执行，避免 Close() 清空 cb_ 时把正在运行的闭包（及其捕获的
+  // npc_id 等）一起析构。
+  static void InvokeCallback();
 
   static void EventButtonPrev();
   static void EventButtonNext();

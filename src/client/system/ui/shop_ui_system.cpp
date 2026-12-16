@@ -547,11 +547,10 @@ void ShopUiSystem::RenderAvatar() {
   // 人物也是静止的：站定在 (289, 76)、朝左，只画 stand1 的第一帧。
   auto self = CharacterGameInstance::self_;
   CharacterLogicSystem::RunStandAction(self);
+  CharacterLogicSystem::ResetUiPreview(self);
   self.action_index = 0;
   self.action_time = 0;
   self.flip = 0;
-  self.face.action = u"default";
-  self.face.index = 0;
   const auto& camera = CameraGameInstance::camera_;
   self.pos.x = camera.x + pos_.x + kAvatarX;
   self.pos.y = camera.y + pos_.y + kAvatarY;

@@ -41,7 +41,8 @@ class AvatarResultUiSystem : public UiComponentHost<AvatarResultUiSystem> {
   static inline std::u16string name_after_;
   // NPC 台词。
   static inline std::u16string text_;
-  // NPC 立绘用的模板 id（8 位字符串，如 u"9010000"）。
+  // NPC 立绘用的模板 id（8 位字符串，如 u"9010000"）。为空时用 9010000，
+  // 与 maplegd 的 BeautyResultDialog.DEFAULT_NPC 一致。
   static inline std::u16string npc_id_;
 
   static inline bool dragging_ = false;

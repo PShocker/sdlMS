@@ -508,9 +508,13 @@ void TooltipUiSystem::RenderEquipReq(uint32_t req, uint32_t val,
       continue;
     }
     auto num_origin = WzResource::LoadFpoint(num_node->get_child(u"origin"));
+    // 中文标签比旧英文标签高，数字按左侧标签画布高度垂直居中。
+    const float num_y =
+        pos_rect.y +
+        (pos_rect.h - static_cast<float>(num_texture->h)) * 0.5f;
     SDL_FRect r = {
         x + 54 + w - num_origin.x,
-        pos_rect.y,
+        num_y,
         static_cast<float>(num_texture->w),
         static_cast<float>(num_texture->h),
     };

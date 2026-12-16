@@ -3888,10 +3888,8 @@ void OpenImmediate() {
     // 地图上正在播的特效（比如跟丢拉回的 PetEff warp）不该带进预览台。
     pet.effect.clear();
   }
-  // 试穿角色固定用默认混合（不透明度/颜色 255），避免带出地图上的受击闪白等状态。
-  self.color = SDL_Color{255, 255, 255, 255};
-  self.face.action = u"default";
-  self.face.index = 0;
+  // 试穿角色固定用默认 colormod 和默认表情，避免带出地图上的无敌闪灰/受击脸。
+  CharacterLogicSystem::ResetUiPreview(self);
   self.action_animate = true;
   self.chair = std::nullopt;
   self.tomb = std::nullopt;

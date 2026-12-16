@@ -460,13 +460,13 @@ void TradeUiSystem::Open() {
     pos_.x = (camera.w - wh.x) / 2;
     pos_.y = (camera.h - wh.y) / 2;
 
+    CharacterLogicSystem::ResetUiPreview(other_);
     CharacterLogicSystem::RunStandAction(other_);
-    CharacterLogicSystem::RunFaceAction(other_, u"default");
     other_.flip = 0;
 
     self_preview_ = CharacterGameInstance::self_;
+    CharacterLogicSystem::ResetUiPreview(self_preview_);
     CharacterLogicSystem::RunStandAction(self_preview_);
-    CharacterLogicSystem::RunFaceAction(self_preview_, u"default");
     self_preview_.flip = 0;
 
     // Open() 也可能直接盖掉一单还没关干净的交易：先把东西还回去再清状态。

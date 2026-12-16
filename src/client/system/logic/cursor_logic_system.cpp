@@ -908,7 +908,7 @@ bool ConsumeCoupon(const std::u16string& id) {
 }
 
 // 选择档位后：检查/消耗背包里的券，随机换造型并弹出 Before/After 结果框。
-void ConfirmBeautySalon(const std::u16string& npc_id, bool hair) {
+void ConfirmBeautySalon(std::u16string npc_id, bool hair) {
   const auto coupons = LoadBeautyCoupons(hair);
   const int select =
       std::clamp<int>(NpcDlgUiSystem::select_, 0, static_cast<int>(coupons.size()) - 1);
@@ -949,7 +949,7 @@ void ConfirmBeautySalon(const std::u16string& npc_id, bool hair) {
 
 // 肤色沙龙：本地数据里身体/头部有 0000200X / 0001200X 七个肤色变体，
 // 选一个直接换色并弹出 Before/After 结果框。
-void ApplySkinSalon(const std::u16string& npc_id) {
+void ApplySkinSalon(std::u16string npc_id) {
   const int select = std::clamp<int>(NpcDlgUiSystem::select_, 0, 6);
   const uint8_t before_skin =
       CharacterGameInstance::GetSkin(CharacterGameInstance::self_);

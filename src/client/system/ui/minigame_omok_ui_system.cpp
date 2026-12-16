@@ -156,11 +156,7 @@ void MinigameOmokUiSystem::Close() {
 
 void MinigameOmokUiSystem::PrepareShowCharacter(GameCharacter& g) {
   // CashShop 同款：静态站立 + default 脸，清理地图态会干扰立绘的字段。
-  g.face.action = u"default";
-  g.face.index = 0;
-  g.face.time = 0;
-  g.face.destroy = 0;
-  g.color = {255, 255, 255, 255};
+  CharacterLogicSystem::ResetUiPreview(g);
   g.scale = 1;
   g.action = u"";  // 先清再切，迫使 RunAction 走切换分支重置帧。
   g.action_index = 0;
@@ -254,6 +250,9 @@ void MinigameOmokUiSystem::RenderPlayers() {
   auto draw_side = [&](int slot, bool present, const std::u16string& name,
                        GameCharacter* g) {
     // 角色立绘（095 GetActionPosition：站台，slot0 朝右 / slot1 朝左）。
+    if (present && g != nullptr) {
+      CharacterLogicSystem::ResetUiPreview(*g);
+    }
     if (present && g != nullptr && AvatarReady(*g)) {
       auto& camera = CameraGameInstance::camera_;
       g->pos = {std::floor(pos_.x + kSlotX[slot] + camera.x),

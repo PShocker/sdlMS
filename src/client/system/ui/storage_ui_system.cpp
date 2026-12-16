@@ -184,10 +184,9 @@ void StorageUiSystem::RenderNpc() {
 void StorageUiSystem::RenderAvatar() {
   auto self = CharacterGameInstance::self_;
   CharacterLogicSystem::RunStandAction(self);
+  CharacterLogicSystem::ResetUiPreview(self);
   self.action_index = 0;
   self.flip = 0;
-  self.face.action = u"default";
-  self.face.index = 0;
   const auto& camera = CameraGameInstance::camera_;
   self.pos.x = camera.x + (int)pos_.x + (int)kAvatarCb.x;
   self.pos.y = camera.y + (int)pos_.y + (int)kAvatarCb.y;

@@ -170,6 +170,10 @@ class CharacterLogicSystem {
                         const std::u16string& action);
   static bool RunFaceAction(GameCharacter& g_character,
                             const std::u16string& action);
+  // UI 立绘统一准备：默认 colormod（白）+ default 表情首帧，避免把地图上的
+  // 无敌闪灰、受击表情和眨眼帧带进预览（maplegd 的 UI Avatar 是独立节点，
+  // 天然不带这些状态）。
+  static void ResetUiPreview(GameCharacter& g_character);
   static void RunDieAction(GameCharacter& g_character);
   static void RunStandAction(GameCharacter& g_character);
   static void RunWalkAction(GameCharacter& g_character);

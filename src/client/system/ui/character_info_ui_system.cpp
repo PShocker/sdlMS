@@ -681,8 +681,8 @@ void CharacterInfoUiSystem::Open() {
     auto& camera = CameraGameInstance::camera_;
     pos_.x = (camera.w - wh.x) / 2;
     pos_.y = (camera.h - wh.y) / 2;
+    CharacterLogicSystem::ResetUiPreview(character_);
     CharacterLogicSystem::RunStandAction(character_);
-    CharacterLogicSystem::RunFaceAction(character_, u"default");
     character_.flip = 0;
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);

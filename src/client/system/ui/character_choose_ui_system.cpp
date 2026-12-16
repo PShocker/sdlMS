@@ -183,6 +183,7 @@ void CharacterChooseUiSystem::RenderCharacter() {
     }
     character.pos.x = character_pos[i].x;
     character.pos.y = character_pos[i].y;
+    CharacterLogicSystem::ResetUiPreview(character);
     CharacterRenderSystem::Render(character);
     CharacterRenderSystem::RenderNametag(character);
   }

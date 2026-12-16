@@ -771,7 +771,7 @@ void NpcDlgUiSystem::EventButtonOk() {
   // 选项列表（例如二转职业选择）用 OK 确认当前选项
   if (type_ == NpcDlgEnum::kSelect) {
     if (cb_) {
-      cb_();
+      InvokeCallback();
       return;
     }
     // 没有脚本回调的 ask 问答：OK 同样确认当前选项。
@@ -824,9 +824,21 @@ void NpcDlgUiSystem::EventButtonOk() {
   Close();
 }
 
+void NpcDlgUiSystem::InvokeCallback() {
+  if (!cb_) {
+    return;
+  }
+  // 脚本回调通常会先 Close() 再打开下一个窗口，Close() 会清空 cb_。
+  // 直接调用 cb_() 会让 std::function 在回调执行期间析构捕获对象；
+  // 例如美容结果框的 npc_id 会变成空串，导致结果框不显示说话 NPC。
+  // 这里持有一份回调的局部副本，保证闭包活到回调返回。
+  auto callback = cb_;
+  callback();
+}
+
 void NpcDlgUiSystem::EventButtonUpdate() {
   if (cb_) {
-    cb_();
+    InvokeCallback();
     ResetPos();
     return;
   }
@@ -905,7 +917,7 @@ void NpcDlgUiSystem::EventButtonNext() {
   switch (type_) {
     case NpcDlgEnum::kSelect: {
       if (cb_) {
-        cb_();
+        InvokeCallback();
         return;
       }
       ConfirmSelect();

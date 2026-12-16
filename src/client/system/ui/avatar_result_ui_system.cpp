@@ -250,14 +250,16 @@ void AvatarResultUiSystem::Open(const GameCharacter& before,
   after_ = after;
   name_before_ = name_before;
   name_after_ = name_after;
-  npc_id_ = npc_id;
+  // maplegd 的 BeautyResultDialog 在没有指定说话 NPC 时用 9010000；
+  // 这里保持一致，任务/脚本没传 id 时也不会把左边 NPC 画成空白。
+  npc_id_ = npc_id.empty() ? u"9010000" : npc_id;
   text_ = text;
 
-  // 预览角色统一用站立动作、面朝前。
+  // 预览角色统一用默认 colormod、默认表情、站立动作，面朝前。
+  CharacterLogicSystem::ResetUiPreview(before_);
+  CharacterLogicSystem::ResetUiPreview(after_);
   CharacterLogicSystem::RunStandAction(before_);
   CharacterLogicSystem::RunStandAction(after_);
-  CharacterLogicSystem::RunFaceAction(before_, u"default");
-  CharacterLogicSystem::RunFaceAction(after_, u"default");
   before_.flip = 0;
   after_.flip = 0;
 

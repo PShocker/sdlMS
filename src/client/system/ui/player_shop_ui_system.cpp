@@ -113,8 +113,7 @@ std::vector<std::pair<std::u16string, uint32_t>> LoadSellableItems() {
 // 通用立绘渲染（095 GetActionPosition：摊主/顾客站位）。
 void RenderStandCharacter(GameCharacter g, float x, float y, bool flip) {
   CharacterLogicSystem::RunStandAction(g);
-  g.face.action = u"default";
-  g.face.index = 0;
+  CharacterLogicSystem::ResetUiPreview(g);
   g.action_index = 0;
   g.flip = flip ? 1 : 0;
   const auto& camera = CameraGameInstance::camera_;

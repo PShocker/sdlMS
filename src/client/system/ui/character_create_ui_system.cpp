@@ -236,6 +236,7 @@ void CharacterCreateUiSystem::RenderStat() {
 void CharacterCreateUiSystem::RenderCharacter() {
   g_character_.pos.x = -84;
   g_character_.pos.y = -1211;
+  CharacterLogicSystem::ResetUiPreview(g_character_);
   // animate
   CharacterRenderSystem::RenderCharacter(g_character_);
 }

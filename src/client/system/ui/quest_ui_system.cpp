@@ -131,6 +131,9 @@ struct Section {
   int color = 0x333333;
   std::vector<Block> blocks;
   float height = 0;
+  // 这一段和下一段之间的间距。默认 kSectionGap；Available 页的
+  // "Talk to NPC" 引导行后面紧跟说明，不留空行。
+  float gap_after = kSectionGap;
 };
 
 std::vector<Row> rows_;
@@ -1341,6 +1344,8 @@ void QuestUiSystem::BuildDetail() {
                                     u"questui/t3", u"#e#b! Talk to NPC ") +
                                 name + u"#k#n")},
                      0x0000C1, false);
+      // 引导行和下面的任务说明是同一块正文，去掉中间的 section 空行。
+      sections_.back().gap_after = 0.0f;
     }
   }
 
@@ -1389,7 +1394,7 @@ void QuestUiSystem::BuildDetail() {
   for (size_t i = 0; i < sections_.size(); ++i) {
     detail_height_ += sections_[i].height;
     if (i > 0) {
-      detail_height_ += kSectionGap;
+      detail_height_ += sections_[i - 1].gap_after;
     }
   }
   detail_units_ =
@@ -1476,7 +1481,7 @@ void QuestUiSystem::RenderQuestDetail() {
       }
       text_y += block.height + 2.0f;
     }
-    y += section.height + kSectionGap;
+    y += section.height + section.gap_after;
   }
   SDL_SetRenderClipRect(Window::renderer_, nullptr);
 

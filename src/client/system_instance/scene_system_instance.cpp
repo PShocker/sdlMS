@@ -376,8 +376,10 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   System::render_systems_ = {
       RenderGame,
       BuffUiSystem::Render,
-      StatusbarUiSystem::Render,
+      // 快捷栏在状态栏后面（maplegd QuickSlotWindow 挂在 StatusBarSlot 中、排在
+      // status_bar 之前）：收起时向下滑到状态栏后面，由状态栏遮挡。
       QuickSlotUiSystem::Render,
+      StatusbarUiSystem::Render,
       PopupTipUiSystem::Render,
       MinimapUiSystem::Render,
       // 队友头顶血条（095 CUser::DrawPartyHP，画在地图角色之上）

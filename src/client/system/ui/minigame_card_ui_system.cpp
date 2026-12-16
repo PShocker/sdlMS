@@ -240,6 +240,7 @@ void MinigameCardUiSystem::RenderPlayers() {
                        GameCharacter* g) {
     // 角色立绘（095 GetActionPosition：站台，slot0 朝右 / slot1 朝左）。
     if (present && g != nullptr) {
+      CharacterLogicSystem::ResetUiPreview(*g);
       const auto& avatars = CharacterGameInstance::avatar_data_;
       const auto& faces = CharacterGameInstance::face_data_;
       bool ready = avatars.contains(g->head) && avatars.contains(g->body) &&
