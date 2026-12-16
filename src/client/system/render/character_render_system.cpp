@@ -9,6 +9,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/chatballoon_render_system.h"
 #include "src/client/system/render/effect_render_system.h"
@@ -659,10 +660,13 @@ void CharacterRenderSystem::RenderPartyHpBar(GameCharacter& g_character,
 }
 
 bool CharacterRenderSystem::RenderAfterimage(GameCharacter& g_character) {
-  // 如果是法杖，而且是技能状态，不显示
-  auto WeaponType = EquipGameInstance::LoadWeaponType(g_character);
-  if (WeaponType == EquipGameInstance::WeaponType::kWand &&
-      g_character.skill.has_value()) {
+  // 用户要求：魔法师（一转 200、二转 210/220/230、三转 211/221/231，
+  // 即所有 job 以 2 开头的职业）使用技能时不显示武器 afterimage；
+  // 普通攻击（skill 为空）仍按武器 afterImage/action 轨道显示。
+  // 这是有意与 maplegd 的纯 action 轨行为不同。
+  const bool is_magician =
+      !g_character.job.empty() && g_character.job[0] == u'2';
+  if (is_magician && g_character.skill.has_value()) {
     return false;
   }
   // 通常情况下,attack和skill都会有afterimag的渲染

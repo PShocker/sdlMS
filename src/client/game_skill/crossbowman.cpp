@@ -7,6 +7,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/foothold_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
@@ -18,6 +19,7 @@
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
+#include "src/common/physic/physic.h"
 #include "src/common/request/client_request.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_ball_instance.h"
@@ -30,6 +32,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -89,10 +92,10 @@ void CrossbowMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"3200000", lv, u"mastery", 0));
-    // h1：「弩熟练度等级1，1%概率无视敌人物理防御力」——prop 1→20 是被动
-    // 无视物防的概率（和 1200001 钝器精通同一条通道）。
-    CharacterStatGameInstance::ApplyPassiveIgnoreDef(static_cast<uint32_t>(
-        std::max(0, SkillInt(u"3200000", lv, u"prop", 0))));
+    // maplegd Passives.MASTERIES：3200000 的 x 加暴击伤害
+    //（h1：「Critical Damage +1%」）。
+    CharacterStatGameInstance::ApplyPassiveCritDamage(static_cast<uint32_t>(
+        std::max(0, SkillInt(u"3200000", lv, u"x", 0))));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -128,6 +131,7 @@ void EndBooster() {
 void BowBooster() {
   GameSkill g_skill;
   g_skill.id = u"3201001";
+  g_skill.fall = true;
   g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -179,6 +183,7 @@ void BowBooster() {
 void SoulArrowCrossbow() {
   GameSkill g_skill;
   g_skill.climb = true;
+  g_skill.fall = true;
   g_skill.id = u"3201003";
   g_skill.can_use = [](int) {
     // 前置（Crossbow Booster 5 级）走本地 WZ req 表（RunSkill 统一判定）。
@@ -187,6 +192,7 @@ void SoulArrowCrossbow() {
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,
                   [](const GameSkill& s) { return s.id == u"3201003"; });
+    SendBuffState(3201003, 0);
     CharacterStatGameInstance::Update();
   };
   g_skill.frame = []() { return; };
@@ -216,74 +222,94 @@ void SoulArrowCrossbow() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 3201004 Iron Arrow: Crossbow，最多穿 4 个目标，伤害逐個衰减。
+// 3201004 Iron Arrow: Crossbow，最多穿 WZ mobCount（6）个目标，伤害逐個衰减。
 void IronArrowCrossbow() {
   GameSkill g_skill;
   g_skill.id = u"3201004";
-  g_skill.can_use = [](int) {
-    return IsCrossbow(CharacterGameInstance::self_);
+  g_skill.can_use = [](int lv) {
+    return IsCrossbow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3201004", lv);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsCrossbow(sf)) {
       return;
     }
+    // maplegd 把 Iron Arrow 当射击技能：消耗一支箭（无形箭时不消耗）。
+    if (!SkillGameInstance::ConsumeAmmo(u"3201004", ski_lv)) {
+      return;
+    }
     CharacterLogicSystem::RunAttackAction(sf, true);
 
     const int mob_count =
-        std::max(1, SkillInt(u"3201004", ski_lv, u"mobCount", 4));
+        std::max(1, SkillInt(u"3201004", ski_lv, u"mobCount", 6));
     const auto cast_delay = SkillGameInstance::LoadSkiTime(sf);
-    auto pos = sf.pos;
-    pos.y -= 30;
-    constexpr float kRange = 500.0f;
-    constexpr float kHalfHeight = 10.0f;
-    SDL_FPoint goal = pos;
-    goal.x += sf.flip ? kRange : -kRange;
-
-    // 095：Iron Arrow 使用横向攻击带，箭矢沿该带持续飞行。
-    SDL_FRect band = {
-        .x = std::min(pos.x, goal.x),
-        .y = pos.y - kHalfHeight,
-        .w = std::fabs(goal.x - pos.x),
-        .h = kHalfHeight * 2.0f + 1.0f,
-    };
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, band, mob_count);
-
+    // maplegd player_combat.try_skill / _get_shoot_range_bonus：3201004 没有
+    // range 字段，射程 = 十字弩 300 + The Eye of Amazon。
+    const int shot_range =
+        300 + static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * shot_range;
+    int32_t group = 0;
+    if (const auto fh =
+            FootholdGameInstance::data_.find(CharacterLogicSystem::self_fh_);
+        fh != FootholdGameInstance::data_.end()) {
+      group = static_cast<int32_t>(fh->second.zmass);
+    }
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, origin, near_x, far_x, mob_count, group);
     const int base_damage =
         std::max(0, SkillInt(u"3201004", ski_lv, u"damage", 0));
-    for (size_t i = 0; i < cm.data.size(); ++i) {
-      // MeowDB Iron Arrow：第 i 个目标乘 0.8^i（1.00 / 0.80 / 0.64 /
-      // 0.512 / 0.4096 / 0.32768），不再按每目标 -20% 线性衰减。
-      const auto damage = static_cast<int>(
-          static_cast<double>(base_damage) * std::pow(0.8, static_cast<double>(i)));
-      cm.data[i].hits = {std::max(1, damage)};
+    for (auto& mob : cm.data) {
+      mob.hits = {base_damage};
+    }
+
+    // maplegd shoot_skill：箭矢终点是满射程上的地形墙，不足 mobCount 时
+    // 有被挡住的候选则停在其挡住点；选满 mobCount 时停在第 mobCount 个目标。
+    SDL_FPoint goal{static_cast<float>(far_x), origin.y};
+    if (const auto wall =
+            Physic::LineBlock(origin, goal, group, FootholdGameInstance::data_);
+        wall.has_value()) {
+      goal = *wall;
+    }
+    if (cm.block_end.has_value()) {
+      goal = *cm.block_end;
+    }
+    const int selected =
+        static_cast<int>(cm.data.size() + cm.miss.size());
+    if (selected >= mob_count) {
+      auto find_last = [&](const std::vector<CheckMobs::Mobs>& list)
+          -> std::optional<SDL_FPoint> {
+        for (const auto& mob : list) {
+          if (mob.target_order == mob_count - 1) {
+            return SDL_FPoint{mob.mob.pos.x + mob.x, mob.mob.pos.y + mob.y};
+          }
+        }
+        return std::optional<SDL_FPoint>{};
+      };
+      if (auto end = find_last(cm.data); end.has_value()) {
+        goal = *end;
+      } else if (auto end = find_last(cm.miss); end.has_value()) {
+        goal = *end;
+      }
     }
 
     CheckMobs visual_cm;
     auto cct = BallGameInstance::CreateBallPayload(
-        visual_cm, pos, goal, cast_delay, sf.page, 800,
+        visual_cm, origin, goal, cast_delay, sf.page, 1000.0f / 1.5f,
         u"320.img/skill/3201004/ball");
     ClientRequest::SendToHost(cct);
     ServerBallInstance::HandleServerB(cct.payload);
 
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
-      for (auto& mob : cm.data) {
-        const float dx = std::fabs(mob.mob.pos.x - pos.x);
-        mob.delay = static_cast<uint64_t>(dx * 1000.0f / 800.0f);
-        // 095 CMob::GetHitPoint：攻击带与怪物本体矩形交集的中点。
-        if (auto rect = MobLogicSystem::LoadRect(mob.mob); rect.has_value()) {
-          SDL_FRect hit{};
-          if (SDL_GetRectIntersectionFloat(&rect.value(), &band, &hit)) {
-            mob.x = (hit.x + hit.w * 0.5f) - mob.mob.pos.x;
-            mob.y = (hit.y + hit.h * 0.5f) - mob.mob.pos.y;
-          }
-        }
-      }
       cat = SkillGameInstance::CreateAttackPayload(
           cm, sf.pos, cast_delay, 0, "320.img/skill/3201004/hit/0", "");
       ClientRequest::SendToHost(cat);
-      TriggerCrossbowFinalAttack(cm, cast_delay);
+      // 终极攻击在箭矢命中后 60ms 触发（TriggerCrossbowFinalAttack 内 +60）。
+      TriggerCrossbowFinalAttack(cm, cast_delay + cm.data[0].delay);
     }
     SendSkill(3201004, ski_lv, cat);
   };
@@ -294,11 +320,11 @@ void IronArrowCrossbow() {
 
 void ApplyCrossbowAmazonJudgement(GameMob& mob, uint64_t delay) {
   const auto& sf = CharacterGameInstance::self_;
-  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"320") || !IsCrossbow(sf)) {
+  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"320")) {
     return;
   }
   const int lv = JobSkillGameInstance::LoadSkiLevel(u"3200001");
-  if (lv <= 0 || JobSkillGameInstance::LoadSkiLevel(u"3200000") < 5) {
+  if (lv <= 0) {
     return;
   }
   const int prop =
@@ -324,6 +350,8 @@ void ApplyCrossbowAmazonJudgement(GameMob& mob, uint64_t delay) {
   md->mob_index = mob.index;
   md->payload = std::make_unique<fbs::StateT>();
   md->payload->val = static_cast<int64_t>(GameDebuff::DebuffType::kSlow);
+  md->payload->src_skill = 3200001;
+  md->payload->src_lv = static_cast<uint8_t>(lv);
   md->payload->sub_val = speed;
   md->payload->delay = delay;
   md->payload->time = delay + time_ms;
@@ -365,10 +393,21 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
   }
   if (!fa_cm.data.empty()) {
     auto cat = SkillGameInstance::CreateAttackPayload(
-        fa_cm, sf.pos, delay + 150, 0, "320.img/skill/3201000/hit/0", "");
+        fa_cm, sf.pos, delay + 60, 0, "320.img/skill/3201000/hit/0", "");
     ClientRequest::SendToHost(cat);
   }
   in_progress = false;
+}
+
+int CrossbowBoosterAttackSpeed(const GameCharacter& g_character) {
+  // maplegd player_combat._get_booster_bonus：BOOSTER 的 reason 仍是
+  // 3201001，且当前武器必须 fits_weapon；换到非弩后 Booster 仍存在但不再
+  // 贡献攻速，换回弩又恢复。
+  if (&g_character == &CharacterGameInstance::self_ && booster_active &&
+      !IsCrossbow(g_character)) {
+    return booster_base_speed;
+  }
+  return g_character.attack_speed;
 }
 
 [[maybe_unused]] static const bool r = [] {

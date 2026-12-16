@@ -78,7 +78,8 @@ void Teleport() {
   GameSkill g_skill;
   g_skill.id = u"2301000";
   g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_);
+    return !CharacterLogicSystem::IsTeleportLocked() &&
+           IsMagicWeapon(CharacterGameInstance::self_);
   };
   g_skill.effect = [](SDL_FPoint p, GameEffect* e, bool f) {
     e->id = u"BasicEff.img/Teleport";
@@ -94,7 +95,7 @@ void Teleport() {
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsMagicWeapon(sf)) {
+    if (CharacterLogicSystem::IsTeleportLocked() || !IsMagicWeapon(sf)) {
       return;
     }
     // 095：Teleport 无 cooltime（WZ 2301000 无该字段），连发频率由
@@ -149,6 +150,7 @@ void Teleport() {
     }
     CharacterLogicSystem::self_hspeed_ = 0;
     CharacterLogicSystem::self_vspeed_ = 0;
+    CharacterLogicSystem::StartTeleportLockout();
     SendSkill(2301000, ski_lv, fbs::ClientCharacterAttackT{});
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;

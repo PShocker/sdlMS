@@ -31,7 +31,7 @@ class BallGameInstance {
 
   static fbs::ClientCharacterBallT CreateBallPayload(
       CheckMobs& cm, SDL_FPoint pos, SDL_FPoint goal, uint64_t delay, int page,
-      int speed, const std::u16string& path);
+      float speed, const std::u16string& path);
 };
 
 }  // namespace sdlms

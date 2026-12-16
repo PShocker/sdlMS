@@ -508,7 +508,10 @@ bool SkillGameInstance::LoadSkiActive(const std::u16string& id) {
     if (auto* type = info->get_child(u"type"); type != nullptr) {
       if (type->type == wz::Type::Int) {
         const int t = static_cast<wz::Property<int>*>(type)->get();
-        if (t == 2 || t == 10) {
+        // type 41 是 Teleport 这类没有 action/effect/hit 的移动技能；
+        // 2201001 / 2301000 的 WZ 只有 type 41 + casterMove，不能因为
+        // 缺少这些节点就被当作不可选取的被动技能。
+        if (t == 2 || t == 10 || t == 41) {
           return true;
         }
       } else if (type->type == wz::Type::String) {
@@ -516,7 +519,7 @@ bool SkillGameInstance::LoadSkiActive(const std::u16string& id) {
             static_cast<wz::Property<std::u16string>*>(type)->get();
         try {
           const int t = std::stoi(std::string{text.begin(), text.end()});
-          if (t == 2 || t == 10) {
+          if (t == 2 || t == 10 || t == 41) {
             return true;
           }
         } catch (...) {
@@ -789,11 +792,20 @@ bool SkillGameInstance::SkillFitsWeapon(const std::u16string& id,
 }
 
 bool SkillGameInstance::SkiNeedsWeapon(const std::u16string& id) {
-  for (const int process : LoadSkiProcessTypes(id)) {
+  const auto processes = LoadSkiProcessTypes(id);
+  // maplegd get_attack_kind 先判 MAGIC_PROCESSES(2/116)：法术即使还带
+  // 48/119 等附加 process，仍是魔法技能（Action 由技能自己的 action 列表
+  // 指定，不需要武器），空手也应放行。
+  for (const int process : processes) {
+    if (process == 2 || process == 116) {
+      return false;
+    }
+  }
+  for (const int process : processes) {
     // 1 方框近战、108 挥击/突刺、115 射击、117/119/134 射击变体、
     // 118 近战延伸、48 伤害交给子技能、110 Final Attack：都要武器。
-    // 2 / 116（法术）与完全没有 processtype 的技能（治疗、buff、蜗牛投掷术
-    // 这类魔法小子弹）都不算——maplegd 的 get_attack_kind 也是这么分的。
+    // 完全没有 processtype 的技能（治疗、buff、蜗牛投掷术这类魔法小子弹）
+    // 也不算——maplegd 的 get_attack_kind 也是这么分的。
     if (process == 1 || process == 108 || process == 115 || process == 117 ||
         process == 118 || process == 119 || process == 134 || process == 48 ||
         process == 110) {
@@ -808,6 +820,12 @@ uint64_t SkillGameInstance::LoadSkiReuseDelay(const std::u16string& id,
   // maplegd SkillData.get_reuse_delay（CW get_skill_reuse_delay 0x140990B90）。
   if (id == u"2301001") {
     // Heal 没有 reuse 间隔。
+    return 0;
+  }
+  if (id == u"2101001" || id == u"2201001" || id == u"2301000") {
+    // maplegd：Teleport 没有 reuse 间隔，只有 teleport lockout（现按需求为 500ms）
+    //（在 CharacterLogicSystem::IsTeleportLocked / StartTeleportLockout
+    // 里按 maplegd PlayerMobility.is_teleport_locked 统一处理）。
     return 0;
   }
   const int cooltime = LoadSkiCooldown(
@@ -1191,6 +1209,8 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     CheckMobs& cm, SDL_FPoint pos, uint64_t delay, uint32_t interval,
     std::string effect, std::string sound, float knockback) {
   fbs::ClientCharacterAttackT attack_payload;
+  attack_payload.mastery = static_cast<uint8_t>(
+      std::clamp<int64_t>(CharacterStatGameInstance::GetSkiPro(), 0, 10));
   // 1111000 连击：不消耗连击的攻击（普通攻击/其它技能）累积 1 点；
   // Panic/Coma/Shout 由各自技能处理。
   if (current_skill_id_ != u"1111001" && current_skill_id_ != u"1111002" &&
@@ -1243,9 +1263,14 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   }
   auto& Mobs = cm.data;
   bool any_critical = false;
+  // 3200001 Amazon's Judgement：maplegd 服务端按“每只怪每次攻击”最多触发
+  // 一次（任意一条暴击线），且目标被这一招击杀时不再套减速。
+  std::vector<size_t> crossbow_amazon_mobs;
   for (int m = 0; m < Mobs.size(); m++) {
     auto& mob = Mobs[m];
     auto& mb = MobGameInstance::data_.at(mob.mob.index).mob;
+    bool mob_critical = false;
+    uint64_t total_damage = 0;
     std::vector<int64_t> hits = mob.hits;
     if (hits.empty()) {
       // 普通攻击：技能百分比按 100%。
@@ -1261,6 +1286,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       ct.attack = std::make_unique<fbs::AttackT>();
       if (mob.raw_damage) {
         ct.attack->num = static_cast<uint64_t>(std::max<int64_t>(1, hits[n]));
+        total_damage += ct.attack->num;
       } else {
         auto percent = static_cast<uint32_t>(
             std::max<int64_t>(0, hits[n]));
@@ -1272,16 +1298,16 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
         } else {
           ct.attack->num = CharacterStatGameInstance::RollAttackDamage(
               percent, mb, &critical, mob.weapon_mult,
-              mob.mastery_override);
+              mob.mastery_override, mob.damage_mult);
         }
         if (critical) {
           ct.attack->type =
               static_cast<uint8_t>(DamageData::DamageColor::kCrit);
           ApplyAmazonJudgement(mob.mob, delay + n * interval + mob.delay);
-          ApplyCrossbowAmazonJudgement(mob.mob,
-                                       delay + n * interval + mob.delay);
+          mob_critical = true;
           any_critical = true;
         }
+        total_damage += ct.attack->num;
       }
       ct.attack->delay = delay + n * interval + mob.delay;
       ct.attack->x = mob.x;
@@ -1311,7 +1337,14 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
         clone.sound = sound;
         attack_payload.payload.push_back(
             std::make_unique<fbs::CharacterAttackT>(std::move(clone)));
+        total_damage +=
+            attack_payload.payload.back()->attack->num;
       }
+    }
+    if (mob_critical &&
+        total_damage <
+            static_cast<uint64_t>(std::max<int64_t>(1, mb.hp))) {
+      crossbow_amazon_mobs.push_back(static_cast<size_t>(m));
     }
     // 血条不在这里建：攻击输入这一刻还没到出手帧，提前建会让血条在挥砍
     // 命中之前就冒出来。改由 ServerMobInstance::HandleServerState 在 HP
@@ -1321,6 +1354,9 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   // Critical Recovery；不能按暴击伤害线重复 roll。
   if (any_critical) {
     ApplyCriticalRecovery();
+  }
+  for (const size_t m : crossbow_amazon_mobs) {
+    ApplyCrossbowAmazonJudgement(Mobs[m].mob, delay + Mobs[m].delay);
   }
   // 1100001 Axe Mastery：装备斧且学会时，攻击有 prop% 概率让被击中的敌人流血
   //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 5→25、

@@ -35,7 +35,9 @@
 #include <array>
 #include <cstdint>
 #include <flat_map>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -72,9 +74,15 @@ void SendSkill(uint32_t id, int lv, const fbs::ClientCharacterAttackT& cat) {
 
 void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
                     uint64_t delay, uint64_t duration, int64_t sub_val = 0,
-                    int64_t dot_damage = 0, int64_t dot_interval = 1000) {
+                    int64_t dot_damage = 0, int64_t dot_interval = 1000,
+                    const char16_t* override_skill = nullptr,
+                    int override_lv = 0) {
   fbs::ClientMobDebuffT cmb;
   cmb.map_id = SceneSystemInstance::map_id_;
+  const std::u16string saved_skill = SkillGameInstance::current_skill_id_;
+  if (override_skill != nullptr) {
+    SkillGameInstance::current_skill_id_ = override_skill;
+  }
   for (auto& mob : cm.data) {
     auto it = MobGameInstance::data_.find(mob.mob.index);
     if (it == MobGameInstance::data_.end()) {
@@ -88,6 +96,10 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
     SkillGameInstance::TagMobDebuff(*md->payload);
+    if (override_skill != nullptr) {
+      md->payload->src_lv =
+          static_cast<uint8_t>(std::clamp(override_lv, 0, 255));
+    }
     if (type == GameDebuff::DebuffType::kBurn ||
         type == GameDebuff::DebuffType::kPoison) {
       // MeowDB：DoT 对高于自身等级的目标使用与普通命中相同的等级差
@@ -110,15 +122,24 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
       const int ticks = std::max(
           1, static_cast<int>(duration) /
                  static_cast<int>(std::max<int64_t>(1, dot_interval)));
+      const size_t dots_before = cmb.dots.size();
       SkillGameInstance::AddMobDot(
           cmb, mob.mob.index, scaled,
           static_cast<uint32_t>(std::max<int64_t>(1, dot_interval)), ticks);
+      if (override_skill != nullptr && cmb.dots.size() > dots_before &&
+          !cmb.dots.back()->dots.empty()) {
+        cmb.dots.back()->dots.back()->skill_lv =
+            static_cast<uint8_t>(std::clamp(override_lv, 0, 255));
+      }
     } else {
       md->payload->sub_val = sub_val;
     }
     md->payload->delay = delay;
     md->payload->time = delay + duration;
     cmb.payload.push_back(std::move(md));
+  }
+  if (override_skill != nullptr) {
+    SkillGameInstance::current_skill_id_ = saved_skill;
   }
   if (!cmb.payload.empty()) {
     ClientRequest::SendToHost(cmb);
@@ -136,14 +157,8 @@ void MpEaterPassive() {
 void FireArrow() {
   GameSkill g_skill;
   g_skill.id = u"2101003";
-  g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_);
-  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsMagicWeapon(sf)) {
-      return;
-    }
     CharacterLogicSystem::RunAction(sf, u"shoot1");
 
     const int mad = std::max(0, SkillInt(u"2101003", ski_lv, u"mad", 0));
@@ -195,9 +210,26 @@ void FireArrow() {
       auto d = BallGameInstance::LoadBallTime(cct);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, d);
       ClientRequest::SendToHost(cat);
-      ApplyMobDebuff(GameDebuff::DebuffType::kBurn, cm, d,
-                     static_cast<uint64_t>(dot_time) * 1000, 0, dot_damage,
-                     dot_interval);
+      CheckMobs burn_cm;
+      for (const auto& mob : cm.data) {
+        int64_t dealt = 0;
+        for (const auto& attack : cat.payload) {
+          if (attack != nullptr && attack->attack != nullptr &&
+              attack->mob_index == mob.mob.index) {
+            dealt += static_cast<int64_t>(attack->attack->num);
+          }
+        }
+        // maplegd server_field.gd：先结算本包伤害，击杀目标直接 continue，
+        // 不会再进入 MobDebuffs.apply（DoT 不上本次攻击打死的怪）。
+        if (dealt > 0 && dealt < mob.mob.hp) {
+          burn_cm.data.push_back(mob);
+        }
+      }
+      if (!burn_cm.data.empty()) {
+        ApplyMobDebuff(GameDebuff::DebuffType::kBurn, burn_cm, d,
+                       static_cast<uint64_t>(dot_time) * 1000, 0, dot_damage,
+                       dot_interval);
+      }
     }
     SendSkill(2101003, ski_lv, cat);
   };
@@ -207,14 +239,8 @@ void FireArrow() {
 void PoisonBreath() {
   GameSkill g_skill;
   g_skill.id = u"2101004";
-  g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_);
-  };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsMagicWeapon(sf)) {
-      return;
-    }
     const std::array actions = {u"swingO1", u"swingO2", u"swingO3"};
     std::uniform_int_distribution<> dis(0, actions.size() - 1);
     CharacterLogicSystem::RunAction(sf,
@@ -287,10 +313,28 @@ void PoisonBreath() {
         const int prop =
             std::clamp(SkillInt(u"2101005", ski_lv, u"prop", 0), 0, 100);
         std::uniform_int_distribution<int> roll(0, 99);
-        if (roll(RandomGameInstance::gen_) < prop) {
-          ApplyMobDebuff(GameDebuff::DebuffType::kPoison, cm, impact,
+        CheckMobs poison_cm;
+        for (const auto& mob : cm.data) {
+          int64_t dealt = 0;
+          for (const auto& attack : cat.payload) {
+            if (attack != nullptr && attack->attack != nullptr &&
+                attack->mob_index == mob.mob.index) {
+              dealt += static_cast<int64_t>(attack->attack->num);
+            }
+          }
+          if (dealt <= 0 || dealt >= mob.mob.hp) {
+            continue;
+          }
+          if (roll(RandomGameInstance::gen_) < prop) {
+            poison_cm.data.push_back(mob);
+          }
+        }
+        if (!poison_cm.data.empty()) {
+          // maplegd 的 DoT 归在隐藏子技能 2101005（主技能 2101004 的伤害
+          // 被 marker 48 清空），中毒列表和状态都带 2101005 作为来源。
+          ApplyMobDebuff(GameDebuff::DebuffType::kPoison, poison_cm, impact,
                          static_cast<uint64_t>(dot_time) * 1000, 0,
-                         dot_damage, dot_interval);
+                         dot_damage, dot_interval, u"2101005", ski_lv);
         }
       }
     }
@@ -303,13 +347,13 @@ void Meditation() {
   GameSkill g_skill;
   g_skill.id = u"2101000";
   g_skill.climb = true;
+  g_skill.fall = true;
   g_skill.can_use = [](int) {
     // 前置（MP Eater 3 级）走本地 WZ req 表（RunSkill 统一判定）。
     return true;
   };
-  g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    stat.mad += SkillInt(u"2101000", lv, u"indieMad", 0);
-  };
+  // indieMad 由 SkillGameInstance::LoadSkiBuffStat 通用读取，不能再在这里
+  // 累加一次，否则 Meditation 的魔法攻击加成会翻倍。
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,
                   [](const GameSkill& s) { return s.id == u"2101000"; });
@@ -341,11 +385,162 @@ void Meditation() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
+struct FloorHit {
+  uint32_t id = 0;
+  uint32_t page = 0;
+  float y = 0;
+  int32_t x1 = 0;
+  int32_t x2 = 0;
+};
+
+struct TeleportLanding {
+  SDL_FPoint pos;
+  int32_t fh = 0;
+  uint32_t page = 0;
+};
+
+// maplegd PhysicalSpace.floor_below / floor_at_or_above：只看真正的平台
+// foothold（x1 < x2、有斜率/截距），不把墙、梯子等竖直线段当成落点。
+std::optional<FloorHit> FindFloorDown(float x, float y, float max_y) {
+  std::optional<FloorHit> best;
+  for (const auto& [key, fh] : FootholdGameInstance::data_) {
+    if (fh.x1 >= fh.x2 || x < static_cast<float>(fh.x1) ||
+        x > static_cast<float>(fh.x2) || !fh.k.has_value() ||
+        !fh.intercept.has_value()) {
+      continue;
+    }
+    const float height = *fh.k * x + *fh.intercept;
+    if (height < y || height > max_y) {
+      continue;
+    }
+    if (!best.has_value() || height < best->y ||
+        (height == best->y && fh.id < best->id)) {
+      best = FloorHit{fh.id, fh.page, height, fh.x1, fh.x2};
+    }
+  }
+  return best;
+}
+
+std::optional<FloorHit> FindFloorUp(float x, float y, float min_y) {
+  std::optional<FloorHit> best;
+  for (const auto& [key, fh] : FootholdGameInstance::data_) {
+    if (fh.x1 >= fh.x2 || x < static_cast<float>(fh.x1) ||
+        x > static_cast<float>(fh.x2) || !fh.k.has_value() ||
+        !fh.intercept.has_value()) {
+      continue;
+    }
+    const float height = *fh.k * x + *fh.intercept;
+    if (height > y || height < min_y) {
+      continue;
+    }
+    if (!best.has_value() || height > best->y ||
+        (height == best->y && fh.id < best->id)) {
+      best = FloorHit{fh.id, fh.page, height, fh.x1, fh.x2};
+    }
+  }
+  return best;
+}
+
+std::optional<TeleportLanding> FindTeleportTarget(GameCharacter& sf, int range,
+                                                  float x, float y, int dx,
+                                                  int dy) {
+  if (dx != 0) {
+    float tx = x + static_cast<float>(range * dx);
+    auto below = FindFloorDown(tx, y, y + 80.0f);
+    auto above = FindFloorUp(tx, y, y - 80.0f);
+    if (below || above) {
+      const bool use_below =
+          below && (!above || (below->y - y <= y - above->y));
+      const auto& hit = use_below ? *below : *above;
+      return TeleportLanding{{tx, hit.y}, static_cast<int32_t>(hit.id),
+                             hit.page};
+    }
+    // maplegd：水平方向没有平台时按 2、4、6…px 往回走找下方平台，
+    // 靠近平台端点 5px 内时往内挪 10px 再查一次。
+    float step = 2.0f;
+    for (;;) {
+      tx -= step * dx;
+      step += 2.0f;
+      if ((tx - x) * dx < 0) {
+        return std::nullopt;
+      }
+      auto below2 = FindFloorDown(tx, y, y + 80.0f);
+      if (!below2) {
+        continue;
+      }
+      float nx = tx;
+      if (dx > 0 && static_cast<float>(below2->x2) - tx <= 5.0f) {
+        nx -= 10.0f;
+      } else if (dx < 0 && tx - static_cast<float>(below2->x1) <= 5.0f) {
+        nx += 10.0f;
+      } else {
+        return TeleportLanding{{tx, below2->y},
+                               static_cast<int32_t>(below2->id), below2->page};
+      }
+      auto nudged = FindFloorDown(nx, y, y + 80.0f);
+      if (!nudged) {
+        return std::nullopt;
+      }
+      return TeleportLanding{{nx, nudged->y},
+                             static_cast<int32_t>(nudged->id), nudged->page};
+    }
+  }
+  if (dy < 0) {
+    auto up = FindFloorDown(x, y - static_cast<float>(range),
+                            std::numeric_limits<float>::max());
+    if (!up || static_cast<int32_t>(up->id) == CharacterLogicSystem::self_fh_ ||
+        up->y >= y) {
+      return std::nullopt;
+    }
+    return TeleportLanding{{x, up->y}, static_cast<int32_t>(up->id), up->page};
+  }
+  auto down = FindFloorUp(x, y + static_cast<float>(range),
+                          -std::numeric_limits<float>::max());
+  if (!down || static_cast<int32_t>(down->id) == CharacterLogicSystem::self_fh_ ||
+      down->y < y) {
+    return std::nullopt;
+  }
+  return TeleportLanding{{x, down->y}, static_cast<int32_t>(down->id),
+                         down->page};
+}
+
+std::optional<TeleportLanding> PlanTeleport(GameCharacter& sf, int range) {
+  auto up = KeyboardGameInstance::FindKeyByVal("up");
+  auto down = KeyboardGameInstance::FindKeyByVal("down");
+  auto left = KeyboardGameInstance::FindKeyByVal("left");
+  auto right = KeyboardGameInstance::FindKeyByVal("right");
+  const int dx = (Window::keyboard_state_[right] ? 1 : 0) -
+                 (Window::keyboard_state_[left] ? 1 : 0);
+  const int dy = (Window::keyboard_state_[down] ? 1 : 0) -
+                 (Window::keyboard_state_[up] ? 1 : 0);
+  if (dx == 0 && dy == 0) {
+    return std::nullopt;
+  }
+  if (dx != 0 && dy != 0) {
+    // maplegd：同时按水平/垂直时，垂直有真实落点就优先垂直；原地 y-1 的
+    // 落点不算，退回水平分支。
+    auto vertical = FindTeleportTarget(sf, range, sf.pos.x, sf.pos.y, 0, dy);
+    if (vertical && vertical->pos.y != sf.pos.y - 1.0f) {
+      return vertical;
+    }
+  }
+  return FindTeleportTarget(sf, range, sf.pos.x, sf.pos.y, dx, dy);
+}
+
 void Teleport() {
   GameSkill g_skill;
   g_skill.id = u"2101001";
-  g_skill.can_use = [](int) {
-    return IsMagicWeapon(CharacterGameInstance::self_);
+  g_skill.fall = true;
+  g_skill.climb = true;
+  g_skill.can_use = [](int ski_lv) {
+    auto& sf = CharacterGameInstance::self_;
+    if (CharacterLogicSystem::IsTeleportLocked()) {
+      return false;
+    }
+    const int range =
+        std::max(1, SkillInt(u"2101001", ski_lv, u"range", 110));
+    // 无方向键、或没有落点都不扣 MP、不发 skill-use 包。
+    return PlanTeleport(sf, range).has_value();
   };
   g_skill.effect = [](SDL_FPoint p, GameEffect* e, bool f) {
     e->id = u"BasicEff.img/Teleport";
@@ -361,62 +556,34 @@ void Teleport() {
   };
   g_skill.use = [g_skill](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsMagicWeapon(sf)) {
+    if (CharacterLogicSystem::IsTeleportLocked()) {
       return;
     }
     // 095：Teleport 无 cooltime（WZ 2101001 无该字段），连发频率由
     // 传送动作的动画时延自然限制；原先的 500ms 自创冷却已去掉。
     const int range = std::max(
         1, SkillInt(u"2101001", ski_lv, u"range", 110));
-    auto up = KeyboardGameInstance::FindKeyByVal("up");
-    auto down = KeyboardGameInstance::FindKeyByVal("down");
-    auto left = KeyboardGameInstance::FindKeyByVal("left");
-    auto right = KeyboardGameInstance::FindKeyByVal("right");
-
-    auto x = sf.pos.x;
-    auto y = sf.pos.y;
-    if (Window::keyboard_state_[right]) {
-      x += range;
-    } else if (Window::keyboard_state_[left]) {
-      x -= range;
-    } else if (Window::keyboard_state_[down]) {
-      y += range;
-    } else if (Window::keyboard_state_[up]) {
-      y -= range;
+    auto landing = PlanTeleport(sf, range);
+    if (!landing) {
+      return;
     }
-
-    const auto& fhs = FootholdGameInstance::data_;
-    auto border =
-        MapInfoGameInstance::LoadMrBorder(SceneSystemInstance::map_id_);
-    auto [l, t, r, b] = border;
-    x = std::clamp(x, l, r);
-    y = std::clamp(y, t, b);
-    if (y != sf.pos.y) {
-      auto ins = Physic::FallIntersectPos(sf.pos, {x, y}, fhs);
-      if (!ins.empty()) {
-        if (sf.pos.y < y) {
-          sf.pos = ins.rbegin()->second.pos;
-          CharacterLogicSystem::self_fh_ = ins.rbegin()->second.fh.id;
-        } else {
-          sf.pos = ins.begin()->second.pos;
-          CharacterLogicSystem::self_fh_ = ins.begin()->second.fh.id;
-        }
-      }
-    } else if (x != sf.pos.x) {
-      auto ins = Physic::FallIntersectPos({x, y}, {x, y + 70}, fhs);
-      if (!ins.empty()) {
-        sf.pos = ins.begin()->second.pos;
-        CharacterLogicSystem::self_fh_ = ins.begin()->second.fh.id;
-      } else {
-        auto ins2 = Physic::FallIntersectPos({x, y}, {x, y - 70}, fhs);
-        if (!ins2.empty()) {
-          sf.pos = ins2.rbegin()->second.pos;
-          CharacterLogicSystem::self_fh_ = ins2.begin()->second.fh.id;
-        }
-      }
-    }
+    const bool was_climbing =
+        CharacterLogicSystem::self_lr_ != 0 || sf.action == u"ladder" ||
+        sf.action == u"rope";
+    // 空中 Teleport 落到地面：把动作切回站立，避免下一帧状态机仍从
+    // jump 分支落地。
+    const bool was_airborne = CharacterLogicSystem::self_fh_ == 0;
+    CharacterLogicSystem::self_lr_ = 0;
+    sf.pos = landing->pos;
+    sf.page = landing->page;
+    CharacterLogicSystem::self_fh_ = landing->fh;
+    CharacterLogicSystem::self_fall_fh_ = landing->fh;
     CharacterLogicSystem::self_hspeed_ = 0;
     CharacterLogicSystem::self_vspeed_ = 0;
+    if (was_climbing || (was_airborne && landing->fh != 0)) {
+      CharacterLogicSystem::RunStandAction(sf);
+    }
+    CharacterLogicSystem::StartTeleportLockout();
     SendSkill(2101001, ski_lv, fbs::ClientCharacterAttackT{});
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
@@ -427,13 +594,10 @@ void Slow() {
   g_skill.id = u"2101002";
   g_skill.can_use = [](int) {
     // 前置（Teleport 5 级）走本地 WZ req 表（RunSkill 统一判定）。
-    return IsMagicWeapon(CharacterGameInstance::self_);
+    return true;
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
-    if (!IsMagicWeapon(sf)) {
-      return;
-    }
     CharacterLogicSystem::RunAction(sf, u"alert2");
     const int mob_count =
         std::max(1, SkillInt(u"2101002", ski_lv, u"mobCount", 6));
@@ -442,7 +606,27 @@ void Slow() {
     const int time_sec =
         std::max(1, SkillInt(u"2101002", ski_lv, u"time", 10));
     auto rect = SkillGameInstance::LoadSkiR(u"2101002");
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, rect, mob_count);
+    // maplegd 的 2101002 带 always-hit marker 128：Slow 不掷命中。
+    // RunAttackCheck 仍会按命中率分成 data / miss，这里合并两边后按距离取
+    // 最近的 mobCount 只，等价于不掷命中的目标集合。
+    auto scanned = CharacterLogicSystem::RunAttackCheck(
+        sf, rect, std::numeric_limits<int>::max());
+    std::vector<CheckMobs::Mobs> targets = scanned.data;
+    targets.insert(targets.end(), scanned.miss.begin(), scanned.miss.end());
+    std::stable_sort(
+        targets.begin(), targets.end(),
+        [&](const CheckMobs::Mobs& a, const CheckMobs::Mobs& b) {
+          const float ax = a.mob.pos.x - sf.pos.x;
+          const float ay = a.mob.pos.y - sf.pos.y;
+          const float bx = b.mob.pos.x - sf.pos.x;
+          const float by = b.mob.pos.y - sf.pos.y;
+          return ax * ax + ay * ay < bx * bx + by * by;
+        });
+    if (static_cast<int>(targets.size()) > mob_count) {
+      targets.resize(static_cast<size_t>(mob_count));
+    }
+    CheckMobs cm;
+    cm.data = std::move(targets);
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay,
                    static_cast<uint64_t>(time_sec) * 1000, speed);

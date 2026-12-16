@@ -263,6 +263,8 @@ struct ServerMob {
   uint64_t hit_action_end = 0;
 
   std::flat_map<GameDebuff::DebuffType, ServerDebuff> debuffs;
+  // maplegd MOB_INDIE_SLOW：按来源技能 id 保存的多条减速。
+  std::flat_map<uint32_t, ServerDebuff> slows;
   // DoT 列表：与 debuff 状态分开，按 (caster, skill) 唯一。
   std::vector<ServerMobDot> dots;
 

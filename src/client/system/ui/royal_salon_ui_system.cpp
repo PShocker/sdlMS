@@ -729,6 +729,16 @@ void RenderSlots() {
     CharacterRenderSystem::RenderCharacter(character);
   }
 
+  // 造型名下的名牌与 MapleChat 聊天室同名素材一致（消息框 89x19），
+  // 拉伸铺满 Config 的 slot/name 区域后再把白色名称居中盖在上面。
+  static SDL_Texture* const name_tag = [] {
+    if (WzResource::ui_ == nullptr) {
+      return static_cast<SDL_Texture*>(nullptr);
+    }
+    return WzResource::LoadTexture(
+        WzResource::ui_->find(u"_Canvas/MapleChat.img/NameTag/1"));
+  }();
+
   Freetype::LoadBold(false);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
@@ -737,6 +747,14 @@ void RenderSlots() {
     const int row = static_cast<int>(i) / layout.grid_cols;
     const float slot_x = layout.grid_start.x + col * layout.grid_step.x;
     const float slot_y = layout.grid_start.y + row * layout.grid_step.y;
+    const SDL_FRect tag_rect{
+        px + slot_x + layout.name.pos.x,
+        py + slot_y + layout.name.pos.y,
+        layout.name.size.x,
+        layout.name.size.y,
+    };
+    Window::Render(name_tag, nullptr, &tag_rect);
+
     const auto name =
         CutToWidth(state.page_slots[i].name, layout.name_width);
     const float w = Freetype::LoadW(name);

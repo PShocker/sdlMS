@@ -2,6 +2,7 @@
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_skill.h"
 #include "src/client/game/game_triangle.h"
+#include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -198,6 +199,7 @@ static void ArrowBlow() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, d);
       ClientRequest::SendToHost(cat);
       TriggerBowFinalAttack(cm, d);
+      TriggerCrossbowFinalAttack(cm, d);
     }
 
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3001001, ski_lv);
@@ -257,6 +259,7 @@ static void DoubleShot() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, d, 120, "", "");
       ClientRequest::SendToHost(cat);
       TriggerBowFinalAttack(cm, d);
+      TriggerCrossbowFinalAttack(cm, d);
     }
 
     // Double Shot 即使没有命中，也要显示两支箭的飞行。

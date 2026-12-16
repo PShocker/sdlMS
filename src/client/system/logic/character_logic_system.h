@@ -32,9 +32,16 @@ struct CheckMobs {
     // MeowDB 特殊动作覆盖（Lucky Seven 强制 W=3.0、m=0.5）；<0 用默认。
     float weapon_mult = -1.0f;
     float mastery_override = -1.0f;
+    // maplegd roll_attack 的 target_index：Iron Arrow 的 0.8^i 衰减乘在
+    // 暴击之后、最终取整之前。
+    float damage_mult = 1.0f;
+    // 选中的第几个目标（包含未命中的目标，Iron Arrow 用来决定箭矢落点）。
+    int target_order = -1;
   };
   std::vector<Mobs> data;
   std::vector<Mobs> miss;
+  // band-line 射击里最后一只被地形挡住的候选的命中点（maplegd miss_end）。
+  std::optional<SDL_FPoint> block_end;
   // 本次攻击的元素：u'F' 火 / u'I' 冰 / u'L' 雷 / u'S' 毒 / u'P' 圣；
   // 0 表示无属性（由蓄力增益或具体技能设置）。element2 用于双属性技能
   //（2111003 火+毒、2211003 冰+雷），两者取平均倍率（maplegd 双元素规则）。
@@ -132,6 +139,10 @@ class CharacterLogicSystem {
   // 095 CAvatar::SetAlertMode：攻击/技能/受击后 5 秒的 alert 状态
   //（maplegd 对应 player_combat._play_swing 里的 controller.start_alert()）。
   static bool IsAlert();
+  // Teleport 的 500ms 间隔（所有 Teleport 共用；maplegd PlayerMobility
+  // 原为 120ms lockout，这里按需求改为 500ms）。
+  static bool IsTeleportLocked();
+  static void StartTeleportLockout();
   static inline fbs::ClientCharacterStateT ccs_;
   static inline fbs::ClientCharacterPickT ccp_;
   static inline uint64_t ccp_time_ = 0;
@@ -164,6 +175,15 @@ class CharacterLogicSystem {
   static CheckMobs RunAttackCheck(GameCharacter& g_character, GameTriangle tri,
                                   int num);
   static CheckMobs RunAttackCheck(GameCharacter& g_character, GameTriangle tri);
+  // maplegd shoot_skill 的 process 119 band-line 选怪：从 near_x 起按 20px
+  // 分带，取最近的 count 个，返回命中/未命中目标。block_terrain 对应
+  // shoot_skill 的地形遮挡；distance_delay 对应箭矢按距离 1.5ms/px 的延迟。
+  static CheckMobs RunBandLineAttackCheck(GameCharacter& g_character,
+                                          SDL_FPoint origin, int near_x,
+                                          int far_x, int count,
+                                          int32_t group,
+                                          bool block_terrain = true,
+                                          bool distance_delay = true);
   static bool RunAnimate(GameCharacter& g_character);
   static void RunNetworkDieSync(GameCharacter& g_character);
   static bool RunAction(GameCharacter& g_character,

@@ -6,13 +6,16 @@
 #include "src/client/system/logic/mob_logic_system.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
+#include "src/common/wz/wz_value.h"
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Node.h>
 #include <wz/Property.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
@@ -86,6 +89,128 @@ SDL_FPoint MobEffectPos(const GameMob& mob, int pos_type) {
     }
   }
   return pos;
+}
+
+struct SkillEffectFrame {
+  wz::Node* node = nullptr;
+  uint64_t delay = 120;
+};
+
+std::vector<SkillEffectFrame> CollectSkillEffectFrames(wz::Node* animation) {
+  std::vector<std::pair<int, wz::Node*>> indexed;
+  if (animation == nullptr || animation->get_children() == nullptr) {
+    return {};
+  }
+  for (const auto& [key, list] : *animation->get_children()) {
+    if (list.empty() || list[0] == nullptr) {
+      continue;
+    }
+    int index = -1;
+    try {
+      index = std::stoi(std::string{key.begin(), key.end()});
+    } catch (...) {
+      continue;
+    }
+    if (index < 0) {
+      continue;
+    }
+    indexed.emplace_back(index, list[0]);
+  }
+  std::sort(indexed.begin(), indexed.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::vector<SkillEffectFrame> frames;
+  for (const auto& [index, node] : indexed) {
+    SkillEffectFrame frame;
+    frame.node = node;
+    frame.delay = static_cast<uint64_t>(
+        std::max(1, WzGetInt(node->get_child(u"delay"), 120)));
+    frames.push_back(frame);
+  }
+  return frames;
+}
+
+uint64_t SkillEffectTotal(const std::vector<SkillEffectFrame>& frames) {
+  uint64_t total = 0;
+  for (const auto& frame : frames) {
+    total += frame.delay;
+  }
+  return total;
+}
+
+wz::Node* SkillEffectFrameAt(const std::vector<SkillEffectFrame>& frames,
+                             uint64_t elapsed) {
+  uint64_t at = 0;
+  for (const auto& frame : frames) {
+    at += frame.delay;
+    if (elapsed < at) {
+      return frame.node;
+    }
+  }
+  return frames.empty() ? nullptr : frames.back().node;
+}
+
+bool DrawSkillEffectFrame(wz::Node* frame, SDL_FPoint pos) {
+  if (frame == nullptr) {
+    return false;
+  }
+  auto* texture = WzResource::LoadTexture(frame);
+  if (texture == nullptr) {
+    return false;
+  }
+  auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
+  SDL_FRect rect = {
+      .x = pos.x - origin.x,
+      .y = pos.y - origin.y,
+      .w = static_cast<float>(texture->w),
+      .h = static_cast<float>(texture->h),
+  };
+  auto& camera = CameraGameInstance::camera_;
+  if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
+    rect.x -= camera.x;
+    rect.y -= camera.y;
+    Window::Render(texture, nullptr, &rect);
+  }
+  return true;
+}
+
+// maplegd MobStatEffects.refresh：按 source skill 的 mob/pre + mob/loop 画。
+// pre 只播一次，之后循环 loop（没有 loop 时用 mob 自己的帧）。
+bool RenderSkillMobEffect(uint32_t skill_id, uint64_t start, SDL_FPoint pos) {
+  auto* skill = SkillGameInstance::LoadSkiNode(skill_id);
+  if (skill == nullptr) {
+    return false;
+  }
+  auto* mob = skill->get_child(u"mob");
+  if (mob == nullptr) {
+    return false;
+  }
+  auto* pre_node = mob->get_child(u"pre");
+  auto* loop_node = mob->get_child(u"loop");
+  if (loop_node == nullptr) {
+    loop_node = mob;
+  }
+  auto pre_frames = CollectSkillEffectFrames(pre_node);
+  auto loop_frames = CollectSkillEffectFrames(loop_node);
+  if (pre_frames.empty() && loop_frames.empty()) {
+    return false;
+  }
+  const uint64_t now = Window::dt_now_;
+  uint64_t elapsed = now > start ? now - start : 0;
+  if (!pre_frames.empty()) {
+    const uint64_t pre_total = SkillEffectTotal(pre_frames);
+    if (elapsed < pre_total) {
+      return DrawSkillEffectFrame(SkillEffectFrameAt(pre_frames, elapsed), pos);
+    }
+    elapsed -= pre_total;
+  }
+  if (!loop_frames.empty()) {
+    const uint64_t loop_total = SkillEffectTotal(loop_frames);
+    if (loop_total > 0) {
+      elapsed %= loop_total;
+    }
+    return DrawSkillEffectFrame(SkillEffectFrameAt(loop_frames, elapsed), pos);
+  }
+  return false;
 }
 
 }  // namespace
@@ -287,11 +412,29 @@ void DebuffRenderSystem::RenderCharacter(GameCharacter& character) {
 }
 
 void DebuffRenderSystem::RenderMob(GameMob& mob) {
+  // maplegd IndieSlow：每个来源各播自己的 mob/pre + mob/loop。
+  for (const auto& [src, debuff] : mob.slows) {
+    const auto skill_pos = LoadSkillMobEffectPos(src);
+    const int pos_type = skill_pos.has_value()
+                             ? *skill_pos
+                             : DefaultMobEffectPos(
+                                   GameDebuff::DebuffType::kSlow);
+    const SDL_FPoint pos = MobEffectPos(mob, pos_type);
+    if (RenderSkillMobEffect(src, debuff.start, pos)) {
+      continue;
+    }
+    Render(GameDebuff::DebuffType::kSlow, pos);
+  }
   for (const auto& [type, debuff] : mob.debuffs) {
     const auto skill_pos = LoadSkillMobEffectPos(debuff.src_skill);
     const int pos_type =
         skill_pos.has_value() ? *skill_pos : DefaultMobEffectPos(type);
-    Render(type, MobEffectPos(mob, pos_type));
+    const SDL_FPoint pos = MobEffectPos(mob, pos_type);
+    if (debuff.src_skill != 0 &&
+        RenderSkillMobEffect(debuff.src_skill, debuff.start, pos)) {
+      continue;
+    }
+    Render(type, pos);
   }
 }
 

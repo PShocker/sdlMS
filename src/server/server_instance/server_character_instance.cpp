@@ -434,6 +434,7 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
   fbs::ServerCharacterAttackT t;
   t.client_id = client_id;
   t.killed_mobs = std::move(killed_mobs);
+  t.mastery = r.mastery;
   for (size_t i = 0; i < r.payload.size(); ++i) {
     if (accepted[i]) {
       t.payload.push_back(std::move(r.payload[i]));
@@ -812,6 +813,10 @@ void ServerCharacterInstance::HandleCharacter(uint64_t client_id,
 
 void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
                                               fbs::ServerCharacterAttackT& r) {
+  if (CharacterGameInstance::others_.contains(r.client_id)) {
+    CharacterGameInstance::others_[r.client_id].g_character.weapon_mastery =
+        r.mastery;
+  }
   auto& Mobs = MobGameInstance::data_;
   std::flat_multiset<uint32_t> MobHit;
   auto& v = r.payload;

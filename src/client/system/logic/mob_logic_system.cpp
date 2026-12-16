@@ -382,6 +382,10 @@ bool MobLogicSystem::RunAnimate(GameMob& g_mob) {
   if (!g_mob.ani_animate) {
     return false;
   }
+  // kFreeze：怪物动画整体静止（冻结期间不推进帧/计时）。
+  if (g_mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+    return false;
+  }
   auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
   if (mob_node == nullptr) {
     return false;
@@ -509,6 +513,10 @@ void MobLogicSystem::RunDebuff(GameMob& g_mob) {
     GameDebuff db = pair.second;
     return db.destroy <= Window::dt_time_;
   });
+  std::erase_if(g_mob.slows, [](const auto& pair) {
+    const GameDebuff& db = pair.second;
+    return db.destroy <= Window::dt_time_;
+  });
 }
 
 void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
@@ -516,6 +524,7 @@ void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
   if (action_type == ActionEnum::kDie) {
     g_mob.gauge.reset();
     g_mob.debuffs.clear();
+    g_mob.slows.clear();
     g_mob.dots.clear();
   }
   if (action_type == ActionEnum::kRevive) {

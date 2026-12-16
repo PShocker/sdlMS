@@ -33,6 +33,13 @@ class Physic {
       const SDL_FPoint& p1, const SDL_FPoint& p2,
       const std::flat_map<int32_t, GameFoothold>& fhs);
 
+  // maplegd PhysicalSpace.find_line_block：从 p1 到 p2 的线段首次与
+  // 阻挡地形相交的位置；无线段阻挡返回 nullopt。floor（x2 > x1）始终参与，
+  // 墙/天花板只参与 group 0 或与射击者同组的地形。
+  static std::optional<SDL_FPoint> LineBlock(
+      const SDL_FPoint& p1, const SDL_FPoint& p2, int32_t group,
+      const std::flat_map<int32_t, GameFoothold>& fhs);
+
   static bool Walk(SDL_FPoint& pos, float delta_time, float& hspeed,
                    float& vspeed, float& hforce, float hspeed_min,
                    float hspeed_max, float friction, bool fall,

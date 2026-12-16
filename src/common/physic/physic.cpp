@@ -11,6 +11,32 @@
 
 namespace sdlms {
 
+namespace {
+
+int64_t FootholdSide(const GameFoothold& fh, int64_t px, int64_t py) {
+  return static_cast<int64_t>(fh.x2 - fh.x1) * (py - fh.y1) -
+         static_cast<int64_t>(fh.y2 - fh.y1) * (px - fh.x1);
+}
+
+bool FootholdPassesCorner(const GameFoothold& first,
+                          const GameFoothold& second, int64_t end_x,
+                          int64_t end_y) {
+  const int64_t convex =
+      static_cast<int64_t>(first.x2 - first.x1) * (second.y2 - first.y1) -
+      static_cast<int64_t>(second.x2 - first.x1) * (first.y2 - first.y1);
+  const bool past_first = FootholdSide(first, end_x, end_y) > 0;
+  if (convex <= 0) {
+    if (past_first) {
+      return true;
+    }
+  } else if (!past_first) {
+    return false;
+  }
+  return FootholdSide(second, end_x, end_y) > 0;
+}
+
+}  // namespace
+
 bool Physic::WalkFh(SDL_FPoint& pos, bool fall, int32_t next_fh,
                     int32_t& current_fh, float& hspeed, float& vspeed,
                     const std::flat_map<int32_t, GameFoothold>& fhs) {
@@ -181,6 +207,89 @@ std::flat_multimap<float, Physic::IntersectPos> Physic::FallIntersectPos(
     }
   }
   return r;
+}
+
+std::optional<SDL_FPoint> Physic::LineBlock(
+    const SDL_FPoint& p1, const SDL_FPoint& p2, int32_t group,
+    const std::flat_map<int32_t, GameFoothold>& fhs) {
+  const int64_t x0 = static_cast<int64_t>(p1.x);
+  const int64_t y0 = static_cast<int64_t>(p1.y);
+  const int64_t x1 = static_cast<int64_t>(p2.x);
+  const int64_t y1 = static_cast<int64_t>(p2.y);
+  const int64_t dx = x1 - x0;
+  const int64_t dy = y1 - y0;
+  if (dx == 0 && dy == 0) {
+    return std::nullopt;
+  }
+  const int64_t min_x = std::min(x0, x1);
+  const int64_t max_x = std::max(x0, x1);
+  const int64_t min_y = std::min(y0, y1);
+  const int64_t max_y = std::max(y0, y1);
+  int64_t best_numerator = 2;
+  int64_t best_denominator = 1;
+  bool blocked = false;
+  for (const auto& fh : fhs | std::views::values) {
+    if (fh.r < min_x || fh.l > max_x || fh.b < min_y || fh.t > max_y) {
+      continue;
+    }
+    const bool floor = fh.x2 > fh.x1;
+    if (!(floor || fh.zmass == 0 || fh.zmass == group)) {
+      continue;
+    }
+    const int64_t side_start = FootholdSide(fh, x0, y0);
+    const int64_t side_end = FootholdSide(fh, x1, y1);
+    if (side_start > 0 || side_end < 0 ||
+        (side_start == 0 && side_end == 0)) {
+      continue;
+    }
+    const int64_t cross_start =
+        dx * (static_cast<int64_t>(fh.y1) - y0) -
+        dy * (static_cast<int64_t>(fh.x1) - x0);
+    const int64_t cross_end =
+        dx * (static_cast<int64_t>(fh.y2) - y0) -
+        dy * (static_cast<int64_t>(fh.x2) - x0);
+    if (cross_start * cross_end > 0) {
+      continue;
+    }
+    if (cross_start != 0 && cross_end == 0) {
+      auto next = fhs.find(static_cast<int32_t>(fh.next));
+      if (fh.next == 0 || next == fhs.end() ||
+          !FootholdPassesCorner(fh, next->second, x1, y1)) {
+        continue;
+      }
+    } else if (cross_start == 0) {
+      auto prev = fhs.find(static_cast<int32_t>(fh.prev));
+      if (fh.prev == 0 || prev == fhs.end() ||
+          !FootholdPassesCorner(prev->second, fh, x1, y1)) {
+        continue;
+      }
+    }
+    const int64_t segment_x = static_cast<int64_t>(fh.x2) - fh.x1;
+    const int64_t segment_y = static_cast<int64_t>(fh.y2) - fh.y1;
+    const int64_t denominator = std::llabs(dx * segment_y - dy * segment_x);
+    if (denominator == 0) {
+      continue;
+    }
+    const int64_t numerator = std::llabs(
+        static_cast<int64_t>(fh.x1) * fh.y2 + y0 * segment_x -
+        x0 * segment_y - static_cast<int64_t>(fh.y1) * fh.x2);
+    if (best_numerator * denominator -
+            best_denominator * numerator >
+        0) {
+      best_numerator = numerator;
+      best_denominator = denominator;
+      blocked = true;
+    }
+  }
+  if (!blocked) {
+    return std::nullopt;
+  }
+  const double ratio = static_cast<double>(best_numerator) /
+                       static_cast<double>(best_denominator);
+  return SDL_FPoint{
+      static_cast<float>(static_cast<int64_t>(dx * ratio + x0)),
+      static_cast<float>(static_cast<int64_t>(dy * ratio + y0)),
+  };
 }
 
 bool Physic::FallCollideWall(float hspeed, GameFoothold fh,

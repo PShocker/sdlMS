@@ -71,6 +71,9 @@ struct GameMob {
   uint64_t own_hit = 0;
 
   std::flat_map<GameDebuff::DebuffType, GameDebuff> debuffs;
+  // maplegd MOB_INDIE_SLOW：按来源技能 id 保存多条减速（速度取最大值，
+  // 美术按每个来源分别播放）。
+  std::flat_map<uint32_t, GameDebuff> slows;
 
   // DoT 列表：按 (caster, skill) 唯一；ticks == 0 表示已移除。
   std::vector<GameMobDot> dots;

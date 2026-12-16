@@ -88,6 +88,8 @@ int32_t LoadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
   return static_cast<wz::Property<int32_t>*>(child)->get();
 }
 
+uint64_t teleport_lock_until_ = 0;
+
 }  // namespace
 
 static const std::flat_set<EquipGameInstance::WeaponType> shoot_weapons = {
@@ -423,6 +425,168 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
 CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
                                                SDL_FRect g_r) {
   return RunAttackCheck(g_character, g_r, UINT32_MAX);
+}
+
+CheckMobs CharacterLogicSystem::RunBandLineAttackCheck(
+    GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x,
+    int count, int32_t group, bool block_terrain, bool distance_delay) {
+  CheckMobs result;
+  if (count <= 0 || near_x == far_x) {
+    return result;
+  }
+  count = std::clamp(count, 1, 15);
+  const auto& g_pos = g_character.pos;
+  const bool rightward = near_x <= far_x;
+  struct Candidate {
+    GameMob mob;
+    SDL_FRect rect;
+    float dist2;
+  };
+  std::vector<Candidate> candidates;
+  int x = near_x;
+  while (static_cast<int>(candidates.size()) < count &&
+         (rightward ? x < far_x : x > far_x)) {
+    int left;
+    int right;
+    int distance;
+    if (rightward) {
+      left = x;
+      distance = x - static_cast<int>(g_pos.x);
+      x += 20;
+      right = std::min(x, far_x);
+    } else {
+      right = x;
+      distance = static_cast<int>(g_pos.x) - x;
+      x -= 20;
+      left = std::max(x, far_x);
+    }
+    const int reach = distance / 4;
+    SDL_FRect band = {
+        .x = static_cast<float>(left),
+        .y = origin.y - static_cast<float>(reach),
+        .w = static_cast<float>(right - left),
+        .h = static_cast<float>(reach * 2),
+    };
+    for (const auto& [k, v] : MobGameInstance::data_) {
+      if (static_cast<int>(candidates.size()) >= count) {
+        break;
+      }
+      const auto& mob = v.mob;
+      if (std::ranges::any_of(candidates, [&](const Candidate& c) {
+            return c.mob.index == mob.index;
+          })) {
+        continue;
+      }
+      if (mob.revive_time != 0 && Window::dt_now_ - mob.revive_time < 1000) {
+        continue;
+      }
+      if (mob.hp <= 0 || mob.killed) {
+        continue;
+      }
+      const auto mob_action = MobLogicSystem::LoadActionType(mob.action);
+      if (mob_action == MobLogicSystem::ActionEnum::kRevive ||
+          mob_action == MobLogicSystem::ActionEnum::kDie) {
+        continue;
+      }
+      auto rect = MobLogicSystem::LoadRect(mob);
+      if (!rect.has_value()) {
+        continue;
+      }
+      if (!SDL_HasRectIntersectionFloat(&rect.value(), &band)) {
+        continue;
+      }
+      const float dx = mob.pos.x - g_pos.x;
+      const float dy = mob.pos.y - origin.y;
+      candidates.push_back({mob, rect.value(), dx * dx + dy * dy});
+    }
+  }
+  std::stable_sort(candidates.begin(), candidates.end(),
+                   [](const Candidate& a, const Candidate& b) {
+                     return a.dist2 < b.dist2;
+                   });
+  SDL_FRect area = {
+      .x = static_cast<float>(std::min(near_x, far_x)),
+      .y = origin.y,
+      .w = static_cast<float>(std::abs(far_x - near_x)),
+      .h = 1.0f,
+  };
+  auto hit_point = [](const SDL_FRect& attack_area,
+                      const SDL_FRect& body) -> SDL_FPoint {
+    float left = attack_area.x;
+    float top = attack_area.y;
+    float right = attack_area.x + attack_area.w;
+    float bottom = attack_area.y + attack_area.h;
+    if (left >= body.x + body.w) {
+      left = body.x + body.w - 1.0f;
+    } else if (right <= body.x) {
+      right = body.x + 1.0f;
+    }
+    if (top >= body.y + body.h) {
+      top = body.y + body.h - 1.0f;
+    } else if (bottom <= body.y) {
+      bottom = body.y + 1.0f;
+    }
+    const float overlap_left = std::max(left, body.x);
+    const float overlap_top = std::max(top, body.y);
+    const float overlap_right = std::min(right, body.x + body.w);
+    const float overlap_bottom = std::min(bottom, body.y + body.h);
+    return {
+        static_cast<float>(
+            static_cast<int>((overlap_right + overlap_left) / 2.0f)),
+        static_cast<float>(
+            static_cast<int>((overlap_bottom + overlap_top) / 2.0f)),
+    };
+  };
+  int target_order = 0;
+  for (const auto& candidate : candidates) {
+    const auto& mob = candidate.mob;
+    const SDL_FPoint point = hit_point(area, candidate.rect);
+    if (block_terrain) {
+      if (const auto blocked = Physic::LineBlock(
+              origin, point, group, FootholdGameInstance::data_);
+          blocked.has_value()) {
+        result.block_end = blocked;
+        continue;
+      }
+    }
+    auto* info = MobGameInstance::LoadMobInfo(mob.id);
+    int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
+    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
+        it != mob.debuffs.end()) {
+      mob_eva =
+          std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
+    }
+    auto chance = CharacterStatGameInstance::CalcHitChance(
+        static_cast<uint32_t>(mob_eva),
+        static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
+    if (auto dark = g_character.debuffs.find(GameDebuff::DebuffType::kDarkness);
+        dark != g_character.debuffs.end()) {
+      const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
+      chance = chance * static_cast<uint32_t>(100 - d) / 100;
+    }
+    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
+    CheckMobs::Mobs cm = {
+        .mob = mob,
+    };
+    cm.x = point.x - mob.pos.x;
+    cm.y = point.y - mob.pos.y;
+    const float dx = point.x - origin.x;
+    const float dy = point.y - origin.y;
+    cm.delay = distance_delay
+                   ? static_cast<uint64_t>(
+                         std::sqrt(dx * dx + dy * dy) * 1.5f)
+                   : 0;
+    cm.damage_mult =
+        static_cast<float>(std::pow(0.8, static_cast<double>(target_order)));
+    cm.target_order = target_order;
+    ++target_order;
+    if (hit_roll(RandomGameInstance::gen_) >= chance) {
+      result.miss.push_back(cm);
+    } else {
+      result.data.push_back(cm);
+    }
+  }
+  return result;
 }
 
 bool CharacterLogicSystem::RunAction(GameCharacter& g_character,
@@ -1083,6 +1247,14 @@ bool CharacterLogicSystem::IsAlert() {
   return self_alert_cooldown_ > Window::dt_now_;
 }
 
+bool CharacterLogicSystem::IsTeleportLocked() {
+  return Window::dt_now_ < teleport_lock_until_;
+}
+
+void CharacterLogicSystem::StartTeleportLockout() {
+  teleport_lock_until_ = Window::dt_now_ + 500;
+}
+
 bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
                                     const std::u16string& id) {
   if (g_character.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
@@ -1179,6 +1351,15 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       SkillGameInstance::current_skill_id_ = id;
       ski.use(0, ski_lv);
       SkillGameInstance::current_skill_id_.clear();
+      // Teleport 等没有自身动作的技能不会进入 kAttack/kSkill 分支，
+      // HandleSki 设置的 skill 会一直留着，导致法杖的普通攻击也被
+      // RenderAfterimage 当成 "技能状态" 而不再画残影。没有动作的
+      // 技能就没有动画收尾来清它，这里立即清掉。
+      const auto post_skill_action = LoadActionType(g_character);
+      if (post_skill_action != ActionEnum::kAttack &&
+          post_skill_action != ActionEnum::kSkill) {
+        g_character.skill = std::nullopt;
+      }
       // maplegd player_combat._play_swing：每次挥击（普通攻击、攻击技能、Heal）
       // 都调 controller.start_alert()，角色进入 5 秒 alert 姿态；受击是另一条
       // （RunBeingHit）。start_alert 取较长的剩余时间，这里同样取 max。
@@ -2333,6 +2514,12 @@ void CharacterLogicSystem::RunOthersStateMachine() {
     auto& g_character = c.g_character;
     RunFaceAnimate(g_character);
     auto g_action = LoadActionType(g_character);
+    // 远端无动作技能（如 Teleport）不会经过下面的 kAttack/kSkill
+    // 收尾清 skill；留着会让该角色之后一直被视为“技能中”，影响
+    // 魔法师技能 afterimage 隐藏等状态。无动作时立即清掉。
+    if (g_action != ActionEnum::kAttack && g_action != ActionEnum::kSkill) {
+      g_character.skill = std::nullopt;
+    }
     switch (g_action) {
       case ActionEnum::kStand:
       case ActionEnum::kAlert:
@@ -2673,12 +2860,13 @@ float CharacterLogicSystem::LoadAttackSpeed(GameCharacter& g_character) {
   // Weapon Booster 移 2 档 = 度数 -2）。
   // 本函数的返回值是“时间流速倍率”（action_time += delta × speed），
   // 所以取时长缩放的倒数：speed = 16 / (10 + tier)。
-  // 三个 Booster helper 在对应武器不匹配时各自还原到施法前攻速；同一
+  // 四个 Booster helper 在对应武器不匹配时各自还原到施法前攻速；同一
   // 角色只会有一个生效，取 max 即可得到 maplegd _get_booster_bonus 的结果。
   const int booster_speed =
       std::max({ClawBoosterAttackSpeed(g_character),
                 DaggerBoosterAttackSpeed(g_character),
-                BowBoosterAttackSpeed(g_character)});
+                BowBoosterAttackSpeed(g_character),
+                CrossbowBoosterAttackSpeed(g_character)});
   const int tier = std::clamp(
       static_cast<int>(w_speed + booster_speed), 0, 10);
   return 16.0f / (10.0f + static_cast<float>(tier));

@@ -116,11 +116,15 @@ float MobSpeedScale(const ServerMob& mob) {
         static_cast<int32_t>(std::clamp<int64_t>(it->second.db.val, 0, 100));
     scale *= std::max(0.1f, (100.0f - static_cast<float>(down)) / 100.0f);
   }
-  auto slow = mob.debuffs.find(GameDebuff::DebuffType::kSlow);
-  if (slow != mob.debuffs.end()) {
-    const int32_t down =
-        static_cast<int32_t>(std::clamp<int64_t>(slow->second.db.val, 0, 100));
-    scale *= std::max(0.1f, (100.0f - static_cast<float>(down)) / 100.0f);
+  // maplegd Mob.get_speed_change：多条 IndieSlow 取最大值（不是求和）。
+  int32_t slow_down = 0;
+  for (const auto& [src, slow] : mob.slows) {
+    slow_down =
+        std::max(slow_down, static_cast<int32_t>(
+                                std::clamp<int64_t>(slow.db.val, 0, 100)));
+  }
+  if (slow_down > 0) {
+    scale *= std::max(0.1f, (100.0f - static_cast<float>(slow_down)) / 100.0f);
   }
   // kFreeze 不在此处降速：095 DoAttack/TryDoingSkill 对 nFreeze 直接
   // return（状态机把冻结怪整体挂起，仅 DoT 与已发射子弹继续）。
@@ -2577,12 +2581,15 @@ void ServerMobSystem::RunDot(ServerMob& mob) {
       ++it;
       continue;
     }
-    const int64_t dealt = std::min<int64_t>(
-        std::max<int64_t>(it->damage, 0), std::max<int64_t>(mob.hp, 0));
-    if (dealt <= 0) {
+    const int64_t raw_damage = std::max<int64_t>(it->damage, 0);
+    if (raw_damage <= 0 || mob.hp <= 0) {
       it = mob.dots.erase(it);
       continue;
     }
+    // HP/贡献按实际扣到的血量结算；发给客户端的跳字保持 DoT 本身每跳
+    // 伤害，不收紧到怪物剩余 HP（maplegd 客户端 MobStatEffects.tick_dots
+    // 也是直接显示 dot["damage"]）。
+    const int64_t dealt = std::min<int64_t>(raw_damage, mob.hp);
     mob.hp -= dealt;
     mob.damage[it->caster_id] += dealt;
     if (mob.hp <= 0) {
@@ -2594,7 +2601,7 @@ void ServerMobSystem::RunDot(ServerMob& mob) {
     dot_t.client_id = 0;
     dot_t.payload = std::make_unique<fbs::AttackT>(fbs::AttackT{
         .delay = now,
-        .num = static_cast<uint64_t>(dealt),
+        .num = static_cast<uint64_t>(raw_damage),
         .x = mob.pos.x,
         .y = mob.pos.y,
         .type = static_cast<uint8_t>(DamageData::DamageColor::kRed),
@@ -2987,6 +2994,7 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   events_.payload.push_back(std::move(mu));
 
   mob.debuffs.clear();
+  mob.slows.clear();
   mob.damage.clear();  // 095 takenDamage：经验已结算，清空本只怪的伤害记录
   ServerMobInstance::ClearPendingDebuffs(map_id_, mob.index);
 }
@@ -3107,6 +3115,7 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.dazzle_owner = 0;
       mob.target_mob = 0;
       mob.debuffs.clear();
+      mob.slows.clear();
       // 复活必须清掉跨死亡残留的状态（爬绳/护送/免疫/蓄力/迷惑计时等），
       // 否则下一条命会继承上一命的 on_rope / attack_cd / pimmune_end。
       mob.hspeed = 0.0f;
@@ -3182,6 +3191,25 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       md->payload->src_lv = it->second.src_lv;
       expired.push_back(std::move(md));
       it = mob.debuffs.erase(it);
+    }
+    for (auto it = mob.slows.begin(); it != mob.slows.end();) {
+      if (it->second.db.destroy > now) {
+        ++it;
+        continue;
+      }
+      auto md = std::make_unique<fbs::MobDebuffT>();
+      md->mob_index = mob.index;
+      md->payload = std::make_unique<fbs::StateT>();
+      md->payload->state = fbs::StateEnum_DEBUFF;
+      md->payload->val =
+          static_cast<int64_t>(GameDebuff::DebuffType::kSlow);
+      md->payload->sub_val = 0;
+      md->payload->time = 0;
+      md->payload->delay = 0;
+      md->payload->src_skill = it->second.src_skill;
+      md->payload->src_lv = it->second.src_lv;
+      expired.push_back(std::move(md));
+      it = mob.slows.erase(it);
     }
     if (!expired.empty()) {
       fbs::ServerMobDebuffT smd;

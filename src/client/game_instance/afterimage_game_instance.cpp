@@ -1,6 +1,7 @@
 #include "src/client/game_instance/afterimage_game_instance.h"
 
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
@@ -11,6 +12,7 @@
 #include <wz/Node.h>
 #include <wz/Property.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <flat_map>
 #include <optional>
@@ -52,25 +54,32 @@ wz::Node* AfterimageGameInstance::LoadAtfNode(GameCharacter& g_character) {
   if (weapon_info == nullptr) {
     return nullptr;
   }
-  auto weapon_level = weapon_info->get_child(u"reqLevel");
-  if (weapon_level == nullptr) {
-    return nullptr;
-  }
-  auto weapon_level2 = static_cast<wz::Property<int>*>(weapon_level)->get();
   auto aft_type = weapon_info->get_child(u"afterImage");
   if (aft_type == nullptr) {
     return nullptr;
   }
   auto aft_type2 = static_cast<wz::Property<std::u16string>*>(aft_type)->get();
-  if (action == u"shoot1") {
+  // maplegd 直接用武器 info.afterImage 的轨道和当前 action 查 trail：
+  // 法杖/魔杖（weapon type kWand，含 staff）的 afterImage 是 mace，mace
+  // 没有 shoot1，所以 Fire Arrow 走 shoot1 时不应再被替换成 swordTS 的
+  // 残影（旧逻辑）。非魔法武器保留原来的 shoot1 -> swordTS 兼容分支。
+  if (action == u"shoot1" &&
+      EquipGameInstance::LoadWeaponType(g_character) !=
+          EquipGameInstance::WeaponType::kWand) {
     aft_type2 = u"swordTS";
   }
   auto aft_node = LoadAtfNodeCache(aft_type2);
-  auto weapon_level3 = std::to_string(weapon_level2 / 10);
   if (aft_node == nullptr) {
     return nullptr;
   }
-  aft_node = aft_node->get_child(weapon_level3);
+  // maplegd CharacterStats._apply_passives：Afterimage 套装按武器熟练度
+  // （mastery 技能的 mastery 值，0 = 未学）选；远端角色用攻击包带上的值。
+  const int mastery =
+      &g_character == &CharacterGameInstance::self_
+          ? static_cast<int>(std::clamp<int64_t>(
+                CharacterStatGameInstance::GetSkiPro(), 0, 10))
+          : static_cast<int>(g_character.weapon_mastery);
+  aft_node = aft_node->get_child(std::to_string(mastery));
   if (aft_node == nullptr) {
     return nullptr;
   }
@@ -179,6 +188,7 @@ uint64_t AfterimageGameInstance::LoadBeatTime(GameCharacter& g_character) {
   uint64_t time = 0;
   auto speed = CharacterLogicSystem::LoadAttackSpeed(g_character);
   speed = 1.0 / speed;
+  const auto now = Window::dt_time_;
   if (auto data = LoadAtfNode(g_character)) {
     auto childs = *data->get_children();
     childs.erase(u"lt");
@@ -191,10 +201,28 @@ uint64_t AfterimageGameInstance::LoadBeatTime(GameCharacter& g_character) {
     for (auto i = 0; i < index; i++) {
       time += bones[i].delay * speed;
     }
-    auto now = Window::dt_time_;
     time += now;
+    return time;
   }
-  return time;
+  // 没有 afterimage 轨（例如法杖 mace 没有 shoot1）时，不能因此把动作
+  // 打成 0 延迟。按 maplegd WeaponAttack.get_hit_ms 的普通（非 pieced）
+  // 动作算法，从身体帧时长算出手帧时间：hit = duration - 最后一帧时长。
+  auto bones_it = CharacterGameInstance::bone_data_.find(g_character.action);
+  if (bones_it == CharacterGameInstance::bone_data_.end() ||
+      bones_it->second.empty()) {
+    return now;
+  }
+  uint64_t duration = 0;
+  for (const auto& bone : bones_it->second) {
+    duration += bone.delay;
+  }
+  if (duration == 0) {
+    return now;
+  }
+  const uint64_t last_delay =
+      static_cast<uint64_t>(bones_it->second.back().delay);
+  const uint64_t hit_time = duration > last_delay ? duration - last_delay : 0;
+  return now + static_cast<uint64_t>(static_cast<double>(hit_time) * speed);
 }
 
 }  // namespace sdlms

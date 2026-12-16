@@ -132,6 +132,16 @@ void ServerSceneInstance::SendSceneClients(uint64_t client_id,
       st->src_skill = sd.src_skill;
       st->src_lv = sd.src_lv;
     }
+    for (const auto& [src, sd] : m.slows) {
+      auto& st = mobt->states.emplace_back(std::make_unique<fbs::StateT>());
+      st->state = fbs::StateEnum_DEBUFF;
+      st->val = static_cast<int64_t>(GameDebuff::DebuffType::kSlow);
+      st->sub_val = sd.db.val;
+      st->delay = sd.db.delay;
+      st->time = sd.db.destroy;
+      st->src_skill = sd.src_skill;
+      st->src_lv = sd.src_lv;
+    }
   }
 
   ServerResponse::SendToClient(client_id, r);

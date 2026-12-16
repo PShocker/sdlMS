@@ -113,6 +113,9 @@ struct GameCharacter {
   std::flat_set<std::u16string> hide_part;
 
   int8_t attack_speed = 0;
+  // maplegd AttackMessage.mastery：远端角色攻击包里带上的武器熟练度，
+  // 按它选 Afterimage 套装（0 = 未学熟练度）。
+  uint8_t weapon_mastery = 0;
 
   std::u16string morph;
 

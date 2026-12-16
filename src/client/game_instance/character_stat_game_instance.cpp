@@ -1068,7 +1068,8 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
                                                      const GameMob& mob,
                                                      bool* critical,
                                                      float weapon_mult,
-                                                     float mastery_override) {
+                                                     float mastery_override,
+                                                     double final_multiplier) {
   if (critical != nullptr) {
     *critical = false;
   }
@@ -1130,6 +1131,10 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   if (is_critical) {
     damage *=
         static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;
+  }
+  // Iron Arrow 的 0.8^i 目标衰减在暴击之后、最终取整之前乘算。
+  if (final_multiplier != 1.0) {
+    damage *= final_multiplier;
   }
   if (critical != nullptr) {
     *critical = is_critical;

@@ -923,6 +923,7 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
     case MobLogicSystem::ActionEnum::kDie: {
       mob.killed = true;
       mob.debuffs = {};
+      mob.slows = {};
       AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Die", mob.pos);
       break;
     }
@@ -1325,8 +1326,13 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
     db.val = s->sub_val;
     db.delay = s->delay;
     db.destroy = s->time;
+    db.start = Window::dt_now_;
     db.src_skill = s->src_skill;
-    g_mob.debuffs[db.type] = db;
+    if (db.type == GameDebuff::DebuffType::kSlow) {
+      g_mob.slows[db.src_skill] = db;
+    } else {
+      g_mob.debuffs[db.type] = db;
+    }
   }
 
   auto action_type = MobLogicSystem::LoadActionType(g_mob.action);
@@ -1679,6 +1685,15 @@ bool ComputeSkillDebuff(uint32_t skill_id, uint8_t skill_lv,
           static_cast<uint64_t>(std::max(1, read(u"time", 3))) * 1000;
       return true;
     }
+    case 3200001: {
+      if (type != GameDebuff::DebuffType::kSlow) {
+        return false;
+      }
+      *value = std::clamp(read(u"speed", 0), 0, 100);
+      *duration_ms =
+          static_cast<uint64_t>(std::max(1, read(u"time", 3))) * 1000;
+      return true;
+    }
     case 4201002: {
       if (type != GameDebuff::DebuffType::kDizz) {
         return false;
@@ -1771,6 +1786,18 @@ void ApplyMobDebuffPayload(
       sd.db = debuff;
       sd.src_skill = db->payload->src_skill;
       sd.src_lv = db->payload->src_lv;
+      if (type == GameDebuff::DebuffType::kSlow) {
+        // maplegd MobDebuffs.apply：IndieSlow 按来源保存；2101002 /
+        // 2201002 只在没有任何同类减速时生效。
+        const uint32_t src = db->payload->src_skill;
+        if ((src == 2101002 || src == 2201002) &&
+            (mb.slows.contains(2101002) || mb.slows.contains(2201002))) {
+          continue;
+        }
+        mb.slows[src] = sd;
+        accepted.push_back(std::move(db));
+        continue;
+      }
       auto existing = mb.debuffs.find(debuff.type);
       if (existing != mb.debuffs.end() &&
           !ShouldReplaceMobDebuff(existing->second, sd, Window::dt_time_)) {
@@ -1930,18 +1957,24 @@ void ServerMobInstance::ClearPendingDebuffs(uint32_t map_id,
 
 void ServerMobInstance::HandleSDebuff(fbs::ServerMobDebuffT& r) {
   auto& Mobs = MobGameInstance::data_;
+  const uint64_t now = Window::dt_time_;
   for (const auto& db : r.payload) {
     if (!Mobs.contains(db->mob_index)) {
       continue;
     }
     auto& mb = Mobs.at(db->mob_index).mob;
     const auto type = static_cast<GameDebuff::DebuffType>(db->payload->val);
+    const uint32_t src = db->payload->src_skill;
     // time == 0：服务端的 reset（地图 MOB_STAT_RESET 语义），直接移除。
     if (db->payload->time == 0) {
-      mb.debuffs.erase(type);
+      if (type == GameDebuff::DebuffType::kSlow) {
+        mb.slows.erase(src);
+      } else {
+        mb.debuffs.erase(type);
+      }
       continue;
     }
-    if (db->payload->time <= Window::dt_time_) {
+    if (db->payload->time <= now) {
       continue;
     }
     GameDebuff debuff;
@@ -1952,11 +1985,24 @@ void ServerMobInstance::HandleSDebuff(fbs::ServerMobDebuffT& r) {
     debuff.val2 = static_cast<int64_t>((packed >> 16) & 0xFFFF);
     debuff.delay = db->payload->delay;
     debuff.destroy = db->payload->time;
-    debuff.src_skill = db->payload->src_skill;
-    mb.debuffs[debuff.type] = debuff;
+    debuff.start = Window::dt_now_;
+    debuff.src_skill = src;
+    if (type == GameDebuff::DebuffType::kSlow) {
+      if (auto old = mb.slows.find(src);
+          old != mb.slows.end() && old->second.destroy > now) {
+        debuff.start = old->second.start;
+      }
+      mb.slows[src] = debuff;
+    } else {
+      if (auto old = mb.debuffs.find(type);
+          old != mb.debuffs.end() && old->second.src_skill == src &&
+          old->second.destroy > now) {
+        debuff.start = old->second.start;
+      }
+      mb.debuffs[debuff.type] = debuff;
+    }
   }
   // DoT 列表：服务端 tick，客户端只保存用于表现。
-  const uint64_t now = Window::dt_time_;
   for (const auto& set : r.dots) {
     if (set == nullptr || !Mobs.contains(set->mob_index)) {
       continue;

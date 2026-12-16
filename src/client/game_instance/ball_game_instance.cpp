@@ -48,7 +48,7 @@ SDL_FPoint BallGameInstance::ClosestPointOnRect(const SDL_FPoint& pos,
 
 fbs::ClientCharacterBallT BallGameInstance::CreateBallPayload(
     CheckMobs& cm, SDL_FPoint pos, SDL_FPoint goal, uint64_t delay, int page,
-    int speed, const std::u16string& path) {
+    float speed, const std::u16string& path) {
   fbs::ClientCharacterBallT ccb;
 
   // 1. 直接构造BallT，避免unique_ptr的单独分配

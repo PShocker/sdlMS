@@ -13,6 +13,8 @@ table ClientScene {
 
 table ClientCharacterAttack {
     payload:[CharacterAttack];
+    // 施法者的武器熟练度（maplegd AttackMessage.mastery）：远端客户端据此选 afterimage 套装。
+    mastery:uint8;
 }
 
 table ClientCharacterSkill {
