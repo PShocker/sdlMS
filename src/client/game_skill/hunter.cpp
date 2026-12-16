@@ -72,7 +72,9 @@ void SendSkill(uint32_t id, int lv, const fbs::ClientCharacterAttackT& cat) {
 }
 
 void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
-                    uint64_t delay, uint64_t duration, int64_t sub_val = 0) {
+                    uint64_t delay, uint64_t duration, int64_t sub_val = 0,
+                    int chance = 100, uint32_t src_skill = 0,
+                    uint8_t src_lv = 0) {
   fbs::ClientMobDebuffT cmb;
   cmb.map_id = SceneSystemInstance::map_id_;
   for (auto& mob : cm.data) {
@@ -81,11 +83,22 @@ void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
         !SkillGameInstance::MobDebuffAllowed(mob.mob, type)) {
       continue;
     }
+    if (chance < 100) {
+      std::uniform_int_distribution<int> roll(0, 99);
+      if (roll(RandomGameInstance::gen_) >= chance) {
+        continue;
+      }
+    }
     auto md = std::make_unique<fbs::MobDebuffT>();
     md->mob_index = mob.mob.index;
     md->payload = std::make_unique<fbs::StateT>();
     md->payload->val = static_cast<int64_t>(type);
-    SkillGameInstance::TagMobDebuff(*md->payload);
+    if (src_skill != 0) {
+      md->payload->src_skill = src_skill;
+      md->payload->src_lv = src_lv;
+    } else {
+      SkillGameInstance::TagMobDebuff(*md->payload);
+    }
     md->payload->sub_val = sub_val;
     md->payload->delay = delay;
     md->payload->time = delay + duration;
@@ -107,8 +120,11 @@ void BowMastery() {
     }
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(SkillInt(u"3100000", lv, u"mastery", 0));
-    CharacterStatGameInstance::SetSkiAvd(static_cast<uint32_t>(
+    // maplegd Passives.MASTERIES：3100000 的 x 加暴击率、y 加移动速度。
+    CharacterStatGameInstance::ApplyPassiveCritRate(static_cast<uint32_t>(
         std::max(0, SkillInt(u"3100000", lv, u"x", 0))));
+    CharacterStatGameInstance::ApplyPassiveSpeed(
+        std::max(0, SkillInt(u"3100000", lv, u"y", 0)));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -144,6 +160,7 @@ void EndBooster() {
 void BowBooster() {
   GameSkill g_skill;
   g_skill.id = u"3101001";
+  g_skill.fall = true;
   g_skill.climb = true;
   g_skill.can_use = [](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
@@ -196,6 +213,7 @@ void BowBooster() {
 void SoulArrowBow() {
   GameSkill g_skill;
   g_skill.climb = true;
+  g_skill.fall = true;
   g_skill.id = u"3101003";
   g_skill.can_use = [](int) {
     // 前置（Bow Booster 5 级）走本地 WZ req 表（RunSkill 统一判定）。
@@ -204,6 +222,7 @@ void SoulArrowBow() {
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,
                   [](const GameSkill& s) { return s.id == u"3101003"; });
+    SendBuffState(3101003, 0);
     CharacterStatGameInstance::Update();
   };
   g_skill.frame = []() { return; };
@@ -237,12 +256,17 @@ void SoulArrowBow() {
 void ArrowBombBow() {
   GameSkill g_skill;
   g_skill.id = u"3101004";
-  g_skill.can_use = [](int) {
-    return IsBow(CharacterGameInstance::self_);
+  g_skill.can_use = [](int lv) {
+    return IsBow(CharacterGameInstance::self_) &&
+           SkillGameInstance::HasAmmo(u"3101004", lv);
   };
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsBow(sf)) {
+      return;
+    }
+    // maplegd 把 Arrow Bomb 当射击技能：消耗一支箭（无形箭时不消耗）。
+    if (!SkillGameInstance::ConsumeAmmo(u"3101004", ski_lv)) {
       return;
     }
     CharacterLogicSystem::RunAttackAction(sf, true);
@@ -273,7 +297,8 @@ void ArrowBombBow() {
     const bool hit = !cm.data.empty();
     const auto impact = hit ? BallGameInstance::LoadBallTime(cct) : delay;
     if (hit) {
-      // 3101005: Arrow Bomb explosion, up to 4 targets, 2s stun chance.
+      // 3101005: Arrow Bomb explosion，最多 WZ mobCount（6）个目标，
+      // 每个目标独立按 prop 判定 2 秒眩晕。
       // 直接命中的箭不再单独结算伤害，爆炸范围只结算 1 段。
       const auto mob_pos = cm.data[0].mob.pos;
       const int explosion_damage =
@@ -307,12 +332,12 @@ void ArrowBombBow() {
         cat = SkillGameInstance::CreateAttackPayload(
             area, mob_pos, impact, 0, "310.img/skill/3101005/hit/0", "");
         ClientRequest::SendToHost(cat);
-        if (stun_ms > 0) {
-          std::uniform_int_distribution<int> roll(0, 99);
-          if (roll(RandomGameInstance::gen_) < stun_prop) {
-            ApplyMobDebuff(GameDebuff::DebuffType::kDizz, area, impact,
-                           static_cast<uint64_t>(stun_ms));
-          }
+        if (stun_ms > 0 && stun_prop > 0) {
+          // maplegd MobDebuffs.apply：每个被爆炸命中的 mob 各自 roll prop；
+          // 来源是子技能 3101005，服务端按它的 time 重算眩晕时长。
+          ApplyMobDebuff(GameDebuff::DebuffType::kDizz, area, impact,
+                         static_cast<uint64_t>(stun_ms), 0, stun_prop, 3101005,
+                         static_cast<uint8_t>(ski_lv));
         }
       }
       // Arrow Bomb 是飞行道具攻击，命中后才检查 Ultimate Bow。
@@ -356,6 +381,8 @@ void ApplyAmazonJudgement(GameMob& mob, uint64_t delay) {
   md->mob_index = mob.index;
   md->payload = std::make_unique<fbs::StateT>();
   md->payload->val = static_cast<int64_t>(GameDebuff::DebuffType::kSlow);
+  md->payload->src_skill = 3100001;
+  md->payload->src_lv = static_cast<uint8_t>(lv);
   md->payload->sub_val = speed;
   md->payload->delay = delay;
   md->payload->time = delay + time_ms;
@@ -410,6 +437,17 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
     ClientRequest::SendToHost(cat);
   }
   in_progress = false;
+}
+
+int BowBoosterAttackSpeed(const GameCharacter& g_character) {
+  // maplegd player_combat._get_booster_bonus：BOOSTER 的 reason 仍是
+  // 3101001，且当前武器必须 fits_weapon；换到非弓后 Booster 仍存在但不再
+  // 贡献攻速，换回弓又恢复。
+  if (&g_character == &CharacterGameInstance::self_ && booster_active &&
+      !IsBow(g_character)) {
+    return booster_base_speed;
+  }
+  return g_character.attack_speed;
 }
 
 [[maybe_unused]] static const bool r = [] {

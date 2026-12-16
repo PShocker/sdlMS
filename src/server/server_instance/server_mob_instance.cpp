@@ -58,7 +58,7 @@ void ApplyNimbleRecovery();
 namespace {
 
 constexpr float kWalkSpeedBase = 125.0f;
-constexpr float kFlySpeedBase = 300.0f;
+constexpr float kFlySpeedBase = 200.0f;
 
 double ReadPhysicsDouble(const char16_t* key, double def) {
   auto* node = WzResource::map_->find(u"Physics.img/" + std::u16string(key));
@@ -657,14 +657,39 @@ void ServerMobInstance::LoadDefaultMob(const std::u16string id,
   mob.max_hp = std::max<int64_t>(mob.hp, 1);
 
   // walkSpeed = clamp(100 + speed, 10, 140) / 100 * 125，与 v95 属性表一致
-  auto speed = std::clamp(ReadInt(info_node, u"speed", 0) + 100, 10, 140);
-  mob.hspeed_max = static_cast<float>(speed) / 100.0f * kWalkSpeedBase;
+  const int walk_speed =
+      std::clamp(ReadInt(info_node, u"speed", 0) + 100, 10, 140);
+  mob.hspeed_max = static_cast<float>(walk_speed) / 100.0f * kWalkSpeedBase;
 
-  // 095 CMob::SetShoeAttr: flySpeed 使用 nSpeed（info/speed + 100）作为倍率，
-  // 不是 info/flySpeed。
+  // maplegd MobData.create_movement_attributes：飞行怪的最大速度取
+  // info/flySpeed（缺省 0 → 100%），不是 info/speed。Physics.img/flySpeed
+  // 是全局 200px/s。
+  const int fly_speed =
+      std::clamp(ReadInt(info_node, u"flySpeed", 0) + 100, 10, 140);
   const double physics_fly_speed = ReadPhysicsDouble(u"flySpeed", kFlySpeedBase);
-  mob.fly_speed = static_cast<float>(static_cast<double>(speed) / 100.0 *
+  mob.fly_speed = static_cast<float>(static_cast<double>(fly_speed) / 100.0 *
                                    physics_fly_speed);
+
+  // maplegd MobMovementController：每只怪持有独立的 CRand32 实例，飞行追踪/
+  // 巡游的随机落点必须从这只怪自己的生成器取，不共用全局 RNG。
+  auto seed_rand = [](MobRand32& rng) {
+    uint32_t a = 0;
+    uint32_t b = 0;
+    uint32_t c = 0;
+    do {
+      a = RandomGameInstance::gen_();
+      b = RandomGameInstance::gen_();
+      c = RandomGameInstance::gen_();
+    } while ((a | b | c) == 0);
+    rng.SetSeeds(a, b, c);
+  };
+  seed_rand(mob.fly_random);
+  seed_rand(mob.fly_area_random);
+  seed_rand(mob.fly_chase_x_random);
+  seed_rand(mob.fly_chase_y_random);
+  seed_rand(mob.fly_foothold_random);
+  seed_rand(mob.fly_offset_random);
+  seed_rand(mob.fly_height_random);
 }
 
 void ServerMobInstance::LoadMob(ServerSceneState& scene) {
@@ -713,6 +738,11 @@ void ServerMobInstance::LoadMob(ServerSceneState& scene) {
     mob.spawn_fh = mob.fh;
     mob.spawn_page = mob.page;
     LoadDefaultMob(mob.id, mob);
+    // maplegd 的飞行怪不站在 foothold 上：它从出生点起飞并穿过地形；否则
+    // 受击时会走地面击退分支（RunInterruptGround），被吸附回出生平台。
+    if (mob.move_ability == 4) {
+      mob.fh = 0;
+    }
     // 护送怪：v95 的路线由服务器用 opcode 0x130 下发，本工程没有地图脚本通道，
     // 因此沿 foothold 链把"站着的整条平台"取成航点（左端 → 右端），
     // 链太短时退回 life 的 rx0/rx1。
@@ -1295,6 +1325,7 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
     db.val = s->sub_val;
     db.delay = s->delay;
     db.destroy = s->time;
+    db.src_skill = s->src_skill;
     g_mob.debuffs[db.type] = db;
   }
 
@@ -1338,6 +1369,9 @@ void ServerMobInstance::HandleCreateMob(fbs::ClientCreateMobT& r) {
     mob.spawn_page = mob.page;
     auto tmp = std::format("{:07d}", mb->mob_id);
     LoadDefaultMob({tmp.begin(), tmp.end()}, mob);
+    if (mob.move_ability == 4) {
+      mob.fh = 0;
+    }
     scene.mobs[mob.index] = mob;
 
     r.mobs[i]->mob_index = mob.index;
@@ -1636,6 +1670,15 @@ bool ComputeSkillDebuff(uint32_t skill_id, uint8_t skill_lv,
           static_cast<uint64_t>(std::max(1, read(u"time", 2))) * 1000;
       return true;
     }
+    case 3100001: {
+      if (type != GameDebuff::DebuffType::kSlow) {
+        return false;
+      }
+      *value = std::clamp(read(u"speed", 0), 0, 100);
+      *duration_ms =
+          static_cast<uint64_t>(std::max(1, read(u"time", 3))) * 1000;
+      return true;
+    }
     case 4201002: {
       if (type != GameDebuff::DebuffType::kDizz) {
         return false;
@@ -1909,6 +1952,7 @@ void ServerMobInstance::HandleSDebuff(fbs::ServerMobDebuffT& r) {
     debuff.val2 = static_cast<int64_t>((packed >> 16) & 0xFFFF);
     debuff.delay = db->payload->delay;
     debuff.destroy = db->payload->time;
+    debuff.src_skill = db->payload->src_skill;
     mb.debuffs[debuff.type] = debuff;
   }
   // DoT 列表：服务端 tick，客户端只保存用于表现。

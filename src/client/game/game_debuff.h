@@ -34,6 +34,9 @@ struct GameDebuff {
   int64_t val2 = 0;
   uint64_t delay = 0;
   uint64_t destroy = 0;
+  // 施加来源技能 id（服务端 State.src_skill）。怪物技能特效需要按来源
+  // 技能的 "mob"/"pos"（0/1 怪物位置、2 头部、3 身体中心）定位。
+  uint32_t src_skill = 0;
 };
 
 }  // namespace sdlms

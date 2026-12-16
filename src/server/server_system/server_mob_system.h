@@ -120,6 +120,7 @@ class ServerMobSystem {
   static void RunWalk(ServerMob& mob);
   static bool RunFall(ServerMob& mob);
   static void RunFly(ServerMob& mob);
+  static void RunFlyerThink(ServerMob& mob);
   static void RunTryJump(ServerMob& mob);
   static void RunPhysics(ServerMob& mob);
   // 物理更新本体；RunPhysics 在它之后统一把位置夹进地图 border。

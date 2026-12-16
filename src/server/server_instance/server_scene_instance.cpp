@@ -129,6 +129,8 @@ void ServerSceneInstance::SendSceneClients(uint64_t client_id,
       st->sub_val = sd.db.val;
       st->delay = sd.db.delay;
       st->time = sd.db.destroy;
+      st->src_skill = sd.src_skill;
+      st->src_lv = sd.src_lv;
     }
   }
 

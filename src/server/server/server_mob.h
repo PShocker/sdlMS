@@ -42,6 +42,33 @@ struct MobInterrupt {
   bool fixed_distance = false;  // 固定距离击退，到达前不 snap
 };
 
+// Nexon CRand32（v83 0x4165EC）：三个 Tausworthe 生成器合并。maplegd 的每只怪
+// 用独立的多个实例决定追踪/巡游落点，这里同样每只怪各持一份。
+struct MobRand32 {
+  uint32_t seed1 = 1;
+  uint32_t seed2 = 1;
+  uint32_t seed3 = 1;
+
+  void SetSeeds(uint32_t a, uint32_t b, uint32_t c) {
+    if ((a | b | c) == 0) {
+      a = 1;
+    }
+    seed1 = a;
+    seed2 = b;
+    seed3 = c;
+  }
+
+  uint32_t Next() {
+    seed1 = ((seed1 & 0xFFFFFFFEu) << 12) ^
+            (((seed1 & 0x7FFC0u) ^ (seed1 >> 13)) >> 6);
+    seed2 = ((seed2 & 0xFFFFFFF8u) << 4) ^
+            (((seed2 >> 2) ^ (seed2 & 0x3F800000u)) >> 23);
+    seed3 = ((seed3 & 0xFFFFFFF0u) << 17) ^
+            (((seed3 >> 3) ^ (seed3 & 0x1FFFFF00u)) >> 8);
+    return seed1 ^ seed2 ^ seed3;
+  }
+};
+
 // Mob.wz/<id>.img/attackN/info 的解析结果，对应 v95 的 MobAttackInfo
 struct MobAttack {
   // 攻击范围形状，对应 v95 LoadAttackInfo 按 info/type 展开的三种 range
@@ -255,7 +282,25 @@ struct ServerMob {
   int32_t attack_index = 0;
   float fly_speed = 0;
   SDL_FPoint fly_target = {0.0f, 0.0f};
-  uint64_t fly_next = 0;
+  // maplegd MobMovementController 的飞行状态（_think_flyer + _calc_float）。
+  float fly_vx = 0.0f;
+  float fly_vy = 0.0f;
+  int8_t fly_input_x = 0;
+  int8_t fly_input_y = 0;
+  bool fly_heading = false;   // maplegd fly_heading
+  int32_t fly_group = -1;     // maplegd fly_group（追踪时 -1）
+  int32_t fly_counter = 0;    // maplegd fly_counter（剩余落点决策数）
+  int32_t fly_ai_elapsed = 0;  // 距离下一次 90ms AI step 的累计时间
+  bool fly_chase_given_up = false;  // 对应 maplegd set_target(null)
+  // maplegd 每只怪的独立 CRand32 实例（random / area / chase_x / chase_y /
+  // foothold / offset / height）。
+  MobRand32 fly_random;
+  MobRand32 fly_area_random;
+  MobRand32 fly_chase_x_random;
+  MobRand32 fly_chase_y_random;
+  MobRand32 fly_foothold_random;
+  MobRand32 fly_offset_random;
+  MobRand32 fly_height_random;
 
   // 攻击条目的待结算列表（区域攻击每块一条，其余攻击走 attack_hit）
   std::vector<MobAttackTimer> attack_timers;

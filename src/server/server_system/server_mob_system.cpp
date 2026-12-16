@@ -41,7 +41,17 @@ constexpr uint32_t kMinFrameIntervalMs = 33;
 constexpr float kJumpSpeed = -555.0f;
 constexpr float kFallVspeedMin = -5550.0f;
 constexpr float kFallVspeedMax = 670.0f;
-constexpr float kFlyDeadZone = 10.0f;   // 飞行到点死区
+// maplegd MobMovementController / MovementController 的飞行常量（v83）。
+constexpr int32_t kFlySteerDistance = 10;  // FLY_STEER_DISTANCE
+constexpr int32_t kFlyArrival = 11;        // FLY_ARRIVAL
+constexpr int32_t kFlyTargetLeash = 150;   // FLY_TARGET_LEASH
+constexpr int32_t kFlyBounce = 30;         // FLY_BOUNCE
+constexpr int32_t kFlyAiIntervalMs = 90;   // AI_INTERVAL_MS
+constexpr float kFlyForce = 120000.0f;     // Physics.img/flyForce
+constexpr float kFlyMass = 100.0f;
+constexpr float kFlyFloatDrag1 = 100000.0f;  // Physics.img/floatDrag1
+constexpr float kSwimMaxSpeed = 140.0f;      // Physics.img/swimSpeed
+constexpr float kSwimJumpFactor = 5.0f;      // SWIM_JUMP_FACTOR
 constexpr uint32_t kWanderMinMs = 330;  // 巡游换向间隔
 constexpr uint32_t kWanderMaxMs = 990;
 
@@ -155,6 +165,61 @@ bool PointInRect(const SDL_FRect& rect, float x, float y) {
 }
 
 float Lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+// maplegd MovementController._accelerate：把速度朝 ±limit 推进，不超过 limit。
+float FlyAccelerate(float speed, float force, float mass, float limit,
+                    float seconds) {
+  if (limit < 0.0f) {
+    return speed;
+  }
+  if (force > 0.0f) {
+    if (speed < limit) {
+      speed = force / mass * seconds + speed;
+      if (speed > limit) {
+        speed = limit;
+      }
+    }
+  } else if (-limit < speed) {
+    speed = force / mass * seconds + speed;
+    if (speed < -limit) {
+      speed = -limit;
+    }
+  }
+  return speed;
+}
+
+// maplegd MovementController._limit：超出 ±limit 时按 drag 减速到 limit 内。
+float FlyLimitSpeed(float speed, float limit, float drag, float mass,
+                    float seconds) {
+  if (speed > limit) {
+    speed = speed - drag / mass * seconds;
+    if (speed < limit) {
+      speed = limit;
+    }
+  } else if (speed < -limit) {
+    speed = drag / mass * seconds + speed;
+    if (speed > -limit) {
+      speed = -limit;
+    }
+  }
+  return speed;
+}
+
+// maplegd MovementController._brake：把速度按 drag 减到 0。
+float FlyBrake(float speed, float drag, float mass, float seconds) {
+  if (speed > 0.0f) {
+    speed = speed - drag / mass * seconds;
+    if (speed < 0.0f) {
+      speed = 0.0f;
+    }
+  } else if (speed < 0.0f) {
+    speed = drag / mass * seconds + speed;
+    if (speed > 0.0f) {
+      speed = 0.0f;
+    }
+  }
+  return speed;
+}
 
 // foothold 的段长与单位向量；起点统一归一化到左端（v95 要求 m_x1 < m_x2）
 struct FootholdAxis {
@@ -347,6 +412,11 @@ void ServerMobSystem::RunTarget(ServerMob& mob) {
     }
   }
   if (mob.target_id != 0) {
+    return;
+  }
+  // maplegd 的 fly_counter 用尽后 controller.set_target(null)：飞行怪不再由
+  // 自身重新索敌/追击，直到被攻击 provoke（RunHitting 清掉此标记）。
+  if (mob.move_ability == 4 && mob.fly_chase_given_up) {
     return;
   }
 
@@ -2012,10 +2082,10 @@ void ServerMobSystem::RunInterruptFlight(ServerMob& mob, uint32_t t_elapse) {
 }
 
 void ServerMobSystem::RunInterruptStep(ServerMob& mob, uint32_t t_elapse) {
-  if (mob.fh != 0) {
-    RunInterruptGround(mob, t_elapse);
-  } else if (mob.move_ability == 4) {
+  if (mob.move_ability == 4) {
     RunInterruptFlight(mob, t_elapse);
+  } else if (mob.fh != 0) {
+    RunInterruptGround(mob, t_elapse);
   } else {
     mob.interrupt.vx = 0.0f;
     mob.interrupt.vy = 0.0f;
@@ -2131,73 +2201,259 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
 }
 
 void ServerMobSystem::RunFly(ServerMob& mob) {
-  const float dt = static_cast<float>(delta_time_) / 1000.0f;
-  const float speed = mob.fly_speed * MobSpeedScale(mob);
-  const auto now = Window::dt_now_;
+  mob.fh = 0;  // 飞行怪永远不站在 foothold 上（maplegd mobs.md 43）
+
+  // maplegd MobMovementController.update：AI step 每 90ms 跑一次（不补跑），
+  // physics 每帧都按 elapsed_ms 推进。
+  mob.fly_ai_elapsed += static_cast<int32_t>(delta_time_);
+  if (mob.fly_ai_elapsed >= kFlyAiIntervalMs) {
+    mob.fly_ai_elapsed -= kFlyAiIntervalMs;
+    RunFlyerThink(mob);
+  }
+
+  const float seconds = static_cast<float>(delta_time_) / 1000.0f;
+  if (seconds > 0.0f) {
+    // maplegd MovementController._calc_float（飞行的 attributes.fly_acceleration=1、
+    // max_speed = flySpeed%，force=120000、floatDrag1=100000、mass=100）。
+    const bool in_water = MapInfoGameInstance::IsSwimMap(map_id_);
+    const float max_speed =
+        in_water ? kSwimMaxSpeed : mob.fly_speed * MobSpeedScale(mob);
+    float new_vx = FlyLimitSpeed(mob.fly_vx, max_speed, kFlyFloatDrag1,
+                                 kFlyMass, seconds);
+    if (mob.fly_input_x != 0) {
+      new_vx = FlyAccelerate(new_vx, mob.fly_input_x * kFlyForce, kFlyMass,
+                             max_speed, seconds);
+    } else {
+      new_vx = FlyBrake(new_vx, kFlyFloatDrag1, kFlyMass, seconds);
+    }
+
+    float new_vy = FlyLimitSpeed(mob.fly_vy, max_speed, kFlyFloatDrag1,
+                                 kFlyMass, seconds);
+    const float vertical_accel = kFlyForce / kFlyMass;
+    if (mob.fly_input_y < 0) {
+      const float rise_target = max_speed * 0.3f;
+      if (new_vy > rise_target) {
+        new_vy = new_vy - vertical_accel * seconds;
+        if (new_vy < rise_target) {
+          new_vy = rise_target;
+        }
+      } else if (new_vy < rise_target) {
+        new_vy = vertical_accel * seconds * 0.5f + new_vy;
+        if (new_vy > rise_target) {
+          new_vy = rise_target;
+        }
+      }
+    } else if (mob.fly_input_y > 0) {
+      const float sink_target = max_speed * 1.5f;
+      if (new_vy > sink_target) {
+        new_vy = vertical_accel * seconds * 0.5f + new_vy;
+        if (new_vy > sink_target) {
+          new_vy = sink_target;
+        }
+      } else if (new_vy < sink_target) {
+        new_vy = new_vy - vertical_accel * seconds;
+        if (new_vy < sink_target) {
+          new_vy = sink_target;
+        }
+      }
+    } else {
+      new_vy = FlyAccelerate(new_vy, vertical_accel * kFlyMass, kFlyMass,
+                             max_speed, seconds);
+    }
+
+    mob.pos.x = (mob.fly_vx + new_vx) * seconds * 0.5f + mob.pos.x;
+    mob.pos.y = (mob.fly_vy + new_vy) * seconds * 0.5f + mob.pos.y;
+    mob.fly_vx = new_vx;
+    mob.fly_vy = new_vy;
+  }
+
+  // maplegd _keep_flyer_inside：飞行怪撞到地图边界时夹住，并把当前落点向
+  // 内改 FLY_BOUNCE(30)px；它不会在选点时提前夹落点。
+  const auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
+  const float min_x = border.x + 10.0f;
+  const float max_x = border.w - 10.0f;
+  const float min_y = border.y + 10.0f;
+  const float max_y = border.h - 10.0f;
+  if (border.w - border.x > 20.0f && border.h - border.y > 20.0f) {
+    if (mob.pos.x < min_x || mob.pos.x > max_x) {
+      const bool at_left = mob.pos.x < min_x;
+      mob.pos.x = std::clamp(mob.pos.x, min_x, max_x);
+      mob.fly_target.x = static_cast<float>(static_cast<int>(
+          mob.pos.x + (at_left ? kFlyBounce : -kFlyBounce)));
+    }
+    if (mob.pos.y < min_y || mob.pos.y > max_y) {
+      const bool at_top = mob.pos.y < min_y;
+      mob.pos.y = std::clamp(mob.pos.y, min_y, max_y);
+      mob.fly_target.y = static_cast<float>(static_cast<int>(
+          mob.pos.y + (at_top ? kFlyBounce : -kFlyBounce)));
+    }
+  }
+}
+
+void ServerMobSystem::RunFlyerThink(ServerMob& mob) {
+  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) ||
+      mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+    mob.fly_input_x = 0;
+    mob.fly_input_y = 0;
+    return;
+  }
 
   auto& clients = ServerClientInstance::clients_;
-  // 追击点：优先 target_mob（迷惑 / 被怪撞后的反击），否则 target_id 玩家。
-  SDL_FPoint chase{};
   bool has_chase = false;
+  SDL_FPoint target{};
   if (mob.target_id == 0 && mob.target_mob != 0) {
-    if (LoadMobTargetPos(mob, &chase)) {
-      has_chase = true;
-    } else {
+    if (!LoadMobTargetPos(mob, &target)) {
       mob.target_mob = 0;
+    } else {
+      has_chase = true;
     }
   } else if (mob.target_id != 0 && clients.contains(mob.target_id) &&
              clients.at(mob.target_id).player_t.character != nullptr) {
     const auto& state = *clients.at(mob.target_id).player_t.character->state;
-    chase = SDL_FPoint{state.x, state.y};
+    target = SDL_FPoint{state.x, state.y};
     has_chase = true;
   }
-  if (has_chase) {
-    const float dx = chase.x - mob.pos.x;
-    const float dy = chase.y - mob.pos.y;
-    if (std::fabs(dx) >= kFlyDeadZone) {
-      mob.pos.x += (dx > 0 ? speed : -speed) * dt;
-      mob.flip = dx > 0;
+  const int target_x = static_cast<int>(std::lround(target.x));
+  const int target_y = static_cast<int>(std::lround(target.y));
+
+  const int x = static_cast<int>(mob.pos.x);
+  const int y = static_cast<int>(mob.pos.y);
+  const int dest_x = static_cast<int>(mob.fly_target.x);
+  const int dest_y = static_cast<int>(mob.fly_target.y);
+  if (mob.fly_heading) {
+    // maplegd MobMovementController._think_flyer（FLY）。
+    int horizontal = 0;
+    if (std::abs(static_cast<int>(mob.fly_target.x - mob.pos.x)) >=
+        kFlySteerDistance) {
+      horizontal = mob.fly_target.x >= mob.pos.x ? 1 : -1;
     }
-    if (std::fabs(dy) >= kFlyDeadZone) {
-      mob.pos.y += (dy > 0 ? speed : -speed) * dt;
-    }
-  } else {
-    // v95 CtrlUpdateActiveFly：没有追击目标时，在出生点附近随机巡游。
-    auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
-    const bool border_valid = border.w > border.x && border.h > border.y;
-    float dx = mob.fly_target.x - mob.pos.x;
-    float dy = mob.fly_target.y - mob.pos.y;
-    if (mob.fly_next == 0 || now >= mob.fly_next ||
-        (std::fabs(dx) < kFlyDeadZone && std::fabs(dy) < kFlyDeadZone)) {
-      std::uniform_real_distribution<float> rx(-220.0f, 220.0f);
-      std::uniform_real_distribution<float> ry(-110.0f, 110.0f);
-      mob.fly_target = SDL_FPoint{mob.spawn_pos.x + rx(RandomGameInstance::gen_),
-                                  mob.spawn_pos.y + ry(RandomGameInstance::gen_)};
-      if (border_valid) {
-        mob.fly_target.x = std::clamp(mob.fly_target.x, border.x + 10.0f,
-                                      border.w - 10.0f);
-        mob.fly_target.y = std::clamp(mob.fly_target.y, border.y + 10.0f,
-                                      border.h - 10.0f);
+    int vertical = 0;
+    if (std::abs(static_cast<int>(mob.fly_target.y - mob.pos.y)) >=
+        kFlySteerDistance) {
+      if (mob.fly_target.y < mob.pos.y) {
+        // maplegd _jump()：飞行怪扇翅，竖直速度直接设为 -max_speed。
+        const float paddle_speed =
+            MapInfoGameInstance::IsSwimMap(map_id_)
+                ? kSwimMaxSpeed * kSwimJumpFactor
+                : mob.fly_speed * MobSpeedScale(mob);
+        mob.fly_vy = -paddle_speed;
       }
-      mob.fly_next = now + 1800 + RandomGameInstance::gen_() % 2600;
-      dx = mob.fly_target.x - mob.pos.x;
-      dy = mob.fly_target.y - mob.pos.y;
+    } else {
+      vertical = -1;
     }
-    if (std::fabs(dx) >= kFlyDeadZone) {
-      mob.pos.x += (dx > 0 ? speed : -speed) * dt;
-      mob.flip = dx > 0;
+    mob.fly_input_x = static_cast<int8_t>(horizontal);
+    mob.fly_input_y = static_cast<int8_t>(vertical);
+    if (horizontal != 0) {
+      mob.flip = horizontal > 0;
     }
-    if (std::fabs(dy) >= kFlyDeadZone) {
-      mob.pos.y += (dy > 0 ? speed : -speed) * dt;
+
+    const bool arrived =
+        x >= dest_x - kFlyArrival && x <= dest_x + kFlyArrival - 1 &&
+        y >= dest_y - kFlyArrival && y <= dest_y + kFlyArrival - 1;
+    bool target_away = false;
+    if (has_chase) {
+      target_away =
+          !(target_x >= dest_x - kFlyTargetLeash &&
+            target_x <= dest_x + kFlyTargetLeash - 1 &&
+            target_y >= dest_y - kFlyTargetLeash &&
+            target_y <= dest_y + kFlyTargetLeash - 1);
     }
+    if (arrived || target_away) {
+      mob.fly_heading = false;
+    }
+  }
+  if (mob.fly_heading) {
+    return;
   }
 
-  // 限制在地图范围内
-  auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
-  if (border.w > border.x && border.h > border.y) {
-    mob.pos.x = std::clamp(mob.pos.x, border.x + 10.0f, border.w - 10.0f);
-    mob.pos.y = std::clamp(mob.pos.y, border.y + 10.0f, border.h - 10.0f);
+  if (has_chase) {
+    // 飞向目标周围随机落点；目标追击的落点次数用完时放弃（maplegd 的
+    // `set_target(null)`）。
+    if (mob.fly_counter == 0) {
+      mob.fly_counter = static_cast<int32_t>(mob.fly_random.Next() % 60u) + 60;
+    }
+    const int ox =
+        static_cast<int>(mob.fly_chase_x_random.Next() % 240u) - 120;
+    const int oy = static_cast<int>(mob.fly_chase_y_random.Next() % 80u) - 40;
+    mob.fly_target = SDL_FPoint{static_cast<float>(target_x + ox),
+                                static_cast<float>(target_y + oy)};
+    mob.fly_group = -1;
+    mob.fly_counter -= 1;
+    mob.fly_heading = true;
+    if (mob.fly_counter <= 0) {
+      mob.target_id = 0;
+      mob.target_mob = 0;
+      mob.chase_end = 0;
+      mob.fly_chase_given_up = true;
+    }
+    return;
   }
+
+  if (mob.fly_counter <= 0 || mob.fly_group < 0) {
+    // maplegd _think_flyer 的巡游：先随机选 foothold group，再按组的 x 范围
+    // 和 random.next()%200 设下一次换组前的落点次数。
+    std::vector<int32_t> group_order;
+    std::flat_map<int32_t, std::pair<int32_t, int32_t>> group_ranges;
+    for (const auto& [id, fh] : g_fhs_) {
+      const int32_t group = static_cast<int32_t>(fh.zmass);
+      const int32_t lo = std::min(fh.x1, fh.x2);
+      const int32_t hi = std::max(fh.x1, fh.x2);
+      auto it = group_ranges.find(group);
+      if (it == group_ranges.end()) {
+        group_ranges.emplace(group, std::make_pair(lo, hi));
+        group_order.push_back(group);
+      } else {
+        it->second.first = std::min(it->second.first, lo);
+        it->second.second = std::max(it->second.second, hi);
+      }
+    }
+    if (group_order.empty()) {
+      return;
+    }
+    const size_t pick = mob.fly_area_random.Next() % group_order.size();
+    mob.fly_group = group_order[pick];
+    auto range = group_ranges.find(mob.fly_group);
+    if (range == group_ranges.end()) {
+      mob.fly_group = -1;
+      return;
+    }
+    const int32_t reach = range->second.second - range->second.first;
+    mob.fly_counter =
+        (reach + static_cast<int32_t>(mob.fly_random.Next() % 200u) + 40) >> 3;
+  }
+
+  std::vector<const GameFoothold*> footholds;
+  for (const auto& [id, fh] : g_fhs_) {
+    if (static_cast<int32_t>(fh.zmass) == mob.fly_group) {
+      footholds.push_back(&fh);
+    }
+  }
+  if (footholds.empty()) {
+    mob.fly_group = -1;
+    return;
+  }
+  const GameFoothold& on =
+      *footholds[mob.fly_foothold_random.Next() % footholds.size()];
+  const float dx = static_cast<float>(on.x2 - on.x1);
+  const float dy = static_cast<float>(on.y2 - on.y1);
+  const float length = std::hypot(dx, dy);
+  const float direction_x = length > 0.0f ? dx / length : 0.0f;
+  const float direction_y = length > 0.0f ? dy / length : 0.0f;
+  uint32_t along = mob.fly_offset_random.Next();
+  const int32_t length_i = static_cast<int32_t>(length);
+  if (length_i > 0) {
+    along %= static_cast<uint32_t>(length_i);
+  }
+  const int height = static_cast<int>(mob.fly_height_random.Next() % 60u);
+  mob.fly_target = SDL_FPoint{
+      static_cast<float>(static_cast<int>(direction_x * static_cast<float>(along) +
+                                          static_cast<float>(on.x1))),
+      static_cast<float>(static_cast<int>(
+          direction_y * static_cast<float>(along) + static_cast<float>(height) +
+          static_cast<float>(on.y1) - 50.0f)),
+  };
+  mob.fly_counter -= 1;
+  mob.fly_heading = true;
 }
 // 把怪物位置夹进地图 border：走路/跳跃/击退/飞行都不允许离开地图。
 void ServerMobSystem::ClampMobToMapBorder(ServerMob& mob) {
@@ -2400,6 +2656,9 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
     // 每一条落地命中都拉仇恨（miss 也算；maplegd 每条命中都会 provoke）。
     mob.target_id = hit.hit_id;
     mob.chase_end = Window::dt_now_ + kChaseMs;
+    if (mob.move_ability == 4) {
+      mob.fly_chase_given_up = false;  // maplegd provoke：命中后重新锁目标
+    }
     if (hit.hit_num <= 0) {
       continue;  // miss：只参与仇恨
     }
@@ -2459,6 +2718,9 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   if (!first.hit_push) {
     mob.target_id = first.hit_id;
     mob.chase_end = Window::dt_now_ + kChaseMs;
+    if (mob.move_ability == 4) {
+      mob.fly_chase_given_up = false;
+    }
     mob.hits.erase(first_it);
     return false;
   }
@@ -2474,6 +2736,20 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   if (!RunHitAction(mob)) {
     mob.hits.erase(first_it);
     return false;
+  }
+  // maplegd _send_action 的 begin_chunk：受击动作会重开飞行块并清掉当前
+  // 追踪落点；下一次 RunFly 会在目标周围重新选点，不沿旧落点继续飞。
+  if (mob.move_ability == 4) {
+    mob.fly_heading = false;
+    mob.fly_target = SDL_FPoint{0.0f, 0.0f};
+    mob.fly_group = 0;
+    mob.fly_counter = 0;
+    mob.fly_ai_elapsed = 0;
+    mob.fly_input_x = 0;
+    mob.fly_input_y = 0;
+    mob.fly_vx = 0.0f;
+    mob.fly_vy = 0.0f;
+    mob.fly_chase_given_up = false;
   }
   if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
     RunInterruptDistance(mob, first.knockback, first.left,
@@ -2802,6 +3078,9 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.revive = Window::dt_now_ + kReviveFadeMs;
       mob.pos = mob.spawn_pos;
       mob.fh = mob.spawn_fh;
+      if (mob.move_ability == 4) {
+        mob.fh = 0;  // 飞行怪复活后同样不站在 foothold 上
+      }
       mob.page = mob.spawn_page;
       mob.hp = ServerMobInstance::LoadMobInfoInt(mob.id, u"maxHP", 1);
       mob.mp = ServerMobInstance::LoadMobInfoInt(mob.id, u"maxMP", 100);
@@ -2848,8 +3127,16 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.charge_accum = 0;
       mob.charge_count = 0;
       mob.pimmune_end = 0;
-      mob.fly_target = mob.spawn_pos;
-      mob.fly_next = 0;
+      mob.fly_target = SDL_FPoint{0.0f, 0.0f};
+      mob.fly_heading = false;
+      mob.fly_group = -1;
+      mob.fly_counter = 0;
+      mob.fly_ai_elapsed = 0;
+      mob.fly_input_x = 0;
+      mob.fly_input_y = 0;
+      mob.fly_vx = 0.0f;
+      mob.fly_vy = 0.0f;
+      mob.fly_chase_given_up = false;
       mob.last_area_attack = 0;
       mob.area_mask = 0;
       mob.escort_index = 0;
