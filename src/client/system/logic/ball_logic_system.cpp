@@ -20,13 +20,7 @@ namespace sdlms {
 void BallLogicSystem::RunAnimate(GameBall& b) {
   // 攻击弹道贴图可能在 Skill.wz 或 Item.wz，两者都没有时直接跳过动画，
   // 否则下面的 get_child 会解引用空节点直接崩溃（攻击闪退）。
-  wz::Node* n = nullptr;
-  if (WzResource::skill_ != nullptr) {
-    n = WzResource::skill_->find(b.path);
-  }
-  if (n == nullptr && WzResource::item_ != nullptr) {
-    n = WzResource::item_->find(b.path);
-  }
+  wz::Node* n = WzResource::LoadBallNode(b.path);
   if (n == nullptr) {
     return;
   }

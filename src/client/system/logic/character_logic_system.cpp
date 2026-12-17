@@ -519,7 +519,8 @@ void BuildShotResult(GameCharacter& g_character,
                      const std::vector<ShotCandidate>& candidates,
                      const SDL_FRect& area, SDL_FPoint origin,
                      bool block_terrain, int32_t group, bool distance_delay,
-                     float damage_falloff, CheckMobs* result) {
+                     float damage_falloff, CheckMobs* result,
+                     float shot_ms_per_pixel = 1.5f) {
   int target_order = 0;
   for (const auto& candidate : candidates) {
     const auto& mob = candidate.mob;
@@ -541,7 +542,8 @@ void BuildShotResult(GameCharacter& g_character,
     const float dy = point.y - origin.y;
     cm.delay =
         distance_delay
-            ? static_cast<uint64_t>(std::sqrt(dx * dx + dy * dy) * 1.5f)
+            ? static_cast<uint64_t>(std::sqrt(dx * dx + dy * dy) *
+                                     shot_ms_per_pixel)
             : 0;
     cm.damage_mult =
         damage_falloff >= 1.0f
@@ -586,7 +588,7 @@ CheckMobs CharacterLogicSystem::RunBandFirstAttackCheck(
 CheckMobs CharacterLogicSystem::RunShotBoxAttackCheck(
     GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x,
     int count, int32_t group, bool block_terrain, bool distance_delay,
-    float damage_falloff) {
+    float damage_falloff, float shot_ms_per_pixel) {
   // maplegd shoot_skill 的无 process 119 分支：SHOT_BOX_REACH(10) 高的方框。
   CheckMobs result;
   if (count <= 0 || near_x == far_x) {
@@ -600,7 +602,8 @@ CheckMobs CharacterLogicSystem::RunShotBoxAttackCheck(
   };
   const auto candidates = CollectShotBox(box, origin, count);
   BuildShotResult(g_character, candidates, box, origin, block_terrain, group,
-                  distance_delay, damage_falloff, &result);
+                  distance_delay, damage_falloff, &result,
+                  shot_ms_per_pixel);
   return result;
 }
 
@@ -2363,7 +2366,13 @@ CharacterLogicSystem::ActionEnum CharacterLogicSystem::LoadActionType(
       {u"savage", ActionEnum::kSkill},    {u"shoot6", ActionEnum::kSkill},
       {u"shootDb1", ActionEnum::kSkill},  {u"shotC1", ActionEnum::kSkill},
       {u"sit", ActionEnum::kSit},         {u"fly", ActionEnum::kSkill},
-      {u"rushO", ActionEnum::kSkill},
+      {u"rushO", ActionEnum::kSkill},     {u"rush", ActionEnum::kSkill},
+      {u"rushT", ActionEnum::kSkill},     {u"evasionStep", ActionEnum::kSkill},
+      {u"windStep", ActionEnum::kSkill},  {u"heal", ActionEnum::kSkill},
+      {u"blink", ActionEnum::kSkill},     {u"swingP2", ActionEnum::kAttack},
+      {u"swingOF", ActionEnum::kAttack},  {u"swingTF", ActionEnum::kAttack},
+      {u"swingPF", ActionEnum::kAttack},  {u"stabOF", ActionEnum::kAttack},
+      {u"stabTF", ActionEnum::kAttack},
   };
   // 空/未知 action（刚进游戏、换图或数据里没有的动作名）按站立处理，
   // 避免 flat_map::at 抛异常导致进程 abort。

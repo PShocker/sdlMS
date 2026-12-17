@@ -156,6 +156,16 @@ wz::Node* WzResource::LoadQuestNode(const std::u16string& path) {
   return quest_ != nullptr ? quest_->find(path) : nullptr;
 }
 
+wz::Node* WzResource::LoadBallNode(const std::u16string& path) {
+  if (path.empty()) {
+    return nullptr;
+  }
+  const bool item_path =
+      path.starts_with(u"Consume/") || path.starts_with(u"Cash/");
+  wz::Files* files = item_path ? item_ : skill_;
+  return files != nullptr ? files->find(path) : nullptr;
+}
+
 wz::Node* WzResource::LoadLinkReactorNode(const std::u16string& id) {
   auto node = reactor_->find(id + u".img");
   // 095 的 link 链可能引用另一个 link 反应堆，限制跳转次数并防止空节点。

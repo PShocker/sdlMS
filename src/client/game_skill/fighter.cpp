@@ -301,7 +301,7 @@ void Rush() {
       for (auto& attack : cat.payload) {
         attack->attack->knockback_speed = 1.6f;
       }
-      RegisterFinalAttack(sf, delay);
+      RegisterFinalAttack(sf, delay, 1101005);
     }
     // 095：Rush 沿脚下 foothold 快速推进，而不是瞬移；
     // 到达当前 foothold 末端就停止，避免冲进空中。
@@ -493,13 +493,16 @@ struct PendingFinalAttack {
   uint64_t due = 0;
   uint8_t lv = 0;
   bool sword = false;
+  // 触发动作没有 afterimage 框时（Rush 的 rushO），用这个技能的 lt/rb 框。
+  uint32_t fallback_skill_id = 0;
 };
 
 PendingFinalAttack pending_final_attack;
 
 }  // namespace
 
-void RegisterFinalAttack(GameCharacter& g_character, uint64_t attack_delay) {
+void RegisterFinalAttack(GameCharacter& g_character, uint64_t attack_delay,
+                         uint32_t fallback_skill_id) {
   const bool sword = IsSword(g_character);
   const bool axe = IsAxe(g_character);
   if (!sword && !axe) {
@@ -526,6 +529,7 @@ void RegisterFinalAttack(GameCharacter& g_character, uint64_t attack_delay) {
   pending_final_attack.due = attack_delay + 150;
   pending_final_attack.lv = static_cast<uint8_t>(lv);
   pending_final_attack.sword = sword;
+  pending_final_attack.fallback_skill_id = fallback_skill_id;
 }
 
 void UpdateFinalAttack() {
@@ -543,6 +547,15 @@ void UpdateFinalAttack() {
     return;
   }
   auto rect = AfterimageGameInstance::LoadRect(sf);
+  if (!rect.has_value() && pending_final_attack.fallback_skill_id != 0) {
+    // swordOL/swordOS 等 afterimage 套装只有 swingO/stab 系列，没有
+    // rushO；Rush 触发时改用技能自己的 lt/rb 框，位置和朝向取到期时的角色。
+    auto box = SkillGameInstance::LoadSkiR(
+        U16(pending_final_attack.fallback_skill_id));
+    if (box.w > 0 && box.h > 0) {
+      rect = box;
+    }
+  }
   if (!rect.has_value()) {
     return;
   }

@@ -42,6 +42,36 @@ wz::Node* ResolveAvatarUol(wz::Node* node) {
   return node;
 }
 
+// LinkCashWeaponData.img/weaponType/<武器子类> → 点装没有当前子类时改用的
+// 子目录。值在数据里可能是 Int（多数）或 UnsignedShort（45/46/54/55 等）。
+int32_t LoadCashWeaponLinkedType(const std::u16string& sub) {
+  static wz::Node* weapon_types = nullptr;
+  static bool loaded = false;
+  if (!loaded) {
+    loaded = true;
+    if (WzResource::character_ != nullptr) {
+      if (auto* link =
+              WzResource::character_->find(u"Weapon/LinkCashWeaponData.img")) {
+        weapon_types = link->get_child(u"weaponType");
+      }
+    }
+  }
+  if (weapon_types == nullptr) {
+    return 0;
+  }
+  auto* node = weapon_types->get_child(sub);
+  if (node == nullptr) {
+    return 0;
+  }
+  if (node->type == wz::Type::Int) {
+    return static_cast<wz::Property<int32_t>*>(node)->get();
+  }
+  if (node->type == wz::Type::UnsignedShort) {
+    return static_cast<wz::Property<uint16_t>*>(node)->get();
+  }
+  return 0;
+}
+
 }  // namespace
 
 void CharacterGameInstance::InitCharacterBone() {
@@ -389,6 +419,9 @@ void CharacterGameInstance::AddWeapon(GameCharacter& g,
   g_equip.id = val;
   g.weapon = g_equip;
   AddAvatarCache(val, u"");
+  if (g.weapon_deco.has_value()) {
+    CacheCashWeapon(g.weapon_deco->id, val);
+  }
 }
 
 void CharacterGameInstance::AddWeaponDeco(GameCharacter& g,
@@ -396,17 +429,55 @@ void CharacterGameInstance::AddWeaponDeco(GameCharacter& g,
   GameDecoItem g_deco;
   g_deco.id = val;
   g.weapon_deco = g_deco;
-  const std::u16string weapon_id =
-      g.weapon.has_value() ? g.weapon->id : std::u16string{};
-  const std::u16string sub = LoadCashWeaponSub(val, weapon_id);
-  if (!sub.empty()) {
-    AddAvatarCache(val, sub);
+  if (g.weapon.has_value()) {
+    CacheCashWeapon(val, g.weapon->id);
+  }
+}
+
+void CharacterGameInstance::CacheCashWeapon(const std::u16string& skin_id,
+                                            const std::u16string& weapon_id) {
+  if (WzResource::character_ == nullptr || skin_id.empty() ||
+      weapon_id.empty()) {
+    return;
+  }
+  // maplegd AvatarPartData.weapon_types：点装武器按手上武器的类型取帧组，
+  // 缺这个动作时再从链接类型的帧组取；只需要把这两个目录读进缓存。
+  auto* node = WzResource::character_ == nullptr
+                   ? nullptr
+                   : WzResource::character_->find(u"Weapon/" + skin_id + u".img");
+  if (node == nullptr || node->get_children() == nullptr) {
+    return;
+  }
+  const auto& children = *node->get_children();
+  const auto sub = weapon_id.substr(2, 2);
+  if (children.contains(sub)) {
+    AddAvatarCache(skin_id, sub);
+  }
+  if (auto* info = node->get_child(u"info"); info != nullptr) {
+    if (auto* except = info->get_child(u"exceptLinkCashWeaponData");
+        except != nullptr && except->type == wz::Type::Int &&
+        static_cast<wz::Property<int32_t>*>(except)->get() != 0) {
+      return;
+    }
+  }
+  const int32_t linked = LoadCashWeaponLinkedType(sub);
+  if (linked > 0) {
+    auto linked_sub = std::to_string(linked);
+    if (linked_sub.size() == 1) {
+      linked_sub.insert(linked_sub.begin(), '0');
+    }
+    const std::u16string linked_u16{linked_sub.begin(), linked_sub.end()};
+    if (children.contains(linked_u16)) {
+      AddAvatarCache(skin_id, linked_u16);
+    }
   }
 }
 
 std::u16string CharacterGameInstance::LoadCashWeaponSub(
-    const std::u16string& skin_id, const std::u16string& weapon_id) {
-  if (WzResource::character_ == nullptr || skin_id.empty()) {
+    const std::u16string& skin_id, const std::u16string& weapon_id,
+    const std::u16string& action) {
+  if (WzResource::character_ == nullptr || skin_id.empty() ||
+      weapon_id.empty()) {
     return {};
   }
   auto* node = WzResource::character_->find(u"Weapon/" + skin_id + u".img");
@@ -414,21 +485,70 @@ std::u16string CharacterGameInstance::LoadCashWeaponSub(
     return {};
   }
   const auto& children = *node->get_children();
-  // 手上武器的子类（"01472000" → "47"）优先，和 maplegd CashWeaponSkin 一致。
-  if (!weapon_id.empty()) {
-    const auto sub = weapon_id.substr(2, 2);
-    if (children.contains(sub)) {
-      return sub;
+  const auto has_action = [&](const std::u16string& sub) {
+    const auto it = avatar_data_.find(skin_id + u"/" + sub);
+    return it != avatar_data_.end() && it->second.data.contains(action);
+  };
+  // maplegd CashWeaponSkin.get_frames：先按手上武器的子类（"01472000" → "47"）
+  // 取这个动作的帧；该子类没有这个动作时，才按 LinkCashWeaponData.img 链接
+  // 到另一个子类再取这个动作。动作粒度，而不是整个目录二选一。
+  const auto sub = weapon_id.substr(2, 2);
+  if (children.contains(sub) && has_action(sub)) {
+    return sub;
+  }
+  // 带 exceptLinkCashWeaponData 的点装不参与链接。
+  if (auto* info = node->get_child(u"info"); info != nullptr) {
+    if (auto* except = info->get_child(u"exceptLinkCashWeaponData");
+        except != nullptr && except->type == wz::Type::Int &&
+        static_cast<wz::Property<int32_t>*>(except)->get() != 0) {
+      return {};
     }
   }
-  // 点装没有这个子类就退回它自己的第一个数字目录 —— maplegd 这里走的是
-  // LinkCashWeaponData.img 的链接表，v95 的数据里没有这张表；不退回的话
-  // 试穿出来是空的（点了没反应）。
-  for (const auto& [name, list] : children) {
-    (void)list;
-    if (name.size() == 2 && name[0] >= u'0' && name[0] <= u'9' &&
-        name[1] >= u'0' && name[1] <= u'9') {
-      return name;
+  const int32_t linked = LoadCashWeaponLinkedType(sub);
+  if (linked > 0) {
+    auto linked_sub = std::to_string(linked);
+    if (linked_sub.size() == 1) {
+      linked_sub.insert(linked_sub.begin(), '0');
+    }
+    const std::u16string linked_u16{linked_sub.begin(), linked_sub.end()};
+    if (children.contains(linked_u16) && has_action(linked_u16)) {
+      return linked_u16;
+    }
+  }
+  return {};
+}
+
+std::u16string CharacterGameInstance::LoadCashWeaponFitSub(
+    const std::u16string& skin_id, const std::u16string& weapon_id) {
+  if (WzResource::character_ == nullptr || skin_id.empty() ||
+      weapon_id.empty()) {
+    return {};
+  }
+  auto* node = WzResource::character_->find(u"Weapon/" + skin_id + u".img");
+  if (node == nullptr || node->get_children() == nullptr) {
+    return {};
+  }
+  const auto& children = *node->get_children();
+  const auto sub = weapon_id.substr(2, 2);
+  if (children.contains(sub)) {
+    return sub;
+  }
+  if (auto* info = node->get_child(u"info"); info != nullptr) {
+    if (auto* except = info->get_child(u"exceptLinkCashWeaponData");
+        except != nullptr && except->type == wz::Type::Int &&
+        static_cast<wz::Property<int32_t>*>(except)->get() != 0) {
+      return {};
+    }
+  }
+  const int32_t linked = LoadCashWeaponLinkedType(sub);
+  if (linked > 0) {
+    auto linked_sub = std::to_string(linked);
+    if (linked_sub.size() == 1) {
+      linked_sub.insert(linked_sub.begin(), '0');
+    }
+    const std::u16string linked_u16{linked_sub.begin(), linked_sub.end()};
+    if (children.contains(linked_u16)) {
+      return linked_u16;
     }
   }
   return {};

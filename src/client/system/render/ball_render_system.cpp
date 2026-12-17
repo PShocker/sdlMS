@@ -21,13 +21,7 @@ bool BallRenderSystem::Render(GameBall& g_ball) {
   }
   // 资源缺失（有些武器的攻击弹道不在 Skill.wz/Item.wz）时直接不画，
   // 不能解引用空节点，否则攻击时崩溃。
-  wz::Node* n = nullptr;
-  if (WzResource::skill_ != nullptr) {
-    n = WzResource::skill_->find(g_ball.path);
-  }
-  if (n == nullptr && WzResource::item_ != nullptr) {
-    n = WzResource::item_->find(g_ball.path);
-  }
+  wz::Node* n = WzResource::LoadBallNode(g_ball.path);
   if (n == nullptr) {
     return false;
   }

@@ -219,14 +219,16 @@ class CharacterLogicSystem {
                                            int far_x);
   // maplegd shoot_skill 里没有 process 119 的技能（3201004 Iron Arrow）：
   // 20px 高的方框（near_x..far_x，origin.y ± SHOT_BOX_REACH）里离 origin
-  // 最近的 count 个（_find_nearest 0x141D7F890）。后三个参数与 band-line 同义。
+  // 最近的 count 个（_find_nearest 0x141D7F890）。后四个参数与 band-line
+  // 同义；shot_ms_per_pixel 是飞行延迟的毫秒/像素（默认 1.5 = maplegd）。
   static CheckMobs RunShotBoxAttackCheck(GameCharacter& g_character,
                                          SDL_FPoint origin, int near_x,
                                          int far_x, int count,
                                          int32_t group = 0,
                                          bool block_terrain = false,
                                          bool distance_delay = false,
-                                         float damage_falloff = 1.0f);
+                                         float damage_falloff = 1.0f,
+                                         float shot_ms_per_pixel = 1.5f);
   // maplegd WeaponAttack.get_shoot_range：弓 / 弩 300，爪 200，其它 0。
   static int LoadShootRange(const GameCharacter& g_character);
   static bool RunAnimate(GameCharacter& g_character);

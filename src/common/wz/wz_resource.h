@@ -68,6 +68,10 @@ class WzResource {
   static wz::Node* LoadStringNode(const std::u16string& path);
   // 任务默认读 sdlMS.wz/QuestData.img，其他任务资源回退原 Quest 文件。
   static wz::Node* LoadQuestNode(const std::u16string& path);
+  // 发射物贴图分属 Item.wz（Consume/020x.img/.../bullet、Cash/...）或
+  // Skill.wz（<job>.img/skill/<id>/ball）；按路径直接选对所属 WZ，
+  // 避免在另一棵 WZ 上做必然缺失的 find（Debug 构建会在那里断言）。
+  static wz::Node* LoadBallNode(const std::u16string& path);
   // 反应堆模板查找：沿 info/link 链解析到真实模板（095 的复用型反应堆，
   // 如 0000002/0000008 link 到 0000001，link 目标可能再 link，限跳 8 层防环）。
   static wz::Node* LoadLinkReactorNode(const std::u16string& id);

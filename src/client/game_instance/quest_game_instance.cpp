@@ -244,6 +244,14 @@ int QuestGameInstance::LoadQuestProgress(const std::u16string& id) {
 }
 
 std::u16string QuestGameInstance::LoadAreaName(int area) {
+  const auto area_id = std::format("{}", area);
+  const std::u16string key =
+      u"questui/area/" + std::u16string(area_id.begin(), area_id.end());
+  const std::u16string localized = WzResource::LoadMSString(key, u"");
+  if (!localized.empty()) {
+    return localized;
+  }
+
   static std::flat_map<int, std::u16string> cache;
   if (!cache.contains(area)) {
     auto node = WzResource::LoadQuestNode(u"QuestCategory.img");

@@ -252,9 +252,11 @@ void IronArrowCrossbow() {
     // maplegd CharacterAttack.shoot_skill：3201004 的 additional_process 是
     // 109 / 133 / 134 —— 没有 119（band-line），选怪改成 20px 高的方框
     // （SHOT_BOX_REACH 10，origin.y ± 10）里离原点最近的 mobCount 个。地形
-    // 遮挡、按距离 1.5ms/px 的命中延迟与 0.8^i 衰减都照旧带上。
+    // 遮挡、按距离的命中延迟与 0.8^i 衰减都照旧带上。命中延迟用旧版
+    // 800px/s 的 1.25ms/px（地图箭矢视觉速度同步），比 maplegd 的 1.5
+    // 略快，按需求保留。
     auto cm = CharacterLogicSystem::RunShotBoxAttackCheck(
-        sf, origin, near_x, far_x, mob_count, group, true, true, 0.8f);
+        sf, origin, near_x, far_x, mob_count, group, true, true, 0.8f, 1.25f);
     const int base_damage =
         std::max(0, SkillInt(u"3201004", ski_lv, u"damage", 0));
     for (auto& mob : cm.data) {
@@ -293,7 +295,7 @@ void IronArrowCrossbow() {
 
     CheckMobs visual_cm;
     auto cct = BallGameInstance::CreateBallPayload(
-        visual_cm, origin, goal, cast_delay, sf.page, 1000.0f / 1.5f,
+        visual_cm, origin, goal, cast_delay, sf.page, 800.0f,
         u"320.img/skill/3201004/ball");
     ClientRequest::SendToHost(cct);
     ServerBallInstance::HandleServerB(cct.payload);

@@ -446,15 +446,15 @@ void EquipUiSystem::RenderSlot(const SlotView& slot) {
     RenderWearDisabled(at, page);
   }
 
-  // 点装武器和当前武器类型对不上（点装图里没有 <武器子类>/ 目录）时，
-  // 人物画的是普通武器，沿用原来的红罩提示。
+  // 点装武器和当前武器类型对不上时人物画的是普通武器，沿用原来的红罩提示。
   if (slot.kind == SlotKind::kDeco && slot.index == EquipMouseIndex::kWeapon &&
       self.weapon_deco.has_value()) {
     bool renders = false;
     if (self.weapon.has_value()) {
-      const auto sub = self.weapon->id.substr(2, 2);
-      renders = CharacterGameInstance::avatar_data_.contains(
-          self.weapon_deco->id + u"/" + sub);
+      const auto sub = CharacterGameInstance::LoadCashWeaponFitSub(
+          self.weapon_deco->id, self.weapon->id);
+      renders = !sub.empty() && CharacterGameInstance::avatar_data_.contains(
+                                     self.weapon_deco->id + u"/" + sub);
     }
     if (!renders) {
       RenderDisableTexture(at);

@@ -4423,7 +4423,19 @@ void CashShopUiSystem::RenderAvatar() {
       CharacterRenderSystem::RenderEffectItemPreview(self,
                                                      g_preview_effect_item);
     }
+    // 试穿效果道具时只显示正在试的那一件：角色身上已经启用/装备的效果道具
+    // 会和预览效果同时画出来，看起来像多个特效叠加。渲染角色期间临时隐藏
+    // 当前效果道具，渲染完立即恢复。
+    const uint32_t active_effect = ItemGameInstance::GetActiveEffectItem();
+    const bool hide_active_effect =
+        g_preview_effect_item != 0 && active_effect != 0;
+    if (hide_active_effect) {
+      ItemGameInstance::SetActiveEffectItem(0);
+    }
     CharacterRenderSystem::RenderCharacter(self);
+    if (hide_active_effect) {
+      ItemGameInstance::SetActiveEffectItem(active_effect);
+    }
     PetRenderSystem::Render(0, true);
     PetGameInstance::data_ = std::move(saved_pets);
     PetGameInstance::others_ = std::move(saved_others);

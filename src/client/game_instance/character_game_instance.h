@@ -61,6 +61,9 @@ class CharacterGameInstance {
   static std::u16string SplitIslot(const std::u16string& islot);
   static void AddAvatarCache(const std::u16string& val,
                              const std::u16string& sub);
+  // 按手上武器类型把点装武器需要的那两个目录（精确类型、链接类型）读进缓存。
+  static void CacheCashWeapon(const std::u16string& skin_id,
+                              const std::u16string& weapon_id);
 
  public:
   static inline GameCharacter self_;
@@ -88,11 +91,17 @@ class CharacterGameInstance {
   static std::u16string LoadStyleName(const std::u16string& id, bool hair);
   static void AddShoes(GameCharacter& g, const std::u16string& val);
   static void AddWeapon(GameCharacter& g, const std::u16string& val);
-  // 点装武器（170xxxx）取帧的子目录：先按手上武器的子类（Weapon/<点装id>.img/<子类>），
-  // 点装没有这个目录时退回它自己的第一个目录（maplegd 用 LinkCashWeaponData.img
-  // 的链接表，v95 数据里没有这张表）。空 = 这个点装完全画不出来。
+  // 点装武器（170xxxx）在动作 [param action] 下取帧的子目录（maplegd
+  // CashWeaponSkin.get_frames）：按手上武器子类取帧；该子类缺这个动作时，
+  // 若 info/exceptLinkCashWeaponData 为 0 且 LinkCashWeaponData.img 链接到
+  // 另一个子类，则用链接子类的这个动作。空 = 这个动作不画武器。
   static std::u16string LoadCashWeaponSub(const std::u16string& skin_id,
-                                          const std::u16string& weapon_id);
+                                          const std::u16string& weapon_id,
+                                          const std::u16string& action);
+  // 点装武器和手上武器的类型兼容性（精确目录，或未被 except 禁止的链接
+  // 目录）；返回可用的子目录，空 = 类型不匹配。
+  static std::u16string LoadCashWeaponFitSub(const std::u16string& skin_id,
+                                             const std::u16string& weapon_id);
   static void AddShield(GameCharacter& g, const std::u16string& val);
   static void AddCape(GameCharacter& g, const std::u16string& val);
   static void AddAccessory(GameCharacter& g, const std::u16string& val);

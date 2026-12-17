@@ -423,10 +423,13 @@ const Category& Categories() {
 
 std::u16string AreaTitle(int area) {
   const auto& c = Categories();
-  if (auto it = c.title.find(area); it != c.title.end()) {
-    return it->second;
-  }
-  return Num(area);
+  const auto it = c.title.find(area);
+  const std::u16string fallback = it != c.title.end() ? it->second : Num(area);
+  // 区域标题可被 sdlMS.wz 的 String_cn/String_en.img 覆盖（键：
+  // questui/area/<区域 id>），没有翻译时回退到 QuestCategory.img 的 title。
+  const std::u16string localized =
+      WzResource::LoadMSString(u"questui/area/" + Num(area), u"");
+  return localized.empty() ? fallback : localized;
 }
 
 uint32_t AreaColor(int area) {

@@ -880,13 +880,9 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
       show(WzResource::LoadMSString(u"equipWeaponFirst"));
       return false;
     }
-    auto equip_info = LoadEquipInfo(deco.id);
-    if (equip_info == nullptr) {
-      show(WzResource::LoadMSString(u"equipCashWeaponMismatch"));
-      return false;
-    }
-    std::u16string sub = character.weapon->id.substr(2, 2);
-    if (!equip_info->find(u"../" + sub)) {
+    if (CharacterGameInstance::LoadCashWeaponFitSub(deco.id,
+                                                    character.weapon->id)
+            .empty()) {
       show(WzResource::LoadMSString(u"equipCashWeaponMismatch"));
       return false;
     }

@@ -296,7 +296,8 @@ void DrawEffectItemLayer(GameCharacter& g) {
 }
 
 void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
-                         uint32_t action_index, bool front) {
+                         uint32_t action_index, bool front,
+                         bool cash_weapon_shown) {
   auto draw = [&](const std::optional<GameEquipItem>& equip,
                   const std::optional<GameDecoItem>& deco, int gate) {
     if (equip.has_value()) {
@@ -308,7 +309,13 @@ void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
   };
   draw(g.cap, g.cap_deco, 4);
   draw(g.cape, g.cape_deco, 3);
-  draw(g.weapon, g.weapon_deco, 0);
+  // 点装武器实际画出来时用点装的 id；点装当前动作取不到帧、回退普通武器时
+  // 用普通武器的 id。
+  if (cash_weapon_shown && g.weapon_deco.has_value()) {
+    DrawItemEffect(g, g.weapon_deco->id, 0, action, action_index, front);
+  } else if (g.weapon.has_value()) {
+    DrawItemEffect(g, g.weapon->id, 0, action, action_index, front);
+  }
   draw(g.coat, g.coat_deco, -1);
   draw(g.longcoat, g.longcoat_deco, -1);
   draw(g.pant, g.pant_deco, -1);
@@ -410,22 +417,6 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
     add_part(g_character.ring3->id);
   }
 
-  // 武器点装要按手上武器的子目录取（<点装id>/<武器子类>）；点装没有这个
-  // 子目录时 LoadCashWeaponSub 会退回它自己的第一个目录。
-  bool weapon_deco = false;
-  if (g_character.weapon_deco.has_value()) {
-    const std::u16string weapon_id =
-        g_character.weapon.has_value() ? g_character.weapon->id
-                                       : std::u16string{};
-    const std::u16string sub = CharacterGameInstance::LoadCashWeaponSub(
-        g_character.weapon_deco->id, weapon_id);
-    if (!sub.empty()) {
-      weapon_deco = add_part(g_character.weapon_deco->id + u"/" + sub, u"Wp");
-    }
-  }
-  if (!weapon_deco && g_character.weapon.has_value()) {
-    add_part(g_character.weapon->id, u"Wp");
-  }
   std::u16string action = g_character.action;
   auto action_index = g_character.action_index;
   if (CharacterGameInstance::extern_action_.contains(action)) {
@@ -433,6 +424,26 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
     action_index =
         CharacterGameInstance::extern_action_[g_character.action][action_index]
             .frame;
+  }
+
+  // maplegd Avatar._frame_of / CashWeaponSkin：点装武器按手上武器的类型
+  // 画在 Wp 槽，某个动作在精确子类里没有帧时改用链接子类的同名动作。
+  // 点装当前动作取不到帧（类型不匹配，或没有这个动作）时回退普通武器。
+  const std::u16string weapon_id =
+      g_character.weapon.has_value() ? g_character.weapon->id : std::u16string{};
+  bool cash_weapon_shown = false;
+  if (!weapon_id.empty()) {
+    if (g_character.weapon_deco.has_value()) {
+      const std::u16string sub = CharacterGameInstance::LoadCashWeaponSub(
+          g_character.weapon_deco->id, weapon_id, action);
+      if (!sub.empty()) {
+        cash_weapon_shown =
+            add_part(g_character.weapon_deco->id + u"/" + sub, u"Wp");
+      }
+    }
+    if (!cash_weapon_shown) {
+      add_part(weapon_id, u"Wp");
+    }
   }
 
   // 个别脸型某个表情缺 map/brow（加载时已跳过该帧），这里按数据是否存在
@@ -506,6 +517,10 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
     render_parts.emplace(accessory_parts[i]->islot, &*accessory_parts[i]);
   }
 
+  // maplegd EffectOptions：点装武器的 effect* 部件按 Default Effects（bit0，
+  // 普通动作）/ Jump Effects（bit1，jump 动作）开关决定是否绘制。
+  const bool cash_weapon_effects_visible =
+      (g_character.effect_options & (1 << (action == u"jump" ? 1 : 0))) != 0;
   std::flat_set<std::u16string> smaps_cover;
   for (const auto& index : CharacterGameInstance::zmap2_) {
     if (render_parts.contains(index)) {
@@ -514,8 +529,13 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
         continue;
       }
       const auto& pts = r->data.at(action)[action_index];
+      const bool cash_weapon_part = index == u"Wp" && cash_weapon_shown;
       std::flat_set<std::u16string> smaps_inter;
       for (const auto& pt : pts) {
+        if (cash_weapon_part && pt.name.starts_with(u"effect") &&
+            !cash_weapon_effects_visible) {
+          continue;
+        }
         // 获取默认的smap
         // 有些点装的 z 不在遮挡表里（例如 pantsOverShoesBelowMailChest），
         // 查不到就把这件直接排进渲染队列，不能 at() 抛异常。
@@ -555,7 +575,8 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
   // 现金效果道具的环绕特效在最底层（人物身后）。
   DrawEffectItemLayer(g_character);
   // 穿戴道具自带的特效：z<0 的先画（人物身后），z>=0 的在人物之后画。
-  DrawWornItemEffects(g_character, action, action_index, false);
+  DrawWornItemEffects(g_character, action, action_index, false,
+                      cash_weapon_shown);
 
   for (const auto& index : CharacterGameInstance::zmap_) {
     if (renders.contains(index)) {
@@ -602,7 +623,8 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
       }
     }
   }
-  DrawWornItemEffects(g_character, action, action_index, true);
+  DrawWornItemEffects(g_character, action, action_index, true,
+                      cash_weapon_shown);
   return true;
 }
 

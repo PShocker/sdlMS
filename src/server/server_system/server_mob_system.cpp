@@ -131,6 +131,12 @@ float MobSpeedScale(const ServerMob& mob) {
   return std::max(0.1f, scale);
 }
 
+// 冻结状态（2201003 Cold Beam / 1211002 等）：冻结期间怪物的动作与状态
+// 保持冻结那一刻的样子，伤害照常结算但不推进状态机。
+bool IsMobFrozen(const ServerMob& mob) {
+  return mob.debuffs.contains(GameDebuff::DebuffType::kFreeze);
+}
+
 int8_t Sign(float value) {
   if (value > 0) {
     return 1;
@@ -1190,8 +1196,7 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
   }
   // v95 TryDoingSkill 的门禁里没有眩晕判定，但被眩晕的怪不会思考，这里补齐；
   // 冻结同理（095 DoAttack/TryDoingSkill 前置 nFreeze/nStun 直接 return）。
-  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) ||
-      mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) || IsMobFrozen(mob)) {
     return false;
   }
   const auto& skills = ServerMobInstance::LoadMobSkills(mob.id);
@@ -1914,6 +1919,8 @@ void ServerMobSystem::RunInterruptDistance(ServerMob& mob, float distance,
   const float dir = left ? 1.0f : -1.0f;
   RunInterruptStart(mob, 2, mob.pos.x + dir * distance, mob.pos.y,
                     static_cast<uint32_t>(t_elapse));
+  // Rush 等技能传 >1 的推进速度倍率：提高初速，阻力不变。
+  mob.interrupt.vx *= std::max(1.0f, speed_scale);
   mob.interrupt.fixed_distance = false;
 }
 
@@ -2212,7 +2219,7 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
     }
     // 死亡动作不能因为落地切回 stand，否则尸体会停在死亡帧；
     // 受击动作（hit1）也不能被落地打断，交给 RunHitCheck 按动画时长结束。
-    if (!mob.dead && !mob.action.starts_with(u"hit")) {
+    if (!mob.dead && !mob.action.starts_with(u"hit") && !IsMobFrozen(mob)) {
       RunSetAction(mob, LoadDefaultAction(mob));
     }
     return false;
@@ -2311,8 +2318,7 @@ void ServerMobSystem::RunFly(ServerMob& mob) {
 }
 
 void ServerMobSystem::RunFlyerThink(ServerMob& mob) {
-  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) ||
-      mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+  if (mob.debuffs.contains(GameDebuff::DebuffType::kDizz) || IsMobFrozen(mob)) {
     mob.fly_input_x = 0;
     mob.fly_input_y = 0;
     return;
@@ -2714,6 +2720,15 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
       return true;
     }
     return true;  // 等已排队的最后一段
+  }
+
+  // 冻结中：命中照常结算伤害与仇恨，但不触发受击动作、转向和击退，
+  // 让怪物保持冻结时的动作状态（例如正在播放的 hitN）。
+  if (IsMobFrozen(mob)) {
+    while (!mob.hits.empty() && mob.hits.begin()->first <= current_time) {
+      mob.hits.erase(mob.hits.begin());
+    }
+    return false;
   }
 
   // 3) 受击动作进行中：后续命中只结算伤害，不再触发第二次受击/击退。
@@ -3255,12 +3270,23 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
 
   if (!mob.dead) {
     bool hit_state = mob.action.starts_with(u"hit");
+    const bool frozen = IsMobFrozen(mob);
     // 受击队列必须继续处理，即使 HP 已经 <= 0；死亡要等攻击 delay 到达。
     const bool hit_action = RunHitting(mob);
 
+    // 冻结中暂停动作计时：状态与动画都保持在冻结时的样子，解冻后继续。
+    if (!mob.dead && frozen) {
+      if (hit_state) {
+        mob.hit_action_end += delta_time_;
+      }
+      if (mob.one_shot) {
+        mob.action_end += delta_time_;
+      }
+    }
+
     // 受击动作按所选 hitN 的总 delay 收尾（RunHitCheck 里判断），
-    // 收尾后丢掉已到时刻的命中，再回到 stand。
-    if (!mob.dead && hit_state && RunHitCheck(mob)) {
+    // 收尾后丢掉已到时刻的命中，再回到 stand。冻结期间不结束受击动作。
+    if (!mob.dead && hit_state && !frozen && RunHitCheck(mob)) {
       RunSetAction(mob, LoadDefaultAction(mob));
       hit_state = false;
     }
@@ -3273,12 +3299,12 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
         // 095 DoAttack/TryDoingSkill 前置 nFreeze：冻结怪整体挂起——
         // 移动/思考/新攻击/待结算技能全部停止（连带取消本次攻击），
         // 仅 DoT 与已发射的区域条目/子弹继续（上面已处理）。
-        if (mob.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+        // 冻结不切换动作：怪物保持冻结那一刻的状态（比如正在播的 hitN）。
+        if (frozen) {
           mob.input_x = 0;
           mob.hspeed = 0;
           mob.attack_hit = 0;
           mob.skill_hit = 0;
-          RunSetAction(mob, LoadDefaultAction(mob));
         } else if (mob.one_shot) {
           // 一次性动作（攻击 / 受击）：推进到判定与结束时刻
           if (mob.attack_hit != 0 && Window::dt_now_ >= mob.attack_hit) {
@@ -3463,6 +3489,10 @@ bool ServerMobSystem::RunEscort(ServerMob& mob) {
 
 // 爬梯/绳：目标在高处、附近 ±10 内有梯绳且高度覆盖目标时吸附
 bool ServerMobSystem::RunTryRope(ServerMob& mob) {
+  // 冻结期间不抓梯绳，保持原动作。
+  if (IsMobFrozen(mob)) {
+    return false;
+  }
   // 受击动作期间不抓梯绳（会把 hit 动作直接顶掉）。
   if (mob.action.starts_with(u"hit")) {
     return false;
@@ -3531,6 +3561,10 @@ void ServerMobSystem::RunRope(ServerMob& mob) {
   auto it = LadderropeGameInstance::data_.find(mob.rope_id);
   if (it == LadderropeGameInstance::data_.end()) {
     mob.on_rope = false;
+    return;
+  }
+  // 冻结期间停在绳上，不推进爬绳也不改写动作。
+  if (IsMobFrozen(mob)) {
     return;
   }
   // 受击动作期间不要覆盖成 rope 动作：否则 hit 状态被改写，命中队列又会

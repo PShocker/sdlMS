@@ -395,8 +395,12 @@ void ServerCharacterInstance::HandleAttack(uint64_t client_id,
     mh.hit_push = mh.hit_num > 0 &&
                   mh.hit_num >= static_cast<int64_t>(pushed);
     mh.knockback = a->attack->knockback;
+    // 只有 Rush 等技能会设置 >1 的速度倍率；Power Knockback 等不传这个
+    // 字段（flatbuffer 默认 0），要按 1 倍处理而不是当成 0 倍。
     mh.knockback_speed =
-        mh.knockback > 0.0f ? a->attack->knockback_speed : 1.0f;
+        mh.knockback > 0.0f && a->attack->knockback_speed > 0.0f
+            ? a->attack->knockback_speed
+            : 1.0f;
 
     auto [hit_it, inserted] = mob.hits.emplace(mh.hit_time, mh);
     if (!inserted) {
