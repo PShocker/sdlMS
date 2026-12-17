@@ -1,7 +1,6 @@
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
@@ -182,12 +181,17 @@ void FireArrow() {
                    1.0))
             : 0;
 
-    GameTriangle tri = {{
-        SDL_FPoint{-400, -100},
-        SDL_FPoint{-400, 100},
-        SDL_FPoint{0, -30},
-    }};
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, 1);
+    // maplegd CharacterAttack.cast：2101003 的 processtype 是 116（魔法弹），
+    // 从身前 MAGIC_START(50) 起、y = feet - SHOT_HEIGHT(28) 按 20px 分带扫到
+    // range（缺省 MAGIC_RANGE 300），find_in_bands 只取第一个怪。
+    const int raw_range = SkillInt(u"2101003", ski_lv, u"range", 0);
+    const int spell_range = raw_range > 0 ? raw_range : 300;
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint arrow_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 50;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * spell_range;
+    auto cm = CharacterLogicSystem::RunBandFirstAttackCheck(sf, arrow_origin,
+                                                           near_x, far_x);
     cm.element = u'F';
 
     for (auto& mob : cm.data) {
@@ -197,9 +201,10 @@ void FireArrow() {
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto pos = sf.pos;
-    pos.y -= 30;
+    pos.y -= 28;
     SDL_FPoint goal = pos;
-    goal.x += sf.flip ? 400 : -400;
+    goal.x += sf.flip ? static_cast<float>(spell_range)
+                      : -static_cast<float>(spell_range);
     auto cct = BallGameInstance::CreateBallPayload(
         cm, pos, goal, delay, sf.page, 700, u"210.img/skill/2101003/ball");
     ClientRequest::SendToHost(cct);
@@ -276,19 +281,25 @@ void PoisonBreath() {
     }
     auto lt = WzResource::LoadFpoint(hidden_level->get_child(u"lt"));
     auto rb = WzResource::LoadFpoint(hidden_level->get_child(u"rb"));
-    GameTriangle tri = {{
-        SDL_FPoint{-400, -100},
-        SDL_FPoint{-400, 100},
-        SDL_FPoint{0, -30},
-    }};
-    auto hit_cm = CharacterLogicSystem::RunAttackCheck(sf, tri, 1);
+    // maplegd CharacterAttack.cast：2101004 的 processtype 是 116（魔法弹），
+    // 从身前 MAGIC_START(50) 起、y = feet - SHOT_HEIGHT(28) 按 20px 分带扫到
+    // range（缺省 MAGIC_RANGE 300），find_in_bands 只取第一个怪。
+    const int raw_range = SkillInt(u"2101004", ski_lv, u"range", 0);
+    const int spell_range = raw_range > 0 ? raw_range : 300;
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint breath_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 50;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * spell_range;
+    auto hit_cm = CharacterLogicSystem::RunBandFirstAttackCheck(
+        sf, breath_origin, near_x, far_x);
     hit_cm.element = u'S';
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto pos = sf.pos;
-    pos.y -= 30;
+    pos.y -= 28;
     SDL_FPoint goal = pos;
-    goal.x += sf.flip ? 400 : -400;
+    goal.x += sf.flip ? static_cast<float>(spell_range)
+                      : -static_cast<float>(spell_range);
     auto cct = BallGameInstance::CreateBallPayload(
         hit_cm, pos, goal, delay, sf.page, 700,
         u"210.img/skill/2101004/ball");

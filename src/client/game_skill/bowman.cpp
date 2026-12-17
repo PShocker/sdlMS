@@ -1,7 +1,6 @@
 #include "src/client/game/game_character.h"
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_instance/ball_game_instance.h"
@@ -43,15 +42,6 @@ bool IsBowWeapon(const GameCharacter& c) {
   auto weapon = EquipGameInstance::LoadWeaponType(c);
   return weapon == EquipGameInstance::WeaponType::kBow ||
          weapon == EquipGameInstance::WeaponType::kCrossbow;
-}
-
-GameTriangle AttackTriangle(int range) {
-  const float x = static_cast<float>(-range);
-  return GameTriangle{{
-      SDL_FPoint{x, -100},
-      SDL_FPoint{x, 100},
-      SDL_FPoint{0, -28},
-  }};
 }
 
 int RangeWithEye(const char16_t* id, int lv, int fallback) {
@@ -166,8 +156,15 @@ static void ArrowBlow() {
 
     CharacterLogicSystem::RunAttackAction(sf, true);
     const int range = RangeWithEye(u"3001001", ski_lv, 350);
-    auto cm =
-        CharacterLogicSystem::RunAttackCheck(sf, AttackTriangle(range), 1);
+    // maplegd player_combat.try_skill：3001001 是 SHOOT 技能且带 process 119，
+    // 走 shoot_skill 的 band-line —— 从身前 SHOT_START(65) 起、y = feet-28 按
+    // 20px 分带扫到射程（技能自带 range 350 + The Eye of Amazon）。
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint arrow_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, arrow_origin, near_x, far_x, 1, 0, false, false);
 
     const int32_t damage =
         std::max<int32_t>(0, SkillInt(u"3001001", ski_lv, u"damage", 0));
@@ -221,9 +218,18 @@ static void DoubleShot() {
     }
 
     CharacterLogicSystem::RunAttackAction(sf, true);
-    const int range = RangeWithEye(u"3001002", ski_lv, 350);
-    auto cm =
-        CharacterLogicSystem::RunAttackCheck(sf, AttackTriangle(range), 1);
+    // maplegd player_combat.try_skill：3001002 没有 range 字段，射程 = 弓 300 +
+    // The Eye of Amazon；带 process 119 走 band-line（身前 65px 起、feet-28）。
+    const int skill_range = SkillInt(u"3001002", ski_lv, u"range", 0);
+    const int range =
+        (skill_range > 0 ? skill_range : 300) +
+        static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint arrow_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, arrow_origin, near_x, far_x, 1, 0, false, false);
 
     const int32_t damage =
         std::max<int32_t>(0, SkillInt(u"3001002", ski_lv, u"damage", 0));

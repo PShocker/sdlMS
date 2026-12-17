@@ -1,7 +1,6 @@
 
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
@@ -65,17 +64,20 @@ static void ThreeSnails() {
   g_skill.id = u"0001000";
   g_skill.can_use = [](int ski_lv) { return true; };
   g_skill.use = [](uint64_t client_id, int ski_lv) {
-    GameTriangle tri = {{
-        SDL_FPoint{-350, -100},
-        SDL_FPoint{-350, 100},
-        SDL_FPoint{0, -28},
-    }};
     auto& sf = CharacterGameInstance::self_;
     CharacterLogicSystem::RunAttackAction(sf, false, true);
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri);
-    if (!cm.data.empty()) {
-      cm.data = {cm.data[0]};
-    }
+    // maplegd SkillData.get_attack_kind：0001000 没有 processtype，按魔法攻击走
+    // CharacterAttack.cast —— 从身前 MAGIC_START(50) 起、y = feet - SHOT_HEIGHT(28)
+    // 按 20px 分带扫到 range（缺省 MAGIC_RANGE 300，本地数据没有 range），
+    // find_in_bands 只取第一个怪。
+    const int raw_range = LoadSkiInt(u"0001000", ski_lv, u"range", 0);
+    const int spell_range = raw_range > 0 ? raw_range : 300;
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint shell_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 50;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * spell_range;
+    auto cm = CharacterLogicSystem::RunBandFirstAttackCheck(sf, shell_origin,
+                                                           near_x, far_x);
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto ski_lvl2 = std::to_string(ski_lv);
     std::u16string path = u"000.img/skill/0001000/level/";
@@ -86,9 +88,9 @@ static void ThreeSnails() {
     auto page = sf.page;
     SDL_FPoint goal = pos;
     if (sf.flip) {
-      goal.x += 350;
+      goal.x += static_cast<float>(spell_range);
     } else {
-      goal.x -= 350;
+      goal.x -= static_cast<float>(spell_range);
     }
     auto cct = BallGameInstance::CreateBallPayload(cm, pos, goal, delay, page,
                                                    700, path);

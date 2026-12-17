@@ -1,6 +1,5 @@
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
@@ -506,12 +505,18 @@ void HolyArrow() {
     const int target_count =
         std::max(1, SkillInt(u"2301004", ski_lv, u"mobCount", 1));
 
-    GameTriangle tri = {{
-        SDL_FPoint{-400, -100},
-        SDL_FPoint{-400, 100},
-        SDL_FPoint{0, -30},
-    }};
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, target_count);
+    // maplegd CharacterAttack.cast：2301004 的 processtype 是 116（魔法弹），
+    // 从身前 MAGIC_START(50) 起、y = feet - SHOT_HEIGHT(28) 按 20px 分带扫到
+    // range（缺省 MAGIC_RANGE 300）。maplegd 的 cast 只取一个目标，这里保留
+    // 本地的 WZ mobCount 目标数，几何仍走同一套分带。
+    const int raw_range = SkillInt(u"2301004", ski_lv, u"range", 0);
+    const int spell_range = raw_range > 0 ? raw_range : 300;
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint arrow_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 50;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * spell_range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, arrow_origin, near_x, far_x, target_count, 0, false, false);
     // 2301004 elemAttr is read from WZ by CreateAttackPayload; do not force 'P'.
     for (auto& mob : cm.data) {
       // One damage packet for all three arrows: 3 hits, 120ms apart.
@@ -523,9 +528,10 @@ void HolyArrow() {
     const int ball_delay =
         std::max(0, SkillInt(u"2301004", ski_lv, u"ballDelay", 150));
     auto pos = sf.pos;
-    pos.y -= 30;
+    pos.y -= 28;
     SDL_FPoint goal = pos;
-    goal.x += sf.flip ? 400 : -400;
+    goal.x += sf.flip ? static_cast<float>(spell_range)
+                      : -static_cast<float>(spell_range);
 
     uint64_t impact = delay;
     bool hit = false;

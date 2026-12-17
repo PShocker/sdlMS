@@ -3,7 +3,6 @@
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_mob.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
@@ -360,8 +359,10 @@ static void LuckySeven() {
       return;
     }
 
+    // maplegd WeaponAttack.get_shoot_range + _get_shoot_range_bonus：爪 200 加
+    // Keen Eyes 的 range（技能本身没有 range 字段）。
     const int range =
-        350 + static_cast<int>(CharacterStatGameInstance::GetThrowRangeBonus());
+        200 + static_cast<int>(CharacterStatGameInstance::GetThrowRangeBonus());
     const int mob_count =
         std::max(1, SkillInt(u"4001003", ski_lv, u"mobCount", 1));
     const int bullet_count =
@@ -373,12 +374,15 @@ static void LuckySeven() {
     float mob_mastery_override = 0.5f;
 
     CharacterLogicSystem::RunAttackAction(sf, true);
-    GameTriangle tri = {{
-        SDL_FPoint{static_cast<float>(-range), -100},
-        SDL_FPoint{static_cast<float>(-range), 100},
-        SDL_FPoint{0, -28},
-    }};
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, mob_count);
+    // maplegd player_combat.try_skill：4001003 是 SHOOT 技能且带 process 119，
+    // 走 shoot_skill 的 band-line —— 从身前 SHOT_START(65) 起、y = feet - 28
+    // 按 20px 分带扫到射程（爪 200 + Keen Eyes）。
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint star_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, star_origin, near_x, far_x, mob_count, 0, false, false);
     // maplegd DamageFormulas.roll_attack（0x1402A5440）：
     //   if skill.id == LUCKY_SEVEN and 武器是爪:
     //       formula.multiplier = LUCKY_SEVEN_MULTIPLIER   # 3.0

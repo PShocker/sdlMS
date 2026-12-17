@@ -1,7 +1,6 @@
 #include "src/client/game/game_character.h"
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -70,14 +69,6 @@ void SendSkill(uint32_t id, int lv, const fbs::ClientCharacterAttackT& cat) {
   auto ckt = SkillGameInstance::CreateSkillPayload(cat, id, lv);
   ServerCharacterInstance::HandleSki(ckt.ski_id, lv, ckt.payload, 0);
   ClientRequest::SendToHost(ckt);
-}
-
-GameTriangle AttackTriangle(int range) {
-  return {{
-      SDL_FPoint{static_cast<float>(-range), -100},
-      SDL_FPoint{static_cast<float>(-range), 100},
-      SDL_FPoint{0, -30},
-  }};
 }
 
 // 3200000 Crossbow Mastery
@@ -258,8 +249,12 @@ void IronArrowCrossbow() {
         fh != FootholdGameInstance::data_.end()) {
       group = static_cast<int32_t>(fh->second.zmass);
     }
-    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
-        sf, origin, near_x, far_x, mob_count, group);
+    // maplegd CharacterAttack.shoot_skill：3201004 的 additional_process 是
+    // 109 / 133 / 134 —— 没有 119（band-line），选怪改成 20px 高的方框
+    // （SHOT_BOX_REACH 10，origin.y ± 10）里离原点最近的 mobCount 个。地形
+    // 遮挡、按距离 1.5ms/px 的命中延迟与 0.8^i 衰减都照旧带上。
+    auto cm = CharacterLogicSystem::RunShotBoxAttackCheck(
+        sf, origin, near_x, far_x, mob_count, group, true, true, 0.8f);
     const int base_damage =
         std::max(0, SkillInt(u"3201004", ski_lv, u"damage", 0));
     for (auto& mob : cm.data) {
@@ -382,7 +377,17 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
   in_progress = true;
   const int damage =
       std::max(0, SkillInt(u"3201000", lv, u"damage", 0));
-  auto fa_cm = CharacterLogicSystem::RunAttackCheck(sf, AttackTriangle(500), 1);
+  // maplegd CharacterAttack.shoot_skill：3201000 是 SHOOT 技能且带 process 119，
+  // 从身前 65px 起、y = feet - 28 按 20px 分带扫到射程（弩 300 + The Eye of
+  // Amazon），只取 1 个目标。
+  const int fa_range =
+      300 + static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+  const int direction = sf.flip ? 1 : -1;
+  const SDL_FPoint fa_origin{sf.pos.x, sf.pos.y - 28.0f};
+  const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+  const int far_x = static_cast<int>(sf.pos.x) + direction * fa_range;
+  auto fa_cm = CharacterLogicSystem::RunBandLineAttackCheck(
+      sf, fa_origin, near_x, far_x, 1, 0, false, false);
   for (auto& mob : fa_cm.data) {
     mob.hits = {damage};
     if (auto rect = MobLogicSystem::LoadRect(mob.mob); rect.has_value()) {

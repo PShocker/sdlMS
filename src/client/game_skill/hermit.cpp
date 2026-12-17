@@ -2,7 +2,6 @@
 #include "src/client/game/game_ball.h"
 #include "src/client/game/game_chat.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"

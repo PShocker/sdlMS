@@ -1,7 +1,6 @@
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"

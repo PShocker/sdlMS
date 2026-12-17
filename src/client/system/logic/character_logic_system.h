@@ -4,7 +4,6 @@
 #include "src/client/game/game_input.h"
 #include "src/client/game/game_mob.h"
 #include "src/client/game/game_reactor.h"
-#include "src/client/game/game_triangle.h"
 #include "src/common/flatbuffers/client.h"
 
 #include <SDL3/SDL_rect.h>
@@ -201,18 +200,35 @@ class CharacterLogicSystem {
   static CheckMobs RunAttackCheck(GameCharacter& g_character, SDL_FRect g_r,
                                   int num);
   static CheckMobs RunAttackCheck(GameCharacter& g_character, SDL_FRect g_r);
-  static CheckMobs RunAttackCheck(GameCharacter& g_character, GameTriangle tri,
-                                  int num);
-  static CheckMobs RunAttackCheck(GameCharacter& g_character, GameTriangle tri);
   // maplegd shoot_skill 的 process 119 band-line 选怪：从 near_x 起按 20px
   // 分带，取最近的 count 个，返回命中/未命中目标。block_terrain 对应
-  // shoot_skill 的地形遮挡；distance_delay 对应箭矢按距离 1.5ms/px 的延迟。
+  // shoot_skill 的地形遮挡；distance_delay 对应箭矢按距离 1.5ms/px 的延迟；
+  // damage_falloff 对应 Iron Arrow 的 0.8^i 衰减（其它射击技能为 1.0）。
   static CheckMobs RunBandLineAttackCheck(GameCharacter& g_character,
                                           SDL_FPoint origin, int near_x,
                                           int far_x, int count,
                                           int32_t group,
                                           bool block_terrain = true,
-                                          bool distance_delay = true);
+                                          bool distance_delay = true,
+                                          float damage_falloff = 1.0f);
+  // maplegd CharacterAttack.shoot / cast 的 20px 分带选怪（find_in_bands
+  // 0x141D81B00）：从 near_x 扫到 far_x，纵向半高 = 该带距角色的距离 /4
+  // （SHOT_BAND_SLOPE），只取带序 + 生成序里的第一个怪（1 个目标）。
+  static CheckMobs RunBandFirstAttackCheck(GameCharacter& g_character,
+                                           SDL_FPoint origin, int near_x,
+                                           int far_x);
+  // maplegd shoot_skill 里没有 process 119 的技能（3201004 Iron Arrow）：
+  // 20px 高的方框（near_x..far_x，origin.y ± SHOT_BOX_REACH）里离 origin
+  // 最近的 count 个（_find_nearest 0x141D7F890）。后三个参数与 band-line 同义。
+  static CheckMobs RunShotBoxAttackCheck(GameCharacter& g_character,
+                                         SDL_FPoint origin, int near_x,
+                                         int far_x, int count,
+                                         int32_t group = 0,
+                                         bool block_terrain = false,
+                                         bool distance_delay = false,
+                                         float damage_falloff = 1.0f);
+  // maplegd WeaponAttack.get_shoot_range：弓 / 弩 300，爪 200，其它 0。
+  static int LoadShootRange(const GameCharacter& g_character);
   static bool RunAnimate(GameCharacter& g_character);
   static void RunNetworkDieSync(GameCharacter& g_character);
   static bool RunAction(GameCharacter& g_character,

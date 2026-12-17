@@ -1,7 +1,6 @@
 #include "src/client/game/game_character.h"
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_skill/hunter_attack.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -271,12 +270,17 @@ void ArrowBombBow() {
     }
     CharacterLogicSystem::RunAttackAction(sf, true);
 
-    GameTriangle tri = {{
-        SDL_FPoint{-400, -100},
-        SDL_FPoint{-400, 100},
-        SDL_FPoint{0, -30},
-    }};
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, 1);
+    // maplegd player_combat.try_skill：3101004 是 SHOOT 技能且带 process 119，
+    // 走 shoot_skill 的 band-line —— 从身前 SHOT_START(65) 起、y = feet - 28
+    // 按 20px 分带扫到射程（技能没有 range，取弓 300 + The Eye of Amazon）。
+    const int arrow_range =
+        300 + static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint arrow_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * arrow_range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, arrow_origin, near_x, far_x, 1, 0, false, false);
     const int direct_damage =
         std::max(0, SkillInt(u"3101004", ski_lv, u"damage", 0));
     for (auto& mob : cm.data) {
@@ -285,9 +289,10 @@ void ArrowBombBow() {
 
     const auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto pos = sf.pos;
-    pos.y -= 30;
+    pos.y -= 28;
     SDL_FPoint goal = pos;
-    goal.x += sf.flip ? 400 : -400;
+    goal.x += sf.flip ? static_cast<float>(arrow_range)
+                      : -static_cast<float>(arrow_range);
     auto cct = BallGameInstance::CreateBallPayload(
         cm, pos, goal, delay, sf.page, 700, u"310.img/skill/3101004/ball");
     ClientRequest::SendToHost(cct);
@@ -414,12 +419,17 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
       std::max(1, SkillInt(u"3101000", lv, u"mobCount", 3));
   const int damage =
       std::max(0, SkillInt(u"3101000", lv, u"damage", 0));
-  GameTriangle tri = {{
-      SDL_FPoint{-400, -100},
-      SDL_FPoint{-400, 100},
-      SDL_FPoint{0, -30},
-  }};
-  auto fa_cm = CharacterLogicSystem::RunAttackCheck(sf, tri, mob_count);
+  // maplegd CharacterAttack.shoot_skill：3101000 是 SHOOT 技能且带 process 119，
+  // 从身前 65px 起、y = feet - 28 按 20px 分带扫到射程（弓 300 + The Eye of
+  // Amazon），最多 mobCount 个，按到原点的距离近的在前。
+  const int fa_range =
+      300 + static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+  const int direction = sf.flip ? 1 : -1;
+  const SDL_FPoint fa_origin{sf.pos.x, sf.pos.y - 28.0f};
+  const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+  const int far_x = static_cast<int>(sf.pos.x) + direction * fa_range;
+  auto fa_cm = CharacterLogicSystem::RunBandLineAttackCheck(
+      sf, fa_origin, near_x, far_x, mob_count, 0, false, false);
   for (auto& mob : fa_cm.data) {
     mob.hits = {damage};
     // X 取离人物最近的点，Y 固定为怪物碰撞矩形中心。

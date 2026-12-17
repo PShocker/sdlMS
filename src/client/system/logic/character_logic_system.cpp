@@ -26,7 +26,6 @@
 #include "src/client/game_instance/region_skill_game_instance.h"
 #include "src/client/game_instance/seat_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
-#include "src/client/game_instance/triangle_game_instance.h"
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/assassin_attack.h"
 #include "src/client/game_skill/bandit_attack.h"
@@ -232,103 +231,6 @@ CheckReactors CharacterLogicSystem::RunReactorCheck(GameCharacter& g,
   return {v};
 }
 
-CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
-                                               GameTriangle tri, int num) {
-  std::vector<CheckMobs::Mobs> v;
-  std::vector<CheckMobs::Mobs> miss_v;
-  std::flat_multimap<float, CheckMobs::Mobs> m;
-  std::flat_multimap<float, CheckMobs::Mobs> miss_m;
-  auto& g_pos = g_character.pos;
-  auto t =
-      TriangleGameInstance::LoadTri(tri, g_character.flip, g_character.pos);
-  for (const auto& [k, v] : MobGameInstance::data_) {
-    auto& mob = v.mob;
-    // 渐显中的怪物不参与人物攻击判定。
-    if (mob.revive_time != 0 && Window::dt_now_ - mob.revive_time < 1000) {
-      continue;
-    }
-    if (mob.hp <= 0) {
-      continue;
-    }
-    // 服务端已经判定这一击会击杀（还在等飞行中的命中落地）：
-    // 后续飞行道具攻击不再把它选作目标（maplegd 的 Mob.queue 会丢弃
-    // _killed 之后的命中，这里直接在选怪阶段跳过）。
-    if (mob.killed) {
-      continue;
-    }
-    auto mob_action = MobLogicSystem::LoadActionType(mob.action);
-    if (mob_action == MobLogicSystem::ActionEnum::kRevive ||
-        mob_action == MobLogicSystem::ActionEnum::kDie) {
-      continue;
-    }
-    auto* info = MobGameInstance::LoadMobInfo(mob.id);
-    // 1111003 呼喊：回避率下降（客户端命中判定读取，减到 0 为止）。
-    int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
-    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
-        it != mob.debuffs.end()) {
-      mob_eva =
-          std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
-    }
-    auto chance = CharacterStatGameInstance::CalcHitChance(
-        static_cast<uint32_t>(mob_eva),
-        static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
-    // maplegd DamageFormulas._passes_darkness：黑暗值 n = 命中率下降的百分比
-    // （n/100 概率 miss），不是固定 80%。
-    if (auto dark = g_character.debuffs.find(
-            GameDebuff::DebuffType::kDarkness);
-        dark != g_character.debuffs.end()) {
-      const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
-      chance = chance * static_cast<uint32_t>(100 - d) / 100;
-    }
-    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
-    auto m_r_opt = MobLogicSystem::LoadRect(mob);
-    if (!m_r_opt.has_value()) {
-      continue;
-    }
-    auto& m_r = m_r_opt.value();
-
-    if (TriangleGameInstance::RectInsTri(m_r, t)) {
-      auto& m_pos = mob.pos;
-      auto dis = (m_pos.x - g_pos.x) * (m_pos.x - g_pos.x) +
-                 (m_pos.y - g_pos.y) * (m_pos.y - g_pos.y);
-      CheckMobs::Mobs cm = {
-          .mob = v.mob,
-          .x = 0,
-          .y = 0,
-      };
-      if (hit_roll(RandomGameInstance::gen_) >= chance) {
-        miss_m.emplace(dis, cm);
-      } else {
-        m.emplace(dis, cm);
-      }
-    }
-  }
-  if (num == 1) {
-    const bool hit_closer =
-        !m.empty() &&
-        (miss_m.empty() || m.begin()->first <= miss_m.begin()->first);
-    if (hit_closer) {
-      miss_m.clear();
-    } else {
-      m.clear();
-    }
-  }
-  if (m.size() > num) {
-    m.erase(m.begin() + num, m.end());
-  }
-  if (miss_m.size() > num) {
-    miss_m.erase(miss_m.begin() + num, miss_m.end());
-  }
-  v.append_range(m.values());
-  miss_v.append_range(miss_m.values());
-  return {v, miss_v};
-}
-
-CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
-                                               GameTriangle tri) {
-  return RunAttackCheck(g_character, tri, 1);
-}
-
 CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
                                                int num) {
   std::vector<CheckMobs::Mobs> v;
@@ -437,36 +339,53 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
   return RunAttackCheck(g_character, g_r, UINT32_MAX);
 }
 
-CheckMobs CharacterLogicSystem::RunBandLineAttackCheck(
-    GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x,
-    int count, int32_t group, bool block_terrain, bool distance_delay) {
-  CheckMobs result;
-  if (count <= 0 || near_x == far_x) {
-    return result;
+namespace {
+
+// 飞行道具（箭 / 飞镖 / 魔法弹）能选作目标的怪：maplegd Mob.can_be_hit，
+// 渐显中、已死、服务端已经判定这一击击杀的怪都跳过。
+bool ShotTargetable(const GameMob& mob) {
+  if (mob.revive_time != 0 && Window::dt_now_ - mob.revive_time < 1000) {
+    return false;
   }
-  count = std::clamp(count, 1, 15);
-  const auto& g_pos = g_character.pos;
+  if (mob.hp <= 0 || mob.killed) {
+    return false;
+  }
+  const auto mob_action = MobLogicSystem::LoadActionType(mob.action);
+  return mob_action != MobLogicSystem::ActionEnum::kRevive &&
+         mob_action != MobLogicSystem::ActionEnum::kDie;
+}
+
+struct ShotCandidate {
+  GameMob mob;
+  SDL_FRect rect;
+  float dist2;
+};
+
+// maplegd CharacterAttack.find_in_bands / find_all_in_bands（0x141D81B00）：
+// 从 near_x 沿朝向每 20px 切一带扫到 far_x，每带纵向半高 = 该带距角色 x 的
+// 距离 / SHOT_BAND_SLOPE(4)，带内按怪的生成序取。count == 1 就是
+// find_in_bands（只取第一个命中的怪）。
+std::vector<ShotCandidate> CollectShotBands(SDL_FPoint origin, float from_x,
+                                            int near_x, int far_x, int count) {
+  std::vector<ShotCandidate> found;
+  if (count <= 0 || near_x == far_x) {
+    return found;
+  }
   const bool rightward = near_x <= far_x;
-  struct Candidate {
-    GameMob mob;
-    SDL_FRect rect;
-    float dist2;
-  };
-  std::vector<Candidate> candidates;
   int x = near_x;
-  while (static_cast<int>(candidates.size()) < count &&
+  while (static_cast<int>(found.size()) < count &&
          (rightward ? x < far_x : x > far_x)) {
     int left;
     int right;
     int distance;
     if (rightward) {
       left = x;
-      distance = x - static_cast<int>(g_pos.x);
+      distance = x - static_cast<int>(from_x);
       x += 20;
       right = std::min(x, far_x);
     } else {
       right = x;
-      distance = static_cast<int>(g_pos.x) - x;
+      distance = static_cast<int>(from_x) - x;
       x -= 20;
       left = std::max(x, far_x);
     }
@@ -478,24 +397,16 @@ CheckMobs CharacterLogicSystem::RunBandLineAttackCheck(
         .h = static_cast<float>(reach * 2),
     };
     for (const auto& [k, v] : MobGameInstance::data_) {
-      if (static_cast<int>(candidates.size()) >= count) {
+      if (static_cast<int>(found.size()) >= count) {
         break;
       }
       const auto& mob = v.mob;
-      if (std::ranges::any_of(candidates, [&](const Candidate& c) {
+      if (std::ranges::any_of(found, [&](const ShotCandidate& c) {
             return c.mob.index == mob.index;
           })) {
         continue;
       }
-      if (mob.revive_time != 0 && Window::dt_now_ - mob.revive_time < 1000) {
-        continue;
-      }
-      if (mob.hp <= 0 || mob.killed) {
-        continue;
-      }
-      const auto mob_action = MobLogicSystem::LoadActionType(mob.action);
-      if (mob_action == MobLogicSystem::ActionEnum::kRevive ||
-          mob_action == MobLogicSystem::ActionEnum::kDie) {
+      if (!ShotTargetable(mob)) {
         continue;
       }
       auto rect = MobLogicSystem::LoadRect(mob);
@@ -505,13 +416,226 @@ CheckMobs CharacterLogicSystem::RunBandLineAttackCheck(
       if (!SDL_HasRectIntersectionFloat(&rect.value(), &band)) {
         continue;
       }
-      const float dx = mob.pos.x - g_pos.x;
+      const float dx = mob.pos.x - from_x;
       const float dy = mob.pos.y - origin.y;
-      candidates.push_back({mob, rect.value(), dx * dx + dy * dy});
+      found.push_back({mob, rect.value(), dx * dx + dy * dy});
     }
   }
+  return found;
+}
+
+// maplegd CharacterAttack._find_in_area + _find_nearest（0x141D7F890）：
+// 方框里的怪先按生成序取至多 MAX_CANDIDATES(15) 个，再按到 at 的平方距离
+// 稳定排序，取最近的 count 个。
+std::vector<ShotCandidate> CollectShotBox(const SDL_FRect& box, SDL_FPoint at,
+                                          int count) {
+  std::vector<ShotCandidate> found;
+  if (count <= 0) {
+    return found;
+  }
+  for (const auto& [k, v] : MobGameInstance::data_) {
+    if (static_cast<int>(found.size()) >= 15) {
+      break;
+    }
+    const auto& mob = v.mob;
+    if (!ShotTargetable(mob)) {
+      continue;
+    }
+    auto rect = MobLogicSystem::LoadRect(mob);
+    if (!rect.has_value()) {
+      continue;
+    }
+    if (!SDL_HasRectIntersectionFloat(&rect.value(), &box)) {
+      continue;
+    }
+    const float dx = mob.pos.x - at.x;
+    const float dy = mob.pos.y - at.y;
+    found.push_back({mob, rect.value(), dx * dx + dy * dy});
+  }
+  std::stable_sort(found.begin(), found.end(),
+                   [](const ShotCandidate& a, const ShotCandidate& b) {
+                     return a.dist2 < b.dist2;
+                   });
+  if (static_cast<int>(found.size()) > count) {
+    found.erase(found.begin() + count, found.end());
+  }
+  return found;
+}
+
+// 射击的命中率（eva / 等级，再乘黑暗减命中）。
+uint32_t LoadShotHitChance(GameCharacter& g_character, const GameMob& mob) {
+  auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
+  if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
+      it != mob.debuffs.end()) {
+    mob_eva =
+        std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
+  }
+  auto chance = CharacterStatGameInstance::CalcHitChance(
+      static_cast<uint32_t>(mob_eva),
+      static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
+  if (auto dark = g_character.debuffs.find(GameDebuff::DebuffType::kDarkness);
+      dark != g_character.debuffs.end()) {
+    const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
+    chance = chance * static_cast<uint32_t>(100 - d) / 100;
+  }
+  return chance;
+}
+
+// 飞行道具的命中点：maplegd WeaponAttack.get_hit_point(area, body)，取攻击
+// 区域与怪身体矩形重叠区的中心（两者不相交时贴到最近的一条边）。
+SDL_FPoint LoadShotHitPoint(const SDL_FRect& attack_area,
+                            const SDL_FRect& body) {
+  float left = attack_area.x;
+  float top = attack_area.y;
+  float right = attack_area.x + attack_area.w;
+  float bottom = attack_area.y + attack_area.h;
+  if (left >= body.x + body.w) {
+    left = body.x + body.w - 1.0f;
+  } else if (right <= body.x) {
+    right = body.x + 1.0f;
+  }
+  if (top >= body.y + body.h) {
+    top = body.y + body.h - 1.0f;
+  } else if (bottom <= body.y) {
+    bottom = body.y + 1.0f;
+  }
+  const float overlap_left = std::max(left, body.x);
+  const float overlap_top = std::max(top, body.y);
+  const float overlap_right = std::min(right, body.x + body.w);
+  const float overlap_bottom = std::min(bottom, body.y + body.h);
+  return {
+      static_cast<float>(
+          static_cast<int>((overlap_right + overlap_left) / 2.0f)),
+      static_cast<float>(
+          static_cast<int>((overlap_bottom + overlap_top) / 2.0f)),
+  };
+}
+
+// 把选中的怪按命中率掷骰分成命中 / 未命中（maplegd 的命中掷骰在伤害结算里）。
+// block_terrain / group 对应 shoot_skill 的地形遮挡，distance_delay 对应箭矢
+// 1.5ms/px 的飞行时间，damage_falloff 对应 Iron Arrow 的 0.8^i 衰减。
+void BuildShotResult(GameCharacter& g_character,
+                     const std::vector<ShotCandidate>& candidates,
+                     const SDL_FRect& area, SDL_FPoint origin,
+                     bool block_terrain, int32_t group, bool distance_delay,
+                     float damage_falloff, CheckMobs* result) {
+  int target_order = 0;
+  for (const auto& candidate : candidates) {
+    const auto& mob = candidate.mob;
+    const SDL_FPoint point = LoadShotHitPoint(area, candidate.rect);
+    if (block_terrain) {
+      if (const auto blocked = Physic::LineBlock(
+              origin, point, group, FootholdGameInstance::data_);
+          blocked.has_value()) {
+        result->block_end = blocked;
+        continue;
+      }
+    }
+    CheckMobs::Mobs cm = {
+        .mob = mob,
+        .x = point.x - mob.pos.x,
+        .y = point.y - mob.pos.y,
+    };
+    const float dx = point.x - origin.x;
+    const float dy = point.y - origin.y;
+    cm.delay =
+        distance_delay
+            ? static_cast<uint64_t>(std::sqrt(dx * dx + dy * dy) * 1.5f)
+            : 0;
+    cm.damage_mult =
+        damage_falloff >= 1.0f
+            ? 1.0f
+            : static_cast<float>(std::pow(
+                  static_cast<double>(damage_falloff),
+                  static_cast<double>(target_order)));
+    cm.target_order = target_order;
+    ++target_order;
+    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
+    if (hit_roll(RandomGameInstance::gen_) >=
+        LoadShotHitChance(g_character, mob)) {
+      result->miss.push_back(cm);
+    } else {
+      result->data.push_back(cm);
+    }
+  }
+}
+
+}  // namespace
+
+CheckMobs CharacterLogicSystem::RunBandFirstAttackCheck(
+    GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x) {
+  // maplegd CharacterAttack.find_in_bands：横带从角色 x 起算，只取 1 个目标。
+  CheckMobs result;
+  if (near_x == far_x) {
+    return result;
+  }
+  const auto candidates =
+      CollectShotBands(origin, g_character.pos.x, near_x, far_x, 1);
+  SDL_FRect area = {
+      .x = static_cast<float>(std::min(near_x, far_x)),
+      .y = origin.y,
+      .w = static_cast<float>(std::abs(far_x - near_x)),
+      .h = 1.0f,
+  };
+  BuildShotResult(g_character, candidates, area, origin, false, 0, false, 1.0f,
+                  &result);
+  return result;
+}
+
+CheckMobs CharacterLogicSystem::RunShotBoxAttackCheck(
+    GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x,
+    int count, int32_t group, bool block_terrain, bool distance_delay,
+    float damage_falloff) {
+  // maplegd shoot_skill 的无 process 119 分支：SHOT_BOX_REACH(10) 高的方框。
+  CheckMobs result;
+  if (count <= 0 || near_x == far_x) {
+    return result;
+  }
+  SDL_FRect box = {
+      .x = static_cast<float>(std::min(near_x, far_x)),
+      .y = origin.y - 10.0f,
+      .w = static_cast<float>(std::abs(far_x - near_x)),
+      .h = 20.0f,
+  };
+  const auto candidates = CollectShotBox(box, origin, count);
+  BuildShotResult(g_character, candidates, box, origin, block_terrain, group,
+                  distance_delay, damage_falloff, &result);
+  return result;
+}
+
+int CharacterLogicSystem::LoadShootRange(const GameCharacter& g_character) {
+  // maplegd WeaponAttack.SHOOT_RANGES：弓 / 弩 300，爪 200。
+  switch (EquipGameInstance::LoadWeaponType(g_character)) {
+    case EquipGameInstance::WeaponType::kBow:
+    case EquipGameInstance::WeaponType::kCrossbow: {
+      return 300;
+    }
+    case EquipGameInstance::WeaponType::kClaw: {
+      return 200;
+    }
+    default: {
+      return 0;
+    }
+  }
+}
+
+CheckMobs CharacterLogicSystem::RunBandLineAttackCheck(
+    GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x,
+    int count, int32_t group, bool block_terrain, bool distance_delay,
+    float damage_falloff) {
+  CheckMobs result;
+  if (count <= 0 || near_x == far_x) {
+    return result;
+  }
+  count = std::clamp(count, 1, 15);
+  const auto& g_pos = g_character.pos;
+  std::vector<ShotCandidate> candidates =
+      CollectShotBands(origin, g_pos.x, near_x, far_x, count);
+  // maplegd CharacterAttack._sort_by_distance（SortMobsByDistance2 0x142A0DE10）：
+  // 分带选出的候选再按到攻击原点的平方距离稳定排序（近的在前）。
   std::stable_sort(candidates.begin(), candidates.end(),
-                   [](const Candidate& a, const Candidate& b) {
+                   [](const ShotCandidate& a, const ShotCandidate& b) {
                      return a.dist2 < b.dist2;
                    });
   SDL_FRect area = {
@@ -520,82 +644,8 @@ CheckMobs CharacterLogicSystem::RunBandLineAttackCheck(
       .w = static_cast<float>(std::abs(far_x - near_x)),
       .h = 1.0f,
   };
-  auto hit_point = [](const SDL_FRect& attack_area,
-                      const SDL_FRect& body) -> SDL_FPoint {
-    float left = attack_area.x;
-    float top = attack_area.y;
-    float right = attack_area.x + attack_area.w;
-    float bottom = attack_area.y + attack_area.h;
-    if (left >= body.x + body.w) {
-      left = body.x + body.w - 1.0f;
-    } else if (right <= body.x) {
-      right = body.x + 1.0f;
-    }
-    if (top >= body.y + body.h) {
-      top = body.y + body.h - 1.0f;
-    } else if (bottom <= body.y) {
-      bottom = body.y + 1.0f;
-    }
-    const float overlap_left = std::max(left, body.x);
-    const float overlap_top = std::max(top, body.y);
-    const float overlap_right = std::min(right, body.x + body.w);
-    const float overlap_bottom = std::min(bottom, body.y + body.h);
-    return {
-        static_cast<float>(
-            static_cast<int>((overlap_right + overlap_left) / 2.0f)),
-        static_cast<float>(
-            static_cast<int>((overlap_bottom + overlap_top) / 2.0f)),
-    };
-  };
-  int target_order = 0;
-  for (const auto& candidate : candidates) {
-    const auto& mob = candidate.mob;
-    const SDL_FPoint point = hit_point(area, candidate.rect);
-    if (block_terrain) {
-      if (const auto blocked = Physic::LineBlock(
-              origin, point, group, FootholdGameInstance::data_);
-          blocked.has_value()) {
-        result.block_end = blocked;
-        continue;
-      }
-    }
-    auto* info = MobGameInstance::LoadMobInfo(mob.id);
-    int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
-    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
-        it != mob.debuffs.end()) {
-      mob_eva =
-          std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
-    }
-    auto chance = CharacterStatGameInstance::CalcHitChance(
-        static_cast<uint32_t>(mob_eva),
-        static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
-    if (auto dark = g_character.debuffs.find(GameDebuff::DebuffType::kDarkness);
-        dark != g_character.debuffs.end()) {
-      const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
-      chance = chance * static_cast<uint32_t>(100 - d) / 100;
-    }
-    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
-    CheckMobs::Mobs cm = {
-        .mob = mob,
-    };
-    cm.x = point.x - mob.pos.x;
-    cm.y = point.y - mob.pos.y;
-    const float dx = point.x - origin.x;
-    const float dy = point.y - origin.y;
-    cm.delay = distance_delay
-                   ? static_cast<uint64_t>(
-                         std::sqrt(dx * dx + dy * dy) * 1.5f)
-                   : 0;
-    cm.damage_mult =
-        static_cast<float>(std::pow(0.8, static_cast<double>(target_order)));
-    cm.target_order = target_order;
-    ++target_order;
-    if (hit_roll(RandomGameInstance::gen_) >= chance) {
-      result.miss.push_back(cm);
-    } else {
-      result.data.push_back(cm);
-    }
-  }
+  BuildShotResult(g_character, candidates, area, origin, block_terrain, group,
+                  distance_delay, damage_falloff, &result);
   return result;
 }
 
@@ -1653,7 +1703,11 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
       std::ranges::any_of(SkillGameInstance::ski_, [](const GameSkill& s) {
         return s.id == u"3101003" || s.id == u"3201003";
       });
-  int shoot_range = 350;
+  // maplegd WeaponAttack.get_shoot_range + player_combat._get_shoot_range_bonus：
+  // 弓 / 弩基础 300、爪 200，再叠加 The Eye of Amazon / Keen Eyes 的 range。
+  // 没有射程数据的武器（枪）沿用旧的 350。
+  const int weapon_shoot_range = LoadShootRange(g_character);
+  int shoot_range = weapon_shoot_range > 0 ? weapon_shoot_range : 350;
   if (WeaponType == EquipGameInstance::WeaponType::kBow ||
       WeaponType == EquipGameInstance::WeaponType::kCrossbow) {
     shoot_range +=
@@ -1737,14 +1791,18 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
     return true;
   }
   if (shoot_weapon) {
-    GameTriangle tri = {
-        {
-            SDL_FPoint{static_cast<float>(-shoot_range), -100},
-            SDL_FPoint{static_cast<float>(-shoot_range), 100},
-            SDL_FPoint{0, -28},
-        },
-    };
-    auto cm = CharacterLogicSystem::RunAttackCheck(g_character, tri);
+    // maplegd CharacterAttack.shoot（0x14292D720）：箭从身前 SHOT_START(65) 出发，
+    // 在 y = feet - SHOT_HEIGHT(28) 这条线上按 20px 分带扫到射程尽头
+    // （find_in_bands 0x141D81B00，带半高 = 距角色的距离 /4），只取第一个怪。
+    // 地形遮挡仍由 CreateBallPayload 的弹道求交处理。
+    const SDL_FPoint shot_origin{g_character.pos.x, g_character.pos.y - 28.0f};
+    const int shot_direction = g_character.flip ? 1 : -1;
+    const int shot_near_x =
+        static_cast<int>(g_character.pos.x) + shot_direction * 65;
+    const int shot_far_x =
+        static_cast<int>(g_character.pos.x) + shot_direction * shoot_range;
+    auto cm = CharacterLogicSystem::RunBandFirstAttackCheck(
+        g_character, shot_origin, shot_near_x, shot_far_x);
     auto cash_ball = PackageGameInstance::LoadActiveCashBall();
     std::u16string path;
     std::u16string effect;

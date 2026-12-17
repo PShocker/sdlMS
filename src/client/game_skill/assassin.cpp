@@ -1,6 +1,5 @@
 #include "src/client/game/game_character.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_skill/assassin_attack.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -41,14 +40,6 @@ int SkillInt(const char16_t* id, int lv, const char16_t* key, int32_t def) {
 bool IsClaw(const GameCharacter& c) {
   return EquipGameInstance::LoadWeaponType(c) ==
          EquipGameInstance::WeaponType::kClaw;
-}
-
-GameTriangle AttackTriangle(int range) {
-  return {{
-      SDL_FPoint{static_cast<float>(-range), -100},
-      SDL_FPoint{static_cast<float>(-range), 100},
-      SDL_FPoint{0, -28},
-  }};
 }
 
 void SendBuffState(int ski_id, int sub_val) {
@@ -248,8 +239,14 @@ static void Drain() {
     // maplegd：技能没有 range 时用爪基础射程 200 + Keen Eyes(4000001)。
     const int range = 200 + static_cast<int>(
                                 CharacterStatGameInstance::GetThrowRangeBonus());
-    auto cm = CharacterLogicSystem::RunAttackCheck(
-        sf, AttackTriangle(range), 1);
+    // 4101002 是 SHOOT 技能且带 process 119，走 shoot_skill 的 band-line ——
+    // 从身前 SHOT_START(65) 起、y = feet - 28 按 20px 分带扫到射程，只取 1 个。
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint star_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 65;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, star_origin, near_x, far_x, 1, 0, false, false);
     for (auto& mob : cm.data) {
       mob.hits = {damage};
     }

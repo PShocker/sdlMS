@@ -2,7 +2,6 @@
 #include "src/client/game/game_debuff.h"
 #include "src/client/game/game_mob.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_skill/bandit_attack.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
 #include "src/client/game_instance/ball_game_instance.h"

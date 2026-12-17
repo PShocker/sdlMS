@@ -4,7 +4,6 @@
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_mob.h"
 #include "src/client/game/game_skill.h"
-#include "src/client/game/game_triangle.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
@@ -122,7 +121,6 @@ static void EnergyBolt() {
         sf, actions[dis(RandomGameInstance::gen_)]);
 
     const int range = std::max(1, SkillCommonInt(u"2001002", u"range", 350));
-    const int mob_count = std::max(1, SkillInt(u"2001002", ski_lv, u"mobCount", 1));
     const int attack_count =
         std::max(1, SkillInt(u"2001002", ski_lv, u"attackCount", 1));
     const int32_t mad =
@@ -130,12 +128,16 @@ static void EnergyBolt() {
     const int mastery = std::clamp(
         SkillInt(u"2001002", ski_lv, u"mastery", 1), 1, 10);
 
-    GameTriangle tri = {{
-        SDL_FPoint{static_cast<float>(-range), -100},
-        SDL_FPoint{static_cast<float>(-range), 100},
-        SDL_FPoint{0, -30},
-    }};
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, mob_count);
+    // maplegd CharacterAttack.cast：2001002 的 processtype 是 116（魔法弹，不是
+    // process 2 的方框魔法），从身前 MAGIC_START(50) 起、y = feet - SHOT_HEIGHT(28)
+    // 按 20px 分带扫到 range（level 无值 → common 的 350），find_in_bands 只取
+    // 第一个怪。
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint bolt_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 50;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * range;
+    auto cm = CharacterLogicSystem::RunBandFirstAttackCheck(sf, bolt_origin,
+                                                           near_x, far_x);
     for (auto& mob : cm.data) {
       mob.hits.assign(static_cast<size_t>(attack_count), mad);
       mob.magic_mastery = mastery;
@@ -143,7 +145,7 @@ static void EnergyBolt() {
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);
     auto pos = sf.pos;
-    pos.y -= 30;
+    pos.y -= 28;
     SDL_FPoint goal = pos;
     goal.x += sf.flip ? range : -range;
 
@@ -322,8 +324,19 @@ static void MagicClaw() {
     const int mastery = std::clamp(
         SkillInt(u"2001003", ski_lv, u"mastery", 1), 1, 10);
 
-    auto g_r = SkillGameInstance::LoadSkiR(u"2001003");
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    // maplegd CharacterAttack.cast_area：2001003 的 processtype 是 2（方框魔法）
+    // 且带 process 119 —— 选怪走 band-line，从身前 MAGIC_START(50) 起、
+    // y = feet - SHOT_HEIGHT(28) 按 20px 分带扫到 range（缺省 300），取
+    // min(mobCount, 15) 个、按到角色距离近的在前，最后整体洗牌。
+    const int raw_range = SkillInt(u"2001003", ski_lv, u"range", 0);
+    const int spell_range = raw_range > 0 ? raw_range : 300;
+    const int direction = sf.flip ? 1 : -1;
+    const SDL_FPoint claw_origin{sf.pos.x, sf.pos.y - 28.0f};
+    const int near_x = static_cast<int>(sf.pos.x) + direction * 50;
+    const int far_x = static_cast<int>(sf.pos.x) + direction * spell_range;
+    auto cm = CharacterLogicSystem::RunBandLineAttackCheck(
+        sf, claw_origin, near_x, far_x, mob_count, 0, false, false);
+    std::shuffle(cm.data.begin(), cm.data.end(), RandomGameInstance::gen_);
     for (auto& mob : cm.data) {
       mob.hits.assign(static_cast<size_t>(attack_count), mad);
       mob.magic_mastery = mastery;
