@@ -251,45 +251,62 @@ uint32_t CharacterStatGameInstance::GetBaseMpMax() {
 // ============================================================
 // 主 / 副属性
 // ============================================================
+// maplegd DamageFormulas.get_weapon_formula（0x1402A5440）：物理公式的主 /
+// 副属性是**按武器**定的，不是按职业 ——
+//   单手剑 / 魔杖 / 法杖 / 空手(伪武器 1392000) / 双手剑 / 斧 / 钝器 / 长枪 / 戟
+//       → 主 STR、副 DEX（倍率按动作分档，见 LoadWeaponActionMults）
+//   匕首 / 拳套  → 主 LUK、副 STR + DEX
+//   弓 / 弩      → 主 DEX、副 STR
+// 以前这里是按职业树取「本职主属性」，于是法师拿到 INT / LUK：法师的普通攻击
+// （挥杖，走的是 RollAttackDamage 的物理公式）被几十点 INT 乘 1.8 的武器倍率
+// 放大成一份"魔法伤害"。maplegd 里魔杖 / 法杖和单手剑是同一条 STR / DEX 公式，
+// 法师平A就该是物理伤害（且因为法师 STR 很低，伤害很低）。
 int CharacterStatGameInstance::LoadPrimaryStat() {
-  auto job = CharacterGameInstance::self_.job;
-  auto jobs = JobSkillGameInstance::LoadSkiTree(job);
-  if (jobs.size() >= 2) {
-    switch (jobs[1]) {
-      case JobType::kBeginner:
-      case JobType::kWarrior:
-        return static_cast<int>(str_ap_ + equip_str_ + item_str_ + ski_str_);
-      case JobType::kMagician:
-        return static_cast<int>(int_ap_ + equip_int_ + item_int_ + ski_int_);
-      case JobType::kBowman:
-        return static_cast<int>(dex_ap_ + equip_dex_ + item_dex_ + ski_dex_);
-      case JobType::kThief:
-        return static_cast<int>(luk_ap_ + equip_luk_ + item_luk_ + ski_luk_);
-      default:
-        break;
-    }
+  const auto str =
+      static_cast<int>(str_ap_ + equip_str_ + item_str_ + ski_str_);
+  const auto dex =
+      static_cast<int>(dex_ap_ + equip_dex_ + item_dex_ + ski_dex_);
+  const auto luk =
+      static_cast<int>(luk_ap_ + equip_luk_ + item_luk_ + ski_luk_);
+  if (!CharacterGameInstance::self_.weapon.has_value()) {
+    // 空手 = 伪武器 1392000（type 39）：STR / DEX。
+    return str;
   }
-  return static_cast<int>(str_ap_ + equip_str_ + item_str_ + ski_str_);
+  switch (EquipGameInstance::LoadWeaponEnum(
+      CharacterGameInstance::self_.weapon->id)) {
+    case EquipGameInstance::WeaponEnum::kDagger:
+    case EquipGameInstance::WeaponEnum::kClaw:
+      return luk;
+    case EquipGameInstance::WeaponEnum::kBow:
+    case EquipGameInstance::WeaponEnum::kCrossbow:
+      return dex;
+    default:
+      // 剑 / 斧 / 钝器 / 长枪 / 戟 / 魔杖 / 法杖：STR。
+      return str;
+  }
 }
 
 int CharacterStatGameInstance::LoadSecondaryStat() {
-  auto job = CharacterGameInstance::self_.job;
-  auto jobs = JobSkillGameInstance::LoadSkiTree(job);
-  if (jobs.size() >= 2) {
-    switch (jobs[1]) {
-      case JobType::kWarrior:
-        return static_cast<int>(dex_ap_ + equip_dex_ + item_dex_ + ski_dex_);
-      case JobType::kMagician:
-        return static_cast<int>(luk_ap_ + equip_luk_ + item_luk_ + ski_luk_);
-      case JobType::kBowman:
-        return static_cast<int>(str_ap_ + equip_str_ + item_str_ + ski_str_);
-      case JobType::kThief:  // 指南：匕首/拳套的 Secondary = STR + DEX
-        return static_cast<int>(dex_ap_ + equip_dex_ + item_dex_ + ski_dex_);
-      default:
-        break;
-    }
+  const auto str =
+      static_cast<int>(str_ap_ + equip_str_ + item_str_ + ski_str_);
+  const auto dex =
+      static_cast<int>(dex_ap_ + equip_dex_ + item_dex_ + ski_dex_);
+  if (!CharacterGameInstance::self_.weapon.has_value()) {
+    return dex;
   }
-  return static_cast<int>(dex_ap_ + equip_dex_ + item_dex_ + ski_dex_);
+  switch (EquipGameInstance::LoadWeaponEnum(
+      CharacterGameInstance::self_.weapon->id)) {
+    case EquipGameInstance::WeaponEnum::kDagger:
+    case EquipGameInstance::WeaponEnum::kClaw:
+      // 匕首 / 拳套：Secondary = STR + DEX。
+      return str + dex;
+    case EquipGameInstance::WeaponEnum::kBow:
+    case EquipGameInstance::WeaponEnum::kCrossbow:
+      return str;
+    default:
+      // 剑 / 斧 / 钝器 / 长枪 / 戟 / 魔杖 / 法杖：DEX。
+      return dex;
+  }
 }
 
 void CharacterStatGameInstance::UpdateSfSkillStat() {
@@ -361,6 +378,7 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
   buff_speed_ = 0;
   buff_jump_ = 0;
   buff_damage_reduce_ = 0;
+  buff_damage_absorb_ = 0;
   buff_damage_rate_ = 0;
   buff_mp_cost_rate_ = 0;
   std::flat_set<std::u16string> applied;  // 同一技能只算一次
@@ -387,6 +405,7 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
     buff_speed_ += stat.speed;
     buff_jump_ += stat.jump;
     buff_damage_reduce_ += stat.damage_reduce;
+    buff_damage_absorb_ += stat.damage_absorb;
     buff_damage_rate_ += stat.damage_rate;
     buff_mp_cost_rate_ += stat.mp_cost_rate;
   }
@@ -1051,6 +1070,19 @@ double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
       }
     }
   }
+  // 1201004 Threaten：魔物的武器防御按 x 下降。maplegd MobDebuffs 里是
+  // MOB_INDIE_PDD = x（负数），DamageFormulas.get_mob_defense：
+  //   def = max(0, trunc((1 + IndiePDR/100) × base) + IndiePDD)
+  // 客户端把 x 的绝对值打包在 debuff 的 val2 里（page.cpp Threaten →
+  // server_mob_instance.cpp 解包 → HandleSDebuff 填 GameDebuff.val2）。
+  // 这项只对物理攻击生效（Threaten 只动 MOB_INDIE_PDD，不动 MDD）。
+  if (!magic) {
+    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kThreaten);
+        it != mob.debuffs.end()) {
+      def = std::max(0, def - static_cast<int32_t>(
+                                   std::max<int64_t>(0, it->second.val2)));
+    }
+  }
   damage = damage * 100.0 / (static_cast<double>(def) + 100.0);
 
   // 2) 等级差：Gap = MobLevel - PlayerLevel（DoT 共用同一规则，
@@ -1192,6 +1224,112 @@ uint32_t CharacterStatGameInstance::RollMagicDamage(uint32_t skill_percent,
   return static_cast<uint32_t>(std::clamp<int64_t>(
       std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))), 1,
       static_cast<int64_t>(kMaxDamage)));
+}
+
+// 暴击尾段：和 RollMagicDamage 完全同一套（crit_rate_ 掷骰 + crit_damage_ 倍率）。
+static bool RollCritTail(uint32_t crit_rate, uint32_t crit_damage,
+                         double* damage) {
+  std::uniform_int_distribution<uint32_t> crit_roll(0, 99);
+  const bool is_critical = crit_roll(RandomGameInstance::gen_) < crit_rate;
+  if (is_critical) {
+    *damage *= static_cast<double>(std::max<uint32_t>(100, crit_damage)) / 100.0;
+  }
+  return is_critical;
+}
+
+uint32_t CharacterStatGameInstance::RollPrecomputedMagicDamage(
+    double base, const GameMob& mob, bool* critical) {
+  if (critical != nullptr) {
+    *critical = false;
+  }
+  if (base <= 0.0) {
+    return 1;
+  }
+  // maplegd roll_heal：基础值 → ×100/(MDD+100) → ÷ 等级差 → 暴击。
+  // （元素倍率 Heal 恒为 1.0，因为它没有 elemAttr，所以这里不乘。）
+  double damage = ApplyMobModifiers(base, mob, true);
+  const bool is_critical =
+      RollCritTail(crit_rate_, crit_damage_, &damage);
+  if (critical != nullptr) {
+    *critical = is_critical;
+  }
+  return static_cast<uint32_t>(std::clamp<int64_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))), 1,
+      static_cast<int64_t>(kMaxDamage)));
+}
+
+uint32_t CharacterStatGameInstance::RollDotDamage(int32_t dot_percent,
+                                                  const GameMob& mob,
+                                                  bool* critical) {
+  if (critical != nullptr) {
+    *critical = false;
+  }
+  if (dot_percent <= 0) {
+    return 1;
+  }
+  auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  const auto mob_level =
+      static_cast<uint32_t>(std::max<int32_t>(1, ReadMobInfoInt(info, u"level", 1)));
+  // maplegd roll_dot：dot/100 × MAD × (INT/125 + 1) ÷ 等级差。
+  // **不摇 mastery 浮动、不除魔防**（这是 DoT 公式，不是魔法攻击公式）。
+  double damage = static_cast<double>(dot_percent) / 100.0 *
+                  static_cast<double>(GetMagicTotal()) *
+                  (static_cast<double>(int_point_) / 125.0 + 1.0);
+  damage /= GetLevelGapScale(mob_level);
+  const bool is_critical =
+      RollCritTail(crit_rate_, crit_damage_, &damage);
+  if (critical != nullptr) {
+    *critical = is_critical;
+  }
+  return static_cast<uint32_t>(std::clamp<int64_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))), 1,
+      static_cast<int64_t>(kMaxDamage)));
+}
+
+uint32_t CharacterStatGameInstance::RollBleedDamage(int32_t dot_percent,
+                                                    const GameMob& mob,
+                                                    bool* critical) {
+  if (critical != nullptr) {
+    *critical = false;
+  }
+  if (dot_percent <= 0) {
+    return 1;
+  }
+  // maplegd roll_bleed：dot/100 × (1 + (2·STR + DEX)/100 + AP/50) × WATK
+  // ÷ 等级差 → 暴击。**不除物防、不摇 mastery 浮动、没有 MIN..MAX 区间**
+  // （注释原文："no mastery, roll or defense"）。
+  // WATK 取装备武器攻击（equip_attack_），AP 取道具/Buff 的攻击力加成，
+  // 与 RollAttackDamage 的 total_watk / attack_power 同源。
+  const double total_watk = static_cast<double>(equip_attack_);
+  const double attack_power =
+      static_cast<double>(item_attack_ + buff_pad_ + ski_pad_);
+  const double strength = static_cast<double>(str_point_);
+  const double dexterity = static_cast<double>(dex_point_);
+  double damage =
+      static_cast<double>(dot_percent) / 100.0 *
+      (1.0 + (2.0 * strength + dexterity) / 100.0 + attack_power / 50.0) *
+      total_watk;
+  auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  const auto mob_level = static_cast<uint32_t>(
+      std::max<int32_t>(1, ReadMobInfoInt(info, u"level", 1)));
+  damage /= GetLevelGapScale(mob_level);
+  const bool is_critical = RollCritTail(crit_rate_, crit_damage_, &damage);
+  if (critical != nullptr) {
+    *critical = is_critical;
+  }
+  return static_cast<uint32_t>(std::clamp<int64_t>(
+      std::max<int64_t>(1, static_cast<int64_t>(std::trunc(damage))), 1,
+      static_cast<int64_t>(kMaxDamage)));
+}
+
+uint64_t CharacterStatGameInstance::ApplyDamageAbsorb(uint64_t damage) {
+  const int32_t absorb = std::clamp<int32_t>(buff_damage_absorb_, 0, 100);
+  if (absorb <= 0 || damage == 0) {
+    return damage;
+  }
+  const uint64_t taken =
+      damage * static_cast<uint64_t>(100 - absorb) / 100;
+  return std::max<uint64_t>(1, taken);
 }
 
 uint32_t CharacterStatGameInstance::CalcHitChance(uint32_t mob_eva,

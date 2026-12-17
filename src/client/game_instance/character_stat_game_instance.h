@@ -161,6 +161,8 @@ class CharacterStatGameInstance {
   static inline int32_t buff_jump_ = 0;   // 跳跃
   // 095 nInvincible：百分比直接削减最终物理伤害（Invincible）
   static inline int32_t buff_damage_reduce_ = 0;
+  // 2301003 Bless：按百分比削减一切受到的伤害（maplegd get_bless_absorbed）。
+  static inline int32_t buff_damage_absorb_ = 0;
   // 技能给的伤害百分比（蓄力 / 元素增幅），与 item_damage_ 同层乘算。
   static inline int32_t buff_damage_rate_ = 0;
   // 技能给的 MP 消耗百分比（元素增幅），正数 = 额外消耗。
@@ -206,6 +208,11 @@ class CharacterStatGameInstance {
   // ============================================================
   // 受伤侧读取（Invincible 减伤层）。095：物理伤害百分比直接削减。
   static int32_t GetBuffDamageReduce() { return buff_damage_reduce_; }
+  // 受伤侧读取（Bless 的 y：全伤害百分比削减）。
+  static int32_t GetBuffDamageAbsorb() { return buff_damage_absorb_; }
+  // 把 Bless 的 y% 从一次伤害里扣掉，至少留 1 点（maplegd get_bless_absorbed
+  // + player_hits 的 maxi(damage - absorbed, 1)）。所有受伤路径的最后一步。
+  static uint64_t ApplyDamageAbsorb(uint64_t damage);
   // 攻击侧读取（蓄力 / 元素增幅的伤害百分比）。
   static int32_t GetBuffDamageRate() { return buff_damage_rate_; }
   // 释放技能时读取（元素增幅的 MP 额外消耗百分比）。
@@ -291,6 +298,22 @@ class CharacterStatGameInstance {
   // 同样应用目标防御/等级差，暴击后取下限 1（不设上限）。
   static uint32_t RollMagicDamage(uint32_t skill_percent, uint32_t mastery,
                                   const GameMob& mob,
+                                  bool* critical = nullptr);
+  // maplegd DamageFormulas.roll_heal 的尾部：基础伤害已经由技能自己算好，
+  // 这里只补"魔防 → 等级差 → 暴击"三段（2301001 Heal 的不死伤害）。
+  // 与 RollMagicDamage 的区别是**不再摇 mastery 浮动、不乘技能百分比**。
+  static uint32_t RollPrecomputedMagicDamage(double base, const GameMob& mob,
+                                             bool* critical = nullptr);
+  // maplegd DamageFormulas.roll_dot：DoT 公式的点伤
+  //   dot / 100 × MAD × (INT / 125 + 1) ÷ 等级差
+  // **不除魔防**、不摇浮动（2301002 Invincible 的反伤与吸血类被动共用）。
+  static uint32_t RollDotDamage(int32_t dot_percent, const GameMob& mob,
+                                bool* critical = nullptr);
+  // maplegd DamageFormulas.roll_bleed（1100001 Axe Mastery 的流血）：
+  //   dot / 100 × (1 + (2·STR + DEX) / 100 + AP / 50) × WATK ÷ 等级差
+  // **不除物防、不摇 mastery 浮动**，只补暴击；数值来源是角色属性而不是
+  // "这一击打了多少"（以前这里按本次伤害的百分比摊，和 maplegd 差很远）。
+  static uint32_t RollBleedDamage(int32_t dot_percent, const GameMob& mob,
                                   bool* critical = nullptr);
   // v95 calc_accr：返回 0..100 的命中率。
   static uint32_t CalcHitChance(uint32_t mob_eva, uint32_t mob_level);

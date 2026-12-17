@@ -10,6 +10,7 @@
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
@@ -23,6 +24,7 @@
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_ball_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
+#include "src/server/server_main.h"
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Node.h>
@@ -71,6 +73,55 @@ void MpEaterPassive() {
   g_skill.id = u"2300000";
   g_skill.passive = [](int) {};
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
+}
+
+// 2301003 Bless 激活时给 Heal 的增幅（maplegd server_buffs.gd:49-52）：只有当
+// 施法者自己的临时状态 reason 就是 Bless 时，才把治疗量乘 1 + x/100。
+double BlessHealBonus() {
+  for (const auto& buff : SkillGameInstance::ski_) {
+    if (buff.id == u"2301003" && buff.lv > 0) {
+      const double x = SkillInt(u"2301003", buff.lv, u"x", 0);
+      return 1.0 + x / 100.0;
+    }
+  }
+  return 1.0;
+}
+
+// 给组队面板里的某个成员加血（上限 max_hp），返回实际回复量。
+// 队友的 HP 只存在于 GameParty 的成员条目里，没有独立角色对象。
+int32_t HealPartyMember(uint64_t client_id, int32_t amount) {
+  if (amount <= 0 || !PartyGameInstance::data_.has_value()) {
+    return 0;
+  }
+  for (auto& m : PartyGameInstance::data_->members) {
+    if (m.player.client_id != client_id) {
+      continue;
+    }
+    const uint32_t before = m.hp;
+    const uint32_t cap =
+        m.max_hp != 0 ? m.max_hp : m.hp + static_cast<uint32_t>(amount);
+    m.hp = std::min<uint32_t>(cap, m.hp + static_cast<uint32_t>(amount));
+    return static_cast<int32_t>(m.hp - before);
+  }
+  return 0;
+}
+
+// 2301001 Heal 的技能包：在"不死怪命中条目"之外，把被治疗到的队友也写进去，
+// HandleSki 会据此给这些角色播 affected（maplegd server_buffs.gd 的 AFFECTED）。
+// 施法者本人不写：maplegd 不给施法者播 affected，而且 HandleSki 会对
+// local_addr_ 重放一次 use()，把他写进去会导致二次治疗。
+void SendHealSkill(uint32_t id, int lv, const fbs::ClientCharacterAttackT& cat,
+                   const std::vector<uint64_t>& members) {
+  auto ckt = SkillGameInstance::CreateSkillPayload(cat, id, lv);
+  for (const uint64_t cid : members) {
+    fbs::CharacterSkillT c;
+    c.delay = 0;
+    c.player = cid;
+    ckt.payload.push_back(
+        std::make_unique<fbs::CharacterSkillT>(std::move(c)));
+  }
+  ServerCharacterInstance::HandleSki(ckt.ski_id, lv, ckt.payload, 0);
+  ClientRequest::SendToHost(ckt);
 }
 
 // 2301000 Teleport：按方向键瞬移 WZ range。
@@ -159,15 +210,26 @@ void Teleport() {
 // 2301001 Heal：范围恢复队伍 HP，并对范围内 undead 怪物造成治疗量伤害。
 // maplegd player_combat._try_heal：绳/梯上不能用（climb 保持 false），
 // 所以在绳子上按 Heal 会被 RunSkill 直接拒绝。
+//
+// 治疗侧照 maplegd server_buffs.gd _heal：治疗对象是"自己 + 技能框（WZ lt/rb，
+// maplegd get_party_mask）内的队友"，每人拿 pool / t（t = 被治疗人数），
+// 再乘 2301003 Bless 的 x%；受术者拿一个治疗数字（USER_EFFECT 16），
+// 队友另播 affected。以前这里写死 healed = 1，组队治疗完全没实现。
 void Heal() {
   GameSkill g_skill;
   g_skill.id = u"2301001";
   g_skill.can_use = [](int) {
     return IsMagicWeapon(CharacterGameInstance::self_);
   };
-  g_skill.use = [](uint64_t, int ski_lv) {
+  g_skill.use = [](uint64_t client_id, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     if (!IsMagicWeapon(sf)) {
+      return;
+    }
+    // 被队友的 Heal 波及（技能包的 player 条目命中本机 client_id）时不再施法：
+    // 治疗量和 affected 都在施法者那一侧处理过了，这里重放会把整招再放一遍
+    //（和其他组队增益 use() 开头的 client_id != 0 早退是同一个约定）。
+    if (client_id != 0) {
       return;
     }
     auto action_type = CharacterLogicSystem::LoadActionType(sf);
@@ -178,32 +240,59 @@ void Heal() {
           Window::dt_now_ + 700;
     }
 
-    // maplegd DamageFormulas.get_heal_pool：治疗量 =
-    //   ((INT×r + LUK) / 1000 + 2.5) × MagicTotal × (x/100) × ((t-1)×0.5 + 1) / t
-    // 其中 r ~ U(0.1, 1.2)、x 是 WZ 的治愈率（40→100）、t 是被治疗人数。
-    // 以前这里是 x + 魔法力/2 的本地近似，和 095 的公式不一致。
+    // x 是 WZ 的治愈率（40→100）。
     const int heal_base = std::max(1, SkillInt(u"2301001", ski_lv, u"x", 40));
-    std::uniform_real_distribution<double> heal_roll(0.1, 1.2);
-    const int healed = 1;  // 单机只治疗自己（组队治疗暂未实现）
-    const double heal_pool =
-        ((static_cast<double>(CharacterStatGameInstance::GetIntPoint()) *
-              heal_roll(RandomGameInstance::gen_) +
-          static_cast<double>(CharacterStatGameInstance::GetLukPoint())) /
-             1000.0 +
-         2.5) *
-        static_cast<double>(CharacterStatGameInstance::GetMagicTotal()) *
-        (static_cast<double>(heal_base) / 100.0) *
-        ((static_cast<double>(healed) - 1.0) * 0.5 + 1.0);
-    const int heal =
-        static_cast<int>(std::max(1.0, std::trunc(heal_pool / healed)));
-    CharacterStatGameInstance::SetHp(
-        std::min(CharacterStatGameInstance::GetHpMax(),
-                 CharacterStatGameInstance::GetHp() + heal));
+    const double bless_bonus = BlessHealBonus();
+    const auto heal_rect = SkillGameInstance::LoadSkiR(u"2301001");
+    // 治疗对象 = 自己 + 框内队友（RunBuffCheck 已经把"必须在队伍里、
+    // 在同一张图、不在 dead 状态、坐标落在半开框内"都判过了）。
+    const auto healed_players =
+        CharacterLogicSystem::RunBuffCheck(sf, heal_rect);
+    const int heal_t = std::max(1, static_cast<int>(healed_players.size()));
+    const uint64_t self_id = ServerMain::local_addr_;
+
+    // maplegd DamageFormulas.get_heal_pool + server_buffs._heal：
+    //   pool = trunc(((INT×r + LUK) / 1000 + 2.5) × MagicTotal × x/100
+    //                × ((t-1)×0.5 + 1))，r ~ U(0.1, 1.2) 每个受术者各摇一次
+    //   amount = pool / t × (1 + Bless.x/100)
+    const auto roll_heal = [heal_base, bless_bonus, heal_t]() -> int32_t {
+      std::uniform_real_distribution<double> heal_roll(0.1, 1.2);
+      const double raw =
+          ((static_cast<double>(CharacterStatGameInstance::GetIntPoint()) *
+                heal_roll(RandomGameInstance::gen_) +
+            static_cast<double>(CharacterStatGameInstance::GetLukPoint())) /
+               1000.0 +
+           2.5) *
+          static_cast<double>(CharacterStatGameInstance::GetMagicTotal()) *
+          (static_cast<double>(heal_base) / 100.0) *
+          ((static_cast<double>(heal_t) - 1.0) * 0.5 + 1.0);
+      const double amount = std::trunc(raw) / heal_t * bless_bonus;
+      return static_cast<int32_t>(std::max(1.0, std::trunc(amount)));
+    };
+
+    // 自己：本地加血 + 蓝色治疗数字（maplegd USER_EFFECT 16，只报实际回复量）。
+    {
+      const int32_t amount = roll_heal();
+      const int32_t before = CharacterStatGameInstance::GetHp();
+      CharacterStatGameInstance::SetHp(std::min(
+          CharacterStatGameInstance::GetHpMax(), before + amount));
+      CharacterLogicSystem::ShowHealNumber(
+          CharacterStatGameInstance::GetHp() - before);
+    }
+    // 队友：HP 只在组队面板的成员条目里，直接加；他们的 affected 由
+    // HandleSki 按技能包里的 player 条目播。
+    std::vector<uint64_t> affected_members;
+    for (const uint64_t cid : healed_players) {
+      if (cid == self_id) {
+        continue;
+      }
+      HealPartyMember(cid, roll_heal());
+      affected_members.push_back(cid);
+    }
 
     const int mob_count =
         std::max(1, SkillInt(u"2301001", ski_lv, u"mobCount", 6));
-    auto rect = SkillGameInstance::LoadSkiR(u"2301001");
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, rect, mob_count);
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, heal_rect, mob_count);
     CheckMobs damage_cm;
     for (auto& mob : cm.data) {
       auto* info = MobGameInstance::LoadMobInfo(mob.mob.id);
@@ -215,12 +304,12 @@ void Heal() {
       damage_cm.data.push_back(std::move(mob));
     }
     if (!damage_cm.data.empty()) {
-      // MeowDB Heal（对不死怪伤害分支）：
-      //   Pool = ((INT×r + LUK) / 1000 + 2.5) × MagicTotal × S，
-      //   r ~ U(0.1, 1.2)，S = 治愈率 x / 100；
-      //   t = max(2, 人物 + 不死怪数)，每只伤害 = Pool×(1+0.5×(t-1))/t/1.5。
-      //   注：+1 为施法者自己；组队时范围内队友也应计入 t（当前未检测队友）。
-      // 治疗量本身（对自己/队友）保持本地现有规则（指南未确认 receiver 侧）。
+      // MeowDB Heal（对不死怪伤害分支，maplegd DamageFormulas.roll_heal）：
+      //   Raw = trunc(pool) / t / 1.5，t = max(2, 人物 + 不死怪数)，
+      //   r ~ U(0.1, 1.2)，S = 治愈率 x / 100。
+      // 这里只算到 Raw；魔防 / 等级差 / 暴击由 CreateAttackPayload 的
+      // base_damage 分支（RollPrecomputedMagicDamage）补上 —— 以前走 raw_damage
+      // 直接当最终值，等于跳过了魔防和暴击，伤害系统性偏高。
       std::uniform_real_distribution<double> r_dist(0.1, 1.2);
       const double r = r_dist(RandomGameInstance::gen_);
       const double pool =
@@ -231,12 +320,20 @@ void Heal() {
           static_cast<double>(CharacterStatGameInstance::GetMagicTotal()) *
           (static_cast<double>(heal_base) / 100.0);
       const int t = std::max(2, static_cast<int>(damage_cm.data.size()) + 1);
-      const auto damage = static_cast<uint32_t>(std::max<int64_t>(
-          1, static_cast<int64_t>(
-                 std::trunc(pool * (1.0 + 0.5 * (t - 1)) / t / 1.5))));
-      for (auto& mob : damage_cm.data) {
-        mob.hits = {damage};
-        mob.raw_damage = true;
+      const double base =
+          std::trunc(pool) * (1.0 + 0.5 * (t - 1)) / t / 1.5;
+      // maplegd cast_heal：先按距离取最近 mobCount 只，再随机洗牌
+      //（每项与一个随机下标交换，不是 Fisher-Yates），落点顺序按洗牌后排。
+      auto& picked = damage_cm.data;
+      for (size_t i = 0; i < picked.size(); ++i) {
+        std::uniform_int_distribution<int> pick(
+            0, static_cast<int>(picked.size()) - 1);
+        std::swap(picked[i], picked[pick(RandomGameInstance::gen_)]);
+      }
+      // 每只怪 50ms 间隔（maplegd CharacterAttack.LEGACY_AREA_DELAY_MS）。
+      for (size_t i = 0; i < picked.size(); ++i) {
+        picked[i].base_damage = base;
+        picked[i].delay = static_cast<uint64_t>(50 * i);
       }
     }
     auto delay = SkillGameInstance::LoadSkiTime(sf);
@@ -245,7 +342,7 @@ void Heal() {
       cat = SkillGameInstance::CreateAttackPayload(damage_cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
     }
-    SendSkill(2301001, ski_lv, cat);
+    SendHealSkill(2301001, ski_lv, cat, affected_members);
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -264,8 +361,8 @@ void Invincible() {
     stat.damage_reduce += SkillInt(u"2301002", lv, u"x", 0);
   };
   // h1：「受到的物理伤害-10%，以基础攻击力10造成无属性魔法伤害，持续100秒」
-  // → 被击时按 WZ 的 dot% 用魔法公式反弹一次无属性伤害（和 Power Guard
-  // 1111005 同一套回包方式）。以前只做了减伤，dot 部分没实现。
+  // → 被击时按 WZ 的 dot% 反弹一次无属性伤害（和 Power Guard 1111005
+  // 同一套回包方式）。以前只做了减伤，dot 部分没实现。
   g_skill.hit = [](GameMob* mob, uint64_t damage) -> uint64_t {
     const uint8_t lv = JobSkillGameInstance::LoadSkiLevel(u"2301002");
     if (lv == 0 || mob == nullptr) {
@@ -275,14 +372,19 @@ void Invincible() {
     if (dot <= 0) {
       return damage;
     }
-    const uint32_t reflect = CharacterStatGameInstance::RollMagicDamage(
-        static_cast<uint32_t>(dot), 1, *mob, nullptr);
+    // maplegd player_hits._roll_reflect → DamageFormulas.roll_dot：
+    //   dot/100 × MAD × (INT/125 + 1) ÷ 等级差，**不除魔防、不摇 mastery 浮动**。
+    // 以前这里走 RollMagicDamage（会除魔防 + 摇 mastery 1 的浮动），
+    // 反伤比 maplegd 低一截。
+    const uint32_t reflect =
+        CharacterStatGameInstance::RollDotDamage(dot, *mob, nullptr);
     fbs::ClientCharacterAttackT cat;
     fbs::CharacterAttackT ct;
     ct.mob_index = mob->index;
     ct.attack = std::make_unique<fbs::AttackT>();
     ct.attack->num = std::max<uint64_t>(1, reflect);
-    ct.attack->delay = 0;
+    // maplegd player_hits.REFLECT_DELAY_MS：反伤数字在触碰后 100ms 才落地。
+    ct.attack->delay = Window::dt_time_ + 100;
     ct.left = CharacterGameInstance::self_.pos.x < mob->pos.x;
     cat.payload.push_back(
         std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
@@ -321,7 +423,12 @@ void Invincible() {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 2301003 Bless：提升队伍命中/回避。
+// 2301003 Bless：全队减伤 + 提高 Heal 的治疗量。
+//
+// 本版本的 Bless 只有这两个效果（WZ level 里的 y 和 x；h1/h20 文案：
+// "All Damage taken is reduced by 5%..15%, and HP recovery from the Heal
+//  skill is increased by 1%..10%"）。以前这里读 indieAcc / indieEva —— 本地
+// 2301003 根本没有这两个键，等于一个什么都不做的空 buff。
 void Bless() {
   GameSkill g_skill;
   g_skill.id = u"2301003";
@@ -331,8 +438,10 @@ void Bless() {
     return IsMagicWeapon(CharacterGameInstance::self_);
   };
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
-    stat.acc += SkillInt(u"2301003", lv, u"indieAcc", 0);
-    stat.eva += SkillInt(u"2301003", lv, u"indieEva", 0);
+    // y = 所有受到的伤害 -y%（maplegd get_bless_absorbed，见 ApplyDamageAbsorb）。
+    // x = Heal 的治疗量 +x%：在 2301001 里按施法者当前的 Bless 等级读取
+    //（maplegd server_buffs.gd:49-52），所以这里不用记。
+    stat.damage_absorb += SkillInt(u"2301003", lv, u"y", 0);
   };
   g_skill.end = []() {
     std::erase_if(SkillGameInstance::ski_,

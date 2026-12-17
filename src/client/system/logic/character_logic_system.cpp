@@ -30,9 +30,12 @@
 #include "src/client/game_skill/crossbow_attack.h"
 #include "src/client/game_skill/assassin_attack.h"
 #include "src/client/game_skill/bandit_attack.h"
+#include "src/client/game_skill/fighter_attack.h"
 #include "src/client/game_skill/fighter_final_attack.h"
 #include "src/client/game_skill/hunter_attack.h"
+#include "src/client/game_skill/page_attack.h"
 #include "src/client/game_skill/page_final_attack.h"
+#include "src/client/game_skill/spearman_attack.h"
 #include "src/client/game_skill/spearman_final_attack.h"
 #include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/logic/mob_logic_system.h"
@@ -103,7 +106,8 @@ static const std::flat_map<EquipGameInstance::WeaponType,
     weapon_attack_action = {
         {EquipGameInstance::WeaponType::kS1A1M1D,
          {u"stabO1", u"stabO2", u"swingO1", u"swingO2", u"swingO3"}},
-        {EquipGameInstance::WeaponType::kSpear, {u"stabT1", u"swingP1"}},
+        {EquipGameInstance::WeaponType::kSpear,
+         {u"swingT2", u"swingP1", u"swingP2", u"stabT1", u"stabT2"}},
         {EquipGameInstance::WeaponType::kBow, {u"shoot1"}},
         {EquipGameInstance::WeaponType::kCrossbow, {u"shoot2"}},
         {EquipGameInstance::WeaponType::kS2A2M2,
@@ -331,6 +335,12 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
   std::vector<CheckMobs::Mobs> miss_v;
   std::flat_multimap<float, CheckMobs::Mobs> m;
   std::flat_multimap<float, CheckMobs::Mobs> miss_m;
+  // maplegd SkillData.ALWAYS_HIT_PROCESS = 128（DamageFormulas 的
+  // "hits = hits or always_hits"）：当前正在释放的技能带这个 process 时
+  // 整条命中判定都被绕过，boss 与黑暗也一样必中（1201004 Threaten 就是）。
+  const bool always_hit = !SkillGameInstance::current_skill_id_.empty() &&
+                          SkillGameInstance::SkiAlwaysHits(
+                              SkillGameInstance::current_skill_id_);
   auto& g_pos = pos;
   for (const auto& [k, v] : MobGameInstance::data_) {
     auto& mob = v.mob;
@@ -389,7 +399,7 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
           .x = attack_x,
           .y = attack_y,
       };
-      if (hit_roll(RandomGameInstance::gen_) >= chance) {
+      if (!always_hit && hit_roll(RandomGameInstance::gen_) >= chance) {
         miss_m.emplace(dis, cm);
       } else {
         m.emplace(dis, cm);
@@ -706,6 +716,102 @@ void CharacterLogicSystem::ShowSkillNotice(const std::u16string& text) {
 void CharacterLogicSystem::ShowRopeSkillNotice() {
   ShowSkillNotice(WzResource::LoadMSString(u"character_logic/t0",
                                            u"在绳子或梯子上无法使用该技能。"));
+}
+
+// 地图技能限制的提示：095 CField::IsSkillForbiden 显示的是 String pool 905
+//「该技能无法在当前地图使用。」（maplegd 的 FIELD_SKILL_MESSAGE 同义）。
+void CharacterLogicSystem::ShowMapSkillNotice() {
+  ShowSkillNotice(WzResource::LoadMSString(
+      u"character_logic/t4", u"该技能无法在当前地图使用。"));
+}
+
+// maplegd ONLY_MOVE_SKILL_MESSAGE。
+void CharacterLogicSystem::ShowOnlyMoveSkillNotice() {
+  ShowSkillNotice(WzResource::LoadMSString(
+      u"character_logic/t5", u"只有传送技能可以在此地图使用。"));
+}
+
+// maplegd player_combat.can_pay 的 NO_MP_MESSAGE：只提示 MP（本地这三个技能
+// 没有 hpCon），按 COST_MESSAGE_GAP_MS = 2000 节流，不是静默失败。
+void CharacterLogicSystem::ShowMpShortNotice() {
+  static uint64_t last_at = 0;
+  const uint64_t now = Window::dt_now_;
+  if (now < last_at) {
+    return;
+  }
+  last_at = now + 2000;
+  ShowSkillNotice(WzResource::LoadMSString(
+      u"character_logic/t6", u"MP不足，无法使用该技能。"));
+}
+
+// maplegd SkillData.is_movement_skill：Teleport / Rush 这类移动技能
+//（MOVE_SKILL_IDS + processtype 8 / 9 / 12）。
+bool CharacterLogicSystem::IsMovementSkill(const std::u16string& id) {
+  static const std::flat_set<std::u16string> kMoveSkillIds = {
+      u"2101001",
+      u"2201001",
+      u"2301000",
+      u"8001002",
+  };
+  if (kMoveSkillIds.contains(id)) {
+    return true;
+  }
+  for (const int process : SkillGameInstance::LoadSkiProcessTypes(id)) {
+    if (process == 8 || process == 9 || process == 12) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// maplegd TemporaryStats.is_buff_skill：本地没有那张硬编码 id 表，按数据判 ——
+// level 节点里有 time（buff 持续秒数）且没有任何攻击类 processtype。
+// 攻击技能（Holy Arrow 116、方框法术 2、近战 108/1/118/48/110、射击 115/117/
+// 119/134）一律不算 buff；Heal 没有 time，也不算。
+bool CharacterLogicSystem::IsBuffSkill(const std::u16string& id) {
+  for (const int process : SkillGameInstance::LoadSkiProcessTypes(id)) {
+    if (process == 1 || process == 2 || process == 48 || process == 108 ||
+        process == 110 || process == 115 || process == 116 || process == 117 ||
+        process == 118 || process == 119 || process == 134) {
+      return false;
+    }
+  }
+  const auto lv = JobSkillGameInstance::LoadSkiLevel(id);
+  return SkillGameInstance::LoadSkiLevelInt(
+             id, static_cast<uint8_t>(std::max(1, static_cast<int>(lv))),
+             u"time", 0) > 0;
+}
+
+// maplegd player_combat.passes_field_gate(skill) 的三条，顺序一致：
+//   1) 移动技能 + "Limit Skill"（bit1）→ 拒绝
+//   2) 地图 noSkill 黑名单命中 → 拒绝
+//   3) 非移动技能 + "只许移动技能"（bit28）→ 拒绝
+bool CharacterLogicSystem::PassesFieldSkillGate(const std::u16string& id) {
+  const uint32_t map_id = SceneSystemInstance::map_id_;
+  const bool moving = IsMovementSkill(id);
+  if (moving && MapInfoGameInstance::IsMoveSkillLimited(map_id)) {
+    ShowMapSkillNotice();
+    return false;
+  }
+  if (MapInfoGameInstance::IsSkillBannedByNoSkill(map_id, id)) {
+    ShowMapSkillNotice();
+    return false;
+  }
+  if (!moving && MapInfoGameInstance::IsOnlyMoveSkills(map_id)) {
+    ShowOnlyMoveSkillNotice();
+    return false;
+  }
+  return true;
+}
+
+// maplegd avatar.is_playing_once()：攻击 / 技能 / 施法姿势这类一次性动作还在播。
+// RunStateMachine 的 kAttack/kSkill 分支在动画播完时把 action_animate 置 false
+//（并把动作名留在原地），所以"在播"= 类型是攻击/技能且 action_animate 为真。
+bool CharacterLogicSystem::IsOneTimeActionPlaying(GameCharacter& g_character) {
+  const auto action_type = LoadActionType(g_character);
+  return (action_type == ActionEnum::kAttack ||
+          action_type == ActionEnum::kSkill) &&
+         g_character.action_animate;
 }
 
 // maplegd player_combat._fits_skill_weapon（skills.md 5.5）：技能根节点的
@@ -1264,8 +1370,11 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
   if (g_character.debuffs.contains(GameDebuff::DebuffType::kSeal)) {
     return false;
   }
-  // 095 CField::IsUnableToUseSkill：fieldLimit bit1 禁止使用技能。
-  if (MapInfoGameInstance::IsSkillDisabled(SceneSystemInstance::map_id_)) {
+  // 地图技能限制（对齐 maplegd player_combat.passes_field_gate）：
+  // fieldLimit bit1「Limit Skill」只挡移动技能、bit28 只许移动技能、
+  // 地图 info/noSkill 黑名单。以前这里用 IsSkillDisabled 直接禁掉所有技能，
+  // 带 bit1 的图（本地 089000000 / 090040000 / 090050000）连 Heal 都放不出来。
+  if (!PassesFieldSkillGate(id)) {
     return false;
   }
   // 本地 WZ req 前置表（095 reqSkill 同义）：前置技能等级不达标时不能
@@ -1284,10 +1393,29 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       return false;
     }
     bool use = false;
+    const bool buff_skill = IsBuffSkill(id);
     if (ski.cd < Window::dt_now_) {
-      // maplegd player_combat.try_skill / _try_buff 的次序：冷却 → 武器表 →
-      // 状态（空中 / 绳梯）→ 消耗。武器不匹配直接拒绝：不进冷却、不扣 MP，
-      // 只在聊天栏给一行提示。
+      // maplegd player_combat.try_skill / _try_buff 的次序：冷却 →
+      //「请求间隔 + 一次性动作」→ 武器表 → 状态（空中 / 绳梯）→ 消耗。
+      // 前两条只对攻击类技能与 Heal 生效（_can_attack）：buff 技能走自己的
+      // 500ms 间隔（_try_buff），移动技能（Teleport）有自己的锁。
+      if (buff_skill) {
+        if (self_buff_request_ != 0 &&
+            Window::dt_now_ - self_buff_request_ < 500) {
+          return false;
+        }
+      } else if (!IsMovementSkill(id)) {
+        // 200ms 请求间隔（CW CanSendExclRequest）：普通攻击与上一招技能都算。
+        if (self_skill_request_ != 0 &&
+            Window::dt_now_ - self_skill_request_ < 200) {
+          return false;
+        }
+        // 上一招的一次性动作还没播完 → 不放（maplegd avatar.is_playing_once）。
+        if (IsOneTimeActionPlaying(g_character)) {
+          return false;
+        }
+      }
+      // 武器不匹配直接拒绝：不进冷却、不扣 MP，只在聊天栏给一行提示。
       if (!WeaponFitsSkill(g_character, id)) {
         return false;
       }
@@ -1339,6 +1467,8 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
         }
       }
       if (mp_cost > 0 && CharacterStatGameInstance::GetMp() < mp_cost) {
+        // maplegd can_pay：MP 不足会飘一行提示（2 秒节流），不是静默失败。
+        ShowMpShortNotice();
         return false;
       }
       for (auto& buff : SkillGameInstance::ski_) {
@@ -1382,6 +1512,14 @@ bool CharacterLogicSystem::RunSkill(GameCharacter& g_character,
       if (mp_cost > 0) {
         CharacterStatGameInstance::SetMp(CharacterStatGameInstance::GetMp() -
                                          mp_cost);
+      }
+      // 记下这一次请求的时刻：maplegd 在 _play_swing / _try_buff 里分别写
+      // 普通攻击·攻击技能·Heal 的 200ms 间隔与 buff 的 500ms 间隔。
+      // Teleport 两边都不写（它只发技能请求，不动 _last_request_ms）。
+      if (buff_skill) {
+        self_buff_request_ = Window::dt_now_;
+      } else if (!IsMovementSkill(id)) {
+        self_skill_request_ = Window::dt_now_;
       }
       // 095 以 Skill.wz 的 cooltime 为准；技能自身设置的动画冷却不能更短。
       // LoadSkiCooldown 返回毫秒（cooltimeMS，缺省 1000×cooltime）。
@@ -1534,6 +1672,9 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
   std::uniform_int_distribution<> dis(0, actions->size() - 1);
   auto selected = *std::next(actions->begin(), dis(gen_));
   RunAction(g_character, selected);
+  // maplegd player_combat._play_swing：普通攻击同样写 _last_request_ms，
+  // 之后 200ms 内的技能请求会被拒（CanSendExclRequest）。
+  self_skill_request_ = Window::dt_now_;
   auto g_r_opt = AfterimageGameInstance::LoadRect(g_character);
   if (!g_r_opt.has_value()) {
     return false;
@@ -2855,6 +2996,18 @@ float CharacterLogicSystem::LoadAttackSpeed(GameCharacter& g_character) {
   }
   auto w_speed = EquipGameInstance::LoadEquipInc(g_character.weapon->id)
                      .at(EquipGameInstance::IncType::kWeaponSpeed);
+  // maplegd weapon_attack.gd:272-276 get_delay_scale：
+  //   speed = DEFAULT_SPEED if job % 1000 / 100 == 2 else 武器 attackSpeed
+  // 法师（2xx）无论拿什么武器都按默认攻速 6 出手，武器的 attackSpeed 不参与；
+  // Booster 的加成（下面那个 bonus）照旧叠上去。以前这里直接用武器的
+  // attackSpeed，法师挥杖/法杖的速度就跟着武器数值走了。
+  {
+    const auto jobs =
+        JobSkillGameInstance::LoadSkiTree(g_character.job);
+    if (jobs.size() >= 2 && jobs[1] == JobType::kMagician) {
+      w_speed = 6;  // DEFAULT_SPEED
+    }
+  }
   // MeowDB「Animation timing」：帧时长按 (10 + timingTier) / 16 缩放，
   // tier = clamp(武器攻速度数 + Booster 加成, 0, 10)（越小越快；
   // Weapon Booster 移 2 档 = 度数 -2）。
@@ -2862,11 +3015,18 @@ float CharacterLogicSystem::LoadAttackSpeed(GameCharacter& g_character) {
   // 所以取时长缩放的倒数：speed = 16 / (10 + tier)。
   // 四个 Booster helper 在对应武器不匹配时各自还原到施法前攻速；同一
   // 角色只会有一个生效，取 max 即可得到 maplegd _get_booster_bonus 的结果。
+  // 剑/斧 Booster（1101002/1101003）以前没有 helper，靠"无条件返回
+  // g_character.attack_speed"侥幸生效，武器不匹配时也不会掉加成；准骑士的
+  // 剑/锤 Booster（1201002/1201003）与枪战士的长枪/戟 Booster
+  //（1301002/1301003）同理，一并补上。
   const int booster_speed =
       std::max({ClawBoosterAttackSpeed(g_character),
                 DaggerBoosterAttackSpeed(g_character),
                 BowBoosterAttackSpeed(g_character),
-                CrossbowBoosterAttackSpeed(g_character)});
+                CrossbowBoosterAttackSpeed(g_character),
+                FighterBoosterAttackSpeed(g_character),
+                PageBoosterAttackSpeed(g_character),
+                SpearmanBoosterAttackSpeed(g_character)});
   const int tier = std::clamp(
       static_cast<int>(w_speed + booster_speed), 0, 10);
   return 16.0f / (10.0f + static_cast<float>(tier));

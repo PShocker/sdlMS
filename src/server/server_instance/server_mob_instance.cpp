@@ -1214,6 +1214,10 @@ void ServerMobInstance::HandleServerAttackPlayer(
   }
   int64_t final_damage =
       static_cast<int64_t>(std::max(1.0, std::trunc(damage)));
+  // 2301003 Bless：一切受到的伤害（含魔法）再按 y% 削减，地板 1 点
+  //（maplegd get_bless_absorbed 在玩家受伤的最后一步，Invincible 之后）。
+  final_damage = static_cast<int64_t>(CharacterStatGameInstance::ApplyDamageAbsorb(
+      static_cast<uint64_t>(std::max<int64_t>(0, final_damage))));
 
   // v95 CalcPImmune/MImmune：物理/魔法免疫时伤害强制为 1。
   if (!magic && ServerMobInstance::LoadMobInfoInt(g_mob.id, u"PImmune", 0) != 0) {

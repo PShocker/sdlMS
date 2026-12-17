@@ -13,6 +13,7 @@
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/game_skill/page_attack.h"
 #include "src/client/game_skill/page_final_attack.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
@@ -131,12 +132,17 @@ void ExtraHit(GameCharacter& sf, int percent, int mob_count) {
 
 int booster_base_speed = 0;
 bool booster_active = false;
+// 当前在跑的 Booster 技能 id（1201002 剑 / 1201003 锤）：maplegd 用 BOOSTER
+// 临时属性的 reason 反查技能，再按 fits_weapon 决定是否计入攻速，
+// 见 PageBoosterAttackSpeed。
+uint32_t booster_skill_id = 0;
 
 void EndBooster() {
   if (!booster_active) {
     return;
   }
   booster_active = false;
+  booster_skill_id = 0;
   CharacterGameInstance::self_.attack_speed = booster_base_speed;
 }
 
@@ -153,14 +159,22 @@ void Mastery(uint32_t id, bool sword) {
     CharacterStatGameInstance::SetSkiPro(SkillInt(U16(id), lv,
                                                   u"mastery", 0));
     if (sword) {
-      CharacterStatGameInstance::SetSkiDef(
-          SkillInt(U16(id), lv, u"x", 0));
+      // maplegd Passives.MASTERIES：1200000 的 x 是**命中**（本地 1200000 的
+      // String h1..h20 同样逐级写 "Accuracy +1..+20"，desc 写 "Increases
+      // Sword Mastery and Accuracy"），不是武器防御。以前错写成 SetSkiDef
+      // （ski_attack_def_ → 物理防御）。与 1100000 的写法保持一致。
+      CharacterStatGameInstance::ApplyPassiveAcc(static_cast<uint32_t>(
+          std::max(0, SkillInt(U16(id), lv, u"x", 0))));
     } else {
-      // 1200001 Blunt Weapon Mastery：prop% 概率无视怪物物理防御
-      //（h1：「1%概率无视敌人物理防御力」，数据 prop 1→20）。
-      CharacterStatGameInstance::ApplyPassiveIgnoreDef(
-          static_cast<uint32_t>(std::max(
-              0, SkillInt(U16(id), lv, u"prop", 0))));
+      // maplegd Passives.MASTERIES：[[120, 121, 122], [32, 42], 1200001,
+      // "critical_damage", ""] —— 本地 1200001 的 level 只有 mastery(1→10) 与
+      // x(1→20)，x 是**暴击伤害**（String h1..h20 逐级写 "Critical Damage
+      // +1..+20%"、desc 写 "Increases Blunt Weapon Mastery and Critical
+      // Damage"），**根本没有 prop 键**。以前这里读 prop 去
+      // ApplyPassiveIgnoreDef（那条数据属于 1300000 Spear Mastery），结果
+      // 两边都没生效：锤精通的暴击伤害一点没加，「无视防御」也是 0。
+      CharacterStatGameInstance::ApplyPassiveCritDamage(static_cast<uint32_t>(
+          std::max(0, SkillInt(U16(id), lv, u"x", 0))));
     }
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
@@ -179,7 +193,10 @@ void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
   g_skill.climb = true;
-  g_skill.fall = false;
+  // maplegd player_combat._try_buff：buff 路径没有任何空中 / 绳梯门禁
+  //（"No action gate: only the skill's reuse delay and the request gate
+  // limit buffs"），跳在空中也能上 Booster。
+  g_skill.fall = true;
   g_skill.can_use = [sword, id](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
     if (sword ? !IsSword(sf) : !IsBlunt(sf)) {
@@ -208,6 +225,7 @@ void Booster(uint32_t id, bool sword) {
         CharacterStatGameInstance::GetHp() - hp_con);
     booster_base_speed = sf.attack_speed;
     booster_active = true;
+    booster_skill_id = id;
     sf.attack_speed += SkillInt(U16(id), lv, u"x", -2);
 
     const int time_sec = std::max(
@@ -228,22 +246,27 @@ void Booster(uint32_t id, bool sword) {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1201004 Threaten：范围 4 个怪物，降低移动速度和物防。
+// 1201004 Threaten：框内最多 6 个怪物，降低移动速度和物防。
 void Threaten() {
   GameSkill g_skill;
   g_skill.id = u"1201004";
-  g_skill.fall = false;
+  // 本地 1201004 的 additional_process 含 22，maplegd AIR_PROCESSES = [22, 52]
+  // → can_use_in_air() 为真，跳在空中也能放。
+  g_skill.fall = true;
   g_skill.use = [](uint64_t, int ski_lv) {
     auto& sf = CharacterGameInstance::self_;
     CharacterLogicSystem::RunAction(sf, u"alert2");
     const int mob_count =
-        std::max(1, SkillInt(u"1201004", ski_lv, u"mobCount", 4));
+        std::max(1, SkillInt(u"1201004", ski_lv, u"mobCount", 6));
     const int speed =
         std::max(0, SkillInt(u"1201004", ski_lv, u"speed", 0));
     const int wdef = std::abs(SkillInt(u"1201004", ski_lv, u"x", 0));
     const int time_sec =
         std::max(1, SkillInt(u"1201004", ski_lv, u"time", 10));
     auto g_r = SkillGameInstance::LoadSkiR(u"1201004");
+    // 必中：本地 1201004 的 additional_process 含 128（maplegd
+    // SkillData.ALWAYS_HIT_PROCESS），RunAttackCheck 会按 process 自动跳过
+    // 命中掷骰。
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     const auto attack_delay = SkillGameInstance::LoadSkiTime(sf);
 
@@ -256,7 +279,10 @@ void Threaten() {
       md->payload->val =
           static_cast<int64_t>(GameDebuff::DebuffType::kThreaten);
       SkillGameInstance::TagMobDebuff(*md->payload);
-      md->payload->sub_val = static_cast<int64_t>(speed & 0xFFFF) |
+      // maplegd MobDebuffs.BOSS_IGNORED = [MOB_STUN, MOB_INDIE_SLOW]：
+      // boss 跳过减速那一项，但**仍吃** MOB_INDIE_PDD（物防 −x）。
+      const int mob_speed = SkillGameInstance::IsBossMob(mob.mob) ? 0 : speed;
+      md->payload->sub_val = static_cast<int64_t>(mob_speed & 0xFFFF) |
                              (static_cast<int64_t>(wdef & 0xFFFF) << 16);
       md->payload->delay = attack_delay;
       md->payload->time =
@@ -516,6 +542,27 @@ void UpdatePageFinalAttack() {
   auto cat = SkillGameInstance::CreateAttackPayload(
       cm, sf.pos, Window::dt_time_, 0, effect, "");
   ClientRequest::SendToHost(cat);
+}
+
+int PageBoosterAttackSpeed(const GameCharacter& g_character) {
+  // maplegd player_combat._get_booster_bonus：BOOSTER 的 reason 仍是那个
+  // booster 技能，且当前武器必须 fits_weapon；换到不匹配的武器后 Booster
+  // 还在，但不再贡献攻速，换回来又恢复。以前这里没有任何武器判断，拿剑开完
+  // Sword Booster 再换锤，−2 档会一直挂着。
+  // 非准骑士职业线（换角色后上面这些文件级标志还可能是旧值）直接放行。
+  if (&g_character != &CharacterGameInstance::self_ ||
+      !JobSkillGameInstance::IsSameJobLine(g_character.job, u"120") ||
+      !booster_active) {
+    return g_character.attack_speed;
+  }
+  // 1201002 的 weapon 表是 30/40（剑），1201003 是 32/42（锤）。
+  bool fits = true;
+  if (booster_skill_id == 1201002) {
+    fits = IsSword(g_character);
+  } else if (booster_skill_id == 1201003) {
+    fits = IsBlunt(g_character);
+  }
+  return fits ? g_character.attack_speed : booster_base_speed;
 }
 
 [[maybe_unused]] static const bool r = [] {

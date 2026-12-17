@@ -352,6 +352,9 @@ void MobLogicSystem::RunCollision() {
           1, hit_num * static_cast<uint64_t>(100 - std::min(100, reduce)) /
                  100);
     }
+    // 2301003 Bless：一切受到的伤害再按 y% 削减（maplegd get_bless_absorbed
+    // 在 _take_damage 里对触碰/攻击/陷阱统一生效），地板 1 点。
+    hit_num = CharacterStatGameInstance::ApplyDamageAbsorb(hit_num);
     auto& buff = SkillGameInstance::ski_;
     for (auto& buf : buff) {
       if (buf.hit) {

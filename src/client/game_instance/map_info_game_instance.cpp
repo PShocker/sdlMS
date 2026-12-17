@@ -322,7 +322,85 @@ int32_t MapInfoGameInstance::LoadFieldLimit(uint32_t map_id) {
 
 bool MapInfoGameInstance::IsSkillDisabled(uint32_t map_id) {
   // 095 CField::IsUnableToUseSkill：fieldLimit bit1。
+  // 注意：这个位在客户端里**只挡移动类技能**，不是"禁掉所有技能"，
+  // 真正的技能门禁请用 IsMoveSkillLimited / IsSkillBannedByNoSkill。
   return (LoadFieldLimit(map_id) & 0x2) != 0;
+}
+
+bool MapInfoGameInstance::IsMoveSkillLimited(uint32_t map_id) {
+  // 095 CField::IsUnableToUseSkill = (m_dwOption >> 1) & 1；
+  // maplegd MapInfoData.FieldLimit.LIMIT_MOVE_SKILLS = 1 << 1。
+  return (LoadFieldLimit(map_id) & 0x2) != 0;
+}
+
+bool MapInfoGameInstance::IsOnlyMoveSkills(uint32_t map_id) {
+  // maplegd MapInfoData.FieldLimit.ONLY_MOVE_SKILLS = 1 << 28。
+  return (LoadFieldLimit(map_id) & (1 << 28)) != 0;
+}
+
+namespace {
+
+// 取 info/noSkill/<key> 下的全部 int（子节点名是 "0","1","2"…）。
+std::vector<int> ReadNoSkillInts(wz::Node* no_skill, const char16_t* key) {
+  std::vector<int> r;
+  if (no_skill == nullptr) {
+    return r;
+  }
+  auto* node = no_skill->get_child(key);
+  if (node == nullptr || node->get_children() == nullptr) {
+    return r;
+  }
+  for (const auto& [k, v] : *node->get_children()) {
+    if (!v.empty() && v[0] != nullptr && v[0]->type == wz::Type::Int) {
+      r.push_back(static_cast<wz::Property<int32_t>*>(v[0])->get());
+    }
+  }
+  return r;
+}
+
+}  // namespace
+
+bool MapInfoGameInstance::IsSkillBannedByNoSkill(uint32_t map_id,
+                                                 const std::u16string& skill_id) {
+  auto* no_skill = Load(map_id)->get_child(u"noSkill");
+  if (no_skill == nullptr) {
+    return false;
+  }
+  int id = 0;
+  try {
+    id = std::stoi(std::string{skill_id.begin(), skill_id.end()});
+  } catch (...) {
+    return false;
+  }
+  // 豁免表优先（maplegd is_banned_by_no_skill 的 classExcept）。
+  for (const int exempt : ReadNoSkillInts(no_skill, u"classExcept")) {
+    if (exempt == id) {
+      return false;
+    }
+  }
+  // 技能 id 黑名单：095 Field::SkillInfo::Parse 读的是 "id"，
+  // maplegd 的转换器读的是 "skill"，本地数据两种都可能出现，都认。
+  for (const char16_t* key : {u"skill", u"id"}) {
+    for (const int banned : ReadNoSkillInts(no_skill, key)) {
+      if (banned == id) {
+        return true;
+      }
+    }
+  }
+  // 职业等级黑名单（maplegd is_banned_by_no_skill）：
+  // job = id / 10000；新手（job % 1000 == 0）与生产技能（92xx）不参与；
+  // 1 转按 1 级、其余按 job % 10 + 2 折算成技能等级。
+  const int job = id / 10000;
+  if (job % 1000 == 0 || job / 100 == 92) {
+    return false;
+  }
+  const int level = job % 100 == 0 ? 1 : job % 10 + 2;
+  for (const int banned : ReadNoSkillInts(no_skill, u"class")) {
+    if (banned == level) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool MapInfoGameInstance::LoadIsTown(uint32_t map_id) {

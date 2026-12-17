@@ -11,6 +11,7 @@
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/game_skill/fighter_attack.h"
 #include "src/client/game_skill/fighter_final_attack.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
@@ -132,12 +133,17 @@ void ExtraHit(GameCharacter& sf, int percent, int mob_count) {
 
 int booster_base_speed = 0;
 bool booster_active = false;
+// 当前在跑的 Booster 技能 id（1101002 剑 / 1101003 斧）：maplegd 用
+// BOOSTER 临时属性的 reason 反查技能，再按 fits_weapon 决定是否计入攻速，
+// 见 FighterBoosterAttackSpeed。
+uint32_t booster_skill_id = 0;
 
 void EndBooster() {
   if (!booster_active) {
     return;
   }
   booster_active = false;
+  booster_skill_id = 0;
   CharacterGameInstance::self_.attack_speed = booster_base_speed;
 }
 
@@ -145,7 +151,10 @@ void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
   g_skill.climb = true;
-  g_skill.fall = false;
+  // maplegd player_combat._try_buff：buff 路径没有任何空中 / 绳梯门禁
+  //（"No action gate: only the skill's reuse delay and the request gate
+  // limit buffs"），跳在空中也能上 Booster。
+  g_skill.fall = true;
   g_skill.can_use = [sword](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
     // 前置（剑/斧精通 5 级）走本地 WZ req 表（RunSkill 统一判定）。
@@ -173,6 +182,7 @@ void Booster(uint32_t id, bool sword) {
                                      hp_con);
     booster_base_speed = sf.attack_speed;
     booster_active = true;
+    booster_skill_id = id;
     sf.attack_speed += SkillInt(sword ? u"1101002" : u"1101003", lv, u"x", -2);
 
     const int time_sec =
@@ -206,6 +216,8 @@ void Rage() {
   GameSkill g_skill;
   g_skill.id = u"1101004";
   g_skill.climb = true;
+  // 同 Booster：maplegd 的 buff 路径没有空中门禁，Rage 跳在空中也能放。
+  g_skill.fall = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.pad += SkillInt(u"1101004", lv, u"indiePad", 0);
     stat.pdd += SkillInt(u"1101004", lv, u"indiePdd", 0);
@@ -425,7 +437,13 @@ void SwordMastery() {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"1100000", lv, u"mastery", 0));
-    CharacterStatGameInstance::SetSkiDef(SkillInt(u"1100000", lv, u"x", 0));
+    // maplegd Passives.MASTERIES：[[110, 111, 112], [30, 40], 1100000,
+    // "accuracy", ""] —— 1100000 的 x 是**命中**（String h1..h20 逐级写
+    // "Accuracy +1..+20"，desc 也写 "Increases Sword Mastery and Accuracy"），
+    // mastery 才是武器熟练度。以前这里错写成 SetSkiDef（ski_attack_def_ →
+    // 物理防御），剑客练满剑精通命中一点没加反而多 20 点物防。
+    CharacterStatGameInstance::ApplyPassiveAcc(static_cast<uint32_t>(
+        std::max(0, SkillInt(u"1100000", lv, u"x", 0))));
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -449,8 +467,8 @@ void AxeMastery() {
     CharacterStatGameInstance::SetSkiPro(
         SkillInt(u"1100001", lv, u"mastery", 0));
     // 斧精通附带的流血已改到 CreateAttackPayload 统一处理（每次攻击按 WZ 的
-    // prop% 概率挂 DoT，dot% 总伤害、dotTime 秒内每 dotInterval 秒跳一次），
-    // 这里不再注册 ExtraHit 的瞬发额外一击。
+    // prop% 概率挂 DoT，数值走 maplegd DamageFormulas.roll_bleed，
+    // dotTime 秒内每 dotInterval 秒跳一次），这里不再注册 ExtraHit 的瞬发额外一击。
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -550,6 +568,27 @@ void UpdateFinalAttack() {
   auto cat = SkillGameInstance::CreateAttackPayload(
       cm, sf.pos, Window::dt_time_, 0, effect, "");
   ClientRequest::SendToHost(cat);
+}
+
+int FighterBoosterAttackSpeed(const GameCharacter& g_character) {
+  // maplegd player_combat._get_booster_bonus：BOOSTER 的 reason 仍是那个
+  // booster 技能，且当前武器必须 fits_weapon；换到非剑/非斧后 Booster 还在，
+  // 但不再贡献攻速，换回来又恢复。以前这里没有任何武器判断，拿剑开完 Sword
+  // Booster 再换斧，−2 档会一直挂着。
+  // 非剑客职业线（换角色后上面这些文件级标志还可能是旧值）直接放行。
+  if (&g_character != &CharacterGameInstance::self_ ||
+      !JobSkillGameInstance::IsSameJobLine(g_character.job, u"110") ||
+      !booster_active) {
+    return g_character.attack_speed;
+  }
+  // 1101002 的 weapon 表是 30/40（剑），1101003 是 31/41（斧）。
+  bool fits = true;
+  if (booster_skill_id == 1101002) {
+    fits = IsSword(g_character);
+  } else if (booster_skill_id == 1101003) {
+    fits = IsAxe(g_character);
+  }
+  return fits ? g_character.attack_speed : booster_base_speed;
 }
 
 }  // namespace sdlms

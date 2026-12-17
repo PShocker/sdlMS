@@ -4,6 +4,7 @@
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
+#include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
@@ -16,24 +17,42 @@
 #include <cstdint>
 #include <flat_map>
 #include <optional>
+#include <random>
 #include <string>
 
 namespace sdlms {
 
 std::u16string AfterimageGameInstance::LoadHitType(GameCharacter& g_character) {
-  auto WeaponType = EquipGameInstance::LoadWeaponType(g_character);
-  const static std::flat_map<EquipGameInstance::WeaponType, std::u16string> h =
-      {
-          {EquipGameInstance::WeaponType::kS1A1M1D, u"sword1"},
-          {EquipGameInstance::WeaponType::kSpear, u"sword1"},
-          {EquipGameInstance::WeaponType::kBow, u"sword1"},
-          {EquipGameInstance::WeaponType::kCrossbow, u"sword1"},
-          {EquipGameInstance::WeaponType::kS2A2M2, u"sword1"},
-          {EquipGameInstance::WeaponType::kWand, u"sword1"},
-          {EquipGameInstance::WeaponType::kClaw, u"sword1"},
-          {EquipGameInstance::WeaponType::kGun, u"sword1"},
-      };
-  return h.at(WeaponType);
+  // maplegd WeaponAttack.get_hit_effect_name（0x75A628）：命中特效按**武器**
+  // 分 "sword" / "mace" 两系，不看 attack type ——
+  //   sword：1H 剑、1H 斧、匕首、2H 剑、2H 斧、长枪、戟
+  //   mace ：1H 钝器、魔杖、法杖、空手(type 39)、2H 钝器、弓、弩、拳套、指虎、枪
+  // 以前这里把全部武器都映射成 "sword1"，于是法师挥杖、弓手射箭、钝器砸人
+  // 全是剑砍的特效。
+  bool mace = true;
+  if (g_character.weapon.has_value()) {
+    switch (EquipGameInstance::LoadWeaponEnum(g_character.weapon->id)) {
+      case EquipGameInstance::WeaponEnum::kSword1H:
+      case EquipGameInstance::WeaponEnum::kAxe1H:
+      case EquipGameInstance::WeaponEnum::kDagger:
+      case EquipGameInstance::WeaponEnum::kSword2H:
+      case EquipGameInstance::WeaponEnum::kAxe2H:
+      case EquipGameInstance::WeaponEnum::kSpear:
+      case EquipGameInstance::WeaponEnum::kPolearm:
+        mace = false;
+        break;
+      default:
+        break;
+    }
+  }
+  std::u16string base = mace ? u"mace" : u"sword";
+  // 其余按一次掷骰取 "1" / "2"（maplegd：roll % 2 == 0 → "2"，否则 "1"；
+  // 它在 character_attack.gd:849 是**每只怪各掷一次**，这里一次攻击只掷一次，
+  // 因为本工程的攻击包对全部目标共用一个 effect 字符串）。
+  // maplegd 还有一档 FINAL_ACTIONS（swingTF/swingPF/stabOF/stabTF/shootF）取
+  // "...F"，但本工程目前没有任何路径会播这些 F 动作，等 FA 动作落地再说。
+  std::uniform_int_distribution<int> roll(0, 1);
+  return base + (roll(RandomGameInstance::gen_) == 0 ? u"2" : u"1");
 }
 
 wz::Node* AfterimageGameInstance::LoadAtfNodeCache(const std::u16string& i) {

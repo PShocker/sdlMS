@@ -36,6 +36,9 @@ struct SkillBuffStat {
   // 095 nInvincible：直接按百分比削减最终物理伤害（Invincible），
   // 与防御值换算无关（MeowDB Incoming hits 之外的独立减伤层）。
   int32_t damage_reduce = 0;
+  // 2301003 Bless 的 y：按百分比削减"所有"受到的伤害（maplegd get_bless_absorbed，
+  // 物/魔/触碰/陷阱都吃，减伤后仍至少 1 点）。
+  int32_t damage_absorb = 0;
   // 伤害百分比（蓄力/元素增幅等）：与道具的 damage% 同一层，
   // 在防御/等级差之后、暴击之前乘算（对齐 maplegd 的 damage 临时属性）。
   int32_t damage_rate = 0;

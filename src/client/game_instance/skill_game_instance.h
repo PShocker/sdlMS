@@ -147,6 +147,16 @@ class SkillGameInstance {
                            int duration_ms, int interval_ms,
                            GameDebuff::DebuffType type =
                                GameDebuff::DebuffType::kPoison);
+  // 每跳伤害已由调用方算好（按 cm.data 下标一一对应），并且**显式指定归属
+  // 技能**的 DoT。maplegd MobDebuffs.apply_bleed 的 reason 固定是技能自己的
+  // id；普通攻击没有 CurrentSkillReason，走旧接口会把 skill_id 写成 0。
+  // skill_id == 0 时退回 CurrentSkillReason。
+  static void ApplyDotPerMob(CheckMobs& cm, uint64_t delay,
+                             const std::vector<int64_t>& per_tick,
+                             int duration_ms, int interval_ms,
+                             uint32_t skill_id, uint8_t skill_lv,
+                             GameDebuff::DebuffType type =
+                                 GameDebuff::DebuffType::kPoison);
   // 给命中的怪物施加减益（多次实现合并到一处）。
   static void ApplyMobDebuff(GameDebuff::DebuffType type, CheckMobs& cm,
                              uint64_t delay, uint64_t duration,
@@ -154,6 +164,12 @@ class SkillGameInstance {
   // maplegd MobDebuffs：boss 免疫 stun / slow / freeze 与所有 DoT。
   static bool MobDebuffAllowed(const GameMob& mob,
                                GameDebuff::DebuffType type);
+  // maplegd MobData.is_boss：模板 info/boss 非 0。Threaten 的减速对 boss 不生效
+  //（但物防那半仍然生效），需要单独判一次。
+  static bool IsBossMob(const GameMob& mob);
+  // maplegd SkillData.ALWAYS_HIT_PROCESS = 128：带这个 process 的技能必中
+  //（连 boss 也必中，命中掷骰与黑暗都跳过）。本地 1201004 Threaten 有。
+  static bool SkiAlwaysHits(const std::u16string& id);
   // 给 mob debuff 包写 reason（skill id | level<<16），服务端据此改用服务端
   // 权威数值，并忽略客户端重复上报的同一技能。
   static void TagMobDebuff(fbs::StateT& st);

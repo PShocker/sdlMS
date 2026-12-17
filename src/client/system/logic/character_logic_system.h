@@ -27,6 +27,11 @@ struct CheckMobs {
     uint64_t delay = 0;
     // true 表示 hits 是最终伤害（例如金钱炸弹），不再乘技能百分比。
     bool raw_damage = false;
+    // >0 表示技能已经算好的"基础伤害"：CreateAttackPayload 会把它交给
+    // CharacterStatGameInstance::RollPrecomputedMagicDamage（魔防 → 等级差 →
+    // 暴击），不用 hits 里的百分比。2301001 Heal 对不死怪的伤害走这条
+    //（maplegd DamageFormulas.roll_heal）。
+    double base_damage = 0.0;
     // >=0 表示使用法师技能 mastery 计算伤害浮动。
     int magic_mastery = -1;
     // MeowDB 特殊动作覆盖（Lucky Seven 强制 W=3.0、m=0.5）；<0 用默认。
@@ -143,6 +148,28 @@ class CharacterLogicSystem {
   // 原为 120ms lockout，这里按需求改为 500ms）。
   static bool IsTeleportLocked();
   static void StartTeleportLockout();
+  // ---- maplegd player_combat 的施法门禁 ----
+  // 移动技能（Teleport / Rush）：maplegd SkillData.is_movement_skill
+  //（MOVE_SKILL_IDS + processtype 8/9/12），只用于地图限制判断。
+  static bool IsMovementSkill(const std::u16string& id);
+  // buff 类技能：level 节点有 time（持续秒数）且没有任何攻击类 processtype
+  //（maplegd TemporaryStats.is_buff_skill）。这类技能不走 200ms 请求间隔和
+  // "一次性动作播放中"两条门禁，改用 500ms 的 buff 请求间隔。
+  static bool IsBuffSkill(const std::u16string& id);
+  // 地图技能限制（maplegd passes_field_gate）：fieldLimit bit1 挡移动技能、
+  // bit28 只许移动技能、地图 info/noSkill 黑名单。不通过时在聊天栏给一行提示。
+  static bool PassesFieldSkillGate(const std::u16string& id);
+  // 一次性动作（攻击 / 技能 / 施法姿势）还在播（maplegd avatar.is_playing_once）。
+  static bool IsOneTimeActionPlaying(GameCharacter& g_character);
+  // 三条提示（maplegd FIELD_SKILL_MESSAGE / ONLY_MOVE_SKILL_MESSAGE / NO_MP_MESSAGE）
+  static void ShowMapSkillNotice();
+  static void ShowOnlyMoveSkillNotice();
+  static void ShowMpShortNotice();
+  // 上一次"请求过"的时刻：普通攻击与非 buff 技能都写（maplegd _play_swing
+  // 的 _last_request_ms），施法前比对 200ms（CanSendExclRequest）。
+  static inline uint64_t self_skill_request_ = 0;
+  // 上一次 buff 请求的时刻（maplegd _buff_request_until_ms，间隔 500ms）。
+  static inline uint64_t self_buff_request_ = 0;
   static inline fbs::ClientCharacterStateT ccs_;
   static inline fbs::ClientCharacterPickT ccp_;
   static inline uint64_t ccp_time_ = 0;

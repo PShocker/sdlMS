@@ -13,6 +13,7 @@
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/game_skill/spearman_attack.h"
 #include "src/client/game_skill/spearman_final_attack.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
@@ -58,18 +59,16 @@ bool IsSpear(const GameCharacter& c) {
   if (!c.weapon.has_value()) {
     return false;
   }
-  auto w = EquipGameInstance::LoadWeaponEnum(c.weapon->id);
-  return w == EquipGameInstance::WeaponEnum::kSpear ||
-         w == EquipGameInstance::WeaponEnum::kSpear;
+  return EquipGameInstance::LoadWeaponEnum(c.weapon->id) ==
+         EquipGameInstance::WeaponEnum::kSpear;
 }
 
 bool IsPolearm(const GameCharacter& c) {
   if (!c.weapon.has_value()) {
     return false;
   }
-  auto w = EquipGameInstance::LoadWeaponEnum(c.weapon->id);
-  return w == EquipGameInstance::WeaponEnum::kPolearm ||
-         w == EquipGameInstance::WeaponEnum::kPolearm;
+  return EquipGameInstance::LoadWeaponEnum(c.weapon->id) ==
+         EquipGameInstance::WeaponEnum::kPolearm;
 }
 
 bool IsSpearmanWeapon(const GameCharacter& c) {
@@ -131,12 +130,17 @@ void ExtraHit(GameCharacter& sf, int percent, int mob_count) {
 
 int booster_base_speed = 0;
 bool booster_active = false;
+// 当前在跑的 Booster 技能 id（1301002 长枪 / 1301003 戟）：maplegd 用 BOOSTER
+// 临时属性的 reason 反查技能，再按 fits_weapon 决定是否计入攻速，
+// 见 SpearmanBoosterAttackSpeed。
+uint32_t booster_skill_id = 0;
 
 void EndBooster() {
   if (!booster_active) {
     return;
   }
   booster_active = false;
+  booster_skill_id = 0;
   CharacterGameInstance::self_.attack_speed = booster_base_speed;
 }
 
@@ -155,12 +159,18 @@ void Mastery(uint32_t id, bool sword) {
     const int lv = std::clamp(ski_lv, 1, 20);
     CharacterStatGameInstance::SetSkiPro(SkillInt(U16(id), lv,
                                                   u"mastery", 0));
-    const int x = SkillInt(U16(id), lv, u"x", 0);
     if (sword) {
-      CharacterStatGameInstance::ApplyPassiveCritRate(
-          static_cast<uint32_t>(std::max(0, x)));
+      // maplegd Passives.get_defense_ignore（SPEAR_MASTERY = 1300000）：
+      // 1300000 的 level 只有 mastery(1→10) 与 **prop(1→20)**，prop 才是
+      // "无视魔物武器防御的概率"（String h1：「1% chance to ignore enemy
+      // Weapon Def.」），而且 1300000 没有 x 键 —— 以前这里读 x 得到 0
+      // 塞进 ApplyPassiveCritRate，等于什么都没做。
+      CharacterStatGameInstance::ApplyPassiveIgnoreDef(static_cast<uint32_t>(
+          std::max(0, SkillInt(U16(id), lv, u"prop", 0))));
     } else {
-      CharacterStatGameInstance::ApplyPassiveSpeed(x);
+      // 1300001 Polearm Mastery：x → 移动速度（MASTERIES "total_speed"）。
+      CharacterStatGameInstance::ApplyPassiveSpeed(
+          SkillInt(U16(id), lv, u"x", 0));
     }
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
@@ -179,7 +189,10 @@ void Booster(uint32_t id, bool sword) {
   GameSkill g_skill;
   g_skill.id = U16(id);
   g_skill.climb = true;
-  g_skill.fall = false;
+  // maplegd player_combat._try_buff：buff 路径没有任何空中 / 绳梯门禁
+  //（"No action gate: only the skill's reuse delay and the request gate
+  // limit buffs"），跳在空中也能上 Booster。
+  g_skill.fall = true;
   g_skill.can_use = [sword, id](int ski_lv) {
     const auto& sf = CharacterGameInstance::self_;
     if (sword ? !IsSpear(sf) : !IsPolearm(sf)) {
@@ -208,6 +221,7 @@ void Booster(uint32_t id, bool sword) {
         CharacterStatGameInstance::GetHp() - hp_con);
     booster_base_speed = sf.attack_speed;
     booster_active = true;
+    booster_skill_id = id;
     sf.attack_speed += SkillInt(U16(id), lv, u"x", -2);
 
     const int time_sec = std::max(
@@ -228,16 +242,18 @@ void Booster(uint32_t id, bool sword) {
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
 
-// 1301004 Iron Will：提升物防，并暂时获得抗击退效果。
+// 1301004 Iron Will：提升物防（indiePdd），并按 prop% 概率抗击退
+//（Stance 的掷骰在 CharacterLogicSystem::RunBeingHit 里）。
 void IronWill() {
   GameSkill g_skill;
   g_skill.id = u"1301004";
   g_skill.climb = true;
-  g_skill.fall = false;
+  // 同 Booster：maplegd 的 buff 路径没有空中门禁。
+  g_skill.fall = true;
   g_skill.buff_stat = [](int lv, SkillBuffStat& stat) {
     stat.pdd += SkillInt(u"1301004", lv, u"indiePdd", 0);
   };
-  g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {
+  g_skill.use = [g_skill](uint64_t, int ski_lv) mutable {
     StopSkill(u"1301004");
     const int lv = std::clamp(ski_lv, 1, 30);
     g_skill.lv = static_cast<uint8_t>(lv);
@@ -254,23 +270,14 @@ void IronWill() {
     SendBuffState(1301004, 1);
     CharacterStatGameInstance::Update();
 
-    // 队友收到这条 buff 时只应用加成，不播动作、不再二次分发。
-    if (client_id != 0) {
-      return;
-    }
-
+    // maplegd：Iron Will 是**自身** buff —— is_party_skill() 只认 process 17
+    // （或 Heal），本地 1301004 的进程是 [6, 114]，而且它既没有 lt/rb 也没有
+    // range，数据上就不是范围技能。以前这里按"组队增益"走 RunBuffCheck，
+    // 还写了一条"带 lt/rb 范围"的错误注释；实际只是因为 LoadSkiR 的 afterimage
+    // 兜底在 alert2 上没有对应轨道（所有 afterimage 套装都没有 alert2）才
+    // 碰巧只作用给自己。
     SendSkill(1301004, lv, fbs::ClientCharacterAttackT{});
-    auto& sf = CharacterGameInstance::self_;
-    CharacterLogicSystem::RunAction(sf, u"alert2");
-
-    // 本地数据 1301004 带 lt/rb 范围 + indiePdd：
-    // 095 的组队增益，范围内队友一起获得物防加成。
-    auto g_r = SkillGameInstance::LoadSkiR(u"1301004");
-    auto players = CharacterLogicSystem::RunBuffCheck(sf, g_r);
-    auto ckt =
-        SkillGameInstance::CreateSkillPayload(players, 1301004, g_skill.lv);
-    ServerCharacterInstance::HandleSki(ckt.ski_id, g_skill.lv, ckt.payload, 0);
-    ClientRequest::SendToHost(ckt);
+    CharacterLogicSystem::RunAction(CharacterGameInstance::self_, u"alert2");
   };
   SkillGameInstance::Skis()[g_skill.id] = g_skill;
 }
@@ -288,7 +295,7 @@ void Rush() {
     if (!IsSpearmanWeapon(sf)) {
       return;
     }
-    CharacterLogicSystem::RunAction(sf, u"rushO");
+    CharacterLogicSystem::RunAction(sf, u"rushT");
     const int mob_count =
         std::max(1, SkillInt(u"1301005", ski_lv, u"mobCount", 4));
     auto g_r = SkillGameInstance::LoadSkiR(u"1301005");
@@ -525,28 +532,59 @@ void UpdateSpearmanFinalAttack() {
       cm, sf.pos, Window::dt_time_, 0, effect, "");
   ClientRequest::SendToHost(cat);
 
-  // Reference (maplegd ServerPassives.on_absorb, HP_ABSORBERS): absorb x% of the
-  // damage this proc dealt, capped at 15% of max HP, at the mob max HP, and never
-  // more than the missing HP. FA "prop" only arms the proc, so the absorb itself
-  // always lands.
-  int64_t dealt = 0;
-  int64_t mob_max_hp = 0;
-  for (const auto& target : cm.data) {
-    for (const auto hit : target.hits) {
-      dealt += static_cast<int64_t>(hit);
-    }
-    mob_max_hp = std::max<int64_t>(mob_max_hp, target.mob.max_hp);
-  }
+  // maplegd ServerPassives.on_absorb（HP_ABSORBERS 里 1301000/1301001 是
+  // [15, false]）：吸血的基数是**这一击对那只怪造成的真实伤害**，每只怪各算一次，
+  // 上限为最大 HP 的 15%，再夹到怪的最大 HP 与已损失 HP；FA 的 prop 只是"点灯"
+  // 的概率，吸血本身不再掷骰。
+  // 以前这里累加的是 target.hits —— 那是 WZ 的 damage 百分比（260→350），
+  // 于是吸血恒等于 13 HP 左右，和真实伤害无关。
   const int64_t max_hp = CharacterStatGameInstance::GetHpMax();
-  const int64_t missing = max_hp - CharacterStatGameInstance::GetHp();
-  int64_t absorbed = std::min<int64_t>(
-      dealt * pending_spearman_final_attack.absorb / 100, max_hp * 15 / 100);
-  absorbed = std::min(absorbed, mob_max_hp);
-  absorbed = std::min(absorbed, missing);
-  if (absorbed > 0) {
-    CharacterStatGameInstance::SetHp(CharacterStatGameInstance::GetHp() +
-                                    static_cast<int32_t>(absorbed));
+  for (const auto& target : cm.data) {
+    int64_t dealt = 0;
+    for (const auto& entry : cat.payload) {
+      if (entry != nullptr && entry->attack != nullptr &&
+          entry->mob_index == target.mob.index) {
+        dealt += static_cast<int64_t>(entry->attack->num);
+      }
+    }
+    if (dealt <= 0) {
+      continue;
+    }
+    int64_t absorbed = std::min<int64_t>(
+        dealt * pending_spearman_final_attack.absorb / 100, max_hp * 15 / 100);
+    absorbed = std::min(absorbed, target.mob.max_hp);
+    absorbed = std::min(
+        absorbed, std::max<int64_t>(0, max_hp - CharacterStatGameInstance::GetHp()));
+    if (absorbed <= 0) {
+      continue;
+    }
+    const int64_t old_hp = CharacterStatGameInstance::GetHp();
+    const int64_t new_hp = std::min(max_hp, old_hp + absorbed);
+    CharacterStatGameInstance::SetHp(static_cast<int32_t>(new_hp));
+    // maplegd 的吸血有治疗数字 + HP 变化两条反馈（同 Drain 4101002 的写法）。
+    CharacterLogicSystem::ShowHealNumber(static_cast<int32_t>(new_hp - old_hp));
   }
+}
+
+int SpearmanBoosterAttackSpeed(const GameCharacter& g_character) {
+  // maplegd player_combat._get_booster_bonus：BOOSTER 的 reason 仍是那个
+  // booster 技能，且当前武器必须 fits_weapon；换到不匹配的武器后 Booster
+  // 还在，但不再贡献攻速，换回来又恢复。以前这里没有任何武器判断，拿长枪
+  // 开完 Spear Booster 再换戟，−2 档会一直挂着。
+  // 非枪战士职业线（换角色后上面这些文件级标志还可能是旧值）直接放行。
+  if (&g_character != &CharacterGameInstance::self_ ||
+      !JobSkillGameInstance::IsSameJobLine(g_character.job, u"130") ||
+      !booster_active) {
+    return g_character.attack_speed;
+  }
+  // 1301002 的 weapon 表是 43（长枪），1301003 是 44（戟）。
+  bool fits = true;
+  if (booster_skill_id == 1301002) {
+    fits = IsSpear(g_character);
+  } else if (booster_skill_id == 1301003) {
+    fits = IsPolearm(g_character);
+  }
+  return fits ? g_character.attack_speed : booster_base_speed;
 }
 
 [[maybe_unused]] static const bool r = [] {

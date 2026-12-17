@@ -1071,6 +1071,69 @@ void SkillGameInstance::ApplyFlatDot(CheckMobs& cm, uint64_t delay,
   }
 }
 
+void SkillGameInstance::ApplyDotPerMob(CheckMobs& cm, uint64_t delay,
+                                       const std::vector<int64_t>& per_tick,
+                                       int duration_ms, int interval_ms,
+                                       uint32_t skill_id, uint8_t skill_lv,
+                                       GameDebuff::DebuffType type) {
+  if (duration_ms <= 0 || interval_ms <= 0) {
+    return;
+  }
+  const int ticks = std::max(1, duration_ms / interval_ms);
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  for (size_t i = 0; i < cm.data.size(); ++i) {
+    const int64_t tick = i < per_tick.size() ? per_tick[i] : 0;
+    if (tick <= 0) {
+      continue;
+    }
+    auto& mob = cm.data[i];
+    auto it = MobGameInstance::data_.find(mob.mob.index);
+    if (it == MobGameInstance::data_.end() ||
+        !MobDebuffAllowed(mob.mob, type)) {
+      continue;
+    }
+    auto md = std::make_unique<fbs::MobDebuffT>();
+    md->mob_index = mob.mob.index;
+    md->payload = std::make_unique<fbs::StateT>();
+    md->payload->val = static_cast<int64_t>(type);
+    // 归属技能显式指定（maplegd 的 reason 就是技能的 id）：axe 流血挂在
+    // 普通攻击上时没有"正在释放的技能"，走 CurrentSkillReason 会得到 0。
+    if (skill_id != 0) {
+      md->payload->src_skill = skill_id;
+      md->payload->src_lv = skill_lv;
+    } else {
+      TagMobDebuff(*md->payload);
+    }
+    // DoT 结算走 dots 列表；state 只保留表现。
+    md->payload->sub_val = 0;
+    md->payload->delay = delay;
+    md->payload->time = delay + duration_ms;
+    cmb.payload.push_back(std::move(md));
+
+    auto set = std::make_unique<fbs::MobDotSetT>();
+    set->mob_index = mob.mob.index;
+    auto dot = std::make_unique<fbs::MobDotT>();
+    dot->caster_id = CharacterGameInstance::self_.id;
+    if (skill_id != 0) {
+      dot->skill_id = skill_id;
+      dot->skill_lv = skill_lv;
+    } else {
+      auto [dot_skill, dot_lv] = CurrentSkillReason();
+      dot->skill_id = dot_skill;
+      dot->skill_lv = dot_lv;
+    }
+    dot->damage = std::clamp<int64_t>(tick, 1, 1000000000);
+    dot->interval_ms = static_cast<uint32_t>(interval_ms);
+    dot->ticks = ticks;
+    set->dots.push_back(std::move(dot));
+    cmb.dots.push_back(std::move(set));
+  }
+  if (!cmb.payload.empty() || !cmb.dots.empty()) {
+    ClientRequest::SendToHost(cmb);
+  }
+}
+
 void SkillGameInstance::ApplyMobDebuff(GameDebuff::DebuffType type,
                                        CheckMobs& cm, uint64_t delay,
                                        uint64_t duration, int64_t sub_val) {
@@ -1119,13 +1182,30 @@ bool SkillGameInstance::MobDebuffAllowed(const GameMob& mob,
     default:
       return true;
   }
+  return !IsBossMob(mob);
+}
+
+bool SkillGameInstance::IsBossMob(const GameMob& mob) {
+  // maplegd MobData.is_boss：模板 info/boss 非 0。
   auto* info = MobGameInstance::LoadMobInfo(mob.id);
   if (info == nullptr) {
-    return true;
+    return false;
   }
   auto* boss = info->get_child(u"boss");
-  return boss == nullptr || boss->type != wz::Type::Int ||
-         static_cast<wz::Property<int32_t>*>(boss)->get() == 0;
+  return boss != nullptr && boss->type == wz::Type::Int &&
+         static_cast<wz::Property<int32_t>*>(boss)->get() != 0;
+}
+
+bool SkillGameInstance::SkiAlwaysHits(const std::u16string& id) {
+  // maplegd SkillData.ALWAYS_HIT_PROCESS = 128："Always hits: no hit roll,
+  // bosses too (Threaten, Slow, the damageless debuffs)"。本地 1201004
+  // Threaten 的 additional_process 里就有这个 128。
+  for (const int process : LoadSkiProcessTypes(id)) {
+    if (process == 128) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool SkillGameInstance::IsComboActive() {
@@ -1287,6 +1367,18 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       if (mob.raw_damage) {
         ct.attack->num = static_cast<uint64_t>(std::max<int64_t>(1, hits[n]));
         total_damage += ct.attack->num;
+      } else if (mob.base_damage > 0.0) {
+        // 技能已算好基础值（2301001 Heal 的不死伤害）：只补魔防 / 等级差 /
+        // 暴击（maplegd DamageFormulas.roll_heal 的尾段）。
+        bool critical = false;
+        ct.attack->num = CharacterStatGameInstance::RollPrecomputedMagicDamage(
+            mob.base_damage, mb, &critical);
+        if (critical) {
+          ct.attack->type =
+              static_cast<uint8_t>(DamageData::DamageColor::kCrit);
+          mob_critical = true;
+        }
+        total_damage += ct.attack->num;
       } else {
         auto percent = static_cast<uint32_t>(
             std::max<int64_t>(0, hits[n]));
@@ -1359,8 +1451,14 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     ApplyCrossbowAmazonJudgement(Mobs[m].mob, delay + Mobs[m].delay);
   }
   // 1100001 Axe Mastery：装备斧且学会时，攻击有 prop% 概率让被击中的敌人流血
-  //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 5→25、
-  // dot 40、dotTime 3、dotInterval 1）。和 Coma/蓄力走同一个 DoT 通道。
+  //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 20→40、
+  // dot 40→100、dotTime 3、dotInterval 1）。
+  // maplegd MobDebuffs.apply_bleed + DamageFormulas.roll_bleed：
+  //   - 每只被命中的怪各自按角色属性算一次（不是"本次伤害的 dot%"）；
+  //   - reason 固定是 1100001（普通攻击没有"正在释放的技能"，旧写法会把
+  //     skill_id 写成 0，服务端 (caster, skill) 去重会互相覆盖、客户端也拿不
+  //     到正确的技能去播 mob 效果）；
+  //   - boss 免疫由 MobDebuffAllowed(kPoison) 挡。
   {
     const uint8_t axe_lv = JobSkillGameInstance::LoadSkiLevel(u"1100001");
     EquipGameInstance::WeaponEnum weapon_enum =
@@ -1376,13 +1474,22 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
           std::clamp(LoadSkiLevelInt(u"1100001", axe_lv, u"prop", 0), 0, 100);
       std::uniform_int_distribution<int> roll(0, 99);
       if (prop > 0 && roll(RandomGameInstance::gen_) < prop) {
-        ApplyDotFromPayload(
-            cm, attack_payload, delay,
-            std::max(0, LoadSkiLevelInt(u"1100001", axe_lv, u"dot", 40)),
+        const int dot =
+            std::max(0, LoadSkiLevelInt(u"1100001", axe_lv, u"dot", 40));
+        const int duration_ms =
             std::max(1, LoadSkiLevelInt(u"1100001", axe_lv, u"dotTime", 3)) *
-                1000,
+            1000;
+        const int interval_ms =
             std::max(1, LoadSkiLevelInt(u"1100001", axe_lv, u"dotInterval", 1)) *
-                1000);
+            1000;
+        std::vector<int64_t> per_tick;
+        per_tick.reserve(cm.data.size());
+        for (const auto& mob : cm.data) {
+          per_tick.push_back(CharacterStatGameInstance::RollBleedDamage(
+              dot, mob.mob, nullptr));
+        }
+        ApplyDotPerMob(cm, delay, per_tick, duration_ms, interval_ms, 1100001,
+                       axe_lv);
       }
     }
   }

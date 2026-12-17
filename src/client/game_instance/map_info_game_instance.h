@@ -39,6 +39,17 @@ class MapInfoGameInstance {
   // 095 CField::m_dwOption（即 info/fieldLimit）及其常用限制位。
   static int32_t LoadFieldLimit(uint32_t map_id);
   static bool IsSkillDisabled(uint32_t map_id);      // 0x2 禁止技能
+  // 地图技能限制（对齐 maplegd player_combat.passes_field_gate）：
+  //   0x2   "Limit Skill"：**只挡移动技能**（Teleport / Rush）。095 的
+  //         CField::IsUnableToUseSkill 是 (m_dwOption >> 1) & 1，客户端里只
+  //         在 TryDoing*Attack 的移动类技能分支上判，不是"禁掉所有技能"。
+  //   1<<28 只允许移动技能。
+  //   info/noSkill 逐技能（skill / id）与逐职业等级（class，豁免 classExcept）
+  //         的黑名单（095 Field::SkillInfo::Parse / IsSkill）。
+  static bool IsMoveSkillLimited(uint32_t map_id);
+  static bool IsOnlyMoveSkills(uint32_t map_id);
+  static bool IsSkillBannedByNoSkill(uint32_t map_id,
+                                     const std::u16string& skill_id);
   static bool IsShopDisabled(uint32_t map_id);       // 0x10 商店/商城迁移
   static bool IsMinigameDisabled(uint32_t map_id);   // 0x80 小游戏
   static bool IsPortalScrollDisabled(uint32_t map_id);  // 0x100 传送卷
