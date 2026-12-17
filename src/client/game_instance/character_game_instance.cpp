@@ -393,15 +393,45 @@ void CharacterGameInstance::AddWeapon(GameCharacter& g,
 
 void CharacterGameInstance::AddWeaponDeco(GameCharacter& g,
                                           const std::u16string& val) {
-  if (!g.weapon.has_value()) {
-    return;
-  }
-  auto WeaponEnum = g.weapon->id;
-  std::u16string sub = WeaponEnum.substr(2, 2);
   GameDecoItem g_deco;
   g_deco.id = val;
   g.weapon_deco = g_deco;
-  AddAvatarCache(val, sub);
+  const std::u16string weapon_id =
+      g.weapon.has_value() ? g.weapon->id : std::u16string{};
+  const std::u16string sub = LoadCashWeaponSub(val, weapon_id);
+  if (!sub.empty()) {
+    AddAvatarCache(val, sub);
+  }
+}
+
+std::u16string CharacterGameInstance::LoadCashWeaponSub(
+    const std::u16string& skin_id, const std::u16string& weapon_id) {
+  if (WzResource::character_ == nullptr || skin_id.empty()) {
+    return {};
+  }
+  auto* node = WzResource::character_->find(u"Weapon/" + skin_id + u".img");
+  if (node == nullptr || node->get_children() == nullptr) {
+    return {};
+  }
+  const auto& children = *node->get_children();
+  // 手上武器的子类（"01472000" → "47"）优先，和 maplegd CashWeaponSkin 一致。
+  if (!weapon_id.empty()) {
+    const auto sub = weapon_id.substr(2, 2);
+    if (children.contains(sub)) {
+      return sub;
+    }
+  }
+  // 点装没有这个子类就退回它自己的第一个数字目录 —— maplegd 这里走的是
+  // LinkCashWeaponData.img 的链接表，v95 的数据里没有这张表；不退回的话
+  // 试穿出来是空的（点了没反应）。
+  for (const auto& [name, list] : children) {
+    (void)list;
+    if (name.size() == 2 && name[0] >= u'0' && name[0] <= u'9' &&
+        name[1] >= u'0' && name[1] <= u'9') {
+      return name;
+    }
+  }
+  return {};
 }
 
 void CharacterGameInstance::AddShield(GameCharacter& g,

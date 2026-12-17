@@ -300,6 +300,10 @@ struct PurchaseRecord {
 static inline std::flat_map<int, PurchaseRecord> g_purchase_records;
 
 std::vector<std::u16string> g_preview_items;
+// 试穿中的效果道具（501xxxx，Item/Cash/0501.img/<id>/effect/default）：
+// 和 maplegd CharacterView.set_effect_item 一样，在试穿小人身上放它的环绕
+// 特效；再点一次取下。0 = 没有。
+uint32_t g_preview_effect_item = 0;
 // 预览场景里试用的宠物（点宠物商品后出现在人物旁边）。
 std::optional<GamePet> g_preview_pet;
 // 宠物是否被 preview/button:petOn|petOff 藏起来（maplegd CashShopStage.pet_hidden）。
@@ -3274,6 +3278,7 @@ SDL_FRect PreviewButtonRect(const std::u16string& base) {
 void PreviewRevert() {
   RestoreDecoSnapshot();
   g_preview_items.clear();
+  g_preview_effect_item = 0;
   g_preview_offset = 0;
   g_preview_pet = std::nullopt;
   g_pet_greeting = false;
@@ -3315,6 +3320,7 @@ void PreviewRemoveAll() {
   s.eye_accessory_deco = std::nullopt;
   s.face_accessory_deco = std::nullopt;
   g_preview_items.clear();
+  g_preview_effect_item = 0;
   g_preview_offset = 0;
   g_preview_pet = std::nullopt;
   g_pet_greeting = false;
@@ -3824,6 +3830,28 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
             0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
         return true;
       }
+      // 效果道具（501xxxx）：maplegd CharacterView.set_effect_item —— 在试穿
+      // 小人身上放它自己的环绕特效，再点同一件取下。
+      const int effect_id = ParseItemId(commodity.id);
+      if (effect_id / 10000 == 501) {
+        if (g_preview_effect_item == static_cast<uint32_t>(effect_id)) {
+          g_preview_effect_item = 0;
+          std::erase(g_preview_items, commodity.id);
+          const int max_offset = std::max(
+              0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
+          g_preview_offset = std::clamp(g_preview_offset, 0, max_offset);
+          return true;
+        }
+        g_preview_effect_item = static_cast<uint32_t>(effect_id);
+        // 试穿行里只留一件效果道具（换一件 = 替换前一件）。
+        std::erase_if(g_preview_items, [](const std::u16string& id) {
+          return ParseItemId(id) / 10000 == 501;
+        });
+        g_preview_items.push_back(commodity.id);
+        g_preview_offset = std::max(
+            0, static_cast<int>(g_preview_items.size()) - kPreviewSlotCount);
+        return true;
+      }
       TryOnItem(commodity.id);
       return true;
     }
@@ -3916,6 +3944,7 @@ void OpenImmediate() {
   g_page = 0;
   g_search_text.clear();
   g_preview_items.clear();
+  g_preview_effect_item = 0;
   g_preview_pet = std::nullopt;
   g_pet_hidden = false;
   g_pet_removed = false;
@@ -4387,6 +4416,13 @@ void CashShopUiSystem::RenderAvatar() {
     // 地面宠物画在角色之前（在主人身后）；挂背的宠物在角色之后绘制。
     // 预览台只有 page 0（假 foothold / self.page 都归 0）。
     PetRenderSystem::Render(0, false);
+    // 试穿中的效果道具（501xxxx）：和角色身上"已启用"的效果道具同一套画法，
+    // 只是画的是正在试的那一件（还没启用）。maplegd 的 EffectItemLayer 是挂在
+    // 人物身后的（z -1），所以要在人物之前画。
+    if (g_preview_effect_item != 0) {
+      CharacterRenderSystem::RenderEffectItemPreview(self,
+                                                     g_preview_effect_item);
+    }
     CharacterRenderSystem::RenderCharacter(self);
     PetRenderSystem::Render(0, true);
     PetGameInstance::data_ = std::move(saved_pets);
@@ -4582,6 +4618,7 @@ void CashShopUiSystem::Close() {
     g_pet_hidden = false;
     g_pet_removed = false;
     g_pet_greeting = false;
+    g_preview_effect_item = 0;
     g_preview_items.clear();
     g_preview_offset = 0;
     // 预览台把 self.page 归 0 了（假 foothold 只有 page 0），回地图要还原，

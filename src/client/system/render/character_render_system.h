@@ -33,6 +33,11 @@ class CharacterRenderSystem {
   static void RenderShadowPartner(const GameCharacter& g_character);
   static bool Render(GameCharacter& g_character);
   static bool RenderCharacter(GameCharacter& g_character);
+  // 商城试穿效果道具（501xxxx）时的环绕特效：和角色身上"已启用"的效果道具
+  // 同一套画法（Item/Cash/0501.img/<id>/effect/default），只是这里画的是
+  // 指定的那一件（还没启用）。0 = 不画。
+  static void RenderEffectItemPreview(GameCharacter& g_character,
+                                      uint32_t item_id);
 };
 
 }  // namespace sdlms

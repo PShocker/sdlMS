@@ -88,6 +88,11 @@ class CharacterGameInstance {
   static std::u16string LoadStyleName(const std::u16string& id, bool hair);
   static void AddShoes(GameCharacter& g, const std::u16string& val);
   static void AddWeapon(GameCharacter& g, const std::u16string& val);
+  // 点装武器（170xxxx）取帧的子目录：先按手上武器的子类（Weapon/<点装id>.img/<子类>），
+  // 点装没有这个目录时退回它自己的第一个目录（maplegd 用 LinkCashWeaponData.img
+  // 的链接表，v95 数据里没有这张表）。空 = 这个点装完全画不出来。
+  static std::u16string LoadCashWeaponSub(const std::u16string& skin_id,
+                                          const std::u16string& weapon_id);
   static void AddShield(GameCharacter& g, const std::u16string& val);
   static void AddCape(GameCharacter& g, const std::u16string& val);
   static void AddAccessory(GameCharacter& g, const std::u16string& val);

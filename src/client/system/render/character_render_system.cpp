@@ -215,13 +215,7 @@ std::optional<SDL_FPoint> StandBrow(const GameCharacter& g) {
   return brow;
 }
 
-void DrawEffectItemLayer(GameCharacter& g) {
-  // 只画自己（其他玩家的效果道具没有同步）；变身/骑乘时不画。
-  if (&g != &CharacterGameInstance::self_ || !g.morph.empty() ||
-      !g.mount_item.empty()) {
-    return;
-  }
-  const uint32_t item_id = ItemGameInstance::GetActiveEffectItem();
+void DrawEffectItemLayer(GameCharacter& g, uint32_t item_id) {
   if (item_id == 0) {
     return;
   }
@@ -291,6 +285,16 @@ void DrawEffectItemLayer(GameCharacter& g) {
                         mirrored ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 }
 
+// 只画自己身上"已启用"的效果道具（其他玩家的效果道具没有同步）；变身 /
+// 骑乘时不画。商城试穿走 RenderEffectItemPreview（那件道具还没启用）。
+void DrawEffectItemLayer(GameCharacter& g) {
+  if (&g != &CharacterGameInstance::self_ || !g.morph.empty() ||
+      !g.mount_item.empty()) {
+    return;
+  }
+  DrawEffectItemLayer(g, ItemGameInstance::GetActiveEffectItem());
+}
+
 void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
                          uint32_t action_index, bool front) {
   auto draw = [&](const std::optional<GameEquipItem>& equip,
@@ -317,6 +321,11 @@ void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
 }
 
 }  // namespace
+
+void CharacterRenderSystem::RenderEffectItemPreview(GameCharacter& g_character,
+                                                    uint32_t item_id) {
+  DrawEffectItemLayer(g_character, item_id);
+}
 
 bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
   std::flat_multimap<std::u16string, const CharacterAvatar*> renders;
@@ -401,11 +410,18 @@ bool CharacterRenderSystem::RenderCharacter(GameCharacter& g_character) {
     add_part(g_character.ring3->id);
   }
 
-  // 武器点装要按当前武器的动作子目录取（<点装id>/<武器子类>）。
+  // 武器点装要按手上武器的子目录取（<点装id>/<武器子类>）；点装没有这个
+  // 子目录时 LoadCashWeaponSub 会退回它自己的第一个目录。
   bool weapon_deco = false;
-  if (g_character.weapon_deco.has_value() && g_character.weapon.has_value()) {
-    std::u16string sub = g_character.weapon->id.substr(2, 2);
-    weapon_deco = add_part(g_character.weapon_deco->id + u"/" + sub, u"Wp");
+  if (g_character.weapon_deco.has_value()) {
+    const std::u16string weapon_id =
+        g_character.weapon.has_value() ? g_character.weapon->id
+                                       : std::u16string{};
+    const std::u16string sub = CharacterGameInstance::LoadCashWeaponSub(
+        g_character.weapon_deco->id, weapon_id);
+    if (!sub.empty()) {
+      weapon_deco = add_part(g_character.weapon_deco->id + u"/" + sub, u"Wp");
+    }
   }
   if (!weapon_deco && g_character.weapon.has_value()) {
     add_part(g_character.weapon->id, u"Wp");
