@@ -293,7 +293,8 @@ class CharacterStatGameInstance {
                                    bool* critical = nullptr,
                                    float weapon_mult = -1.0f,
                                    float mastery_override = -1.0f,
-                                   double final_multiplier = 1.0);
+                                   double final_multiplier = 1.0,
+                                   bool force_critical = false);
   // 按法师技能自带的 mastery 计算魔法伤害浮动（U(MIN,MAX) 均匀分布），
   // 同样应用目标防御/等级差，暴击后取下限 1（不设上限）。
   static uint32_t RollMagicDamage(uint32_t skill_percent, uint32_t mastery,

@@ -370,6 +370,7 @@ static void LuckySeven() {
         std::max(1, SkillInt(u"4001003", ski_lv, u"attackCount", 1));
     const int hit_count = bullet_count * attack_count;
     const int damage = std::max(0, SkillInt(u"4001003", ski_lv, u"damage", 0));
+    float mob_mastery_override = 0.5f;
 
     CharacterLogicSystem::RunAttackAction(sf, true);
     GameTriangle tri = {{
@@ -378,12 +379,26 @@ static void LuckySeven() {
         SDL_FPoint{0, -28},
     }};
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, tri, mob_count);
+    // maplegd DamageFormulas.roll_attack（0x1402A5440）：
+    //   if skill.id == LUCKY_SEVEN and 武器是爪:
+    //       formula.multiplier = LUCKY_SEVEN_MULTIPLIER   # 3.0
+    //       formula.primary    = stats.total_luck
+    //       mastery            = skill.get_value(level, "z") / 1000   # z=500 → 0.5
+    // 三项都是技能自带的覆盖，**不看武器精通**。以前这里只设了 weapon_mult，
+    // 熟练度走的是角色的武器精通（二转爪精通会把它抬高），和 maplegd 相反。
+    mob_mastery_override = 0.5f;
+    {
+      const auto z = SkillGameInstance::LoadSkiLevelInt(
+          u"4001003", static_cast<uint8_t>(std::max(1, ski_lv)), u"z", 500);
+      if (z > 0) {
+        mob_mastery_override = static_cast<float>(z) / 1000.0f;
+      }
+    }
     for (auto& mob : cm.data) {
       mob.hits.assign(static_cast<size_t>(hit_count), damage);
-      // MeowDB：Lucky Seven 强制 WeaponMult = 3.0、mastery M = 0.5。
-      // 熟练度不再写死 0.5：改用角色的武器精通（爪精通），
-      // 否则二转精通技能对 Lucky Seven 的最小伤害完全不生效。
+      // MeowDB：Lucky Seven 强制 WeaponMult = 3.0。
       mob.weapon_mult = 3.0f;
+      mob.mastery_override = mob_mastery_override;
     }
 
     auto delay = SkillGameInstance::LoadSkiTime(sf);

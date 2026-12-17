@@ -40,6 +40,8 @@ struct CheckMobs {
     // maplegd roll_attack 的 target_index：Iron Arrow 的 0.8^i 衰减乘在
     // 暴击之后、最终取整之前。
     float damage_mult = 1.0f;
+    // maplegd ALWAYS_CRITICAL_SKILLS：这一击必定暴击（3001003 Power Knockback）。
+    bool force_critical = false;
     // 选中的第几个目标（包含未命中的目标，Iron Arrow 用来决定箭矢落点）。
     int target_order = -1;
   };

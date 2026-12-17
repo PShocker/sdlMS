@@ -389,6 +389,17 @@ SDL_FRect ServerMobSystem::LoadTargetRect(uint64_t client_id) {
 }
 
 void ServerMobSystem::RunTarget(ServerMob& mob) {
+  // maplegd Mob.is_disordered / _drops_chase：被某玩家打上 Disorder 之后，
+  // 这只怪（非 boss，且 Disorder 是那个人打的）不再把那个玩家当目标 ——
+  // "the mob doesn't chase it, so it wanders and picks no attacks;
+  // touch damage still applies"。直接丢掉已有的目标，索敌时也跳过它。
+  auto disordered_by = [&mob](uint64_t client_id) {
+    if (client_id == 0 || ServerMobInstance::LoadMobInfoInt(mob.id, u"boss", 0) != 0) {
+      return false;  // maplegd：boss 不吃 is_disordered（data.is_boss() 直接排除）
+    }
+    auto it = mob.debuffs.find(GameDebuff::DebuffType::kDisorder);
+    return it != mob.debuffs.end() && it->second.client_id == client_id;
+  };
   // 被迷惑的怪不打玩家：目标是"最近的未被迷惑的怪"（v95 TryFirstAttack 分支 A）
   if (mob.dazzle_owner != 0) {
     mob.target_id = 0;
@@ -407,7 +418,8 @@ void ServerMobSystem::RunTarget(ServerMob& mob) {
       float dx = state.x - mob.pos.x;
       float dy = state.y - mob.pos.y;
       if (state.action == "dead" || std::fabs(dx) > kLoseRange ||
-          std::fabs(dy) > kLoseHeight || now >= mob.chase_end) {
+          std::fabs(dy) > kLoseHeight || now >= mob.chase_end ||
+          disordered_by(mob.target_id)) {
         valid = false;
       }
     }
@@ -438,6 +450,10 @@ void ServerMobSystem::RunTarget(ServerMob& mob) {
     }
     const auto& state = *client.player_t.character->state;
     if (state.action == "dead") {
+      continue;
+    }
+    // Disorder 的施法者不是这只怪的目标（见函数开头 disordered_by）。
+    if (disordered_by(client_id)) {
       continue;
     }
     float dx = std::fabs(state.x - mob.pos.x);

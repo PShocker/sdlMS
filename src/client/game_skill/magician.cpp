@@ -196,18 +196,26 @@ static void MagicGuard() {
     if (percent <= 0 || n == 0) {
       return n;
     }
-    const uint64_t mp_damage = n * percent / 100;
-    if (mp_damage == 0) {
+    const uint64_t share = n * percent / 100;
+    if (share == 0) {
       return n;
     }
-    const auto mp = CharacterStatGameInstance::GetMp();
-    // WZ 描述：MP 不足时全部按 HP 伤害处理。
-    if (static_cast<uint64_t>(std::max(0, mp)) < mp_damage) {
+    // maplegd 两边都是"最多扣到 MP 见底，剩下的才走 HP"：
+    //   客户端 player_hits.get_magic_guard_share
+    //     = mini(maxi(damage, 1) * x / 100, maxi(mp, 0))
+    //   服务端 server_character.take_damage
+    //     = mini(amount * guard / 100, stats.mp)，HP 吃 amount - mp_loss
+    // 以前这里是"MP 不够付整份分摊就一分不付、全额吃 HP"（按 WZ 文案写的），
+    // 和 maplegd 差一截：低 MP 时应该把剩下的 MP 花光，其余才走 HP。
+    const auto mp = std::max<int64_t>(0, CharacterStatGameInstance::GetMp());
+    const uint64_t mp_loss =
+        std::min<uint64_t>(share, static_cast<uint64_t>(mp));
+    if (mp_loss == 0) {
       return n;
     }
     CharacterStatGameInstance::SetMp(
-        static_cast<int32_t>(mp - static_cast<int64_t>(mp_damage)));
-    return n - mp_damage;
+        static_cast<int32_t>(mp - static_cast<int64_t>(mp_loss)));
+    return n - mp_loss;
   };
 
   g_skill.use = [g_skill](uint64_t client_id, int ski_lv) mutable {

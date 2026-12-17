@@ -1070,17 +1070,21 @@ double ApplyMobModifiers(double damage, const GameMob& mob, bool magic) {
       }
     }
   }
-  // 1201004 Threaten：魔物的武器防御按 x 下降。maplegd MobDebuffs 里是
-  // MOB_INDIE_PDD = x（负数），DamageFormulas.get_mob_defense：
-  //   def = max(0, trunc((1 + IndiePDR/100) × base) + IndiePDD)
-  // 客户端把 x 的绝对值打包在 debuff 的 val2 里（page.cpp Threaten →
-  // server_mob_instance.cpp 解包 → HandleSDebuff 填 GameDebuff.val2）。
-  // 这项只对物理攻击生效（Threaten 只动 MOB_INDIE_PDD，不动 MDD）。
+  // 魔物的武器防御被技能削减（maplegd DamageFormulas.get_mob_defense：
+  //   def = max(0, trunc((1 + IndiePDR/100) × base) + IndiePDD)）：
+  //   1201004 Threaten → MOB_INDIE_PDD = "x"
+  //   4001000 Disorder → MOB_INDIE_PDD = "-y"（同时 MOB_INDIE_PAD = "-x"）
+  // 两边的客户端都把"物防降低量"打包在 debuff 的 val2 里，
+  // 服务端解包后填进 GameDebuff.val2（server_mob_instance.cpp HandleSDebuff）。
+  // 以前 val2 全工程只写不读 → 这两条物防削减一点没生效。
+  // 只对物理攻击生效（两者都只动 MOB_INDIE_PDD，不动 MDD）。
   if (!magic) {
-    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kThreaten);
-        it != mob.debuffs.end()) {
-      def = std::max(0, def - static_cast<int32_t>(
-                                   std::max<int64_t>(0, it->second.val2)));
+    for (const auto type : {GameDebuff::DebuffType::kThreaten,
+                            GameDebuff::DebuffType::kDisorder}) {
+      if (auto it = mob.debuffs.find(type); it != mob.debuffs.end()) {
+        def = std::max(0, def - static_cast<int32_t>(
+                                     std::max<int64_t>(0, it->second.val2)));
+      }
     }
   }
   damage = damage * 100.0 / (static_cast<double>(def) + 100.0);
@@ -1101,7 +1105,8 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
                                                      bool* critical,
                                                      float weapon_mult,
                                                      float mastery_override,
-                                                     double final_multiplier) {
+                                                     double final_multiplier,
+                                                     bool force_critical) {
   if (critical != nullptr) {
     *critical = false;
   }
@@ -1158,8 +1163,11 @@ uint32_t CharacterStatGameInstance::RollAttackDamage(uint32_t skill_percent,
   }
 
   // 暴击（在防御/等级差之后）+ 最终下限 1（不设上限）。
+  // force_critical：maplegd ALWAYS_CRITICAL_SKILLS（3001003 Power Knockback
+  // 的 desc："This attack always hits as a critical"）——直接判定暴击，不掷骰。
   std::uniform_int_distribution<uint32_t> crit_roll(0, 99);
-  const bool is_critical = crit_roll(RandomGameInstance::gen_) < crit_rate_;
+  const bool is_critical =
+      force_critical || crit_roll(RandomGameInstance::gen_) < crit_rate_;
   if (is_critical) {
     damage *=
         static_cast<double>(std::max<uint32_t>(100, crit_damage_)) / 100.0;

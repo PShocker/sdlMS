@@ -45,12 +45,6 @@ bool IsBowWeapon(const GameCharacter& c) {
          weapon == EquipGameInstance::WeaponType::kCrossbow;
 }
 
-SDL_FRect AttackRect(const GameCharacter& sf, int range) {
-  SDL_FPoint lt{static_cast<float>(-range), -100};
-  SDL_FPoint rb{0, 0};
-  return SkillGameInstance::LoadR(lt, rb, sf.pos, sf.flip);
-}
-
 GameTriangle AttackTriangle(int range) {
   const float x = static_cast<float>(-range);
   return GameTriangle{{
@@ -278,6 +272,10 @@ static void DoubleShot() {
 }
 
 // 3001003 Power Knockback：把多个敌人向后击退，不造成眩晕。
+// 本地数据：lt/rb 盒 (-130,-80)→(-150,-80) / rb (0,0)、mobCount 3→6、
+// damage 105→180、**x 160→200 = 击退距离**、prop 100 = 击退成功率、
+// mpCon 12→8。String h1：「MP -12; Damage 105%, Knockbacks up to 3 enemies by
+// 160; Range 130」；desc：「This attack always hits as a critical」。
 static void PowerKnockback() {
   GameSkill g_skill;
   g_skill.id = u"3001003";
@@ -292,23 +290,38 @@ static void PowerKnockback() {
     }
 
     CharacterLogicSystem::RunAttackAction(sf, false);
-    // Power Knockback 是近身范围攻击，不是箭矢弹道，Eye of Amazon 不增加其范围。
-    const int wz_range = SkillInt(u"3001003", ski_lv, u"range", 130);
-    const int range = wz_range;
-    const int mob_count =
-        std::clamp(SkillInt(u"3001003", ski_lv, u"mobCount", 1), 1, 4);
-    auto cm = CharacterLogicSystem::RunAttackCheck(sf, AttackRect(sf, range),
-                                                   mob_count);
+    const int mob_count = SkillGameInstance::LoadSkiMobCount(
+        u"3001003", static_cast<uint8_t>(std::max(1, ski_lv)));
+    const int attack_count = SkillGameInstance::LoadSkiAtkCount(
+        u"3001003", static_cast<uint8_t>(std::max(1, ski_lv)));
+    // maplegd CharacterAttack.start：有技能自带 lt/rb 盒就**只用盒子**
+    //（不再走 afterimage 框，也不做 _stretch_front）。本地 3001003 有 lt/rb。
+    auto g_r = SkillGameInstance::LoadSkiR(u"3001003");
+    auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
     const int32_t damage =
         std::max<int32_t>(0, SkillInt(u"3001003", ski_lv, u"damage", 0));
-    // WZ 没有独立的击退距离字段：范围 130/140/150 对应 140/170/200。
+    // maplegd player_combat._play_swing：Power Knockback 的 prop 每攻击掷一次
+    // 决定这一击要不要击退（"Classic World rolls Power Knockback's prop once
+    // per attack"）。本地 prop 恒 100，但数据一改就得跟着走。
+    const int push_prop =
+        std::clamp(SkillInt(u"3001003", ski_lv, u"prop", 0), 0, 100);
+    bool push = false;
+    {
+      std::uniform_int_distribution<int> roll(0, 99);
+      push = push_prop > 0 && roll(RandomGameInstance::gen_) < push_prop;
+    }
+    // 击退距离取自 WZ 的 x（160→200）。以前这里读一个本数据里不存在的
+    // `range`（兜底 130）再套 "140/170/200" 的换算，恒得 140。
     const float knockback =
-        static_cast<float>(140 + (std::clamp(wz_range, 130, 150) - 130) * 3);
+        push ? static_cast<float>(std::max(0, SkillInt(u"3001003", ski_lv, u"x", 0)))
+             : 0.0f;
 
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
       for (auto& mob : cm.data) {
-        mob.hits = {damage};
+        mob.hits.assign(static_cast<size_t>(attack_count), damage);
+        // maplegd DamageFormulas.ALWAYS_CRITICAL_SKILLS = [3001003]。
+        mob.force_critical = true;
       }
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay, 60, "",

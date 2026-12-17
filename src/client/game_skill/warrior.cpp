@@ -87,7 +87,7 @@ static void PowerStrike() {
 }
 
 // 1001002 Slash Blast：消耗 HP+MP，先用 afterimage 判定是否打中怪物，
-// 命中后再用 LoadSkiR 的 range 判定溅射范围（最多 4 个目标）。
+// 命中后再用 LoadSkiR 的 range 判定溅射范围（最多 mobCount 个目标）。
 static void SlashBlast() {
   GameSkill g_skill;
   g_skill.id = u"1001002";
@@ -127,17 +127,23 @@ static void SlashBlast() {
       return;
     }
 
-    // Phase 2: 用 LoadSkiR 的 range 盒子判定溅射范围（最多 4 个目标）。
+    // Phase 2: 用 LoadSkiR 的 range 盒子判定溅射范围（最多 mobCount 个目标）。
+    // 本地 1001002 的 mobCount / attackCount 放在 top-level 的 common/ 里
+    // （maplegd SkillData.get_value 的 common 回退，LoadSkiLevelInt 已实现），
+    // 以前这里硬编码 6 且只给 1 条伤害线。
     auto g_r = SkillGameInstance::LoadSkiR(u"1001002");
-    constexpr int kMobCount = 6;  // Skill.wz 1001002 mobCount
-    auto area = CharacterLogicSystem::RunAttackCheck(sf, g_r, kMobCount);
+    const auto lv_u8 = static_cast<uint8_t>(std::max(1, ski_lv));
+    const int mob_count = SkillGameInstance::LoadSkiMobCount(u"1001002", lv_u8);
+    const int attack_count =
+        SkillGameInstance::LoadSkiAtkCount(u"1001002", lv_u8);
+    auto area = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
 
     const int32_t damage =
         std::max<int32_t>(0, LoadDamage(u"1001002", ski_lv));
     fbs::ClientCharacterAttackT cat;
     if (!area.data.empty()) {
       for (int i = 0; i < static_cast<int>(area.data.size()); i++) {
-        area.data[i].hits = {damage};
+        area.data[i].hits.assign(static_cast<size_t>(attack_count), damage);
         // 从第二个目标开始，每个目标的伤害和打击特效延迟 120ms。
         area.data[i].delay = static_cast<uint64_t>(i) * 120;
       }

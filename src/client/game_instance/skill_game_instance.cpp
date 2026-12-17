@@ -1390,7 +1390,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
         } else {
           ct.attack->num = CharacterStatGameInstance::RollAttackDamage(
               percent, mb, &critical, mob.weapon_mult,
-              mob.mastery_override, mob.damage_mult);
+              mob.mastery_override, mob.damage_mult, mob.force_critical);
         }
         if (critical) {
           ct.attack->type =

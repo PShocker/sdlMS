@@ -3155,45 +3155,88 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
   }
   const uint64_t now = Window::dt_now_;
 
-  // 2000000 Improved MP Recovery：每 10 秒自然恢复 x% Max MP，
-  // 不受站立/移动限制。
-  const int mp_recovery_lv = JobSkillGameInstance::LoadSkiLevel(u"2000000");
-  if (mp_recovery_lv > 0) {
-    const int percent = std::clamp(
-        SkillGameInstance::LoadSkiLevelInt(
-            u"2000000", static_cast<uint8_t>(mp_recovery_lv), u"x", 1),
-        0, 100);
-    if (self_mp_recovery_time_ == 0) {
+  // 095 CWvsContext::TryRecovery 的恢复倍率：地图 recovery ×（>1 时）披风
+  // recovery。maplegd game_server._regenerate 只有地图那层，披风是 095 的额外项。
+  const auto recovery_rate = [&]() {
+    double rate = std::max(
+        0.0, MapInfoGameInstance::LoadRecovery(SceneSystemInstance::map_id_));
+    if (rate > 1.0 && g_character.cape.has_value()) {
+      auto* equip_info = EquipGameInstance::LoadEquipInfo(g_character.cape->id);
+      if (equip_info != nullptr) {
+        auto* node = equip_info->get_child(u"recovery");
+        if (node != nullptr && node->type == wz::Type::Double) {
+          rate *= static_cast<wz::Property<double>*>(node)->get();
+        } else if (node != nullptr && node->type == wz::Type::Int) {
+          rate *=
+              static_cast<double>(static_cast<wz::Property<int>*>(node)->get());
+        }
+      }
+    }
+    return rate;
+  };
+  const auto chair_recovery = [&](const char16_t* key) -> int32_t {
+    if (!g_character.chair.has_value()) {
+      return 0;
+    }
+    auto* info = ItemGameInstance::LoadItemInfo(g_character.chair->id, 0);
+    if (info == nullptr) {
+      return 0;
+    }
+    auto* node = info->get_child(key);
+    if (node == nullptr || node->type != wz::Type::Int) {
+      return 0;
+    }
+    return static_cast<wz::Property<int>*>(node)->get();
+  };
+  auto action = LoadActionType(g_character);
+  const bool sitting = action == ActionEnum::kSit;
+
+  // ---- MP 自然恢复（maplegd RegenRequests 的 MP 请求 / game_server._regenerate）----
+  // 条件只有"活着 + MP 不满"，**没有站立判定**；每 10 秒一次：
+  //   amount = MP_REGEN_AMOUNT(3) + max_mp × 2000000.x / 100
+  //   mp += int(amount × rate) + 椅子的 recoveryMP
+  // 以前 2000000 的 x 挂在另一条独立的 10 秒计时器上：不吃地图倍率、也不含
+  // 基础那 3 点，两份回蓝的节奏还会互相错开；而且它给 MP 飘了个蓝色数字，
+  // maplegd 的 "MP shows none"（HP 才发 heal 数字）。
+  {
+    const auto mp = CharacterStatGameInstance::GetMp();
+    const auto mp_max = CharacterStatGameInstance::GetMpMax();
+    if (mp >= mp_max) {
+      // 满了就重新计时（maplegd 只在 mp < max 时发起恢复请求）。
+      self_mp_recovery_time_ = 0;
+    } else if (self_mp_recovery_time_ == 0) {
       self_mp_recovery_time_ = now + 10000;
     } else if (now >= self_mp_recovery_time_) {
       self_mp_recovery_time_ = now + 10000;
-      const auto mp = CharacterStatGameInstance::GetMp();
-      const auto mp_max = CharacterStatGameInstance::GetMpMax();
-      const int32_t gain = std::max<int32_t>(
-          1,
-          static_cast<int32_t>(static_cast<int64_t>(mp_max) * percent / 100));
-      const auto new_mp = std::min(mp_max, mp + gain);
+      int32_t amount = 3;  // maplegd MP_REGEN_AMOUNT
+      const int mp_recovery_lv = JobSkillGameInstance::LoadSkiLevel(u"2000000");
+      if (mp_recovery_lv > 0) {
+        const int percent = std::clamp(
+            SkillGameInstance::LoadSkiLevelInt(
+                u"2000000", static_cast<uint8_t>(mp_recovery_lv), u"x", 1),
+            0, 100);
+        amount += static_cast<int32_t>(
+            static_cast<int64_t>(mp_max) * percent / 100);
+      }
+      int32_t mp_gain = static_cast<int32_t>(
+          std::trunc(static_cast<double>(amount) * recovery_rate()));
+      if (sitting) {
+        mp_gain += chair_recovery(u"recoveryMP");
+      }
+      const auto new_mp = std::min(mp_max, mp + mp_gain);
       if (new_mp > mp) {
         CharacterStatGameInstance::SetMp(new_mp);
-        fbs::AttackT at;
-        at.x = g_character.pos.x - 10;
-        at.y = g_character.pos.y - 50;
-        at.type = static_cast<uint8_t>(DamageData::DamageColor::kBlue);
-        at.num = static_cast<uint64_t>(new_mp - mp);
-        ServerMobInstance::HandleSAttack(0, at);
       }
     }
-  } else {
-    self_mp_recovery_time_ = 0;
   }
 
-  auto action = LoadActionType(g_character);
+  // ---- HP 自然恢复 ----
   const bool standing =
       action == ActionEnum::kStand || action == ActionEnum::kAlert;
-  const bool sitting = action == ActionEnum::kSit;
   // 095 is_stand_action 包含绳/梯上的静止动作，绳子上也允许自然恢复。
   const bool climbing = action == ActionEnum::kClimb;
-  // 095 Improved HP Recovery：学会后不只在站立/坐下时自然恢复。
+  // 095 Improved HP Recovery：学会后不只在站立/坐下时自然恢复
+  //（maplegd regen_requests._has_warrior_exception 同一件事）。
   const bool improved_hp_recovery =
       JobSkillGameInstance::LoadSkiLevel(u"1000000") > 0;
   if (!standing && !sitting && !climbing && !improved_hp_recovery) {
@@ -3216,54 +3259,17 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
   }
   self_recovery_time_ = now + 10000;
 
-  // 095 CWvsContext::TryRecovery：
-  // 地图 recovery 倍率 × 站立 10 HP / 3 MP；坐下 ×1.5。
-  // 椅子自带 recoveryHP / recoveryMP 时直接使用椅子数值。
-  // 095 还会把披风（aEquipped[5]）的 recovery 属性乘到地图恢复倍率上。
-  double rate = std::max(
-      0.0, MapInfoGameInstance::LoadRecovery(SceneSystemInstance::map_id_));
-  if (rate > 1.0 && g_character.cape.has_value()) {
-    auto* equip_info = EquipGameInstance::LoadEquipInfo(g_character.cape->id);
-    if (equip_info != nullptr) {
-      auto* node = equip_info->get_child(u"recovery");
-      if (node != nullptr && node->type == wz::Type::Double) {
-        rate *= static_cast<wz::Property<double>*>(node)->get();
-      } else if (node != nullptr && node->type == wz::Type::Int) {
-        rate *=
-            static_cast<double>(static_cast<wz::Property<int>*>(node)->get());
-      }
-    }
-  }
-  int32_t hp_gain = 0;
-  int32_t mp_gain = 0;
-  if (sitting && g_character.chair.has_value()) {
-    auto* info = ItemGameInstance::LoadItemInfo(g_character.chair->id, 0);
-    if (info != nullptr) {
-      auto load = [&](const char16_t* key) -> int32_t {
-        auto* node = info->get_child(key);
-        if (node == nullptr || node->type != wz::Type::Int) {
-          return 0;
-        }
-        return static_cast<wz::Property<int>*>(node)->get();
-      };
-      hp_gain = load(u"recoveryHP");
-      mp_gain = load(u"recoveryMP");
-    }
-  }
+  // 095 CWvsContext::TryRecovery：地图 recovery 倍率 × 站立 10 HP；坐下 ×1.5。
+  // 椅子自带 recoveryHP 时直接使用椅子数值。
+  int32_t hp_gain = sitting ? chair_recovery(u"recoveryHP") : 0;
   if (hp_gain <= 0) {
-    hp_gain = static_cast<int32_t>(std::trunc(rate * (sitting ? 15.0 : 10.0)));
-  }
-  if (mp_gain <= 0) {
-    mp_gain = static_cast<int32_t>(std::trunc(rate * (sitting ? 4.5 : 3.0)));
+    hp_gain = static_cast<int32_t>(
+        std::trunc(recovery_rate() * (sitting ? 15.0 : 10.0)));
   }
   auto hp = CharacterStatGameInstance::GetHp();
-  auto mp = CharacterStatGameInstance::GetMp();
   const auto new_hp =
       std::min(CharacterStatGameInstance::GetHpMax(), hp + hp_gain);
-  const auto new_mp =
-      std::min(CharacterStatGameInstance::GetMpMax(), mp + mp_gain);
   CharacterStatGameInstance::SetHp(new_hp);
-  CharacterStatGameInstance::SetMp(new_mp);
 
   // 095 CUser::MakeIncDecHPEffect：头顶蓝色恢复数字。
   if (new_hp > hp) {
