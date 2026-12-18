@@ -12,6 +12,13 @@ namespace sdlms {
 
 class CharacterRenderSystem {
  private:
+  // 角色本体（部位、脸、饰品；extras 时连同效果道具层和穿戴道具特效）。
+  static bool RenderCharacterBody(GameCharacter& g_character, bool extras);
+  // 残影效果道具（Item/Cash/0501.img/<id>/effect/spectrum）的采样与绘制。
+  static void UpdateEffectItemSpectrum(GameCharacter& g_character);
+  static void UpdateEffectItemSpectrumState(GameCharacter& g_character,
+                                            bool preview, uint32_t item_id);
+  static void RenderEffectItemSpectrumGhosts(bool preview);
   static bool RenderAfterimage(GameCharacter& g_character);
   static void RenderTomb(GameCharacter& g_character);
   static bool RenderEffectFront(GameCharacter& g_character);
@@ -33,9 +40,8 @@ class CharacterRenderSystem {
   static void RenderShadowPartner(const GameCharacter& g_character);
   static bool Render(GameCharacter& g_character);
   static bool RenderCharacter(GameCharacter& g_character);
-  // 商城试穿效果道具（501xxxx）时的环绕特效：和角色身上"已启用"的效果道具
-  // 同一套画法（Item/Cash/0501.img/<id>/effect/default），只是这里画的是
-  // 指定的那一件（还没启用）。0 = 不画。
+  // 商城试穿效果道具（501xxxx）：普通效果画 effect/default，spectrum 残影
+  // 用试穿小人自身生成快照并画在人物身后。item_id = 0 时清掉预览状态。
   static void RenderEffectItemPreview(GameCharacter& g_character,
                                       uint32_t item_id);
 };

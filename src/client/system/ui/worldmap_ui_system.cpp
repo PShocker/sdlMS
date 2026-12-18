@@ -72,6 +72,31 @@ void WorldmapUiSystem::RenderBackgrnd() {
 }
 
 namespace {
+// WorldMap 的 MapList/mapNo 里，同一批地图 ID 有时是 Int、有时是 Long
+// （例如 WorldMap001 的浅滩/禁忌的入口等条目）。统一按数值读取。
+std::optional<uint32_t> ReadMapNo(wz::Node* node) {
+  if (node == nullptr) {
+    return std::nullopt;
+  }
+  switch (node->type) {
+    case wz::Type::Int:
+      return static_cast<uint32_t>(
+          static_cast<wz::Property<int32_t>*>(node)->get());
+    case wz::Type::UnsignedShort:
+      return static_cast<uint32_t>(
+          static_cast<wz::Property<uint16_t>*>(node)->get());
+    case wz::Type::Long: {
+      const int64_t id = static_cast<wz::Property<int64_t>*>(node)->get();
+      if (id < 0 || id > 0xFFFFFFFFLL) {
+        return std::nullopt;
+      }
+      return static_cast<uint32_t>(id);
+    }
+    default:
+      return std::nullopt;
+  }
+}
+
 std::u16string FindWorldMapPath(uint32_t map_id) {
   static std::flat_map<uint32_t, std::u16string> cache;
   if (auto it = cache.find(map_id); it != cache.end()) {
@@ -99,9 +124,8 @@ std::u16string FindWorldMapPath(uint32_t map_id) {
         if (map_no == nullptr) {
           continue;
         }
-        if (map_no->type == wz::Type::Int) {
-          auto id = static_cast<wz::Property<int>*>(map_no)->get();
-          if (static_cast<uint32_t>(id) == map_id) {
+        if (const auto id = ReadMapNo(map_no); id.has_value()) {
+          if (*id == map_id) {
             cache[map_id] = name;
             return name;
           }
@@ -112,12 +136,14 @@ std::u16string FindWorldMapPath(uint32_t map_id) {
         }
         for (const auto& [map_key, map_nodes] : *map_no->get_children()) {
           (void)map_key;
-          if (map_nodes.empty() || map_nodes[0] == nullptr ||
-              map_nodes[0]->type != wz::Type::Int) {
+          if (map_nodes.empty() || map_nodes[0] == nullptr) {
             continue;
           }
-          auto id = static_cast<wz::Property<int>*>(map_nodes[0])->get();
-          if (static_cast<uint32_t>(id) == map_id) {
+          const auto id = ReadMapNo(map_nodes[0]);
+          if (!id.has_value()) {
+            continue;
+          }
+          if (*id == map_id) {
             cache[map_id] = name;
             return name;
           }
@@ -155,9 +181,20 @@ void WorldmapUiSystem::RenderSpot() {
       wsp.pos = {static_cast<float>(vec.x), static_cast<float>(vec.y)};
       wsp.type =
           static_cast<wz::Property<int>*>(v[0]->get_child("type"))->get();
-      for (auto [m, mid] : *v[0]->get_child(u"mapNo")) {
-        auto map_id = static_cast<wz::Property<int>*>(mid[0])->get();
-        wsp.map_id.insert(map_id);
+      auto* map_no = v[0]->get_child(u"mapNo");
+      if (map_no != nullptr) {
+        if (const auto id = ReadMapNo(map_no); id.has_value()) {
+          wsp.map_id.insert(*id);
+        } else if (map_no->get_children() != nullptr) {
+          for (auto [m, mid] : *map_no->get_children()) {
+            if (mid.empty() || mid[0] == nullptr) {
+              continue;
+            }
+            if (const auto id = ReadMapNo(mid[0]); id.has_value()) {
+              wsp.map_id.insert(*id);
+            }
+          }
+        }
       }
       spot_cache[path_].push_back(wsp);
     }

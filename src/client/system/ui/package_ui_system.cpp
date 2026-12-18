@@ -146,7 +146,9 @@ bool CanUseByDoubleClick(int tab, const GameItem& item) {
     return true;
   }
   if (tab == (int)ItemEnum::kConsume) {
-    return IsStatChangeItem(item.id);
+    // 宠物食品（2120000~2129999）不是属性变化道具，但要允许双击喂食；
+    // ItemGameInstance::UseItem 会按 spec 里的宠物 id 校验并调用 PetGameInstance::Feed。
+    return IsStatChangeItem(item.id) || item.id.starts_with(u"0212");
   }
   if (tab == (int)ItemEnum::kInstall) {
     // 椅子 0301、坐骑 0190/0191/0193、小游戏桌 0408。

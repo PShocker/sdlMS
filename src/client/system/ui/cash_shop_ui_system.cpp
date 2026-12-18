@@ -4416,13 +4416,10 @@ void CashShopUiSystem::RenderAvatar() {
     // 地面宠物画在角色之前（在主人身后）；挂背的宠物在角色之后绘制。
     // 预览台只有 page 0（假 foothold / self.page 都归 0）。
     PetRenderSystem::Render(0, false);
-    // 试穿中的效果道具（501xxxx）：和角色身上"已启用"的效果道具同一套画法，
-    // 只是画的是正在试的那一件（还没启用）。maplegd 的 EffectItemLayer 是挂在
-    // 人物身后的（z -1），所以要在人物之前画。
-    if (g_preview_effect_item != 0) {
-      CharacterRenderSystem::RenderEffectItemPreview(self,
-                                                     g_preview_effect_item);
-    }
+    // 试穿中的效果道具（501xxxx）：普通效果画 effect/default，spectrum 残影用
+    // 试穿小人自身的快照；两者都画在人物身后，所以在人物之前画。传 0 是为了在
+    // 取下试穿道具时清掉预览残影状态。
+    CharacterRenderSystem::RenderEffectItemPreview(self, g_preview_effect_item);
     // 试穿效果道具时只显示正在试的那一件：角色身上已经启用/装备的效果道具
     // 会和预览效果同时画出来，看起来像多个特效叠加。渲染角色期间临时隐藏
     // 当前效果道具，渲染完立即恢复。

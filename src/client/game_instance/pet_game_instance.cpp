@@ -1145,6 +1145,9 @@ void PetGameInstance::Refresh() {
   } else {
     auto& self = CharacterGameInstance::self_;
     pet.pos = self.pos;
+    // 第一次进图/第一次召唤时默认站在主人身后，避免出生在人物脚下正好重叠；
+    // 方向与 WarpToOwner / 商城预览台一致（朝右时宠物在左侧 34px）。
+    pet.pos.x += self.flip == 1 ? -34.0f : 34.0f;
     pet.fh = CharacterLogicSystem::self_fh_;
     pet.page = self.page;
     pet.flip = self.flip == 1;
