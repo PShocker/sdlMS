@@ -1408,7 +1408,55 @@ bool ApplyConsumeSpec(std::polymorphic<GameItem>& itm) {
   if (fields->get_child(u"moveTo")) {
     auto move_to =
         static_cast<wz::Property<int>*>(fields->get_child(u"moveTo"))->get();
-    SceneSystemInstance::EnterPrepare(move_to, u"sp", 0);
+    // maplegd ItemData.get_scroll_target：回城卷轴的 moveTo 为 999999999 时
+    // 表示“最近的村庄”，要用当前地图的 returnMap 解析；不能把这个哨兵值
+    // 当地图 id 发给服务端（会让 LoadMob 取不到地图而崩）。
+    constexpr int kNearestTown = 999999999;
+    const uint32_t current_map = SceneSystemInstance::map_id_;
+    const bool nearest_town = move_to == kNearestTown;
+    const int32_t field_limit =
+        MapInfoGameInstance::LoadFieldLimit(current_map);
+    // bit5：所有回城卷轴禁用；bit8：只禁用指定城镇的回城卷轴。
+    bool refuse_map = (field_limit & (1 << 5)) != 0 ||
+                      (!nearest_town && (field_limit & (1 << 8)) != 0);
+    bool refuse_place = false;
+    if (nearest_town) {
+      const uint32_t return_map =
+          MapInfoGameInstance::LoadReturnMap(current_map);
+      if (return_map == 0 ||
+          return_map == static_cast<uint32_t>(kNearestTown) ||
+          return_map == current_map) {
+        refuse_map = true;
+      } else {
+        move_to = static_cast<int>(return_map);
+      }
+    } else if (move_to == 0 ||
+               static_cast<uint32_t>(move_to) == current_map) {
+      refuse_map = true;
+    }
+    const uint32_t target = static_cast<uint32_t>(move_to);
+    if (!refuse_map &&
+        (target == 0 || target == static_cast<uint32_t>(kNearestTown) ||
+         WzResource::LoadMapNode(target) == nullptr)) {
+      refuse_place = true;
+    }
+    if (refuse_map || refuse_place) {
+      const bool english = WzResource::GetLanguage() == WzLanguage::kEnglish;
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      NoticeUiSystem::notice_text_ =
+          refuse_map
+              ? WzResource::LoadMSString(
+                    u"returnScrollOnMap",
+                    english ? u"You can't use that on this map."
+                            : u"你无法在这张地图上使用。")
+              : WzResource::LoadMSString(
+                    u"returnScrollCannotGo",
+                    english ? u"You cannot go to that place."
+                            : u"你无法前往该地点。");
+      NoticeUiSystem::Open();
+      return false;
+    }
+    SceneSystemInstance::EnterPrepare(target, u"sp", 0);
     r = true;
   }
   if (fields->get_child(u"exp")) {

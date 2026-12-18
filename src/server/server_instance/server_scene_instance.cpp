@@ -7,6 +7,7 @@
 #include "src/common/flatbuffers/common.h"
 #include "src/common/flatbuffers/server.h"
 #include "src/common/response/server_response.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server/server_scene.h"
 #include "src/server/server_instance/server_client_instance.h"
 #include "src/server/server_instance/server_foothold_instance.h"
@@ -257,6 +258,13 @@ void ServerSceneInstance::WarpClient(uint64_t client_id, uint32_t map_id) {
 
 void ServerSceneInstance::HandleScene(uint64_t client_id,
                                       fbs::ClientSceneT client_scene) {
+  // 客户端偶发把脚本门的 tm=999999999 当目标地图发过来（例如回城卷轴
+  // 的“最近的村庄”哨兵没有解析）。这类请求没有地图数据，继续走
+  // InitScene 会在 LoadMob 的空 map_node 上崩，直接丢弃。
+  if (client_scene.map_id != 0 &&
+      WzResource::LoadMapNode(client_scene.map_id) == nullptr) {
+    return;
+  }
   if (client_scene.fade == false) {
     // 黑屏过渡
     SendInFade(client_id, client_scene);

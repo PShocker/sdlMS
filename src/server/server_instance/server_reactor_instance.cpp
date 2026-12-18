@@ -28,6 +28,9 @@ void ServerReactorInstance::LoadReactor(ServerSceneState& scene) {
   std::vector<ServerReactorState> data;
   auto map_id = scene.map_id;
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
 
   auto map_reactor_node = map_node->get_child(u"reactor");
   if (map_reactor_node != nullptr) {

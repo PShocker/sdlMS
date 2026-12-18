@@ -696,7 +696,13 @@ void ServerMobInstance::LoadMob(ServerSceneState& scene) {
   std::flat_map<uint32_t, ServerMob> data;
   auto map_id = scene.map_id;
   auto map_node = WzResource::LoadMapNode(map_id);
+  if (map_node == nullptr) {
+    return;
+  }
   auto map_life_node = map_node->get_child(u"life");
+  if (map_life_node == nullptr) {
+    return;
+  }
   auto fhs = FootholdGameInstance::Load(map_id);
   for (auto [key, val] : *map_life_node->get_children()) {
     auto type =

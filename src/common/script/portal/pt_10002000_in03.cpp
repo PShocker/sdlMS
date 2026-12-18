@@ -1,19 +1,16 @@
-#include "src/common/script/portal/portal_common.h"
 #include "src/common/script/script.h"
 
 #include <any>
 
 namespace sdlms {
 
-// 095 蚂蚁洞上层通道对门（pt8）：010002000 的 in03 进入 010002071，
-// 落在对面回程门 down00 旁（本地 WZ 已核实两图与门名）。
-static void EnterAntTunnelTop(std::any) {
-  portal::Warp(10002071, u"down00");
-}
+// 010002000（魔法密林）的 in03 隐藏传送门暂时屏蔽：触发脚本后不做任何
+// 传送，也不播放传送门音效。
+static void DisabledPortal(std::any) {}
 
 [[maybe_unused]] static const bool r = [] {
   auto& fns = Script::fns();
-  fns[u"pt_10002000_in03"] = EnterAntTunnelTop;
+  fns[u"pt_10002000_in03"] = DisabledPortal;
   return true;
 }();
 
