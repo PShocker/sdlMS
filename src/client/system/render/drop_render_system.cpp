@@ -86,9 +86,22 @@ bool DropRenderSystem::Render(GameDrop& g_drop) {
       break;
     }
     case ItemEnum::kCash: {
-      // Cash drops have a different Item.wz layout; skip rendering rather than
-      // dereferencing an invalid icon.
-      return false;
+      // 现金道具的 info 在 Item.wz/Cash（宠物道具在 Item.wz/Pet），
+      // 和点装一样需要把图标画出来，扔出背包时的抛空淡出才看得到。
+      auto* info = ItemGameInstance::LoadItemInfo(g_drop.data->id, 0);
+      if (info == nullptr) {
+        return false;
+      }
+      auto* icon_node = info->get_child(u"iconRaw");
+      if (icon_node == nullptr) {
+        icon_node = info->get_child(u"icon");
+      }
+      icon_node = ResolveIconNode(icon_node);
+      if (icon_node == nullptr) {
+        return false;
+      }
+      icon = WzResource::LoadTexture(icon_node);
+      break;
     }
   }
   if (icon == nullptr) {

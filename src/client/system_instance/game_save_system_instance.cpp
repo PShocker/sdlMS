@@ -146,6 +146,9 @@ bool GameSaveSystemInstance::LoadSave(const std::string& login) {
       cs.house_town = c->house_town;
       // 效果道具 id（0 = 无）。
       cs.effect_item_id = c->effect_item_id;
+      // 兼容旧存档：角色数据里的 effect_item_id 可能还没有写入，统一以
+      // CharacterSave.effect_item_id 为准（角色选择界面的预览也据此显示）。
+      cs.character.effect_item_id = cs.effect_item_id;
       cs.pet_potion_hp = c->pet_potion_hp;
       cs.pet_potion_mp = c->pet_potion_mp;
 

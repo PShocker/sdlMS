@@ -92,10 +92,18 @@ void DropLogicSystem::RunStateMachine(GameDrop& drop) {
 
       if (pk->pet_index.has_value()) {
         // 095：宠物捡到的东西飞向宠物，而不是飞向主人。
-        if (auto* pet = PetGameInstance::FindPet(
-                static_cast<int32_t>(pk->pet_index.value()));
-            pet != nullptr) {
-          pos = pet->pos;
+        // 自己的宠物在 data_ 里按栏位查；其他玩家的宠物没有本地栏位，按
+        // 拾取者（主人）的 client_id 在 others_ 里查——maplegd 也是用
+        // 主人 id 找到宠物画面再让掉落物飞过去。
+        if (pk->client_id == ServerMain::local_addr_) {
+          if (auto* pet = PetGameInstance::FindPet(
+                  static_cast<int32_t>(pk->pet_index.value()));
+              pet != nullptr) {
+            pos = pet->pos;
+          }
+        } else if (auto it = PetGameInstance::others_.find(pk->client_id);
+                   it != PetGameInstance::others_.end()) {
+          pos = it->second.pos;
         }
       } else {
         auto client_id = pk->client_id;

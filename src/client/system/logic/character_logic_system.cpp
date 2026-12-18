@@ -2288,27 +2288,65 @@ void CharacterLogicSystem::RunNetworkSyncSelf() {
 }
 
 void CharacterLogicSystem::RunNetworkSyncHp() {
-  static int32_t hp;
   auto sf_hp = CharacterStatGameInstance::GetHp();
-  if (hp != sf_hp) {
+  if (self_hp_synced_ != sf_hp) {
     fbs::StateT st;
     st.state = fbs::StateEnum_HP;
     st.val = sf_hp;
     ccs_.payload.push_back(std::make_unique<fbs::StateT>(st));
-    hp = sf_hp;
+    self_hp_synced_ = sf_hp;
   }
 }
 
 void CharacterLogicSystem::RunNetworkSyncMaxHp() {
-  static int32_t max_hp;
   auto sf_max_hp = CharacterStatGameInstance::GetHpMax();
-  if (max_hp != sf_max_hp) {
+  if (self_max_hp_synced_ != sf_max_hp) {
     fbs::StateT st;
     st.state = fbs::StateEnum_MAX_HP;
     st.val = sf_max_hp;
     ccs_.payload.push_back(std::make_unique<fbs::StateT>(st));
-    max_hp = sf_max_hp;
+    self_max_hp_synced_ = sf_max_hp;
   }
+}
+
+void CharacterLogicSystem::QueueFullStateSync() {
+  auto& sf = CharacterGameInstance::self_;
+  const int32_t hp = CharacterStatGameInstance::GetHp();
+  const int32_t max_hp = CharacterStatGameInstance::GetHpMax();
+  auto push = [](fbs::StateEnum type, int64_t val, int64_t sub_val) {
+    fbs::StateT st;
+    st.state = type;
+    st.val = val;
+    st.sub_val = sub_val;
+    ccs_.payload.push_back(std::make_unique<fbs::StateT>(st));
+  };
+  // 服务端给新 client 建记录时（重新登录/切角色/心跳超时后重新进图）用的
+  // Character 数据不带 states；而增量同步在数值没变时不会再发。进图时无条件
+  // 补发一次，避免服务端角色 states 一直是空的（组队血条显示 0、后进图玩家
+  // 看不到已存在的 buff/椅子/坐骑）。
+  push(fbs::StateEnum_HP, hp, 0);
+  push(fbs::StateEnum_MAX_HP, max_hp, 0);
+  self_hp_synced_ = hp;
+  self_max_hp_synced_ = max_hp;
+  // 椅子 / 坐骑是常驻外观状态（BUFF_ITEM），一并补发；服务端 HandleSaveState
+  // 对相同的 state+val 会先移除再写入，不会重复叠加。
+  auto push_item_state = [](const std::u16string& id) {
+    if (id.empty()) {
+      return;
+    }
+    try {
+      fbs::StateT st;
+      st.state = fbs::StateEnum_BUFF_ITEM;
+      st.val = std::stoi(std::string{id.begin(), id.end()});
+      st.sub_val = 1;
+      ccs_.payload.push_back(std::make_unique<fbs::StateT>(st));
+    } catch (...) {
+    }
+  };
+  if (sf.chair.has_value()) {
+    push_item_state(sf.chair->id);
+  }
+  push_item_state(sf.mount_item);
 }
 
 void CharacterLogicSystem::RunNetworkSync() {

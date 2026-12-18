@@ -123,6 +123,10 @@ struct GameCharacter {
   // bit0 武器普通 / bit1 跳跃 / bit2 特殊 / bit3 披风 / bit4 帽子。
   int effect_options = 0x1F;
 
+  // 启用中的现金效果道具 id（501xxxx，0 = 无）：随 Character 数据同步，
+  // 所有人据此绘制 Item/Cash/0501.img/<id>/effect 的环绕特效。
+  uint32_t effect_item_id = 0;
+
   // 骑宠（095 TamingMob / SetRidingVehicle）：mount 是形态 id（如 "1000"），
   // mount_item 是坐骑道具 id（0190xxxx，状态同步/下骑回执用）。
   // 骑乘时角色坐在坐骑上，速度/跳跃用形态数据（TamingMob/<id>.img/info）。

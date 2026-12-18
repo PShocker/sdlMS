@@ -33,6 +33,10 @@ void ServerSceneInstance::CleanClient(uint64_t client_id,
       r.client_id = client_id;
       ServerResponse::SendToClient(other, r);
     }
+    // 换图后宠物位置要从主人客户端的新移动包重新算，下次进图也要重新补
+    // 初始快照（否则新地图里其他玩家的宠物会停在旧地图的坐标）。
+    ServerCharacterInstance::pet_moves_.erase(client_id);
+    ServerCharacterInstance::pet_sync_maps_.erase(client_id);
   }
 }
 

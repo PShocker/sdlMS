@@ -270,6 +270,9 @@ class CharacterLogicSystem {
   };
   static ActionEnum LoadActionType(GameCharacter& g_character);
   static bool Run();
+  // 进图/重连/切角色后的首次进入：把当前 HP/MAX_HP 以及椅子/坐骑等常驻状态
+  // 重新上报服务端，补上新建 client 记录时缺失的 states。
+  static void QueueFullStateSync();
   static inline std::flat_set<std::string> character_action_input_;
   static inline std::flat_set<std::string> character_skill_input_;
   static inline std::flat_set<std::string> character_face_input_;
@@ -311,6 +314,9 @@ class CharacterLogicSystem {
 
   static inline float self_fall_min_;
   static inline int32_t self_fall_fh_;
+  // 最近一次上报给服务端的 HP/MAX_HP（用于增量同步；进图时会被强制重置）。
+  static inline int32_t self_hp_synced_ = 0;
+  static inline int32_t self_max_hp_synced_ = 0;
 };
 
 }  // namespace sdlms

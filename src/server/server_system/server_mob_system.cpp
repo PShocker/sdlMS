@@ -137,6 +137,13 @@ bool IsMobFrozen(const ServerMob& mob) {
   return mob.debuffs.contains(GameDebuff::DebuffType::kFreeze);
 }
 
+// maplegd Mob._try_action：非飞行怪不在 foothold 上时（跳跃 / 坠落 / 被打飞 /
+// 爬梯绳，fh 都是 0）不能触发主动攻击；飞行怪（move_ability 4）始终在空中，
+// 不受这条限制。
+bool IsMobAirborne(const ServerMob& mob) {
+  return mob.move_ability != 4 && mob.fh == 0;
+}
+
 int8_t Sign(float value) {
   if (value > 0) {
     return 1;
@@ -562,6 +569,10 @@ bool ServerMobSystem::RunAttackRange(const ServerMob& mob,
 }
 
 bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
+  // 空中的怪不能触发主动攻击（走 / 跳 / 落地后才会重新尝试）。
+  if (IsMobAirborne(mob)) {
+    return false;
+  }
   if (mob.target_id == 0 || Window::dt_now_ < mob.attack_cd) {
     return false;
   }
@@ -1184,6 +1195,10 @@ void ServerMobSystem::RunSendDamageValue(ServerMob& mob, uint64_t client_id,
 }
 
 bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
+  // 技能同样属于主动攻击：空中不触发（maplegd _try_action 的门槛）。
+  if (IsMobAirborne(mob)) {
+    return false;
+  }
   if (mob.one_shot) {
     return false;
   }
@@ -1657,6 +1672,10 @@ void ServerMobSystem::RunSendPlayerDebuff(uint64_t client_id,
 
 // v95 TryFirstSelfDestruction：nType 0 的攻击框与玩家身体矩形相交即自爆
 void ServerMobSystem::RunTrySelfDestruction(ServerMob& mob) {
+  // 自爆同样是一次主动攻击：空中不触发，落地后再判定。
+  if (IsMobAirborne(mob)) {
+    return;
+  }
   if (mob.self_destroyed || mob.dead || mob.hp <= 0) {
     return;
   }

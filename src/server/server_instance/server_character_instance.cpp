@@ -612,36 +612,124 @@ void ServerCharacterInstance::HandleServerChat(uint64_t client_id,
   }
 }
 
+namespace {
+
+// 新进图/刚召唤时给远端补一份宠物位姿快照。优先用主人客户端最近一次移动包
+// 上报的位姿；还没有（刚召唤、刚进图）时退回主人角色的当前位置，和 maplegd
+// ServerPets.get_remote_info 在召唤时把宠物放在主人坐标的语义一致。
+bool BuildPetMoveSnapshot(uint64_t owner_id, uint32_t map_id,
+                          fbs::ServerCharacterPetMoveT& move) {
+  move.client_id = owner_id;
+  if (auto it = ServerCharacterInstance::pet_moves_.find(owner_id);
+      it != ServerCharacterInstance::pet_moves_.end() &&
+      it->second.map_id == map_id) {
+    const auto& state = it->second;
+    move.flip = state.flip;
+    move.action = state.action;
+    move.ani_index = state.ani_index;
+    auto mv = std::make_unique<fbs::MovementT>();
+    mv->x1 = state.x;
+    mv->y1 = state.y;
+    mv->x2 = state.x;
+    mv->y2 = state.y;
+    mv->time = 0;
+    mv->page = state.page;
+    move.payload = std::move(mv);
+    return true;
+  }
+  auto client_it = ServerClientInstance::clients_.find(owner_id);
+  if (client_it == ServerClientInstance::clients_.end() ||
+      client_it->second.map_id != map_id) {
+    return false;
+  }
+  const auto& character = client_it->second.player_t.character;
+  if (character == nullptr || character->state == nullptr) {
+    return false;
+  }
+  move.flip = character->state->flip;
+  const auto& action = character->state->action;
+  if (action == "ladder" || action == "rope") {
+    move.action = "hang";
+  } else {
+    // 进图时客户端会把角色动作设成 jump（从传送门落下），不能直接当宠物的
+    // 动作；宠物在主人身边默认站立，下一包移动同步会给出真实动作。
+    move.action = "stand0";
+  }
+  move.ani_index = 0;
+  auto mv = std::make_unique<fbs::MovementT>();
+  mv->x1 = character->state->x;
+  mv->y1 = character->state->y;
+  mv->x2 = character->state->x;
+  mv->y2 = character->state->y;
+  mv->time = 0;
+  mv->page = character->state->page;
+  move.payload = std::move(mv);
+  return true;
+}
+
+}  // namespace
+
+void ServerCharacterInstance::RemovePetState(uint64_t client_id) {
+  pets_.erase(client_id);
+  pet_moves_.erase(client_id);
+  pet_sync_maps_.erase(client_id);
+}
+
 void ServerCharacterInstance::HandleCharacterPet(uint64_t client_id,
                                                  fbs::ClientCharacterPetT& r) {
   if (r.pet == nullptr) {
     return;
   }
+  const auto old = pets_.find(client_id);
+  const bool had_active =
+      old != pets_.end() && old->second.active && old->second.item_id != 0;
+  const uint32_t old_item_id = had_active ? old->second.item_id : 0;
   // 记录这只宠物的状态：玩家进入新地图/切换宠物/喂食后都会上报一次。
   pets_[client_id] = *r.pet;
+  const bool pet_out = r.pet->active && r.pet->item_id != 0;
+  const bool pet_new = pet_out && (!had_active || old_item_id != r.pet->item_id);
+  if (!pet_out || pet_new) {
+    // 宠物被收回、刚召唤或换了一只：旧的位置快照作废，下一次出现时按
+    // 主人客户端随后上报的移动包重新定位。
+    pet_moves_.erase(client_id);
+  }
   if (!ServerSceneInstance::scenes_.contains(r.map_id)) {
     return;
   }
   // 广播给同地图其他玩家 + 补发其他玩家的宠物给本人。
-  SyncPetsToClient(client_id, r.map_id);
+  SyncPetsToClient(client_id, r.map_id, pet_new);
 }
 
 void ServerCharacterInstance::SyncPetsToClient(uint64_t client_id,
-                                                uint32_t map_id) {
+                                                uint32_t map_id,
+                                                bool pet_new) {
   if (!ServerSceneInstance::scenes_.contains(map_id)) {
     return;
   }
   const auto& clients = ServerSceneInstance::scenes_.at(map_id).clients;
+  // 这个 client 换图后第一次同步宠物：除了宠物状态，还要补一份当前位置，
+  // 否则远端只能先按主人坐标画，等下一包移动同步才跳过去。
+  const bool initial = pet_sync_maps_[client_id] != map_id;
+  if (initial) {
+    pet_sync_maps_[client_id] = map_id;
+  }
   // 1) 广播给同地图其他玩家。
   if (pets_.contains(client_id)) {
+    const auto& pet = pets_.at(client_id);
     fbs::ServerCharacterPetT t;
     t.client_id = client_id;
-    t.pet = std::make_unique<fbs::PetSaveT>(pets_.at(client_id));
+    t.pet = std::make_unique<fbs::PetSaveT>(pet);
     for (auto c : clients) {
       if (c == client_id) {
         continue;
       }
       ServerResponse::SendToClient(c, t);
+      if ((initial || pet_new) && pet.active && pet.item_id != 0) {
+        fbs::ServerCharacterPetMoveT move;
+        if (BuildPetMoveSnapshot(client_id, map_id, move)) {
+          ServerResponse::SendToClient(c, move);
+        }
+      }
     }
   }
   // 2) 新进入的玩家要看到同地图其他玩家已经有的宠物。
@@ -652,10 +740,17 @@ void ServerCharacterInstance::SyncPetsToClient(uint64_t client_id,
     if (!pets_.contains(c)) {
       continue;
     }
+    const auto& pet = pets_.at(c);
     fbs::ServerCharacterPetT t;
     t.client_id = c;
-    t.pet = std::make_unique<fbs::PetSaveT>(pets_.at(c));
+    t.pet = std::make_unique<fbs::PetSaveT>(pet);
     ServerResponse::SendToClient(client_id, t);
+    if (initial && pet.active && pet.item_id != 0) {
+      fbs::ServerCharacterPetMoveT move;
+      if (BuildPetMoveSnapshot(c, map_id, move)) {
+        ServerResponse::SendToClient(client_id, move);
+      }
+    }
   }
 }
 
@@ -685,12 +780,33 @@ void ServerCharacterInstance::HandleCharacterPetMove(
   if (!ServerSceneInstance::scenes_.contains(r.map_id)) {
     return;
   }
+  // 宠物已经收回/还没上报状态时不转发；换图前残留的移动包也丢掉。
+  if (!ServerClientInstance::clients_.contains(client_id) ||
+      ServerClientInstance::clients_.at(client_id).map_id != r.map_id) {
+    return;
+  }
+  auto pet_it = pets_.find(client_id);
+  if (pet_it == pets_.end() || !pet_it->second.active ||
+      pet_it->second.item_id == 0) {
+    return;
+  }
+  if (r.payload == nullptr) {
+    return;
+  }
+  const auto& mv = *r.payload;
+  PetMoveState state;
+  state.map_id = r.map_id;
+  state.x = mv.x2;
+  state.y = mv.y2;
+  state.page = mv.page;
+  state.flip = r.flip;
+  state.action = r.action;
+  state.ani_index = r.ani_index;
+  pet_moves_[client_id] = std::move(state);
   const auto& clients = ServerSceneInstance::scenes_.at(r.map_id).clients;
   fbs::ServerCharacterPetMoveT t;
   t.client_id = client_id;
-  t.x = r.x;
-  t.y = r.y;
-  t.page = r.page;
+  t.payload = std::make_unique<fbs::MovementT>(mv);
   t.flip = r.flip;
   t.action = r.action;
   t.ani_index = r.ani_index;
@@ -711,15 +827,39 @@ void ServerCharacterInstance::HandleServerPetMove(
   if (it == PetGameInstance::others_.end()) {
     return;
   }
+  if (r.payload == nullptr) {
+    return;
+  }
   auto& pet = it->second;
-  pet.pos = {r.x, r.y};
-  pet.page = r.page;
+  // 移动轨迹段入队，由 PetLogicSystem::RunOthersMv 逐帧插值；time=0 的段
+  // （进图快照/拉回/纯动作变化）会在下一帧瞬时对齐。
+  PetMoveSegment segment;
+  segment.x1 = r.payload->x1;
+  segment.y1 = r.payload->y1;
+  segment.x2 = r.payload->x2;
+  segment.y2 = r.payload->y2;
+  segment.time = r.payload->time;
+  segment.page = r.payload->page;
+  if (segment.time == 0) {
+    // 瞬时对齐段（进图快照 / 拉回 / 仅动作变化）：直接落到终点并丢掉未播完
+    // 的旧轨迹，避免旧轨迹先播完再对齐造成二次跳动。
+    pet.mvs.clear();
+    pet.pos = {segment.x2, segment.y2};
+    pet.page = segment.page;
+  } else {
+    pet.mvs.push_back(segment);
+  }
   pet.flip = r.flip;
   pet.fall = false;
   if (!r.action.empty()) {
-    pet.action = {r.action.begin(), r.action.end()};
-    pet.ani_index = r.ani_index;
-    pet.ani_time = 0;
+    std::u16string action{r.action.begin(), r.action.end()};
+    // 动作只在变化时切换；同一个动作的帧由远端自己按 WZ 帧时长推进，
+    // 不再被服务端的当前帧重置（maplegd 远端宠物也是本地播动作）。
+    if (pet.action != action) {
+      pet.action = std::move(action);
+      pet.ani_index = r.ani_index;
+      pet.ani_time = 0;
+    }
   }
 }
 void ServerCharacterInstance::HandleCharacterPetAction(
@@ -782,15 +922,8 @@ void ServerCharacterInstance::HandleServerPetAction(
     pet.next_idle = Window::dt_now_ + 4000;
   }
   if (!r.chat.empty()) {
-    auto idx_text =
-        std::to_string(PetGameInstance::LoadPetChatBalloonIndex(pet.id));
-    GameChatballoon balloon;
-    balloon.text = {r.chat.begin(), r.chat.end()};
-    balloon.path = std::u16string{idx_text.begin(), idx_text.end()};
-    balloon.w = 120.0f;
-    balloon.size = 14;
-    balloon.destroy = Window::dt_now_ + 5000;
-    pet.chatballoon = balloon;
+    // 和本地宠物的气泡走同一套：ChatBalloon.img/pet/<n>，没有该样式时退回 0。
+    PetGameInstance::Say(pet, {r.chat.begin(), r.chat.end()}, 5000);
   }
 }
 
@@ -803,6 +936,9 @@ void ServerCharacterInstance::HandleCharacter(uint64_t client_id,
     }
     auto scenes = ServerSceneInstance::scenes_[map_id].clients;
     scenes.erase(client_id);
+    if (r.payload == nullptr) {
+      return;
+    }
     fbs::ServerCharacterT t;
     t.client_id = client_id;
     t.payload = std::move(r.payload);
@@ -810,8 +946,15 @@ void ServerCharacterInstance::HandleCharacter(uint64_t client_id,
       ServerResponse::SendToClient(c, t);
     }
     // save
-    ServerClientInstance::clients_[client_id].player_t.character =
-        std::move(t.payload);
+    auto& stored =
+        ServerClientInstance::clients_[client_id].player_t.character;
+    // 客户端上报的角色数据（LoadCharactert）不带 states；HP/MAX_HP、buff、
+    // 椅子/骑乘等状态走 ClientCharacterState 单独维护。整份替换前先保留旧
+    // states，否则每次换装/切换效果道具都会把组队血条和进图快照里的状态清空。
+    if (stored != nullptr && t.payload->states.empty()) {
+      t.payload->states = std::move(stored->states);
+    }
+    stored = std::move(t.payload);
   }
 }
 
@@ -824,6 +967,10 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
   auto& Mobs = MobGameInstance::data_;
   std::flat_multiset<uint32_t> MobHit;
   auto& v = r.payload;
+  // 服务端会把这次攻击（含 MISS）广播回同图所有客户端，施法者自己也在内。
+  // 施法者本地的 CreateAttackPayload 已经用 AddMissEffect 播过 MISS，回显
+  // 再画一次就会叠出两份；自己的 MISS 回显直接跳过（其他客户端仍照常显示）。
+  const bool is_self = r.client_id == ServerMain::local_addr_;
   for (uint32_t i = 0; i < v.size(); i++) {
     auto& ct = v[i];
     if (!Mobs.contains(ct->mob_index)) {
@@ -841,6 +988,9 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
     // miss（num == 0）：远端只飘 MISS，不播命中特效/音效
     //（maplegd Mob._take_remote_hit：damage <= 0 只显示 Miss 后返回）。
     const bool is_miss = ct->attack->num == 0;
+    if (is_miss && is_self) {
+      continue;
+    }
     if (!is_miss && !ct->effect.empty()) {
       std::u16string effect_id{ct->effect.begin(), ct->effect.end()};
       uint32_t effect_index = 0;
@@ -1109,6 +1259,7 @@ void ServerCharacterInstance::LoadGCharacter(
   const auto& appearance = c->appearance;
 
   g_character.gender = c->gender;
+  g_character.effect_item_id = c->effect_item_id;
 
   std::string tmp = std::format("{:08d}", appearance->body);
   CharacterGameInstance::AddBody(g_character, {tmp.begin(), tmp.end()});
@@ -1307,6 +1458,7 @@ fbs::CharacterT ServerCharacterInstance::LoadCharactert(
   c.id = g.id;
   c.attack_speed = g.attack_speed;
   c.gender = g.gender;
+  c.effect_item_id = g.effect_item_id;
 
   return c;
 }

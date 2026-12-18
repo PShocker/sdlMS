@@ -400,6 +400,10 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   std::erase_if(CharacterGameInstance::self_.effect, [](const GameEffect& e) {
     return e.type != GameEffect::EffectType::kMobSkillAffected;
   });
+  // 每次进图无条件把 HP/MAX_HP 与椅子/坐骑等常驻状态重新发给服务端：服务端
+  // 新 client 记录的 Character 来自 ClientScene，本身不带 states，而客户端
+  // 的增量同步在数值没变时不会重发。
+  CharacterLogicSystem::QueueFullStateSync();
   Window::delta_time_ = 0;
 }
 

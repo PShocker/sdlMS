@@ -9,6 +9,10 @@ class PetLogicSystem {
  private:
   static void RunAnimate(GamePet& pet);
   static void RunFollow(GamePet& pet, const GameCharacter& owner, bool is_self);
+  // 远端宠物：按服务器转发的移动轨迹段逐帧插值（同人物 RunOthersMv）。
+  static void RunOthersMv(GamePet& pet);
+  // 本地宠物：把本帧位置/动作变化写成移动轨迹段发给服务器。
+  static void RunNetworkSync();
   static void RunPick(GamePet& pet);
   static void RunStateMachine(GamePet& pet, const GameCharacter& owner);
   // 与地形无关的定时部分：列表刷新、寿命到期、饱食度、药剂袋、

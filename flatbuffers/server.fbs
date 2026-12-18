@@ -175,12 +175,10 @@ table ServerCharacterPetAction {
     y:float;
 }
 
-// 其他玩家宠物的位置/动画同步（095 CPet 的移动包）。
+// 其他玩家宠物的移动轨迹转发（对应 ClientCharacterPetMove）。
 table ServerCharacterPetMove {
     client_id:uint64;
-    x:float;
-    y:float;
-    page:uint8;
+    payload:Movement;
     flip:bool;
     action:string;
     ani_index:uint32;

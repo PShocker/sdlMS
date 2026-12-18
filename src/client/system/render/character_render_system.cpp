@@ -64,10 +64,25 @@ wz::Node* ItemEffectRoot(const std::u16string& id) {
   if (first != std::u16string::npos) {
     key = key.substr(first);
   }
-  wz::Node* node =
-      WzResource::effect_ == nullptr
-          ? nullptr
-          : WzResource::effect_->find(u"ItemEff.img/" + key + u"/effect");
+  // 先解析 ItemEff.img 整张图，再按道具 id 取子节点。ItemEff 里只有极少数
+  // 装备有 effect（例如 1107010/1107063 披风、1032024 耳环），绝大多数装备
+  //（包括默认鞋子 01072000）都没有。直接 find 完整路径会让 wz::Files::find
+  // 对每个不存在的 id 打 "missing ..." 日志（Debug 下还会 assert），这里改为
+  // 在已解析的节点上 get_child，看不到时安静地返回 nullptr。
+  static bool item_eff_loaded = false;
+  static wz::Node* item_eff = nullptr;
+  if (!item_eff_loaded) {
+    item_eff_loaded = true;
+    if (WzResource::effect_ != nullptr) {
+      item_eff = WzResource::effect_->find(u"ItemEff.img");
+    }
+  }
+  wz::Node* node = nullptr;
+  if (item_eff != nullptr) {
+    if (auto* item = item_eff->get_child(key); item != nullptr) {
+      node = item->get_child(u"effect");
+    }
+  }
   cache[id] = node;
   return node;
 }
@@ -186,19 +201,40 @@ void DrawItemEffect(GameCharacter& g, const std::u16string& id, int gate,
 // 画在人物身后（z=-1），挂在头顶：以站立第一帧的 brow 为基准跟随头部移动，
 // 右向时整体水平镜像（素材是朝左画的）；变身/骑乘时不画。
 
+// Item/Cash/0501.img 整张图只解析一次，之后按道具 id 用 get_child 取子节点。
+// 直接 find 完整路径会让 wz::Files::find 对每个缺失节点打 "missing ..." 日志
+// （Debug 下还会 assert）；例如 05010005 只有 spectrum 参数、没有 effect/default。
+wz::Node* CashEffectItemRoot() {
+  static bool loaded = false;
+  static wz::Node* root = nullptr;
+  if (!loaded) {
+    loaded = true;
+    if (WzResource::item_ != nullptr) {
+      root = WzResource::item_->find(u"Cash/0501.img");
+    }
+  }
+  return root;
+}
+
+wz::Node* CashEffectItemNode(uint32_t item_id) {
+  auto* root = CashEffectItemRoot();
+  if (root == nullptr || item_id == 0) {
+    return nullptr;
+  }
+  auto text = std::format("{:08d}", item_id);
+  return root->get_child(std::u16string{text.begin(), text.end()});
+}
+
 // Item/Cash/0501.img/<id>/effect（spectrum 残影的参数节点）。
 wz::Node* EffectItemEffectRoot(uint32_t item_id) {
   static std::flat_map<uint32_t, wz::Node*> cache;
   if (auto it = cache.find(item_id); it != cache.end()) {
     return it->second;
   }
-  auto text = std::format("{:08d}", item_id);
-  wz::Node* node = WzResource::item_ == nullptr
-                       ? nullptr
-                       : WzResource::item_->find(
-                             u"Cash/0501.img/" +
-                             std::u16string{text.begin(), text.end()} +
-                             u"/effect");
+  wz::Node* node = nullptr;
+  if (auto* item = CashEffectItemNode(item_id); item != nullptr) {
+    node = item->get_child(u"effect");
+  }
   cache[item_id] = node;
   return node;
 }
@@ -208,13 +244,12 @@ wz::Node* EffectItemRoot(uint32_t item_id) {
   if (auto it = cache.find(item_id); it != cache.end()) {
     return it->second;
   }
-  auto text = std::format("{:08d}", item_id);
-  wz::Node* node = WzResource::item_ == nullptr
-                       ? nullptr
-                       : WzResource::item_->find(
-                             u"Cash/0501.img/" +
-                             std::u16string{text.begin(), text.end()} +
-                             u"/effect/default");
+  wz::Node* node = nullptr;
+  if (auto* item = CashEffectItemNode(item_id); item != nullptr) {
+    if (auto* effect = item->get_child(u"effect"); effect != nullptr) {
+      node = effect->get_child(u"default");
+    }
+  }
   cache[item_id] = node;
   return node;
 }
@@ -251,7 +286,10 @@ struct EffectItemSpectrumState {
   std::vector<EffectItemSpectrumGhost> ghosts;
 };
 
-EffectItemSpectrumState g_effect_item_spectrum;
+// 地图里每个角色各自一份（key = 角色 id）；残影是角色自己的快照。
+std::flat_map<uint64_t, EffectItemSpectrumState> g_effect_item_spectrum;
+// 上次采样时的地图：换地图时 095 会重建 CUser 图层，旧残影全部丢弃。
+uint32_t g_effect_item_spectrum_map = 0;
 EffectItemSpectrumState g_effect_item_spectrum_preview;
 
 EffectItemSpectrumInfo EffectItemSpectrum(uint32_t item_id) {
@@ -360,14 +398,14 @@ void DrawEffectItemLayer(GameCharacter& g, uint32_t item_id) {
                         mirrored ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 }
 
-// 只画自己身上"已启用"的效果道具（其他玩家的效果道具没有同步）；变身 /
-// 骑乘时不画。商城试穿走 RenderEffectItemPreview（那件道具还没启用）。
+// 画角色身上"已启用"的效果道具（自己的与远端角色都画，来自同步的
+// Character.effect_item_id）；变身 / 骑乘时不画。商城试穿走
+// RenderEffectItemPreview（那件道具还没启用）。
 void DrawEffectItemLayer(GameCharacter& g) {
-  if (&g != &CharacterGameInstance::self_ || !g.morph.empty() ||
-      !g.mount_item.empty()) {
+  if (!g.morph.empty() || !g.mount_item.empty()) {
     return;
   }
-  DrawEffectItemLayer(g, ItemGameInstance::GetActiveEffectItem());
+  DrawEffectItemLayer(g, g.effect_item_id);
 }
 
 void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
@@ -725,15 +763,36 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
 
 void CharacterRenderSystem::UpdateEffectItemSpectrumState(
     GameCharacter& g_character, bool preview, uint32_t item_id) {
-  auto& state =
-      preview ? g_effect_item_spectrum_preview : g_effect_item_spectrum;
   const uint64_t now = Window::dt_now_;
+  const uint32_t map_id = SceneSystemInstance::map_id_;
+  EffectItemSpectrumState* state_ptr = nullptr;
+  if (preview) {
+    state_ptr = &g_effect_item_spectrum_preview;
+  } else {
+    if (g_effect_item_spectrum_map != map_id) {
+      g_effect_item_spectrum.clear();
+      g_effect_item_spectrum_map = map_id;
+    }
+    auto it = g_effect_item_spectrum.find(g_character.id);
+    if (it == g_effect_item_spectrum.end()) {
+      // 普通角色没有效果道具/残影，不为每个角色建空状态。
+      if (item_id == 0 || !EffectItemSpectrum(item_id).enabled ||
+          !g_character.morph.empty() || !g_character.mount_item.empty()) {
+        return;
+      }
+      it = g_effect_item_spectrum
+               .emplace(g_character.id, EffectItemSpectrumState{})
+               .first;
+    }
+    state_ptr = &it->second;
+  }
+  auto& state = *state_ptr;
   // 换角色/换地图时 095 会重建 CUser 的图层，旧残影随之消失。
   if (state.character_id != g_character.id ||
-      state.map_id != SceneSystemInstance::map_id_) {
+      state.map_id != map_id) {
     state = EffectItemSpectrumState{};
     state.character_id = g_character.id;
-    state.map_id = SceneSystemInstance::map_id_;
+    state.map_id = map_id;
   }
   std::erase_if(state.ghosts, [now](const EffectItemSpectrumGhost& ghost) {
     return now >= ghost.born_ms &&
@@ -771,13 +830,22 @@ void CharacterRenderSystem::UpdateEffectItemSpectrumState(
 
 void CharacterRenderSystem::UpdateEffectItemSpectrum(
     GameCharacter& g_character) {
-  UpdateEffectItemSpectrumState(g_character, false,
-                                ItemGameInstance::GetActiveEffectItem());
+  UpdateEffectItemSpectrumState(g_character, false, g_character.effect_item_id);
 }
 
-void CharacterRenderSystem::RenderEffectItemSpectrumGhosts(bool preview) {
-  const auto& state =
-      preview ? g_effect_item_spectrum_preview : g_effect_item_spectrum;
+void CharacterRenderSystem::RenderEffectItemSpectrumGhosts(
+    bool preview, uint64_t character_id) {
+  const EffectItemSpectrumState* state_ptr = nullptr;
+  if (preview) {
+    state_ptr = &g_effect_item_spectrum_preview;
+  } else {
+    auto it = g_effect_item_spectrum.find(character_id);
+    if (it == g_effect_item_spectrum.end()) {
+      return;
+    }
+    state_ptr = &it->second;
+  }
+  const auto& state = *state_ptr;
   const uint64_t now = Window::dt_now_;
   for (const auto& ghost : state.ghosts) {
     const uint64_t elapsed = now >= ghost.born_ms ? now - ghost.born_ms : 0;
@@ -1163,7 +1231,18 @@ void RenderCraftGauge(GameCharacter& g_character) {
 }
 }  // namespace
 bool CharacterRenderSystem::Render(GameCharacter& g_character) {
-  if (&g_character == &CharacterGameInstance::self_) {
+  // 只有地图里真实存在的角色才采样残影（组队/召唤物克隆出来的临时角色不算）。
+  bool scene_character = &g_character == &CharacterGameInstance::self_;
+  if (!scene_character) {
+    for (const auto& [client_id, data] : CharacterGameInstance::others_) {
+      (void)client_id;
+      if (&data.g_character == &g_character) {
+        scene_character = true;
+        break;
+      }
+    }
+  }
+  if (scene_character) {
     UpdateEffectItemSpectrum(g_character);
   }
   if (g_character.morph.empty()) {
@@ -1173,8 +1252,8 @@ bool CharacterRenderSystem::Render(GameCharacter& g_character) {
     RenderTomb(g_character);
     // 残影画在人物本体之前（身后）；095 MOTIONBLURINFO 给复制层的 z 是
     // 源层 z - 10，同样落在人物各层之下。
-    if (&g_character == &CharacterGameInstance::self_) {
-      RenderEffectItemSpectrumGhosts(false);
+    if (scene_character) {
+      RenderEffectItemSpectrumGhosts(false, g_character.id);
     }
     RenderCharacter(g_character);
     RenderChair(g_character, false);

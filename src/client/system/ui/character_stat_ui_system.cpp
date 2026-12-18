@@ -216,8 +216,9 @@ int ExpPercent(uint64_t exp, uint64_t needed) {
   return static_cast<int>(capped * 100 / needed);
 }
 
-// 职业小图：Main/Job/main/<大分支> 与 Main/Job/sub/<大分支>/<职业>，各自画在
-// vector:job / vector:job_sub 上（maplegd StatWindow._show_job）。
+// 职业小图：Main/Job/main/<大分支> 与 Main/Job/sub/<大分支>/<职业>。
+// 主职业图相对 vector:job 上移一点，副职业图按自身高度贴住职业栏下沿
+// （vector:level 上方 3px）；图片高度变化后两者不会重叠或压到下一行。
 void RenderJobImage() {
   const auto& self_job = CharacterGameInstance::self_.job;
   if (self_job.empty()) {
@@ -230,11 +231,18 @@ void RenderJobImage() {
   const auto& layout = GetMainLayout();
   const std::u16string branch{self_job[0]};
 
-  auto render = [](wz::Node* node, SDL_FPoint at) {
-    if (node == nullptr) {
-      return;
-    }
-    auto* texture = WzResource::LoadTexture(node);
+  auto texture_of = [](wz::Node* node) -> SDL_Texture* {
+    return node == nullptr ? nullptr : WzResource::LoadTexture(node);
+  };
+  SDL_Texture* main_texture =
+      texture_of(job_node->find(u"main/" + branch));
+  // 初心者的职业号是 "000"，小图里的键是 "0"。
+  const auto sub_job = self_job == u"000" ? std::u16string{u"0"} : self_job;
+  auto* sub_node = job_node->find(u"sub/" + branch);
+  SDL_Texture* sub_texture =
+      sub_node == nullptr ? nullptr : texture_of(sub_node->get_child(sub_job));
+
+  auto draw = [](SDL_Texture* texture, SDL_FPoint at) {
     if (texture == nullptr) {
       return;
     }
@@ -247,18 +255,28 @@ void RenderJobImage() {
     Window::Render(texture, nullptr, &pos_rect);
   };
 
-  render(job_node->find(u"main/" + branch),
-         {CharacterStatUiSystem::pos_.x + layout.job.x,
-          CharacterStatUiSystem::pos_.y + layout.job.y});
-
-  // 初心者的职业号是 "000"，小图里的键是 "0"。
-  const auto sub_job = self_job == u"000" ? std::u16string{u"0"} : self_job;
-  auto* sub_node = job_node->find(u"sub/" + branch);
-  if (sub_node != nullptr) {
-    render(sub_node->get_child(sub_job),
-           {CharacterStatUiSystem::pos_.x + layout.job_sub.x,
-            CharacterStatUiSystem::pos_.y + layout.job_sub.y});
+  // 主职业图比原锚点上移一点；副职业图按自身高度贴住职业栏下沿。
+  // 两张图的宽高都取实际贴图，换字号或素材高度时不用再改坐标。
+  constexpr float kMainJobLift = 2.0f;
+  constexpr float kJobImageGap = 1.0f;
+  constexpr float kJobRowBottomInset = 3.0f;  // 等级行锚点上方 3px 是职业栏下沿
+  float main_y = layout.job.y - kMainJobLift;
+  float sub_y = layout.job_sub.y;
+  if (sub_texture != nullptr) {
+    sub_y = layout.level.y - kJobRowBottomInset -
+            static_cast<float>(sub_texture->h);
   }
+  if (main_texture != nullptr && sub_texture != nullptr) {
+    main_y = std::min(
+        main_y, sub_y - kJobImageGap - static_cast<float>(main_texture->h));
+  }
+
+  draw(main_texture,
+       {CharacterStatUiSystem::pos_.x + layout.job.x,
+        CharacterStatUiSystem::pos_.y + main_y});
+  draw(sub_texture,
+       {CharacterStatUiSystem::pos_.x + layout.job_sub.x,
+        CharacterStatUiSystem::pos_.y + sub_y});
 }
 
 // ===========================================================================

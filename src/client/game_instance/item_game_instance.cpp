@@ -1471,6 +1471,8 @@ void ItemGameInstance::SetActiveEffectItem(uint32_t id) {
     auto text = std::format("{:08d}", id);
     g_active_effect_item_ = {text.begin(), text.end()};
   }
+  // 渲染与网络同步都以 Character.effect_item_id 为准，这里保持自己角色一致。
+  CharacterGameInstance::self_.effect_item_id = id;
 }
 
 void ItemGameInstance::UseEffectItem(std::polymorphic<GameItem>& itm) {
@@ -1494,6 +1496,9 @@ void ItemGameInstance::UseEffectItem(std::polymorphic<GameItem>& itm) {
     g_effect_item_on_at_ = now;
   }
   SetActiveEffectItem(shown);
+  // 效果道具是常驻外观：把角色数据（含 effect_item_id）广播给同图其他玩家，
+  // 否则别人只有切换地图/重新进图后才看得到。
+  CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
   // 通过 ClientCharacterState 通知服务端持久化。
   fbs::StateT st;
   st.state = fbs::StateEnum_ITEM_USE;

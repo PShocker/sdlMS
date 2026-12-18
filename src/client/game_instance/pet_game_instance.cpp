@@ -25,6 +25,7 @@
 #include <flat_map>
 #include <flat_set>
 #include <format>
+#include <memory>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -207,10 +208,11 @@ int32_t PetGameInstance::LoadPetHunger(const std::u16string& id) {
 // maplegd ServerPets.tick（HUNGER_MS = 60s、HUNGRY_FULLNESS = 5、
 // HOME_FULLNESS = 15）：饱食度按模板 info/hungry 递减；降到回家阈值就不再
 // 待在场上，回满到 15 并回家（SP 431）。
-void PetGameInstance::DecayHungerOnce() {
+void PetGameInstance::DecayHungerOnce(bool sync) {
   if (data_.empty()) {
     return;
   }
+  bool changed = false;
   for (auto& pet : data_) {
     if (pet.fullness == 0) {
       continue;
@@ -219,9 +221,18 @@ void PetGameInstance::DecayHungerOnce() {
         std::max<int32_t>(0, static_cast<int32_t>(pet.fullness) -
                                 LoadPetHunger(pet.id)));
     SetFullness(pet.fullness);
+    changed = true;
   }
   auto* state = ActivePet();
-  if (state == nullptr || state->fullness > 5) {
+  if (state == nullptr) {
+    return;
+  }
+  if (state->fullness > 5) {
+    // 饱食度是宠物状态的一部分：变化后同步给服务器，其他玩家的宠物面板
+    // 才能看到新的 fullness（maplegd 由服务器持有记录并随状态包下发）。
+    if (changed && sync) {
+      SendToServer();
+    }
     return;
   }
   auto name = state->name.empty() ? LoadPetName(pet_id_) : state->name;
@@ -333,19 +344,28 @@ void PetGameInstance::SendActionToServer(const std::u16string& action,
   ClientRequest::SendToHost(packet);
 }
 
-void PetGameInstance::SendMoveToServer() {
+void PetGameInstance::SendMoveToServer(SDL_FPoint from, SDL_FPoint to,
+                                       uint32_t time, uint8_t page, bool flip,
+                                       const std::u16string& action,
+                                       uint32_t ani_index) {
   if (!active_ || data_.empty()) {
     return;
   }
-  const auto& pet = data_.front();
+  // 和人物的 ClientCharacterMv 一样用 Movement 表：远端据此按 time 插值
+  // (x1,y1) -> (x2,y2)。time=0 表示瞬时对齐（进图快照/动作变化/拉回）。
+  fbs::MovementT mv;
+  mv.x1 = from.x;
+  mv.y1 = from.y;
+  mv.x2 = to.x;
+  mv.y2 = to.y;
+  mv.time = time;
+  mv.page = page;
   fbs::ClientCharacterPetMoveT move;
   move.map_id = SceneSystemInstance::map_id_;
-  move.x = pet.pos.x;
-  move.y = pet.pos.y;
-  move.page = pet.page;
-  move.flip = pet.flip;
-  move.action = {pet.action.begin(), pet.action.end()};
-  move.ani_index = pet.ani_index;
+  move.payload = std::make_unique<fbs::MovementT>(std::move(mv));
+  move.flip = flip;
+  move.action = {action.begin(), action.end()};
+  move.ani_index = ani_index;
   ClientRequest::SendToHost(move);
 }
 
@@ -1494,6 +1514,9 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
         }
       }
     }
+    // 命令成功会改亲密度/等级：和其他宠物状态变更一样上报服务器，
+    // 让其他玩家的角色信息面板看到同步后的宠物数据。
+    SendToServer();
     return true;
   }
   return false;

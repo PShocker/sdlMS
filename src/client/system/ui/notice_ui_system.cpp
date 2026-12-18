@@ -6,6 +6,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
+#include "src/client/game_instance/drop_game_instance.h"
 #include "src/client/game_instance/foothold_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/map_info_game_instance.h"
@@ -808,15 +809,17 @@ void NoticeUiSystem::EventButtonThrowMul() {
   }
   uint64_t itm_num = 0;
   std::u16string itm_id;
+  std::polymorphic<GameItem>* item = nullptr;
   const bool is_meso =
       std::any_cast<std::nullptr_t>(&NoticeUiSystem::data_) != nullptr;
   if (is_meso) {
     itm_id = u"0";
     itm_num = PackageGameInstance::meso_;
   } else {
-    auto p = std::any_cast<std::polymorphic<GameItem>*>(NoticeUiSystem::data_);
-    itm_id = (*p)->id;
-    itm_num = static_cast<uint64_t>(ItemGameInstance::LoadItemNum(*p));
+    item =
+        std::any_cast<std::polymorphic<GameItem>*>(NoticeUiSystem::data_);
+    itm_id = (*item)->id;
+    itm_num = static_cast<uint64_t>(ItemGameInstance::LoadItemNum(*item));
   }
   auto throw_num = SafeInt(text_.text);
   if (throw_num <= 0) {
@@ -855,32 +858,43 @@ void NoticeUiSystem::EventButtonThrowMul() {
     type_ = NoticeEnum::kShopbuySellNoNum;
     CursorGameInstance::cursor_hand_ = std::nullopt;
     return;
-  } else {
-    // 真正发包时才占用 500ms 请求间隔。
-    PackageUiSystem::MarkInventoryAction();
-    fbs::DropT dt;
-    fbs::ItemT it;
-    it.item_id = std::stoi(std::string{itm_id.begin(), itm_id.end()});
-    it.item_num = throw_num;
-    dt.drop.Set(it);
-    dt.x1 = CharacterGameInstance::self_.pos.x;
-    dt.y1 = CharacterGameInstance::self_.pos.y;
-    dt.page = CharacterGameInstance::self_.page;
-    fbs::ClientCharacterDropT cct;
-    cct.map_id = SceneSystemInstance::map_id_;
-    cct.payload = std::make_unique<fbs::DropT>(dt);
-    ClientRequest::SendToHost(cct);
-    CursorGameInstance::cursor_hand_net_ = {
-        .type = CursorGameInstance::CursorHandNetType::kDrop,
-    };
-    // Close() 会清掉光标手持物，但扣背包道具要等服务器回包时按手持槽位来算
-    // （ServerDropInstance::HandleServerDrop 用 cursor_hand_ 定位
-    //  data_[val][sub_val]，找不到就当成金币丢弃处理），所以这里把手持物留到
-    // 回包，由 HandleServerDrop 自己清。
-    const auto hand = CursorGameInstance::cursor_hand_;
-    Close();
-    CursorGameInstance::cursor_hand_ = hand;
   }
+  // 可堆叠现金道具：按对话框选的数量在本机扣除并抛出，效果与点装一致
+  //（不生成地面掉落，也不发服务端）。
+  if (item != nullptr && (*item)->type == ItemEnum::kCash) {
+    auto drop_item = *item;
+    ItemGameInstance::SetItemNum(drop_item, throw_num);
+    DropGameInstance::SpawnFadeItem(drop_item);
+    ItemGameInstance::DecItemNum(*item, throw_num);
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    Close();
+    return;
+  }
+  // 真正发包时才占用 500ms 请求间隔。
+  PackageUiSystem::MarkInventoryAction();
+  fbs::DropT dt;
+  fbs::ItemT it;
+  it.item_id = std::stoi(std::string{itm_id.begin(), itm_id.end()});
+  it.item_num = throw_num;
+  dt.drop.Set(it);
+  dt.x1 = CharacterGameInstance::self_.pos.x;
+  dt.y1 = CharacterGameInstance::self_.pos.y;
+  dt.page = CharacterGameInstance::self_.page;
+  fbs::ClientCharacterDropT cct;
+  cct.map_id = SceneSystemInstance::map_id_;
+  cct.payload = std::make_unique<fbs::DropT>(dt);
+  ClientRequest::SendToHost(cct);
+  CursorGameInstance::cursor_hand_net_ = {
+      .type = CursorGameInstance::CursorHandNetType::kDrop,
+  };
+  // Close() 会清掉光标手持物，但扣背包道具要等服务器回包时按手持槽位来算
+  // （ServerDropInstance::HandleServerDrop 用 cursor_hand_ 定位
+  //  data_[val][sub_val]，找不到就当成金币丢弃处理），所以这里把手持物留到
+  // 回包，由 HandleServerDrop 自己清。
+  const auto hand = CursorGameInstance::cursor_hand_;
+  Close();
+  CursorGameInstance::cursor_hand_ = hand;
 }
 
 void NoticeUiSystem::EventButtonThrowClose() {

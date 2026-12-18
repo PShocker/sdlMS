@@ -38,8 +38,12 @@ class PetGameInstance {
   // 095 CPet::DoAction 的 bSend 包：命令/喂食时把动作和气泡台词广播给同地图其他人。
   static void SendActionToServer(const std::u16string& action,
                                  const std::u16string& chat);
-  // 095 CPet 的移动包：把自己的宠物位置/当前帧同步给其他玩家。
-  static void SendMoveToServer();
+  // 宠物移动轨迹包（参考人物 ClientCharacterMv 的 Movement）：上报宠物一帧内
+  // 从 [from] 到 [to] 的位移、时长和所在页，同时带动作/朝向给远端播放。
+  static void SendMoveToServer(SDL_FPoint from, SDL_FPoint to, uint32_t time,
+                               uint8_t page, bool flip,
+                               const std::u16string& action,
+                               uint32_t ani_index);
 
   // 095 CItemInfo::dwPetAbilityFlag：宠物装备 info 里的能力位。
   enum PetAbilityFlag : uint32_t {
@@ -203,7 +207,8 @@ class PetGameInstance {
   static int32_t LoadPetHunger(const std::u16string& id);
   // maplegd ServerPets.tick：掉一次饱食度；掉到回家阈值（5）以下时回满到
   // 15 并回家（收宠 + SP 431）。PetLogicSystem 每 60 秒调一次。
-  static void DecayHungerOnce();
+  // [param sync]：不在场上（商城预览等）时不向服务器广播状态。
+  static void DecayHungerOnce(bool sync = true);
   // maplegd Pets.is_dead：到期（expire 已过）的宠物是娃娃，不能召唤。
   static bool IsPetDead(const PetSaveData& state);
   // 当前激活的宠物是不是娃娃。

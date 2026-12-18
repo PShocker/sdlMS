@@ -238,16 +238,24 @@ void StartHandDrop() {
       EquipGameInstance::IsCashEquip(item->id);
   if (static_cast<ItemEnum>(tab) == ItemEnum::kCash ||
       static_cast<ItemEnum>(tab) == ItemEnum::kDeco || cash_equip) {
-    DropGameInstance::SpawnFadeItem(item);
-    const bool stackable_cash =
-        static_cast<ItemEnum>(tab) == ItemEnum::kCash &&
-        !cash_equip && ItemGameInstance::LoadItemNum(item) > 1;
-    if (stackable_cash) {
-      // 现金堆叠只消失一件，不要把整组 100 个都清掉。
-      ItemGameInstance::DecItemNum(item, 1);
-    } else {
-      item = EmptyForTab(tab);
+    // 战斗 / 受击状态下不能丢弃，和普通道具走同一道拦截。
+    if (CharacterLogicSystem::IsAlert()) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCannotThrow;
+      NoticeUiSystem::Open();
+      CursorGameInstance::cursor_hand_ = std::nullopt;
+      AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+      return;
     }
+    // 可堆叠的现金道具先询问数量，确认后由 NoticeUiSystem 在本地扣除并抛出。
+    if (static_cast<ItemEnum>(tab) == ItemEnum::kCash &&
+        ItemGameInstance::LoadItemNum(item) > 1) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kThrowMul;
+      NoticeUiSystem::data_ = &item;
+      NoticeUiSystem::Open();
+      return;
+    }
+    DropGameInstance::SpawnFadeItem(item);
+    item = EmptyForTab(tab);
     CursorGameInstance::cursor_hand_ = std::nullopt;
     AudioGameInstance::PlayNow(u"UI.img/DragEnd");
     return;

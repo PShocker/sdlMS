@@ -62,12 +62,12 @@ table ClientCharacterPetAction {
     y:float;
 }
 
-// 宠物位置/动画同步（095 CPet 的移动包）：主人客户端上报宠物的位置和当前帧。
+// 宠物移动轨迹同步（参考 ClientCharacterMv）：主人客户端上报宠物一帧内从
+// Movement.x1/y1 到 x2/y2 的位移，time 为这段位移的时长（毫秒）；位置不动
+// 但动作/朝向变化时也发一段 time=0 的轨迹，远端据此切换动作并保持位置。
 table ClientCharacterPetMove {
     map_id:uint32;
-    x:float;
-    y:float;
-    page:uint8;
+    payload:Movement;
     flip:bool;
     action:string;
     ani_index:uint32;

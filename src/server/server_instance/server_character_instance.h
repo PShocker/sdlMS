@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <flat_map>
+#include <string>
 
 namespace sdlms {
 
@@ -72,10 +73,30 @@ class ServerCharacterInstance {
   static void HandleServerPetMove(uint64_t client_id,
                                   fbs::ServerCharacterPetMoveT& r);
   static inline std::flat_map<uint64_t, fbs::PetSaveT> pets_;
+  // 每个 client 最近一次上报的宠物位姿（095 CPet 的移动包）。服务端把它
+  // 当作该宠物的当前位置：新进图的玩家需要一份初始快照（maplegd 的
+  // ServerPets.get_remote_info 也会带上 x/y/action/foothold）。
+  struct PetMoveState {
+    uint32_t map_id = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    uint8_t page = 0;
+    bool flip = false;
+    std::string action;
+    uint32_t ani_index = 0;
+  };
+  static inline std::flat_map<uint64_t, PetMoveState> pet_moves_;
+  // client -> 最近一次给它补发初始宠物快照的地图；换图/离开地图时清掉，
+  // 下次进图会重新给这只宠物补一份位置快照。
+  static inline std::flat_map<uint64_t, uint32_t> pet_sync_maps_;
+  // 掉线/退出时清掉这个 client 的宠物记录、位置快照和初始同步标记。
+  static void RemovePetState(uint64_t client_id);
 
   // 把已记录的宠物状态同步给指定客户端及其同地图其他玩家。
   // 用于进图（HandleCharacterPet）和服务端直接传送（WarpClient）后补发宠物。
-  static void SyncPetsToClient(uint64_t client_id, uint32_t map_id);
+  // [param pet_new]：这只宠物刚被召唤/换了一只（不是喂食/换装这类状态更新）。
+  static void SyncPetsToClient(uint64_t client_id, uint32_t map_id,
+                               bool pet_new = false);
 
   static void HandleServerAtk(uint64_t client_id,
                               fbs::ServerCharacterAttackT& r);

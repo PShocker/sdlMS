@@ -24,8 +24,8 @@ void ServerClientInstance::ClientExit(uint64_t client_id) {
     }
     ServerClientInstance::clients_.erase(client_id);
   }
-  // 断线的玩家不再保留宠物状态。
-  ServerCharacterInstance::pets_.erase(client_id);
+  // 断线的玩家不再保留宠物状态/位置快照。
+  ServerCharacterInstance::RemovePetState(client_id);
   // 掉线即离开交易房间（095 MiniRoom OnLeave），清理全局交易状态。
   ServerTradeInstance::HandleClientExit(client_id);
   return;

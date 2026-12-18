@@ -46,6 +46,10 @@ table Character{
 
     // 角色性别：0 男，1 女（maplegd CharacterStats.gender）。
     gender:uint8;
+
+    // 已启用的效果道具 id（501xxxx，0 = 无）。随角色数据同步，远端据此绘制
+    // Item/Cash/0501.img/<id>/effect 的环绕特效。
+    effect_item_id:uint32;
 }
 
 table Movement{

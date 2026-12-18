@@ -75,6 +75,12 @@ constexpr float kAutoMoveBelow = 10.0f;
 constexpr float kWarpDistX = 300.0f;  // 095 rcOut: ±300 / ±200
 constexpr float kWarpDistY = 200.0f;
 
+// 一次性宠物动作（喂食/命令的表情、待机随机动作）播放中：动作结束前宠物
+// 原地不动，不跟随主人，也不去追掉落物。
+bool IsPlayingOneShotAction(const GamePet& pet) {
+  return pet.action_end != 0 && Window::dt_now_ < pet.action_end;
+}
+
 bool IsFrameKey(const std::u16string& key) {
   return !key.empty() && std::ranges::all_of(key, [](char16_t c) {
     return c >= u'0' && c <= u'9';
@@ -258,8 +264,11 @@ void PushWarpEffect(GamePet& pet, SDL_FPoint old_pos) {
 
 // 095 CPet::ShowEffect(2)：跟丢拉回时在旧位置播 warp，随后宠物瞬移到主人
 // 身边落地。数据包没有该宠物的 warp 贴图时只瞬移不播特效。
-// warp 会广播给同地图其他玩家（远端在旧位置播同款特效；商城预览台不广播）。
-void WarpToOwner(GamePet& pet, const GameCharacter& owner) {
+// 只有模拟自己的宠物（broadcast=true）时才把 warp 广播给同地图其他玩家
+//（远端在旧位置播同款特效）；旁观者客户端模拟远端宠物时只做本地拉回，
+// 因为服务端会把发送者当成宠物主人，广播出去会把特效记到错误的人/宠物上。
+// 商城预览台是合成坐标，同样不广播。
+void WarpToOwner(GamePet& pet, const GameCharacter& owner, bool broadcast) {
   const SDL_FPoint old_pos = pet.pos;
   pet.pos = owner.pos;
   // 拉回到主人身后一点，避免直接叠在人物身上。
@@ -273,8 +282,8 @@ void WarpToOwner(GamePet& pet, const GameCharacter& owner) {
     pet.fall = true;
   }
   // 广播 warp：action="warp"，x/y = 旧位置（远端在旧位置播特效）。
-  // 商城预览台不广播（合成坐标）。
-  if (!g_preview_scene) {
+  // 旁观者模拟远端宠物、商城预览台（合成坐标）都不广播。
+  if (broadcast && !g_preview_scene) {
     fbs::ClientCharacterPetActionT packet;
     packet.map_id = SceneSystemInstance::map_id_;
     packet.action = "warp";
@@ -418,6 +427,55 @@ float SeparateSpeed(const GameCharacter& owner, float dx) {
   return (gap > 0.0f ? -1.0f : 1.0f) * speed * 0.45f;
 }
 
+// 其他玩家的宠物：按主人客户端上报、服务器转发的移动轨迹段逐帧插值。
+// 和 CharacterLogicSystem::RunOthersMv 同一套算法：每段给出 x1/y1→x2/y2
+// 和时长 time，按本帧 delta_time 推进；time=0 的段是瞬时对齐（进图快照 /
+// 拉回 / 仅动作变化）。远端不再跑本地跟随物理，避免各客户端轨迹分叉。
+void PetLogicSystem::RunOthersMv(GamePet& pet) {
+  auto& mvs = pet.mvs;
+  if (mvs.empty()) {
+    return;
+  }
+  // 按本帧 delta_time 依次消耗队列里的轨迹段；一帧可以走完多段，避免
+  // 双方帧率不同或网络抖动后远端宠物越落越远。
+  float remaining = static_cast<float>(std::max<int32_t>(Window::delta_time_, 0));
+  while (!mvs.empty()) {
+    const auto mv = mvs.front();
+    if (mv.time == 0) {
+      // 瞬时对齐段：进图快照 / 拉回 / 仅动作变化。
+      pet.pos = {mv.x2, mv.y2};
+      pet.page = mv.page;
+      mvs.erase(mvs.begin());
+      continue;
+    }
+    const float dx = mv.x2 - mv.x1;
+    const float dy = mv.y2 - mv.y1;
+    const float length_sq = dx * dx + dy * dy;
+    // 当前位置在这段轨迹上的投影，保证队列追赶时仍沿同一条线走。
+    float t = 0.0f;
+    if (length_sq > 0.0f) {
+      t = ((pet.pos.x - mv.x1) * dx + (pet.pos.y - mv.y1) * dy) / length_sq;
+      t = std::clamp(t, 0.0f, 1.0f);
+    }
+    const float duration = static_cast<float>(mv.time);
+    const float next = t + remaining / duration;
+    if (next >= 1.0f) {
+      pet.pos = {mv.x2, mv.y2};
+      pet.page = mv.page;
+      mvs.erase(mvs.begin());
+      remaining = std::max(0.0f, remaining - (1.0f - t) * duration);
+      if (remaining <= 0.0f) {
+        break;
+      }
+      continue;
+    }
+    pet.pos.x = mv.x1 + dx * next;
+    pet.pos.y = mv.y1 + dy * next;
+    pet.page = mv.page;
+    break;
+  }
+}
+
 void PetLogicSystem::RunAnimate(GamePet& pet) {
   auto* action_node = LoadActionNode(pet, pet.action);
   auto keys = LoadFrameKeys(action_node);
@@ -470,13 +528,14 @@ void PetLogicSystem::RunFollowOne(GamePet& pet) {
 void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
                                bool is_self) {
   const float delta_time = Window::delta_time_ / 1000.0f;
+  const bool acting = IsPlayingOneShotAction(pet);
 
   // 095 CVecCtrlPet 跟丢拉回：距离过远时瞬移到主人身边并播 warp。
   // 挂背（上绳）不算跟丢；只在正常跟随阶段检测。
   if (!pet.hang_back &&
       (std::abs(pet.pos.x - owner.pos.x) > kWarpDistX ||
        std::abs(pet.pos.y - owner.pos.y) > kWarpDistY)) {
-    WarpToOwner(pet, owner);
+    WarpToOwner(pet, owner, is_self);
     return;
   }
 
@@ -550,7 +609,7 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
   // 095：目标点 = 主人 x；超过阈值才起步，速度用主人的移动速度。
   // 起步/停止用滞回，否则在阈值附近会一帧 move 一帧 stand，看起来抽搐。
   // Auto Move（技能位 0x4）有掉落物目标时，目标点换成那件掉落物。
-  const bool chasing_drop = !std::isnan(pet.drop_x);
+  const bool chasing_drop = !acting && !std::isnan(pet.drop_x);
   const float target_x = chasing_drop ? pet.drop_x : owner.pos.x;
   const float dx = target_x - pet.pos.x;
   // 走到掉落物上方就停下来并清掉目标，交回给正常跟随。
@@ -573,16 +632,18 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
     UpdateFollowing(pet, dx);
   }
   float hspeed = 0.0f;
-  if (pet.following) {
-    const float speed = follow_speed * FollowSpeedScale(pet, dx);
-    hspeed = dx > 0.0f ? speed : -speed;
-    pet.flip = dx > 0.0f;
-  } else if (!chasing_drop) {
-    // 贴在一起时往主人身后退开（095 的 SetInput 分离）。追掉落物时不做这个，
-    // 否则会一边走向掉落物一边被"退到身后"的输入拉回去。
-    hspeed = SeparateSpeed(owner, dx);
-    if (hspeed != 0.0f) {
-      pet.flip = hspeed > 0.0f;
+  if (!acting) {
+    if (pet.following) {
+      const float speed = follow_speed * FollowSpeedScale(pet, dx);
+      hspeed = dx > 0.0f ? speed : -speed;
+      pet.flip = dx > 0.0f;
+    } else if (!chasing_drop) {
+      // 贴在一起时往主人身后退开（095 的 SetInput 分离）。追掉落物时不做这个，
+      // 否则会一边走向掉落物一边被"退到身后"的输入拉回去。
+      hspeed = SeparateSpeed(owner, dx);
+      if (hspeed != 0.0f) {
+        pet.flip = hspeed > 0.0f;
+      }
     }
   }
 
@@ -594,7 +655,8 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
     // 输入只做很弱的修正（CUserLocal::RunFall 的 0.1 px/ms² 量级），
     // 之前每帧直接把 hspeed 覆盖成跟随速度，起跳的横向速度会被瞬间清掉。
     const float air_input =
-        hspeed > 0.0f ? 1.0f : (hspeed < 0.0f ? -1.0f : 0.0f);
+        acting ? 0.0f
+               : (hspeed > 0.0f ? 1.0f : (hspeed < 0.0f ? -1.0f : 0.0f));
     pet.hspeed += air_input * 0.1f * Window::delta_time_;
     const float air_max = std::max(
         CharacterStatGameInstance::GetHspeedMax() * kFollowSpeedScale, 150.0f);
@@ -612,13 +674,13 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
     // 掉出地图底边（例如主人从绳子上跳下去）：拉回主人身边，
     // 旧位置播 warp（095 ShowEffect(2)）。
     if (border.has_value() && pet.pos.y > border->h) {
-      WarpToOwner(pet, owner);
+      WarpToOwner(pet, owner, is_self);
     }
     return;
   }
 
   // 地面：主人跳上更高的台阶时宠物也跳一下（带冷却，避免连续弹跳）。
-  if (owner_above && Window::dt_now_ >= pet.next_jump) {
+  if (!acting && owner_above && Window::dt_now_ >= pet.next_jump) {
     pet.fall = true;
     pet.vspeed = kJumpSpeed;
     pet.fh = 0;
@@ -846,7 +908,7 @@ void PetLogicSystem::RunTimers(bool sync_move) {
   static uint64_t next_fullness = 0;
   if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_fullness) {
     next_fullness = Window::dt_now_ + kFullnessInterval;
-    PetGameInstance::DecayHungerOnce();
+    PetGameInstance::DecayHungerOnce(sync_move);
   }
 
   // Auto HP / MP Potion Pouch（maplegd SKILL_CONSUME_HP / SKILL_CONSUME_MP，
@@ -909,14 +971,42 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     }
   }
 
-  // 095 CPet 的移动包：每 300ms 把自己的宠物位置/当前帧同步给其他玩家。
-  // 商城预览台是合成坐标（x/y 都在舞台那几百像素里），同步出去会让同图玩家
-  // 看到宠物瞬移到舞台坐标，所以商城期间（sync_move=false）不发。
-  static uint64_t next_move = 0;
-  if (sync_move && !PetGameInstance::data_.empty() &&
-      Window::dt_now_ >= next_move) {
-    PetGameInstance::SendMoveToServer();
-    next_move = Window::dt_now_ + 300;
+}
+
+// 本地宠物的移动轨迹同步（参考 CharacterLogicSystem::RunNetworkSyncPos）：
+// 位置每帧变化就发一段 Movement；位置没动但动作/朝向/所在页变了也发一段
+// time=0 的轨迹，远端才能立刻切换动作。商城预览台用合成坐标，Run() 不会
+// 在商城里执行，所以不会把舞台坐标广播出去。
+void PetLogicSystem::RunNetworkSync() {
+  for (auto& pet : PetGameInstance::data_) {
+    const bool moved =
+        !pet.sync_prev_valid || pet.pos.x != pet.sync_prev_pos.x ||
+        pet.pos.y != pet.sync_prev_pos.y;
+    const bool changed =
+        !pet.sync_prev_valid || pet.action != pet.sync_prev_action ||
+        pet.flip != pet.sync_prev_flip || pet.page != pet.sync_prev_page;
+    if (!moved && !changed) {
+      continue;
+    }
+    uint32_t time = 0;
+    if (moved && pet.sync_prev_valid) {
+      // 和人物一样按帧发 delta；单帧过大（卡顿）时截到 33ms 防止远端瞬移。
+      time = static_cast<uint32_t>(
+          std::clamp<int32_t>(Window::delta_time_, 1, 33));
+      // 跟丢拉回/上绳等大跳变直接瞬时对齐并播 warp，不做横向滑行。
+      if (std::abs(pet.pos.x - pet.sync_prev_pos.x) > kWarpDistX ||
+          std::abs(pet.pos.y - pet.sync_prev_pos.y) > kWarpDistY) {
+        time = 0;
+      }
+    }
+    const SDL_FPoint from = pet.sync_prev_valid ? pet.sync_prev_pos : pet.pos;
+    PetGameInstance::SendMoveToServer(from, pet.pos, time, pet.page, pet.flip,
+                                      pet.action, pet.ani_index);
+    pet.sync_prev_pos = pet.pos;
+    pet.sync_prev_page = pet.page;
+    pet.sync_prev_flip = pet.flip;
+    pet.sync_prev_action = pet.action;
+    pet.sync_prev_valid = true;
   }
 }
 
@@ -928,12 +1018,20 @@ bool PetLogicSystem::Run() {
     if (self.tomb.has_value()) {
       continue;  // 主人死亡时不跟随
     }
-    // Auto Move：有技能位时先挑一件附近能捡的掉落物，RunFollow 会先去够它。
-    FindDropTarget(pet);
+    const bool acting = IsPlayingOneShotAction(pet);
+    if (acting) {
+      // 表情/一次性动作期间不追掉落物；动作结束再重新选目标。
+      pet.drop_x = std::numeric_limits<float>::quiet_NaN();
+    } else {
+      // Auto Move：有技能位时先挑一件附近能捡的掉落物，RunFollow 会先去够它。
+      FindDropTarget(pet);
+    }
     RunFollow(pet, self, true);
     RunStateMachine(pet, self);
     RunAnimate(pet);
-    RunPick(pet);
+    if (!acting) {
+      RunPick(pet);
+    }
   }
 
   // 其他玩家的宠物：只跟随主人移动/播动作，不捡东西。
@@ -943,10 +1041,17 @@ bool PetLogicSystem::Run() {
       continue;
     }
     const auto& owner = it->second.g_character;
-    RunFollow(pet, owner, false);
-    RunStateMachine(pet, owner);
+    // 位置/动作以主人客户端上报为准：不再跑 RunFollow（本地跟随物理会分叉）
+    // 和 RunStateMachine（远端宠物不该自己决定动作，主人会随移动包同步动作）。
+    // hang_back 只用于渲染分趟和隐藏名字：主人上绳/梯，或主人的宠物正在播
+    // hang 动作。
+    pet.hang_back = owner.action == u"ladder" || owner.action == u"rope" ||
+                    pet.action == u"hang";
+    RunOthersMv(pet);
     RunAnimate(pet);
   }
+  // 本地宠物本帧的位姿变化发给服务器，由服务器转发给同图其他玩家。
+  RunNetworkSync();
   return true;
 }
 

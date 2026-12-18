@@ -18,7 +18,8 @@ class CharacterRenderSystem {
   static void UpdateEffectItemSpectrum(GameCharacter& g_character);
   static void UpdateEffectItemSpectrumState(GameCharacter& g_character,
                                             bool preview, uint32_t item_id);
-  static void RenderEffectItemSpectrumGhosts(bool preview);
+  static void RenderEffectItemSpectrumGhosts(bool preview,
+                                             uint64_t character_id = 0);
   static bool RenderAfterimage(GameCharacter& g_character);
   static void RenderTomb(GameCharacter& g_character);
   static bool RenderEffectFront(GameCharacter& g_character);
