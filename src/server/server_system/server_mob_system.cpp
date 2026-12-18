@@ -37,7 +37,9 @@ namespace sdlms {
 namespace {
 
 // 移动 / 动作
-constexpr uint32_t kMinFrameIntervalMs = 33;
+// 怪物逻辑帧间隔：1000 / 15 ≈ 66.7ms，取 66ms 让 60fps 下每 4 帧执行一次
+// （约 15Hz）；单次 delta_time_ 同样截断到这里。
+constexpr uint32_t kMinFrameIntervalMs = 66;
 constexpr float kJumpSpeed = -555.0f;
 constexpr float kFallVspeedMin = -5550.0f;
 constexpr float kFallVspeedMax = 670.0f;
@@ -453,6 +455,11 @@ void ServerMobSystem::RunTarget(ServerMob& mob) {
   if (!CanAttack(mob)) {
     return;
   }
+  // maplegd Mob.attacks_first：只有 info/firstAttack 非 0 的怪会在视野内
+  // 主动索敌；其余怪必须被玩家命中（RunHitting 设 target_id）后才会追击。
+  if (ServerMobInstance::LoadMobInfoInt(mob.id, u"firstAttack", 0) == 0) {
+    return;
+  }
 
   // 3) 找最近的可攻击玩家（v95 TryFirstAttack）
   uint64_t best_id = 0;
@@ -591,6 +598,10 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
   }
 
   const auto& state = *clients.at(mob.target_id).player_t.character->state;
+  // 这里只是为了把攻击范围按目标方向镜像；真正出手前若没有可用攻击就
+  // 恢复原朝向，否则飞行怪在追击途中会被每帧改成“面向玩家”，与其按
+  // 落点/速度实际飞行的方向不一致（走路怪的朝向仍由移动逻辑维护）。
+  const bool old_flip = mob.flip;
   mob.flip = state.x > mob.pos.x;
 
   // v95 IsTargetInAttackRange：非魔法攻击且目标隐身时跳过。
@@ -643,6 +654,7 @@ bool ServerMobSystem::RunTryAttack(ServerMob& mob) {
     candidates.push_back(i);
   }
   if (candidates.empty()) {
+    mob.flip = old_flip;
     return false;
   }
 
@@ -1227,6 +1239,7 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
   if (state.action == "dead") {
     return false;
   }
+  const bool old_flip = mob.flip;
   mob.flip = state.x > mob.pos.x;
 
   const auto now = Window::dt_now_;
@@ -1278,6 +1291,7 @@ bool ServerMobSystem::RunTrySkill(ServerMob& mob) {
     candidates.push_back(i);
   }
   if (candidates.empty()) {
+    mob.flip = old_flip;
     return false;
   }
 
@@ -2249,6 +2263,68 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
 void ServerMobSystem::RunFly(ServerMob& mob) {
   mob.fh = 0;  // 飞行怪永远不站在 foothold 上（maplegd mobs.md 43）
 
+  // 出生 / 复活后的首个落点：立刻选点并转向。maplegd/v95 的首次巡游会随机
+  // 抽一个 foothold 组，顶层平台的飞行怪很容易第一下就抽到下层平台；这里
+  // 首个落点固定在出生 foothold 上方 10~50px，且首轮巡游用出生组，避免刚
+  // 进图先往下飞再回来。落点选完仍然立刻给方向，消除等 AI step 的下坠。
+  if (!mob.fly_initialized) {
+    mob.fly_initialized = true;
+    bool primed = false;
+    if (mob.target_id == 0 && mob.target_mob == 0 && mob.spawn_fh != 0) {
+      if (auto fh_it = g_fhs_.find(mob.spawn_fh); fh_it != g_fhs_.end()) {
+        const GameFoothold& on = fh_it->second;
+        const float dx = static_cast<float>(on.x2 - on.x1);
+        const float dy = static_cast<float>(on.y2 - on.y1);
+        const float length = std::hypot(dx, dy);
+        const float direction_x = length > 0.0f ? dx / length : 0.0f;
+        const float direction_y = length > 0.0f ? dy / length : 0.0f;
+        uint32_t along = mob.fly_offset_random.Next();
+        const int32_t length_i = static_cast<int32_t>(length);
+        if (length_i > 0) {
+          along %= static_cast<uint32_t>(length_i);
+        }
+        // 高度取 0~40：落点在 foothold 上方 50~10px，保证第一段是向上。
+        const int height =
+            static_cast<int>(mob.fly_height_random.Next() % 41u);
+        mob.fly_target = SDL_FPoint{
+            static_cast<float>(static_cast<int>(
+                direction_x * static_cast<float>(along) +
+                static_cast<float>(on.x1))),
+            static_cast<float>(static_cast<int>(
+                direction_y * static_cast<float>(along) +
+                static_cast<float>(height) + static_cast<float>(on.y1) -
+                50.0f)),
+        };
+        mob.fly_group = static_cast<int32_t>(on.zmass);
+        int32_t lo = INT32_MAX;
+        int32_t hi = INT32_MIN;
+        for (const auto& [id, fh] : g_fhs_) {
+          if (static_cast<int32_t>(fh.zmass) == mob.fly_group) {
+            lo = std::min(lo, std::min(fh.x1, fh.x2));
+            hi = std::max(hi, std::max(fh.x1, fh.x2));
+          }
+        }
+        if (hi > lo) {
+          const int32_t reach = hi - lo;
+          mob.fly_counter =
+              (reach + static_cast<int32_t>(mob.fly_random.Next() % 200u) +
+               40) >> 3;
+          mob.fly_counter = std::max<int32_t>(0, mob.fly_counter - 1);
+        } else {
+          mob.fly_counter = 0;
+        }
+        mob.fly_heading = true;
+        primed = true;
+      }
+    }
+    if (!primed) {
+      RunFlyerThink(mob);  // 选落点，fly_heading = true
+    }
+    if (mob.fly_heading) {
+      RunFlyerThink(mob);  // 立刻按落点给输入 / 扇翅
+    }
+  }
+
   // maplegd MobMovementController.update：AI step 每 90ms 跑一次（不补跑），
   // physics 每帧都按 elapsed_ms 推进。
   mob.fly_ai_elapsed += static_cast<int32_t>(delta_time_);
@@ -2807,6 +2883,7 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
     mob.fly_vx = 0.0f;
     mob.fly_vy = 0.0f;
     mob.fly_chase_given_up = false;
+    mob.fly_initialized = false;
   }
   if (first.knockback > 0.0f && (mob.fh != 0 || mob.move_ability == 4)) {
     RunInterruptDistance(mob, first.knockback, first.left,
@@ -3057,8 +3134,10 @@ void ServerMobSystem::RunNetworkSyncPos(ServerMob& mob, ServerMob& o_mob) {
     mv.x2 = mob.pos.x;
     mv.y2 = mob.pos.y;
     mv.page = mob.page;
-    mv.time = std::min(static_cast<uint32_t>(Window::delta_time_),
-                       kMinFrameIntervalMs);
+    // 用怪物逻辑本帧的时长（已截断到 kMinFrameIntervalMs），而不是渲染帧的
+    // Window::delta_time_；否则网络段只按 16ms 播放，客户端会在两次转发之间
+    // 停顿，15Hz 下尤其明显。
+    mv.time = delta_time_;
 
     fbs::ServerMobMvT mvt;
     mvt.mob_index = mob.index;
@@ -3196,6 +3275,7 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.fly_vx = 0.0f;
       mob.fly_vy = 0.0f;
       mob.fly_chase_given_up = false;
+      mob.fly_initialized = false;
       mob.last_area_attack = 0;
       mob.area_mask = 0;
       mob.escort_index = 0;

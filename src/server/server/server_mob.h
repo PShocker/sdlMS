@@ -294,6 +294,9 @@ struct ServerMob {
   int32_t fly_counter = 0;    // maplegd fly_counter（剩余落点决策数）
   int32_t fly_ai_elapsed = 0;  // 距离下一次 90ms AI step 的累计时间
   bool fly_chase_given_up = false;  // 对应 maplegd set_target(null)
+  // 出生 / 复活后是否已经立刻选过首个落点并给过方向；否则第一次 RunFly
+  // 会在等待首个 AI step 时被 float 物理的向下加速度先拉下去。
+  bool fly_initialized = false;
   // maplegd 每只怪的独立 CRand32 实例（random / area / chase_x / chase_y /
   // foothold / offset / height）。
   MobRand32 fly_random;
