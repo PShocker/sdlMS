@@ -469,44 +469,87 @@ void MobLogicSystem::RunMv() {
   for (auto& c : MobGameInstance::data_ | std::views::values) {
     auto& mvs = c.mvs;
     if (mvs.empty()) {
+      c.mv_elapsed_ms = 0;
+      if (c.stand_pending) {
+        c.mob.action = u"stand";
+        c.mob.ani_index = 0;
+        c.mob.ani_time = 0;
+        c.mob.ani_animate = true;
+        c.stand_pending = false;
+      }
       continue;
     }
-    auto mv = mvs[0];
-
-
-
-
-    const float seg_time = mv.time > 0 ? static_cast<float>(mv.time) : 1.0f;
-    auto per = static_cast<float>(Window::delta_time_) / seg_time;
-
-    float dx = mv.x2 - mv.x1;
-    float dy = mv.y2 - mv.y1;
-    float length_sq = dx * dx + dy * dy;
-
-    if (length_sq > 0) {
-
-      float t =
-          ((c.mob.pos.x - mv.x1) * dx + (c.mob.pos.y - mv.y1) * dy) / length_sq;
-      if (!std::isfinite(t)) {
-        t = 0.0f;
+    // 一帧内可能播完一段甚至多段：剩余时间继续给下一段用，不能丢掉，
+    // 否则客户端播放速度会持续慢于服务端。
+    uint32_t remaining =
+        Window::delta_time_ > 0
+            ? static_cast<uint32_t>(Window::delta_time_)
+            : 0;
+    while (!mvs.empty()) {
+      auto& mv = mvs.front();
+      const uint32_t seg_time = mv.time > 0 ? mv.time : 1;
+      const float dx = mv.x2 - mv.x1;
+      const float dy = mv.y2 - mv.y1;
+      const float length_sq = dx * dx + dy * dy;
+      // 刚拿到队首段：用当前位置在段上的投影初始化已播时间，保持“从
+      // 当前画面位置续播”的行为；之后只按真实时间推进。
+      if (c.mv_elapsed_ms == 0) {
+        float t = 0.0f;
+        if (length_sq > 0) {
+          t = ((c.mob.pos.x - mv.x1) * dx +
+               (c.mob.pos.y - mv.y1) * dy) /
+              length_sq;
+          if (!std::isfinite(t)) {
+            t = 0.0f;
+          }
+          t = std::clamp(t, 0.0f, 1.0f);
+        }
+        c.mv_elapsed_ms =
+            static_cast<uint32_t>(t * static_cast<float>(seg_time));
       }
-      t = std::clamp(t, 0.0f, 1.0f);
-      per += t;
+      // 行走/飞行时，当前正在播放的移动段方向就是实际位移方向。服务端的
+      // flip 和移动段是分开下发的：转向时 flip 会立刻更新，而客户端可能
+      // 还在播放上一条旧方向的移动段；飞行怪还有水平惯性，减速转向期间
+      // 也会先沿旧方向滑行。这里用 move/fly 段自身的 dx 校正朝向；受击/
+      // 攻击等非 move/fly 动作仍使用服务端下发的朝向（例如被击退时面向
+      // 攻击者、向后滑）。
+      if ((c.mob.action == u"move" || c.mob.action == u"fly") && dx != 0.0f) {
+        c.mob.flip = dx > 0.0f;
+      }
+      const uint32_t left =
+          seg_time > c.mv_elapsed_ms ? seg_time - c.mv_elapsed_ms : 0;
+      const uint32_t step = std::min(remaining, left);
+      c.mv_elapsed_ms += step;
+      remaining -= step;
+      const float per =
+          std::min(1.0f, static_cast<float>(c.mv_elapsed_ms) /
+                             static_cast<float>(seg_time));
+      float per_x = mv.x1 + dx * per;
+      float per_y = mv.y1 + dy * per;
+      if (!std::isfinite(per_x) || !std::isfinite(per_y)) {
+        per_x = mv.x2;
+        per_y = mv.y2;
+        c.mv_elapsed_ms = seg_time;
+      }
+      c.mob.pos.x = per_x;
+      c.mob.pos.y = per_y;
+      c.mob.page = mv.page;
+      if (c.mv_elapsed_ms >= seg_time) {
+        mvs.erase(mvs.begin());
+        c.mv_elapsed_ms = 0;
+      } else {
+        break;
+      }
+      if (remaining == 0) {
+        break;
+      }
     }
-    per = std::min(per, 1.0f);
-
-    auto per_x = mv.x1 + (mv.x2 - mv.x1) * per;
-    auto per_y = mv.y1 + (mv.y2 - mv.y1) * per;
-    if (!std::isfinite(per_x) || !std::isfinite(per_y)) {
-      per_x = mv.x2;
-      per_y = mv.y2;
-      per = 1.0f;
-    }
-    c.mob.pos.x = per_x;
-    c.mob.pos.y = per_y;
-    c.mob.page = mv.page;
-    if (per >= 1.0f) {
-      mvs.erase(mvs.begin());
+    if (mvs.empty() && c.stand_pending) {
+      c.mob.action = u"stand";
+      c.mob.ani_index = 0;
+      c.mob.ani_time = 0;
+      c.mob.ani_animate = true;
+      c.stand_pending = false;
     }
   }
 }

@@ -37,9 +37,9 @@ namespace sdlms {
 namespace {
 
 // 移动 / 动作
-// 怪物逻辑帧间隔：1000 / 15 ≈ 66.7ms，取 66ms 让 60fps 下每 4 帧执行一次
-// （约 15Hz）；单次 delta_time_ 同样截断到这里。
-constexpr uint32_t kMinFrameIntervalMs = 66;
+// 怪物逻辑帧间隔：33ms（约 30Hz），60fps 下每 2 帧执行一次；
+// 单次 delta_time_ 同样截断到这里。
+constexpr uint32_t kMinFrameIntervalMs = 33;
 constexpr float kJumpSpeed = -555.0f;
 constexpr float kFallVspeedMin = -5550.0f;
 constexpr float kFallVspeedMax = 670.0f;
@@ -3136,7 +3136,7 @@ void ServerMobSystem::RunNetworkSyncPos(ServerMob& mob, ServerMob& o_mob) {
     mv.page = mob.page;
     // 用怪物逻辑本帧的时长（已截断到 kMinFrameIntervalMs），而不是渲染帧的
     // Window::delta_time_；否则网络段只按 16ms 播放，客户端会在两次转发之间
-    // 停顿，15Hz 下尤其明显。
+    // 停顿，低频逻辑帧下尤其明显。
     mv.time = delta_time_;
 
     fbs::ServerMobMvT mvt;
@@ -3198,6 +3198,16 @@ void ServerMobSystem::RunNetworkSyncHp(ServerMob& mob, ServerMob& o_mob) {
 }
 
 void ServerMobSystem::RunNetworkSync(ServerMob& mob, ServerMob& o_mob) {
+  // 受击动作开始时客户端会丢掉之前残留的移动段（见
+  // ServerMobInstance::HandleServerAction）。所以要把动作事件放在本帧
+  // 位移之前下发，否则本帧的击退位移也会被客户端一起丢掉。
+  if (o_mob.action != mob.action && mob.action.starts_with(u"hit")) {
+    RunNetworkSyncAction(mob, o_mob);
+    RunNetworkSyncPos(mob, o_mob);
+    RunNetworkSyncFlip(mob, o_mob);
+    RunNetworkSyncHp(mob, o_mob);
+    return;
+  }
   RunNetworkSyncPos(mob, o_mob);
   RunNetworkSyncFlip(mob, o_mob);
   RunNetworkSyncAction(mob, o_mob);

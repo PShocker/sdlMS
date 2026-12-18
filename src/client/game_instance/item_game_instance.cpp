@@ -1475,6 +1475,21 @@ void ItemGameInstance::SetActiveEffectItem(uint32_t id) {
   CharacterGameInstance::self_.effect_item_id = id;
 }
 
+bool ItemGameInstance::IsActiveEffectItem(const std::u16string& id) {
+  const uint32_t active = GetActiveEffectItem();
+  if (active == 0 || id.empty()) {
+    return false;
+  }
+  uint32_t value = 0;
+  for (char16_t c : id) {
+    if (c < u'0' || c > u'9') {
+      return false;
+    }
+    value = value * 10 + static_cast<uint32_t>(c - u'0');
+  }
+  return value == active;
+}
+
 void ItemGameInstance::UseEffectItem(std::polymorphic<GameItem>& itm) {
   auto& sf = CharacterGameInstance::self_;
   // 变身时不能使用效果道具。

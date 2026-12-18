@@ -821,6 +821,19 @@ void NoticeUiSystem::EventButtonThrowMul() {
     itm_id = (*item)->id;
     itm_num = static_cast<uint64_t>(ItemGameInstance::LoadItemNum(*item));
   }
+  // 数量框打开后若这叠现金道具正处于效果激活状态，仍要拦住，不能绕过
+  // StartHandDrop 的那道检查把它扣掉。
+  if (item != nullptr && ItemGameInstance::IsActiveEffectItem((*item)->id)) {
+    const bool english = WzResource::GetLanguage() == WzLanguage::kEnglish;
+    type_ = NoticeEnum::kShopNotice;
+    notice_text_ = WzResource::LoadMSString(
+        u"cannotDropEffectItemAlert",
+        english ? u"You cannot drop the effect item while its effect is active. "
+                  u"Cancel the effect first."
+                : u"使用中的效果道具无法丢弃，请先取消效果。");
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    return;
+  }
   auto throw_num = SafeInt(text_.text);
   if (throw_num <= 0) {
     return;

@@ -887,7 +887,16 @@ void ServerMobInstance::HandleAttack(uint64_t client_id,
 }
 
 void ServerMobInstance::HandleServerMv(const fbs::ServerMobMvT& m) {
-  auto& mvs = MobGameInstance::data_.at(m.mob_index).mvs;
+  auto& data = MobGameInstance::data_.at(m.mob_index);
+  if (data.rebase_mv && m.payload != nullptr) {
+    // 受击时刚把旧移动段清掉，画面位置可能还没走到服务端的 x1。
+    // 让第一段新位移从当前画面位置起步，避免怪物在 hit 动作开始时瞬移。
+    m.payload->x1 = data.mob.pos.x;
+    m.payload->y1 = data.mob.pos.y;
+    data.rebase_mv = false;
+    data.mv_elapsed_ms = 0;
+  }
+  auto& mvs = data.mvs;
   mvs.push_back(*m.payload);
 }
 
@@ -897,9 +906,40 @@ void ServerMobInstance::HandleServerFlip(const fbs::ServerMobFlipT& m) {
 }
 
 void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
-  auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
+  auto& data = MobGameInstance::data_.at(m.mob_index);
+  auto& mob = data.mob;
   const auto& a = m.payload;
-  mob.action = std::u16string{a->action.begin(), a->action.end()};
+  const std::u16string action{a->action.begin(), a->action.end()};
+  // 受击动作（包括 Power Knockback 的击退）会打断怪物当前的移动。
+  // 客户端队列里可能还留着受击前朝玩家走的移动段，必须丢掉，否则会
+  // 先沿旧段朝玩家滑一下再被击退，看起来像推反了。服务端对受击动作
+  // 先发动作、再发本帧位移（见 ServerMobSystem::RunNetworkSync），所以
+  // 这里清空不会把本帧新的击退位移一起清掉。
+  if (MobLogicSystem::LoadActionType(action) ==
+      MobLogicSystem::ActionEnum::kHit) {
+    data.stand_pending = false;
+    data.mv_elapsed_ms = 0;
+    data.mvs.clear();
+    data.rebase_mv = true;
+  }
+  // 死亡动画开始后不能再让客户端继续消化旧的移动段：否则 die 动画播着，
+  // 位置还沿上一条移动段滑。这里只清空移动队列，不改位置，直接在当前
+  // 显示位置播放死亡动画。
+  if (!action.empty() && action.starts_with(u"die")) {
+    data.stand_pending = false;
+    data.mv_elapsed_ms = 0;
+    data.mvs.clear();
+    data.rebase_mv = false;
+  }
+  // 服务端把动作和移动段分开下发；如果 stand 到达时客户端还在播放上一条
+  // 移动段，直接切 stand 会出现“站着滑步”。先挂起，RunMv 播完最后一段
+  // 再切；其他动作（包括空动作=复活渐显）立即生效并取消挂起。
+  if (!action.empty() && action == u"stand" && !data.mvs.empty()) {
+    data.stand_pending = true;
+    return;
+  }
+  data.stand_pending = false;
+  mob.action = action;
   mob.ani_index = 0;
   mob.ani_time = 0;
   mob.ani_animate = true;

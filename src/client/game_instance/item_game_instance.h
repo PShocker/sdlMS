@@ -84,6 +84,8 @@ class ItemGameInstance {
   // 当前激活的效果道具 id（0 = 无），存档恢复用。
   static uint32_t GetActiveEffectItem();
   static void SetActiveEffectItem(uint32_t id);
+  // 该道具 id 是否就是当前正在显示的效果道具（使用中不能丢出背包）。
+  static bool IsActiveEffectItem(const std::u16string& id);
 
   // Cash 道具子系统（分发器在 UseItem 内按前缀路由）。
   static void UseEffectItem(std::polymorphic<GameItem>& itm);

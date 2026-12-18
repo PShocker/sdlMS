@@ -232,6 +232,21 @@ void StartHandDrop() {
   }
   auto& item = bag[tab][slot];
 
+  // 正在生效的效果道具（501xxxx）不能丢出背包：先再次使用该道具取消效果。
+  if (ItemGameInstance::IsActiveEffectItem(item->id)) {
+    const bool english = WzResource::GetLanguage() == WzLanguage::kEnglish;
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"cannotDropEffectItemAlert",
+        english ? u"You cannot drop the effect item while its effect is active. "
+                  u"Cancel the effect first."
+                : u"使用中的效果道具无法丢弃，请先取消效果。");
+    NoticeUiSystem::Open();
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    AudioGameInstance::PlayNow(u"UI.img/DragEnd");
+    return;
+  }
+
   // 点装 / 现金道具：保留当前 sdlMS 的“抛出去空中消失”，不发服务端。
   const bool cash_equip =
       static_cast<ItemEnum>(tab) == ItemEnum::kEquip &&

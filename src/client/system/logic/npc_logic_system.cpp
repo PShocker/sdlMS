@@ -143,9 +143,12 @@ std::vector<std::u16string> LoadGestureActions(wz::Node* npc_node) {
     return actions;
   }
   for (const auto& [key, value] : *npc_node->get_children()) {
+    // 095 CNpc::DoActionOrChat 的 nShop 分支会把 "shop" 从随机动作里跳过：
+    // 它只是 614 号 NPC 在商店窗口里站柜台用的动作，不应由地图 NPC 的
+    // 状态机抽到（否则 24 小时移动商店在地图上会随机切成 shop 姿态）。
     if (key == u"info" || key == u"stand" || key == u"move" ||
-        key == u"hide" || key == u"hideName" || value.empty() ||
-        value[0] == nullptr) {
+        key == u"hide" || key == u"hideName" || key == u"shop" ||
+        value.empty() || value[0] == nullptr) {
       continue;
     }
     if (!LoadFrameKeys(value[0]).empty()) {
