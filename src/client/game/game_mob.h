@@ -26,6 +26,47 @@ struct GameMobDot {
   uint64_t end = 0;
 };
 
+// 怪物技能给自己加的增益（ServerMobState BUFF_SKILL）：
+// 只保存表现需要的技能 id / 等级和起止时刻，用于在头顶绘制
+// MobSkill/<id>.img/level/<lv>/mob 的图标；数值结算由服务端负责。
+struct GameMobBuff {
+  uint32_t skill_id = 0;
+  uint8_t skill_lv = 0;
+  uint64_t start = 0;
+  uint64_t end = 0;
+};
+
+// 原版 MobStat 中同一个增益槽位只会保留一个来源（PAD/MAD…）：
+// 同族技能重复施放会覆盖旧图标，不同族可以同时显示。
+inline int32_t MobSelfBuffSlot(uint32_t skill_id) {
+  switch (skill_id) {
+    case 100:
+    case 110:
+    case 160:
+    case 164:
+      return 0;  // PAD
+    case 101:
+    case 111:
+    case 161:
+    case 165:
+      return 1;  // MAD
+    case 102:
+    case 112:
+    case 162:
+    case 166:
+      return 2;  // PDR
+    case 103:
+    case 113:
+    case 163:
+    case 167:
+      return 3;  // MDR
+    case 140:
+      return 4;  // PImmune
+    default:
+      return 1000 + static_cast<int32_t>(skill_id);
+  }
+}
+
 struct GameMob {
   uint32_t index = 0;
   std::u16string id;
@@ -80,6 +121,14 @@ struct GameMob {
 
   // 武器免疫（MobSkill 140 PImmune）到期时刻：期间物理伤害固定为 1。
   uint64_t pimmune_end = 0;
+
+  // 怪物自身增益（ServerMobState BUFF_SKILL）：槽位 → 技能/等级/到期时刻。
+  std::flat_map<int32_t, GameMobBuff> self_buffs;
+
+  // 最近一个带 head 的帧的头部锚点（WZ 坐标，面朝左）。maplegd 的
+  // Mob.head_point 在没有 head 的帧会沿用上一帧，不回到脚底。
+  SDL_FPoint head_point{0.0f, 0.0f};
+  bool head_point_valid = false;
 };
 
 }  // namespace sdlms

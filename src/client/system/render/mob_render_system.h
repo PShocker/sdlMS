@@ -12,6 +12,7 @@ class MobRenderSystem {
   static bool RenderNametag(GameMob& g_mob);
   static bool RenderEffectBack(GameMob& g_mob);
   static void RenderDebuff(GameMob& g_mob);
+  static void RenderBuff(GameMob& g_mob);
 
  public:
   static bool Render(GameMob& g_mob);

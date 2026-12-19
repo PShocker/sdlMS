@@ -336,15 +336,21 @@ struct ServerMob {
 
   // ---- MobSkill 自 buff（HeavenMS applyMonsterBuff：PAD/MAD + x，time 秒）----
   // 100/110/160/164 PAD、101/111/161/165 MAD；PDD/MDD 类按客户端权威约定
-  // 不参与玩家本地伤害计算，不记录。到期后失效（buff_end）。
-  int32_t buff_pad = 0;
-  int32_t buff_mad = 0;
-  uint64_t buff_end = 0;
+  // 不参与玩家本地伤害计算，不记录。每个槽位独立到期，重复施放覆盖同槽。
+  struct SelfBuff {
+    int32_t skill_id = 0;
+    uint8_t skill_lv = 0;
+    int32_t value = 0;
+    uint64_t end = 0;
+  };
+  SelfBuff buff_pad;
+  SelfBuff buff_mad;
 
   // ---- 武器免疫（MobSkill 140 PImmune）----
   // v95 CMob::IsPImmune：期间物理伤害固定为 1，魔法伤害照常；到点自动失效。
   // 原版 MobSkill.img 的 140/level/<n> 提供 time（秒）。
   uint64_t pimmune_end = 0;
+  uint8_t pimmune_lv = 1;
   bool IsPImmune(uint64_t now) const { return pimmune_end > now; }
 
   // ---- 护送怪（moveAbility 6，v95 OnEscortFullPath）----

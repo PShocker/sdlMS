@@ -962,6 +962,8 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
     mob.gauge.reset();
     mob.killed = false;
     mob.revive_time = Window::dt_now_;
+    mob.self_buffs.clear();
+    mob.pimmune_end = 0;
   }
 
   auto MobType = MobLogicSystem::LoadActionType(mob.action);
@@ -970,6 +972,8 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
       mob.killed = true;
       mob.debuffs = {};
       mob.slows = {};
+      mob.self_buffs.clear();
+      mob.pimmune_end = 0;
       AudioGameInstance::PlayNow(u"Mob.img/" + mob.id + u"/Die", mob.pos);
       break;
     }
@@ -1021,11 +1025,31 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
         break;
       }
       case fbs::StateEnum_BUFF_SKILL: {
-        // 怪物技能 140（PImmune）走 BUFF_SKILL + src_skill 下发：
-        // 到期前物理伤害固定为 1，与服务器的 MobVsMobDamage 判定一致。
+        // 怪物自身增益：time 是剩余持续时间（毫秒，0 = 清除）。
+        // src_skill/src_lv 是 MobSkill/<id>.img/level/<lv>，客户端据此
+        // 在怪物头顶绘制 mob 节点；140 还承担 PImmune 的本地判定。
+        const uint64_t now = Window::dt_now_;
         if (s->src_skill == 140) {
-          mob.pimmune_end = Window::dt_now_ + s->time;
+          mob.pimmune_end = s->time == 0 ? 0 : now + s->time;
         }
+        if (s->src_skill == 0) {
+          if (s->time == 0) {
+            mob.self_buffs.clear();
+          }
+          break;
+        }
+        const int32_t slot =
+            MobSelfBuffSlot(static_cast<uint32_t>(s->src_skill));
+        if (s->time == 0) {
+          mob.self_buffs.erase(slot);
+          break;
+        }
+        GameMobBuff buff;
+        buff.skill_id = static_cast<uint32_t>(s->src_skill);
+        buff.skill_lv = s->src_lv;
+        buff.start = now;
+        buff.end = now + s->time;
+        mob.self_buffs[slot] = buff;
         break;
       }
       default: {
@@ -1363,8 +1387,24 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
   g_mob.ani_time = 0;
   g_mob.ani_animate = true;
 
-  // 095：进图补发的怪物 debuff（服务端 scene 同步的 states）。
+  // 095：进图补发的怪物状态（服务端 scene 同步的 states）。
+  // DEBUFF 的 time 是服务端绝对时间；BUFF_SKILL 的 time 是剩余持续时间。
   for (const auto& s : m->states) {
+    if (s->state == fbs::StateEnum_BUFF_SKILL) {
+      if (s->src_skill == 140) {
+        g_mob.pimmune_end =
+            s->time == 0 ? 0 : Window::dt_now_ + s->time;
+      }
+      if (s->src_skill != 0 && s->time != 0) {
+        GameMobBuff buff;
+        buff.skill_id = static_cast<uint32_t>(s->src_skill);
+        buff.skill_lv = s->src_lv;
+        buff.start = Window::dt_now_;
+        buff.end = buff.start + s->time;
+        g_mob.self_buffs[MobSelfBuffSlot(buff.skill_id)] = buff;
+      }
+      continue;
+    }
     if (s->state != fbs::StateEnum_DEBUFF) {
       continue;
     }

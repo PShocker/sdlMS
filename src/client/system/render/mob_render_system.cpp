@@ -184,6 +184,10 @@ void MobRenderSystem::RenderDebuff(GameMob& g_mob) {
   DebuffRenderSystem::RenderMob(g_mob);
 }
 
+void MobRenderSystem::RenderBuff(GameMob& g_mob) {
+  DebuffRenderSystem::RenderMobBuff(g_mob);
+}
+
 // 怪物特效（v95 sEffect / sHit / areaWarning / MobSkill effect）
 void MobRenderSystem::RenderMobEffect(GameMob& g_mob) {
   for (const auto& effect : MobGameInstance::effect_) {
@@ -258,6 +262,7 @@ bool MobRenderSystem::Render(GameMob& g_mob) {
   RenderMobEffect(g_mob);
   RenderEffectBack(g_mob);
   RenderDebuff(g_mob);
+  RenderBuff(g_mob);
   RenderGauge(g_mob);
   RenderNametag(g_mob);
   // auto r = mob_logic_system::load_rect(g_mob);

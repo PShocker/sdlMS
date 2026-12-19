@@ -225,7 +225,7 @@ std::optional<SDL_FRect> MobLogicSystem::LoadRect(const GameMob& g_mob) {
   return rect;
 }
 
-std::optional<SDL_FPoint> MobLogicSystem::LoadHead(const GameMob& g_mob) {
+std::optional<SDL_FPoint> MobLogicSystem::LoadHead(GameMob& g_mob) {
   if (g_mob.action.empty()) {
     return std::nullopt;
   }
@@ -249,11 +249,19 @@ std::optional<SDL_FPoint> MobLogicSystem::LoadHead(const GameMob& g_mob) {
     texture_node =
         static_cast<wz::Property<wz::WzUOL>*>(texture_node)->get_uol();
   }
-  if (texture_node == nullptr || texture_node->get_child(u"head") == nullptr) {
-    return std::nullopt;
+  auto* head_node =
+      texture_node == nullptr ? nullptr : texture_node->get_child(u"head");
+  if (head_node != nullptr) {
+    auto head = WzResource::LoadFpoint(head_node);
+    g_mob.head_point = head;
+    g_mob.head_point_valid = true;
+    return head;
   }
-  auto head = WzResource::LoadFpoint(texture_node->get_child(u"head"));
-  return head;
+  // maplegd Mob._show_frame：当前帧没有 head 时沿用上一帧的 head_point。
+  if (g_mob.head_point_valid) {
+    return g_mob.head_point;
+  }
+  return std::nullopt;
 }
 
 void MobLogicSystem::RunCollision() {
@@ -572,6 +580,8 @@ void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
     g_mob.debuffs.clear();
     g_mob.slows.clear();
     g_mob.dots.clear();
+    g_mob.self_buffs.clear();
+    g_mob.pimmune_end = 0;
   }
   if (action_type == ActionEnum::kRevive) {
     return;
@@ -587,6 +597,9 @@ void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
     }
   }
   RunAlpha(g_mob);
+  std::erase_if(g_mob.self_buffs, [](const auto& pair) {
+    return pair.second.end != 0 && pair.second.end <= Window::dt_now_;
+  });
   if (g_mob.revive_time != 0) {
     auto elapsed = Window::dt_now_ - g_mob.revive_time;
     if (elapsed >= kReviveFadeMs) {

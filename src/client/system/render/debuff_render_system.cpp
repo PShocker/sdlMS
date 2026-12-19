@@ -71,7 +71,7 @@ int DefaultMobEffectPos(GameDebuff::DebuffType type) {
   }
 }
 
-SDL_FPoint MobEffectPos(const GameMob& mob, int pos_type) {
+SDL_FPoint MobEffectPos(GameMob& mob, int pos_type) {
   SDL_FPoint pos = mob.pos;
   if (pos_type == 2) {
     // maplegd 把特效挂在 mob.sprite 下，随 sprite.scale.x 一起镜像：
@@ -114,7 +114,11 @@ std::vector<SkillEffectFrame> CollectSkillEffectFrames(wz::Node* animation) {
     if (index < 0) {
       continue;
     }
-    indexed.emplace_back(index, list[0]);
+    auto* frame = WzResolveFrame(list[0]);
+    if (frame == nullptr) {
+      continue;
+    }
+    indexed.emplace_back(index, frame);
   }
   std::sort(indexed.begin(), indexed.end(),
             [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -149,7 +153,7 @@ wz::Node* SkillEffectFrameAt(const std::vector<SkillEffectFrame>& frames,
   return frames.empty() ? nullptr : frames.back().node;
 }
 
-bool DrawSkillEffectFrame(wz::Node* frame, SDL_FPoint pos) {
+bool DrawSkillEffectFrame(wz::Node* frame, SDL_FPoint pos, bool flip = false) {
   if (frame == nullptr) {
     return false;
   }
@@ -159,7 +163,8 @@ bool DrawSkillEffectFrame(wz::Node* frame, SDL_FPoint pos) {
   }
   auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
   SDL_FRect rect = {
-      .x = pos.x - origin.x,
+      .x = flip ? pos.x - (static_cast<float>(texture->w) - origin.x)
+                : pos.x - origin.x,
       .y = pos.y - origin.y,
       .w = static_cast<float>(texture->w),
       .h = static_cast<float>(texture->h),
@@ -168,14 +173,16 @@ bool DrawSkillEffectFrame(wz::Node* frame, SDL_FPoint pos) {
   if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
     rect.x -= camera.x;
     rect.y -= camera.y;
-    Window::Render(texture, nullptr, &rect);
+    Window::RenderRotated(texture, nullptr, &rect, 0, nullptr,
+                          flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
   }
   return true;
 }
 
 // maplegd MobStatEffects.refresh：按 source skill 的 mob/pre + mob/loop 画。
 // pre 只播一次，之后循环 loop（没有 loop 时用 mob 自己的帧）。
-bool RenderSkillMobEffect(uint32_t skill_id, uint64_t start, SDL_FPoint pos) {
+bool RenderSkillMobEffect(uint32_t skill_id, uint64_t start, SDL_FPoint pos,
+                          bool flip) {
   auto* skill = SkillGameInstance::LoadSkiNode(skill_id);
   if (skill == nullptr) {
     return false;
@@ -199,7 +206,8 @@ bool RenderSkillMobEffect(uint32_t skill_id, uint64_t start, SDL_FPoint pos) {
   if (!pre_frames.empty()) {
     const uint64_t pre_total = SkillEffectTotal(pre_frames);
     if (elapsed < pre_total) {
-      return DrawSkillEffectFrame(SkillEffectFrameAt(pre_frames, elapsed), pos);
+      return DrawSkillEffectFrame(SkillEffectFrameAt(pre_frames, elapsed), pos,
+                                  flip);
     }
     elapsed -= pre_total;
   }
@@ -208,14 +216,16 @@ bool RenderSkillMobEffect(uint32_t skill_id, uint64_t start, SDL_FPoint pos) {
     if (loop_total > 0) {
       elapsed %= loop_total;
     }
-    return DrawSkillEffectFrame(SkillEffectFrameAt(loop_frames, elapsed), pos);
+    return DrawSkillEffectFrame(SkillEffectFrameAt(loop_frames, elapsed), pos,
+                                flip);
   }
   return false;
 }
 
 }  // namespace
 
-void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
+void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos,
+                                bool flip) {
   wz::Node* n;
   switch (type) {
     case GameDebuff::DebuffType::kDizz: {
@@ -239,20 +249,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (frame == nullptr) {
         return;
       }
-      auto* texture = WzResource::LoadTexture(frame);
-      auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
-      SDL_FRect rect = {
-          .x = pos.x - origin.x,
-          .y = pos.y - origin.y,
-          .w = static_cast<float>(texture->w),
-          .h = static_cast<float>(texture->h),
-      };
-      auto& camera = CameraGameInstance::camera_;
-      if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-        rect.x -= camera.x;
-        rect.y -= camera.y;
-        Window::Render(texture, nullptr, &rect);
-      }
+      DrawSkillEffectFrame(frame, pos, flip);
       return;
     }
     case GameDebuff::DebuffType::kDisorder: {
@@ -269,20 +266,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (frame == nullptr) {
         return;
       }
-      auto* texture = WzResource::LoadTexture(frame);
-      auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
-      SDL_FRect rect = {
-          .x = pos.x - origin.x,
-          .y = pos.y - origin.y,
-          .w = static_cast<float>(texture->w),
-          .h = static_cast<float>(texture->h),
-      };
-      auto& camera = CameraGameInstance::camera_;
-      if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-        rect.x -= camera.x;
-        rect.y -= camera.y;
-        Window::Render(texture, nullptr, &rect);
-      }
+      DrawSkillEffectFrame(frame, pos, flip);
       return;
     }
     case GameDebuff::DebuffType::kThreaten: {
@@ -298,20 +282,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (frame == nullptr) {
         return;
       }
-      auto* texture = WzResource::LoadTexture(frame);
-      auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
-      SDL_FRect rect = {
-          .x = pos.x - origin.x,
-          .y = pos.y - origin.y,
-          .w = static_cast<float>(texture->w),
-          .h = static_cast<float>(texture->h),
-      };
-      auto& camera = CameraGameInstance::camera_;
-      if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-        rect.x -= camera.x;
-        rect.y -= camera.y;
-        Window::Render(texture, nullptr, &rect);
-      }
+      DrawSkillEffectFrame(frame, pos, flip);
       return;
     }
     case GameDebuff::DebuffType::kBurn: {
@@ -327,20 +298,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (frame == nullptr) {
         return;
       }
-      auto* texture = WzResource::LoadTexture(frame);
-      auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
-      SDL_FRect rect = {
-          .x = pos.x - origin.x,
-          .y = pos.y - origin.y,
-          .w = static_cast<float>(texture->w),
-          .h = static_cast<float>(texture->h),
-      };
-      auto& camera = CameraGameInstance::camera_;
-      if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-        rect.x -= camera.x;
-        rect.y -= camera.y;
-        Window::Render(texture, nullptr, &rect);
-      }
+      DrawSkillEffectFrame(frame, pos, flip);
       return;
     }
     case GameDebuff::DebuffType::kPoison: {
@@ -356,20 +314,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
       if (frame == nullptr) {
         return;
       }
-      auto* texture = WzResource::LoadTexture(frame);
-      auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
-      SDL_FRect rect = {
-          .x = pos.x - origin.x,
-          .y = pos.y - origin.y,
-          .w = static_cast<float>(texture->w),
-          .h = static_cast<float>(texture->h),
-      };
-      auto& camera = CameraGameInstance::camera_;
-      if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-        rect.x -= camera.x;
-        rect.y -= camera.y;
-        Window::Render(texture, nullptr, &rect);
-      }
+      DrawSkillEffectFrame(frame, pos, flip);
       return;
     }
     default: {
@@ -386,23 +331,7 @@ void DebuffRenderSystem::Render(GameDebuff::DebuffType type, SDL_FPoint pos) {
   if (n == nullptr) {
     return;
   }
-  auto t = WzResource::LoadTexture(n);
-  if (t == nullptr) {
-    return;
-  }
-  auto origin = WzResource::LoadFpoint(n->get_child(u"origin"));
-  SDL_FRect pos_rect = {
-      .x = pos.x - origin.x,
-      .y = pos.y - origin.y,
-      .w = static_cast<float>(t->w),
-      .h = static_cast<float>(t->h),
-  };
-  auto& camera = CameraGameInstance::camera_;
-  if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
-    pos_rect.x -= camera.x;
-    pos_rect.y -= camera.y;
-    Window::Render(t, nullptr, &pos_rect);
-  }
+  DrawSkillEffectFrame(n, pos, flip);
 }
 
 void DebuffRenderSystem::RenderCharacter(GameCharacter& character) {
@@ -420,10 +349,10 @@ void DebuffRenderSystem::RenderMob(GameMob& mob) {
                              : DefaultMobEffectPos(
                                    GameDebuff::DebuffType::kSlow);
     const SDL_FPoint pos = MobEffectPos(mob, pos_type);
-    if (RenderSkillMobEffect(src, debuff.start, pos)) {
+    if (RenderSkillMobEffect(src, debuff.start, pos, mob.flip)) {
       continue;
     }
-    Render(GameDebuff::DebuffType::kSlow, pos);
+    Render(GameDebuff::DebuffType::kSlow, pos, mob.flip);
   }
   for (const auto& [type, debuff] : mob.debuffs) {
     const auto skill_pos = LoadSkillMobEffectPos(debuff.src_skill);
@@ -431,10 +360,124 @@ void DebuffRenderSystem::RenderMob(GameMob& mob) {
         skill_pos.has_value() ? *skill_pos : DefaultMobEffectPos(type);
     const SDL_FPoint pos = MobEffectPos(mob, pos_type);
     if (debuff.src_skill != 0 &&
-        RenderSkillMobEffect(debuff.src_skill, debuff.start, pos)) {
+        RenderSkillMobEffect(debuff.src_skill, debuff.start, pos, mob.flip)) {
       continue;
     }
-    Render(type, pos);
+    Render(type, pos, mob.flip);
+  }
+}
+
+void DebuffRenderSystem::RenderMobBuff(GameMob& mob) {
+  struct IconVisual {
+    wz::Node* frame = nullptr;
+    int pos_type = 0;
+    float width = 0.0f;
+    float origin_x = 0.0f;
+  };
+  struct Group {
+    int pos_type = 0;
+    std::vector<IconVisual> icons;
+  };
+
+  const uint64_t now = Window::dt_now_;
+  std::vector<Group> groups;
+  for (const auto& [slot, buff] : mob.self_buffs) {
+    (void)slot;
+    if (buff.skill_id == 0) {
+      continue;
+    }
+    if (buff.end != 0 && buff.end <= now) {
+      continue;
+    }
+    auto* level =
+        SkillGameInstance::LoadMobSkillLevelNode(buff.skill_id, buff.skill_lv);
+    if (level == nullptr) {
+      continue;
+    }
+    // 原版 ShowAffectedSkill 用的是 MobSkill 等级的 mob 节点（不是 effect，
+    // 也不是给玩家用的 affected）。它通常是单帧 canvas，pos=2 表示头顶。
+    auto* mob_art = WzResolveFrame(level->get_child(u"mob"));
+    if (mob_art == nullptr) {
+      continue;
+    }
+    wz::Node* frames_root = mob_art;
+    if (mob_art->type != wz::Type::Canvas &&
+        WzGetFrame(mob_art, 0) == nullptr) {
+      if (auto* loop = WzResolveFrame(mob_art->get_child(u"loop"));
+          loop != nullptr) {
+        frames_root = loop;
+      }
+    }
+    auto frames = CollectSkillEffectFrames(frames_root);
+    if (frames.empty() && mob_art->type == wz::Type::Canvas) {
+      frames.push_back(SkillEffectFrame{mob_art, 120});
+    }
+    if (frames.empty()) {
+      continue;
+    }
+    int pos_type = WzGetInt(mob_art->get_child(u"pos"), -1);
+    if (pos_type < 0) {
+      pos_type = WzGetInt(frames_root->get_child(u"pos"), 0);
+    }
+    const uint64_t elapsed = now > buff.start ? now - buff.start : 0;
+    const uint64_t total = SkillEffectTotal(frames);
+    const uint64_t at = total > 0 ? elapsed % total : 0;
+    auto* frame = SkillEffectFrameAt(frames, at);
+    if (frame == nullptr) {
+      continue;
+    }
+    auto* texture = WzResource::LoadTexture(frame);
+    if (texture == nullptr) {
+      continue;
+    }
+    auto origin = WzResource::LoadFpoint(frame->get_child(u"origin"));
+    IconVisual icon{frame, pos_type, static_cast<float>(texture->w),
+                    origin.x};
+    Group* group = nullptr;
+    for (auto& candidate : groups) {
+      if (candidate.pos_type == pos_type) {
+        group = &candidate;
+        break;
+      }
+    }
+    if (group == nullptr) {
+      groups.push_back(Group{pos_type, {}});
+      group = &groups.back();
+    }
+    group->icons.push_back(icon);
+  }
+
+  // 多个自增益图标并列显示：按图标实际宽度排成一行，以挂点为中心，
+  // 图标间留 2px 空隙。单个图标仍落在原挂点上，不改变原来的位置。
+  for (const auto& group : groups) {
+    const SDL_FPoint base = MobEffectPos(mob, group.pos_type);
+    const size_t count = group.icons.size();
+    std::vector<float> anchors(count, base.x);
+    if (count > 1) {
+      constexpr float kGap = 2.0f;
+      std::vector<float> left(count, 0.0f);
+      std::vector<float> rel(count, 0.0f);
+      for (size_t i = 0; i < count; ++i) {
+        const IconVisual& icon = group.icons[i];
+        left[i] = mob.flip ? -(icon.width - icon.origin_x) : -icon.origin_x;
+        if (i > 0) {
+          const IconVisual& previous = group.icons[i - 1];
+          rel[i] = rel[i - 1] +
+                   (left[i - 1] + previous.width - left[i]) + kGap;
+        }
+      }
+      const float min_x = rel.front() + left.front();
+      const float max_x =
+          rel.back() + left.back() + group.icons.back().width;
+      const float shift = base.x - (min_x + max_x) * 0.5f;
+      for (size_t i = 0; i < count; ++i) {
+        anchors[i] = shift + rel[i];
+      }
+    }
+    for (size_t i = 0; i < count; ++i) {
+      DrawSkillEffectFrame(group.icons[i].frame,
+                           SDL_FPoint{anchors[i], base.y}, mob.flip);
+    }
   }
 }
 

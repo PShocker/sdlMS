@@ -750,8 +750,15 @@ void ServerMobSystem::RunSendMobDamage(ServerMob& mob, uint64_t client_id,
   int32_t pad = ServerMobInstance::LoadMobInfoInt(
       mob.id, attack.magic ? u"MADamage" : u"PADamage", 0);
   // MobSkill 自 buff（100/110/160/164 PAD、101/111/161/165 MAD + x）
-  if (mob.buff_end > Window::dt_time_) {
-    pad += attack.magic ? mob.buff_mad : mob.buff_pad;
+  // 服务器怪物逻辑使用 dt_now_（SDL 单调时钟）计时，和 RunSkillHit 写入的
+  // 到期时刻保持一致（dt_time_ 是网络绝对时间，不能用于这里的比较）。
+  const uint64_t now = Window::dt_now_;
+  if (attack.magic) {
+    if (mob.buff_mad.end > now) {
+      pad += mob.buff_mad.value;
+    }
+  } else if (mob.buff_pad.end > now) {
+    pad += mob.buff_pad.value;
   }
   for (const auto& [type, debuff] : mob.debuffs) {
     if (type == GameDebuff::DebuffType::kDisorder) {
@@ -1406,26 +1413,36 @@ void ServerMobSystem::RunSkillHeal(ServerMob& mob, const MobSkillLevel& level) {
   }
 }
 
-// 武器免疫：duration 内物理伤害固定 1；没有 time 字段时按 10 秒兜底。
-// 通过 ServerMobState(BUFF_SKILL, src_skill=140) 广播，客户端据此同判定。
-void ServerMobSystem::RunSkillPImmune(ServerMob& mob,
-                                      const MobSkillLevel& level) {
-  const uint64_t duration = level.duration != 0 ? level.duration : 10000;
-  mob.pimmune_end = Window::dt_now_ + duration;
-
+// 广播怪物自身增益：time 是剩余持续时间（毫秒），客户端据此到期；
+// src_skill/src_lv 是 MobSkill.img 的键，用来加载头顶的 mob 图标节点。
+void ServerMobSystem::RunSendMobBuff(ServerMob& mob, uint32_t skill_id,
+                                     uint8_t skill_lv,
+                                     uint64_t duration_ms) {
   fbs::ServerMobStateT state;
   state.mob_index = mob.index;
   fbs::StateT st;
   st.state = fbs::StateEnum_BUFF_SKILL;
   st.val = 1;
-  st.time = duration;
-  st.src_skill = 140;
-  st.src_lv = 1;
+  st.time = duration_ms;
+  st.src_skill = skill_id;
+  st.src_lv = skill_lv;
   state.payload.push_back(std::make_unique<fbs::StateT>(std::move(st)));
 
   fbs::MobEventUnionUnion muu;
   muu.Set(std::move(state));
   events_.payload.push_back(std::move(muu));
+}
+
+// 武器免疫：duration 内物理伤害固定 1；没有 time 字段时按 10 秒兜底。
+// 通过 ServerMobState(BUFF_SKILL, src_skill=140) 广播，客户端据此同判定
+// 并绘制 MobSkill/140.img 的头顶图标（若数据存在）。
+void ServerMobSystem::RunSkillPImmune(ServerMob& mob,
+                                      const MobSkillLevel& level,
+                                      uint8_t skill_lv) {
+  const uint64_t duration = level.duration != 0 ? level.duration : 10000;
+  mob.pimmune_end = Window::dt_now_ + duration;
+  mob.pimmune_lv = skill_lv;
+  RunSendMobBuff(mob, 140, skill_lv, duration);
 }
 
 void ServerMobSystem::RunSkillHit(ServerMob& mob) {
@@ -1450,7 +1467,7 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
     return;
   }
   if (ref.skill_id == 140) {
-    RunSkillPImmune(mob, level);
+    RunSkillPImmune(mob, level, static_cast<uint8_t>(ref.slv));
     return;
   }
 
@@ -1564,24 +1581,31 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
   // 100/110/160/164 = PAD、101/111/161/165 = MAD；PDD/MDD 两组
   // （102/103/112/113/162/163/166/167）按客户端权威约定不参与玩家本地
   // 伤害计算，跳过。本地数据 lt/rb 均为空 → 只作用于自身。
+  // 同族技能覆盖旧增益（原版 MobStat 同一槽位只保留最后一个 reason），
+  // 并广播给客户端绘制头顶的 MobSkill/<id>.img/level/<lv>/mob 图标。
+  const uint64_t buff_duration = level.duration != 0 ? level.duration : 30000;
+  const uint64_t buff_end = Window::dt_now_ + buff_duration;
+  const uint8_t skill_lv = static_cast<uint8_t>(ref.slv);
   switch (ref.skill_id) {
     case 100:
     case 110:
     case 160:
     case 164:
-      mob.buff_pad = level.x;
+      mob.buff_pad = {ref.skill_id, skill_lv, level.x, buff_end};
+      RunSendMobBuff(mob, static_cast<uint32_t>(ref.skill_id), skill_lv,
+                     buff_duration);
       break;
     case 101:
     case 111:
     case 161:
     case 165:
-      mob.buff_mad = level.x;
+      mob.buff_mad = {ref.skill_id, skill_lv, level.x, buff_end};
+      RunSendMobBuff(mob, static_cast<uint32_t>(ref.skill_id), skill_lv,
+                     buff_duration);
       break;
     default:
       return;
   }
-  mob.buff_end =
-      Window::dt_now_ + (level.duration != 0 ? level.duration : 30000);
 }
 
 SDL_FRect ServerMobSystem::LoadMobRect(const ServerMob& mob) {
@@ -3247,9 +3271,8 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.bullets.clear();
       mob.skill_cd.clear();
       mob.skill_used.clear();
-      mob.buff_pad = 0;
-      mob.buff_mad = 0;
-      mob.buff_end = 0;
+      mob.buff_pad = {};
+      mob.buff_mad = {};
       mob.self_destroyed = false;
       mob.dazzle_owner = 0;
       mob.target_mob = 0;
@@ -3275,6 +3298,7 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.charge_accum = 0;
       mob.charge_count = 0;
       mob.pimmune_end = 0;
+      mob.pimmune_lv = 1;
       mob.fly_target = SDL_FPoint{0.0f, 0.0f};
       mob.fly_heading = false;
       mob.fly_group = -1;

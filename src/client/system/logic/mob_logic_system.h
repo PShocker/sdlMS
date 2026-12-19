@@ -33,7 +33,7 @@ class MobLogicSystem {
 
   static bool Run();
   static std::optional<SDL_FRect> LoadRect(const GameMob& g_mob);
-  static std::optional<SDL_FPoint> LoadHead(const GameMob& g_mob);
+  static std::optional<SDL_FPoint> LoadHead(GameMob& g_mob);
 };
 
 }  // namespace sdlms

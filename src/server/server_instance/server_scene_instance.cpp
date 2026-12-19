@@ -147,6 +147,29 @@ void ServerSceneInstance::SendSceneClients(uint64_t client_id,
       st->src_skill = sd.src_skill;
       st->src_lv = sd.src_lv;
     }
+    // 进图补发怪物自身增益（BUFF_SKILL 的 time 是剩余持续时间，不是绝对时间）。
+    const uint64_t now = Window::dt_now_;
+    auto add_buff_state = [&](const ServerMob::SelfBuff& buff) {
+      if (buff.skill_id == 0 || buff.end <= now) {
+        return;
+      }
+      auto& st = mobt->states.emplace_back(std::make_unique<fbs::StateT>());
+      st->state = fbs::StateEnum_BUFF_SKILL;
+      st->val = 1;
+      st->time = buff.end - now;
+      st->src_skill = static_cast<uint32_t>(buff.skill_id);
+      st->src_lv = buff.skill_lv;
+    };
+    add_buff_state(m.buff_pad);
+    add_buff_state(m.buff_mad);
+    if (m.pimmune_end > now) {
+      auto& st = mobt->states.emplace_back(std::make_unique<fbs::StateT>());
+      st->state = fbs::StateEnum_BUFF_SKILL;
+      st->val = 1;
+      st->time = m.pimmune_end - now;
+      st->src_skill = 140;
+      st->src_lv = m.pimmune_lv;
+    }
   }
 
   ServerResponse::SendToClient(client_id, r);

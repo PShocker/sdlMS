@@ -215,6 +215,8 @@ table State{
     delay:uint64;
     // 施加该状态的来源怪物技能（DEBUFF 用）：技能 id / 等级。
     // 客户端据此播放 MobSkill/<id>.img/level/<lv>/affected 的头顶特效。
+    // ServerMobState 的 BUFF_SKILL 也用它：time 为剩余持续时间（毫秒），
+    // time=0 表示清除；客户端按等级数据里的 mob 节点绘制怪物头顶图标。
     src_skill:uint32;
     src_lv:uint8;
 }

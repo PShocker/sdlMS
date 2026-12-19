@@ -37,7 +37,7 @@ void WzResource::InitKey() {
 }
 
 void WzResource::InitFiles() {
-  character_ = new wz::Files("Data/", "Character/Character");
+  character_ = new CharacterFiles(new wz::Files("Data/", "Character/Character"));
   map_ = new wz::Files("Data/", "Map/Map");
   ui_ = new UiFiles(new wz::Files("Data/", "UI/UI"));
   mob_ = new wz::Files("Data/", "Mob/Mob");
@@ -58,6 +58,37 @@ void WzResource::InitFiles() {
 void WzResource::Init() {
   InitKey();
   InitFiles();
+}
+
+WzResource::CharacterFiles::CharacterFiles(wz::Files* fallback)
+    : fallback_(fallback) {}
+
+wz::Node* WzResource::CharacterFiles::find(const std::u16string& path) const {
+  // 具体图片（以及图片内的属性路径）优先用 sdlMS.wz 的 Character.img 覆盖；
+  // 原 WZ 没有对应图片时也是它兜底。目录名（如 Weapon、Hair）不是 .img
+  // 路径，仍先走原 WZ，避免只覆盖一个文件时把整个目录的枚举截断。
+  const bool image_path = path.find(u".img") != std::u16string::npos;
+  if (image_path && ms_ != nullptr) {
+    if (auto* node =
+            ms_->get_root()->find(u"Character.img/" + path);
+        node != nullptr) {
+      return node;
+    }
+  }
+  if (fallback_ != nullptr) {
+    if (auto* node = fallback_->find(path); node != nullptr) {
+      return node;
+    }
+  }
+  // sdlMS.wz 也可以放原 Character 数据里完全没有的新目录/资源。
+  if (!image_path && ms_ != nullptr) {
+    return ms_->get_root()->find(u"Character.img/" + path);
+  }
+  return nullptr;
+}
+
+wz::Node* WzResource::CharacterFiles::find(const std::string& path) const {
+  return find(std::u16string{path.begin(), path.end()});
 }
 
 WzResource::UiFiles::UiFiles(wz::Files* fallback) : fallback_(fallback) {}
@@ -290,7 +321,6 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
   if (outlink != nullptr) {
     auto outlink2 = static_cast<wz::Property<std::u16string>*>(outlink)->get();
     const static std::flat_map<std::u16string, wz::Files*> root_map = {
-        {u"Character", character_},
         {u"Effect", effect_},
         {u"Etc", etc_},
         {u"Item", item_},
@@ -314,6 +344,9 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
     if (first == u"UI") {
       // UI 的 outlink 也按 UI.img 优先、原 UI.wz 兜底的规则解析。
       node = ui_ != nullptr ? ui_->find(second) : nullptr;
+    } else if (first == u"Character") {
+      // Character 的 outlink 走同一套 sdlMS.wz 覆盖 + 原 WZ 兜底。
+      node = character_ != nullptr ? character_->find(second) : nullptr;
     } else {
       node = root_map.at(first)->find(second);
     }

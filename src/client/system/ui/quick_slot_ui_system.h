@@ -18,7 +18,7 @@ namespace sdlms {
 // 快捷栏（maplegd ui/quick_slot_window.gd + ui/key_slot.gd）：
 // * 2 行 8 格 / 3 行 12 格（"Quick Slot Keys" 对话框里选），挂在状态栏左下角；
 // * 显示/隐藏按 hideAnimDuration(200ms) 上下滑；
-// * 每格：图标 / 道具数量(≤9999，没有该道具时灰掉) / 不可用技能的
+// * 每格：图标 / 道具数量(≤9999，用完显示 0 但图标不变灰) / 不可用技能的
 //   SkillIcon/Disable 覆盖 / 快捷键字样 / 冷却遮罩 + 剩余时间；
 // * 左键按住把格子里的快捷键项提起来（拖到别的格子=移动），右键解绑；
 // * 鼠标悬浮显示技能/道具 tooltip（光标下方 20px）。

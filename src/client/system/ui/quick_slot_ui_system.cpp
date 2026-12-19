@@ -296,6 +296,11 @@ void QuickSlotUiSystem::RenderCooldown(const GameInput& i, int x, int y) {
   int64_t total = 0;
   const std::u16string id{i.val.begin(), i.val.end()};
   if (i.type == "item") {
+    // 道具用完时只保留图标和数量 "0"，不继续画共享冷却遮罩；冷却数据
+    // 本身仍保留，补货后若还在冷却中会重新显示。
+    if (PackageGameInstance::LoadItemNum(id) == 0) {
+      return;
+    }
     if (!ItemGameInstance::LoadItemCooldown(id, &left, &total)) {
       return;
     }
@@ -349,14 +354,8 @@ void QuickSlotUiSystem::RenderQuickSlot() {
     if (it != KeyboardGameInstance::data_.end()) {
       const GameInput& input = it->second;
       const std::u16string id{input.val.begin(), input.val.end()};
-      // 背包里已经没有这件道具：图标灰掉（maplegd KeySlot 的 gray）。
-      uint8_t alpha = 255;
-      if (input.type == "item" &&
-          PackageGameInstance::LoadItemNum(id) == 0) {
-        alpha = 96;
-      }
       RenderInputIcon(input, static_cast<int>(box.x),
-                      static_cast<int>(box.y), alpha);
+                      static_cast<int>(box.y));
       // 没学/不能用的技能：盖 SkillIcon/Disable（maplegd KeySlot）。
       if (input.type == "skill" && JobSkillGameInstance::LoadSkiLevel(id) == 0) {
         static auto* disable = WzResource::LoadTexture(

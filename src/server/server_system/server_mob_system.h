@@ -74,7 +74,12 @@ class ServerMobSystem {
   // 114 治疗：范围内怪物按 x + rand(0..y) 回血（上限 maxHP），蓝色数字。
   static void RunSkillHeal(ServerMob& mob, const MobSkillLevel& level);
   // 140 武器免疫（PImmune）：期间物理伤害固定为 1，并广播给客户端。
-  static void RunSkillPImmune(ServerMob& mob, const MobSkillLevel& level);
+  static void RunSkillPImmune(ServerMob& mob, const MobSkillLevel& level,
+                              uint8_t skill_lv);
+  // 广播怪物自身增益（ServerMobState BUFF_SKILL）：time 是剩余持续时间（毫秒），
+  // src_skill/src_lv 供客户端读取 MobSkill/<id>.img/level/<lv>/mob 头顶图标。
+  static void RunSendMobBuff(ServerMob& mob, uint32_t skill_id,
+                             uint8_t skill_lv, uint64_t duration_ms);
 
 
   // ---- 迷惑（v95 Dazzle）：怪打怪 ----

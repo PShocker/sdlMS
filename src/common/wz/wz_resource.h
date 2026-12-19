@@ -19,6 +19,20 @@ enum class WzLanguage : uint8_t {
 
 class WzResource {
  public:
+  // Character 资源查找器：具体 .img 资源优先查 sdlMS.wz 的 Character.img，
+  // 不存在时回退 Data/Character/Character*.wz。Weapon、Hair 等目录本身仍
+  // 优先走原 WZ，避免 sdlMS.wz 只放少量覆盖图片时截断目录枚举。
+  class CharacterFiles {
+   public:
+    explicit CharacterFiles(wz::Files* fallback);
+
+    wz::Node* find(const std::u16string& path) const;
+    wz::Node* find(const std::string& path) const;
+
+   private:
+    wz::Files* fallback_;
+  };
+
   // UI 资源查找器：先查 sdlMS.wz 的 UI.img，这条资源不存在时回退到原始的
   // Data/UI/UI*.wz。调用点保持 WzResource::ui_->find(...) 的写法即可。
   class UiFiles {
@@ -37,7 +51,8 @@ class WzResource {
     wz::Files* fallback_;
   };
 
-  static inline wz::Files* character_;
+  // Character 优先查 sdlMS.wz/Character.img，缺失时回退 Data/Character/Character*.wz。
+  static inline CharacterFiles* character_;
   static inline wz::Files* effect_;
   static inline wz::Files* etc_;
   static inline wz::Files* item_;
