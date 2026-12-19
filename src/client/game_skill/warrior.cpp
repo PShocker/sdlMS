@@ -78,6 +78,9 @@ static void PowerStrike() {
       RegisterFinalAttack(sf, delay);
       RegisterPageFinalAttack(sf, delay);
       RegisterSpearmanFinalAttack(sf, delay);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1001001, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -119,6 +122,8 @@ static void SlashBlast() {
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r_opt.value(),
                                                    kFirstTarget);
     if (cm.data.empty()) {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
       // afterimage 没有命中任何怪物，不造成伤害。
       auto ckt = SkillGameInstance::CreateSkillPayload(
           fbs::ClientCharacterAttackT{}, 1001002, ski_lv);
@@ -153,6 +158,9 @@ static void SlashBlast() {
       RegisterFinalAttack(sf, delay);
       RegisterPageFinalAttack(sf, delay);
       RegisterSpearmanFinalAttack(sf, delay);
+    } else {
+      SkillGameInstance::HandleMisses(area, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1001002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);

@@ -309,7 +309,9 @@ float TooltipUiSystem::LoadEquipBottomH(GameEquipItem& equip) {
   // 装备描述 / flag / 到期行（maplegd 装备 tooltip 的描述区和 flag 行）。
   auto desc = CombineItemText(EquipGameInstance::LoadEquipDesc(id), equip);
   if (!desc.empty()) {
-    desc_h = Freetype::LoadRh(desc, desc_width, 1.3, std::nullopt) + 18.0f;
+    // 描述在 RenderEquipBottom 中画在最后一行下方 +4px；基础高度 180
+    // 已经包含底部边框和间距，这里只补这 4px，避免 desc 下多空出一行。
+    desc_h = Freetype::LoadRh(desc, desc_width, 1.3, std::nullopt) + 4.0f;
   }
   // 底部高度只按每个 inc 属性一行算；Type/Remaining Enhancements 以及
   // tooltip 顶部固定区的空间由基础高度 180 覆盖（多算一行会多出一条空白）。

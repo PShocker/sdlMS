@@ -70,6 +70,9 @@ static void MesoExplosion() {
       }
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else if (meso > 0) {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 4211004, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -147,6 +150,9 @@ static void Assaulter() {
       sf.pos.y = target.pos.y;
       CharacterLogicSystem::self_hspeed_ = 0;
       CharacterLogicSystem::self_vspeed_ = 0;
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 4211001, ski_lv);
     ckt.x = sf.pos.x;
@@ -266,6 +272,9 @@ void BandOfThieves() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 4211002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);

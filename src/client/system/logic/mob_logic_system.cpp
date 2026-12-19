@@ -610,6 +610,9 @@ void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
     }
   }
   RunDebuff(g_mob);
+  // maplegd Mob._show_frame：每帧显示后都刷新 head_point（没有 head 的帧
+  // 沿用上一帧），debuff 的 pos=2 特效锚点才能和 maplegd 一致。
+  LoadHead(g_mob);
 }
 
 bool MobLogicSystem::Run() {

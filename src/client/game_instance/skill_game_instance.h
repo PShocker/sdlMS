@@ -134,6 +134,10 @@ class SkillGameInstance {
   // 把 miss（num = 0）上报给服务端：怪要因此拉仇恨（maplegd 的 miss 也会
   // provoke）。本地 MISS 表现仍由 AddMissEffect 负责。
   static void ReportMisses(const CheckMobs& cm, SDL_FPoint pos, uint64_t delay);
+  // 统一处理一次判定里的全部 miss：上报服务端广播，并生成本地 MISS 飘字。
+  // 技能在“没有任何命中”的分支里也必须调用它，否则 miss 不会广播/显示。
+  static void HandleMisses(const CheckMobs& cm, SDL_FPoint pos,
+                           uint64_t delay);
   // 按本次攻击包的实际伤害，给命中怪物挂"累计 dot% 伤害"的持续伤害。
   // 服务端 RunDot 读 db.val=每跳伤害、db.val2=间隔毫秒，因此打包到 sub_val。
   static void ApplyDotFromPayload(CheckMobs& cm,
@@ -191,6 +195,15 @@ class SkillGameInstance {
   static fbs::ClientCharacterAttackT CreateAttackPayload(
       CheckMobs& cm, SDL_FPoint pos, uint64_t delay, uint32_t interval,
       std::string effect, std::string sound, float knockback = 0.0f);
+
+  // 武器 IMG 的 info/skill 节点（例如 01402999.img）：
+  // info/skill/<n>/{id,dmg,prop}。每次攻击每个条目按 prop% 掷一次；触发后，
+  // 对本次攻击实际命中的每个目标在「该目标最早的原始命中 +120ms」追加 dmg
+  // 固定伤害，并播放 Skill.wz 对应 id 的 hit/0 命中特效。2201004 还会按技能
+  // 1 级的 prop/time 给目标附加眩晕 debuff。
+  static void ApplyWeaponSkillProcs(fbs::ClientCharacterAttackT& attack_payload);
+  // 派发已到时间的武器被动技能效果与追加伤害；由 SkillLogicSystem 每帧调用。
+  static void UpdateWeaponSkillProcs();
 
   static fbs::ClientCharacterSkillT CreateSkillPayload(
       const fbs::ClientCharacterAttackT& attack_payload, int ski_id,

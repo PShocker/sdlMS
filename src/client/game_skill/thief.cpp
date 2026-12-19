@@ -267,6 +267,8 @@ static void Disorder() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, attack_delay, 0,
                                                    effect, "");
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos, attack_delay);
     }
 
     if (!cm.data.empty()) {
@@ -332,6 +334,9 @@ static void DoubleStab() {
                                  std::to_string(i % 2);
       }
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(4001002, ski_lv, cat, false);
   };

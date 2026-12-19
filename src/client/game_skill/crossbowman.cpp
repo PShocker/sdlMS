@@ -307,6 +307,8 @@ void IronArrowCrossbow() {
       ClientRequest::SendToHost(cat);
       // 终极攻击在箭矢命中后 60ms 触发（TriggerCrossbowFinalAttack 内 +60）。
       TriggerCrossbowFinalAttack(cm, cast_delay + cm.data[0].delay);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos, cast_delay);
     }
     SendSkill(3201004, ski_lv, cat);
   };
@@ -402,6 +404,8 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
     auto cat = SkillGameInstance::CreateAttackPayload(
         fa_cm, sf.pos, delay + 60, 0, "320.img/skill/3201000/hit/0", "");
     ClientRequest::SendToHost(cat);
+  } else {
+    SkillGameInstance::HandleMisses(fa_cm, sf.pos, delay + 60);
   }
   in_progress = false;
 }

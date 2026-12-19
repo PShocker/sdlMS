@@ -347,6 +347,8 @@ void PoisonBreath() {
                          static_cast<uint64_t>(dot_time) * 1000, 0,
                          dot_damage, dot_interval, u"2101005", ski_lv);
         }
+      } else {
+        SkillGameInstance::HandleMisses(cm, impact_pos, impact);
       }
     }
     SendSkill(2101004, ski_lv, cat);
@@ -799,6 +801,9 @@ void Explosion() {
         }
         ClientRequest::SendToHost(remove_cmb);
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(2111001, lv, cat);
   };
@@ -873,6 +878,9 @@ void ElementComposition() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(2111003, lv, cat);
   };
@@ -895,6 +903,8 @@ void Seal() {
     auto g_r = SkillGameInstance::LoadSkiR(u"2111004");
     auto cm = CharacterLogicSystem::RunAttackCheck(
         sf, g_r, std::max(1, SkillGameInstance::LoadSkiMobCount(u"2111004", lv)));
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     const int prop = std::clamp(SkillInt(u"2111004", lv, u"prop", 0), 0, 100);
     std::uniform_int_distribution<int> roll(0, 99);
     if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {

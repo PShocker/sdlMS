@@ -156,6 +156,9 @@ void ChargedBlow() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1211000, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -213,6 +216,8 @@ void ElementalCrash() {
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     if (!cm.data.empty()) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int time_s = std::max(1, SkillValue(id, ski_lv, u"time", 8));

@@ -136,6 +136,8 @@ static void Avenger() {
         data->effect = "Afterimage/hit.img/sword2";
       }
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos, 0);
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(4111004, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -370,6 +372,8 @@ void ShadowWeb() {
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     if (!cm.data.empty()) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int time_s = std::max(1, SkillValue(id, ski_lv, u"time", 5));
@@ -437,6 +441,9 @@ void ShadowMeso() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 4111003, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);

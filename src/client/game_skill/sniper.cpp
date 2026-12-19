@@ -96,6 +96,9 @@ void Blizzard() {
                 1000,
             SkillValue(data, ski_lv, u"speed", 50));
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3211001, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -154,6 +157,9 @@ void ArrowEruption() {
           ++index;
         }
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3211002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -192,6 +198,9 @@ void Strafe() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3211003, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);

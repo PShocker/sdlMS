@@ -75,19 +75,21 @@ constexpr float kNameWidth = 155.0f;
 constexpr float kRechargeRight = 433.0f;
 constexpr float kRechargeReserve = 32.0f;
 constexpr float kRechargeButtonX = 405.0f;
-// 金币栏：「1,234」右对齐到 x=449，基线盒顶 y=66（maplegd MESO_RIGHT /
-// MESO_TOP）。
+// 金币栏：「1,234」右对齐到 x=449。金币框（mesoBox, 109x16）画在 y=65，
+// 内白区是 y=66..79；12px 宋体数字的墨迹在 DrawLine 行框顶下方 6..13px，
+// 行框顶取 63 时数字墨迹正好落在内白区 y=69..76，上下各留 3px 居中。
 constexpr float kMesoRight = 449.0f;
-constexpr float kMesoTop = 66.0f;
+constexpr float kMesoTop = 63.0f;
 // 两条滚动条与 VScr4 的长度（maplegd BUY_SCROLL_X / SELL_SCROLL_X /
 // SCROLL_TOP）。
 constexpr float kBuyScrollX = 212.0f;
 constexpr float kSellScrollX = 443.0f;
 constexpr float kScrollTop = 128.0f;
 constexpr uint32_t kScrollLength = 235;
-// 名字/价格 12px，金币栏 11px（maplegd FONT_SIZE / MESO_FONT_SIZE）。
+// 名字/价格 12px；金币栏与背包的金币栏一致：12px、黑色 #000000。
 constexpr uint8_t kShopFontSize = 12;
-constexpr uint8_t kMesoFontSize = 11;
+constexpr uint8_t kMesoFontSize = 12;
+constexpr uint8_t kMesoColor = 0x00;
 // 行内两行文字的垂直中心：名字在上半区，价格与下面的金币图标（y+20、高 12）
 // 同中心。DrawLine 的 y 是行盒顶部，字形墨迹中心约在 y + 0.65 * 行高
 // （同 cash_shop_ui_system 的墨迹居中算法）。
@@ -580,10 +582,11 @@ void ShopUiSystem::RenderItemInfo(std::polymorphic<GameItem>& item) {
 }
 
 void ShopUiSystem::RenderMeso() {
-  // maplegd：Tahoma 11、#333333，右对齐到 x=449、y=66。
+  // 与背包（PackageUiSystem::RenderMeso）的金币栏一致：12px、黑色，
+  // 右对齐到 x=449；y 取 63 让数字在 mesoBox 的内白区里垂直居中。
   Freetype::LoadSize(kMesoFontSize);
   Freetype::LoadBold(false);
-  Freetype::LoadColor(kNormalColor, kNormalColor, kNormalColor, 255);
+  Freetype::LoadColor(kMesoColor, kMesoColor, kMesoColor, 255);
   auto meso = TextGameInstance::FormatWithCommas(PackageGameInstance::meso_);
   std::u16string meso2 = {meso.begin(), meso.end()};
   auto w = Freetype::LoadW(meso2);

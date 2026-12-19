@@ -164,7 +164,17 @@ void EffectRenderSystem::RenderEffect(SDL_FPoint pos, GameEffect& g_effect) {
   if (texture == nullptr) {
     return;
   }
-  auto origin = WzResource::LoadFpoint(texture_node->get_child(u"origin"));
+  // hit/0 等技能命中帧末尾会用 UOL 复用前面的帧；画布本身没有 origin，
+  // 必须沿 UOL 找到真实画布再取原点，否则最后几帧会以 (0,0) 为原点往下画。
+  auto* origin_node = texture_node;
+  if (origin_node->type == wz::Type::UOL) {
+    origin_node =
+        static_cast<wz::Property<wz::WzUOL>*>(origin_node)->get_uol();
+    if (origin_node == nullptr) {
+      return;
+    }
+  }
+  auto origin = WzResource::LoadFpoint(origin_node->get_child(u"origin"));
   // 095 HITEFFECT 在生成时固定攻击方向，之后不跟随怪物 flip。
   const bool flip = g_effect.flip.value_or(false);
   const float effect_x = pos.x + pos2.x;

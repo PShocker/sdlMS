@@ -336,6 +336,17 @@ void Heal() {
       }
     }
     auto delay = SkillGameInstance::LoadSkiTime(sf);
+    // 只有不死系会被治疗术攻击；其中没掷中的才显示/上报 MISS。
+    CheckMobs missed_undead;
+    for (const auto& mob : cm.miss) {
+      auto* info = MobGameInstance::LoadMobInfo(mob.mob.id);
+      auto* undead = info == nullptr ? nullptr : info->get_child(u"undead");
+      if (undead != nullptr && undead->type == wz::Type::Int &&
+          static_cast<wz::Property<int>*>(undead)->get() != 0) {
+        missed_undead.miss.push_back(mob);
+      }
+    }
+    SkillGameInstance::HandleMisses(missed_undead, sf.pos, delay);
     fbs::ClientCharacterAttackT cat;
     if (!damage_cm.data.empty()) {
       cat = SkillGameInstance::CreateAttackPayload(damage_cm, sf.pos, delay);

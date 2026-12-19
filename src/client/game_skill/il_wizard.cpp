@@ -719,6 +719,9 @@ void IceStrike() {
       const int time_s = std::max(1, SkillInt(u"2211001", lv, u"time", 2));
       ApplyMobDebuff(GameDebuff::DebuffType::kSlow, cm, delay,
                      static_cast<uint64_t>(time_s) * 1000, speed);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(2211001, lv, cat);
   };
@@ -762,6 +765,9 @@ void ThunderSpear() {
         ApplyMobDebuff(GameDebuff::DebuffType::kDizz, cm, delay,
                        static_cast<uint64_t>(time_s) * 1000);
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(2211002, lv, cat);
   };
@@ -795,6 +801,9 @@ void IlElementComposition() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(2211003, lv, cat);
   };
@@ -817,6 +826,8 @@ void IlSeal() {
     auto cm = CharacterLogicSystem::RunAttackCheck(
         sf, g_r,
         std::max(1, SkillGameInstance::LoadSkiMobCount(u"2211004", lv)));
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     const int prop = std::clamp(SkillInt(u"2211004", lv, u"prop", 0), 0, 100);
     std::uniform_int_distribution<int> roll(0, 99);
     if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {

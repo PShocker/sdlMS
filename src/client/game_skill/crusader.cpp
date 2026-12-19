@@ -350,6 +350,9 @@ static void Shout() {
           RollPercent(SkillValue(id, ski_lv, u"prop", 70))) {
         SkillGameInstance::AddCombo(2);
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111003, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -504,6 +507,9 @@ void Panic() {
                            std::max(1, SkillValue(id, ski_lv, u"time", 5))) *
                            1000);
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111001, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -550,6 +556,9 @@ void Coma() {
         ApplyBleedDot(cm, cat, delay, dot_percent, dot_time * 1000,
                       dot_interval * 1000);
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 1111002, ski_lv);
     ServerCharacterInstance::HandleSki(ckt.ski_id, ski_lv, ckt.payload, 0);
@@ -571,6 +580,8 @@ void ArmorCrash() {
         std::max(1, SkillGameInstance::LoadSkiMobCount(id, ski_lv));
     auto g_r = SkillGameInstance::LoadSkiR(id);
     auto cm = CharacterLogicSystem::RunAttackCheck(sf, g_r, mob_count);
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     if (!cm.data.empty()) {
       const auto delay = SkillGameInstance::LoadSkiTime(sf);
       const int time_s = std::max(1, SkillValue(id, ski_lv, u"time", 8));

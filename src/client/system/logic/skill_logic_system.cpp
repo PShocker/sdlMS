@@ -34,6 +34,7 @@ bool SkillLogicSystem::Run() {
   UpdateFinalAttack();
   UpdatePageFinalAttack();
   UpdateSpearmanFinalAttack();
+  SkillGameInstance::UpdateWeaponSkillProcs();
   return true;
 }
 

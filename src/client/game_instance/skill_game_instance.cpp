@@ -2,6 +2,7 @@
 
 #include "src/client/game/game_effect.h"
 #include "src/client/game/game_gauge.h"
+#include "src/client/game/game_debuff.h"
 #include "src/client/game_instance/afterimage_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -36,10 +37,16 @@
 #include <cmath>
 #include <cstdint>
 #include <flat_map>
+#include <limits>
+#include <memory>
 #include <random>
 #include <string>
 
 namespace sdlms {
+
+namespace {
+void ClearPendingWeaponSkillProcs();
+}
 
 // 怪物技能 level 节点：Skill.wz/MobSkill/<id>.img/level/<lv>
 // （玩家的主动技能在 <job>.img/skill/<id> 下，两种布局不能混用）。
@@ -199,6 +206,7 @@ void SkillGameInstance::ResetRuntime() {
     ski.destroy = 0;
     ski.lv = 0;
   }
+  ClearPendingWeaponSkillProcs();
 }
 
 bool SkillGameInstance::LoadSkillCooldown(const std::u16string& id,
@@ -929,6 +937,18 @@ void SkillGameInstance::ReportMisses(const CheckMobs& cm, SDL_FPoint pos,
   }
   ClientRequest::SendToHost(cat);
 }
+
+void SkillGameInstance::HandleMisses(const CheckMobs& cm, SDL_FPoint pos,
+                                     uint64_t delay) {
+  if (cm.miss.empty()) {
+    return;
+  }
+  ReportMisses(cm, pos, delay);
+  for (const auto& miss : cm.miss) {
+    AddMissEffect(miss, delay + miss.delay);
+  }
+}
+
 // 偷窃（4211003，侠盗）：攻击命中时按 WZ prop 掉落金币。
 void TriggerPickpocket() {
   const bool active =
@@ -1336,11 +1356,10 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       break;
     }
   }
-  // miss 也要上报服务端（拉仇恨）；本地 MISS 表现仍走 AddMissEffect。
-  ReportMisses(cm, pos, delay);
-  for (const auto& miss : cm.miss) {
-    AddMissEffect(miss, delay + miss.delay);
-  }
+  // miss 也要上报服务端（拉仇恨）并显示；处理完清空，后续再建弹道/攻击包
+  // 时不会重复上报同一批 miss。
+  HandleMisses(cm, pos, delay);
+  cm.miss.clear();
   auto& Mobs = cm.data;
   bool any_critical = false;
   // 3200001 Amazon's Judgement：maplegd 服务端按“每只怪每次攻击”最多触发
@@ -1536,6 +1555,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       }
     }
   }
+  ApplyWeaponSkillProcs(attack_payload);
   return attack_payload;
 }
 
@@ -1753,6 +1773,340 @@ uint64_t RegionSkillGameInstance::FindDoor(SDL_FPoint pos) {
     }
   }
   return 0;
+}
+
+namespace {
+
+constexpr uint64_t kWeaponSkillProcDelayMs = 120;
+// info/skill 节点没有等级字段，触发的技能统一按 1 级读取。
+constexpr uint8_t kWeaponSkillLevel = 1;
+
+struct WeaponSkillProcEntry {
+  uint32_t id = 0;
+  int64_t damage = 0;
+  int prop = 0;
+};
+
+struct WeaponSkillProcTarget {
+  uint32_t mob_index = 0;
+  uint64_t delay = 0;
+  float x = 0.0f;
+  float y = 0.0f;
+  bool left = false;
+};
+
+struct WeaponSkillDebuff {
+  GameDebuff::DebuffType type = GameDebuff::DebuffType::kDizz;
+  int prop = 0;
+  uint64_t duration = 0;
+};
+
+struct PendingWeaponSkillProc {
+  uint64_t due = 0;
+  uint32_t map_id = 0;
+  uint64_t damage = 0;
+  uint8_t mastery = 0;
+  std::string effect;
+  uint32_t skill_id = 0;
+  std::vector<WeaponSkillProcTarget> targets;
+  std::vector<WeaponSkillDebuff> debuffs;
+};
+
+std::vector<PendingWeaponSkillProc> pending_weapon_skill_procs;
+
+void ClearPendingWeaponSkillProcs() {
+  pending_weapon_skill_procs.clear();
+}
+
+bool ReadWeaponSkillInt(wz::Node* node, const char16_t* key, int64_t* out) {
+  if (node == nullptr) {
+    return false;
+  }
+  auto* child = node->get_child(key);
+  if (child == nullptr) {
+    return false;
+  }
+  if (child->type == wz::Type::Int) {
+    *out = static_cast<wz::Property<int32_t>*>(child)->get();
+    return true;
+  }
+  if (child->type == wz::Type::Long) {
+    *out = static_cast<wz::Property<int64_t>*>(child)->get();
+    return true;
+  }
+  if (child->type == wz::Type::UnsignedShort) {
+    *out = static_cast<wz::Property<uint16_t>*>(child)->get();
+    return true;
+  }
+  if (child->type == wz::Type::String) {
+    auto text = static_cast<wz::Property<std::u16string>*>(child)->get();
+    try {
+      *out = std::stoll(std::string{text.begin(), text.end()});
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+  return false;
+}
+
+bool ParseWeaponSkillProc(wz::Node* node, WeaponSkillProcEntry* out) {
+  if (node == nullptr) {
+    return false;
+  }
+  int64_t id = 0;
+  int64_t damage = 0;
+  int64_t prop = 0;
+  if (!ReadWeaponSkillInt(node, u"id", &id) ||
+      !ReadWeaponSkillInt(node, u"dmg", &damage) ||
+      !ReadWeaponSkillInt(node, u"prop", &prop)) {
+    return false;
+  }
+  if (id <= 0 ||
+      id > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) ||
+      damage <= 0 || prop <= 0) {
+    return false;
+  }
+  out->id = static_cast<uint32_t>(id);
+  out->damage = damage;
+  out->prop = static_cast<int>(std::clamp<int64_t>(prop, 0, 100));
+  return out->prop > 0;
+}
+
+std::vector<WeaponSkillProcEntry> LoadWeaponSkillProcs(wz::Node* weapon_info) {
+  std::vector<WeaponSkillProcEntry> result;
+  auto* skill =
+      weapon_info == nullptr ? nullptr : weapon_info->get_child(u"skill");
+  if (skill == nullptr) {
+    return result;
+  }
+  // 同时兼容 info/skill/{id,dmg,prop} 和 info/skill/<n>/{id,dmg,prop}。
+  WeaponSkillProcEntry single;
+  if (ParseWeaponSkillProc(skill, &single)) {
+    result.push_back(single);
+    return result;
+  }
+  auto* children = skill->get_children();
+  if (children == nullptr) {
+    return result;
+  }
+  for (const auto& [key, entries] : *children) {
+    (void)key;
+    for (auto* entry : entries) {
+      WeaponSkillProcEntry proc;
+      if (ParseWeaponSkillProc(entry, &proc)) {
+        result.push_back(proc);
+      }
+    }
+  }
+  return result;
+}
+
+std::string SkillIdText(uint32_t id) {
+  auto text = std::to_string(id);
+  if (text.size() < 7) {
+    text.insert(0, 7 - text.size(), '0');
+  }
+  return text;
+}
+
+std::vector<WeaponSkillDebuff> LoadWeaponSkillDebuffs(uint32_t skill_id) {
+  std::vector<WeaponSkillDebuff> result;
+  switch (skill_id) {
+    case 2201004: {
+      // Thunder Bolt：按技能 1 级的 prop/time 给每个目标独立判定眩晕。
+      const auto text = SkillIdText(skill_id);
+      const std::u16string id{text.begin(), text.end()};
+      const int prop = std::clamp(
+          SkillGameInstance::LoadSkiLevelInt(id, kWeaponSkillLevel, u"prop", 0),
+          0, 100);
+      const int time_ms = std::max(
+          0, SkillGameInstance::LoadSkiLevelInt(id, kWeaponSkillLevel,
+                                                u"time", 0));
+      if (prop > 0 && time_ms > 0) {
+        result.push_back({GameDebuff::DebuffType::kDizz, prop,
+                          static_cast<uint64_t>(time_ms)});
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return result;
+}
+
+// 与 Final Attack 相同，只使用技能的命中特效，不执行技能释放动作/冷却/MP。
+std::string WeaponSkillHitEffectPath(uint32_t skill_id) {
+  auto* skill = SkillGameInstance::LoadSkiNode(skill_id);
+  if (skill == nullptr) {
+    return {};
+  }
+  auto text = SkillIdText(skill_id);
+  const size_t prefix_len = text.size() > 4 ? text.size() - 4 : text.size();
+  const auto prefix = text.substr(0, prefix_len);
+  if (skill->find(u"hit/0") != nullptr) {
+    return prefix + ".img/skill/" + text + "/hit/0";
+  }
+  const std::u16string uid{text.begin(), text.end()};
+  auto* level =
+      SkillGameInstance::LoadSkiLevelNode(uid, kWeaponSkillLevel);
+  if (level != nullptr && level->find(u"hit/0") != nullptr) {
+    return prefix + ".img/skill/" + text + "/level/" +
+           std::to_string(kWeaponSkillLevel) + "/hit/0";
+  }
+  return {};
+}
+
+}  // namespace
+
+void SkillGameInstance::ApplyWeaponSkillProcs(
+    fbs::ClientCharacterAttackT& attack_payload) {
+  if (attack_payload.payload.empty()) {
+    return;
+  }
+  auto& self = CharacterGameInstance::self_;
+  if (!self.weapon.has_value()) {
+    return;
+  }
+  auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
+  const auto procs = LoadWeaponSkillProcs(weapon_info);
+  if (procs.empty()) {
+    return;
+  }
+
+  struct TargetBase {
+    uint64_t delay = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    bool left = false;
+  };
+  std::flat_map<uint32_t, TargetBase> targets;
+  for (const auto& attack : attack_payload.payload) {
+    if (attack == nullptr || attack->attack == nullptr ||
+        attack->attack->num == 0) {
+      continue;
+    }
+    auto [it, inserted] = targets.emplace(
+        attack->mob_index,
+        TargetBase{attack->attack->delay, attack->attack->x,
+                   attack->attack->y, attack->left});
+    if (!inserted && attack->attack->delay < it->second.delay) {
+      it->second = TargetBase{attack->attack->delay, attack->attack->x,
+                              attack->attack->y, attack->left};
+    }
+  }
+  if (targets.empty()) {
+    return;
+  }
+
+  std::uniform_int_distribution<int> roll(0, 99);
+  for (const auto& proc : procs) {
+    if (roll(RandomGameInstance::gen_) >= proc.prop) {
+      continue;
+    }
+    PendingWeaponSkillProc pending;
+    pending.map_id = SceneSystemInstance::map_id_;
+    pending.damage = static_cast<uint64_t>(proc.damage);
+    pending.mastery = attack_payload.mastery;
+    pending.skill_id = proc.id;
+    pending.effect = WeaponSkillHitEffectPath(proc.id);
+    pending.debuffs = LoadWeaponSkillDebuffs(proc.id);
+    for (const auto& [mob_index, target] : targets) {
+      pending.targets.push_back(WeaponSkillProcTarget{
+          mob_index, target.delay + kWeaponSkillProcDelayMs, target.x,
+          target.y, target.left});
+    }
+    pending.due = pending.targets.front().delay;
+    for (const auto& target : pending.targets) {
+      pending.due = std::min(pending.due, target.delay);
+    }
+    pending_weapon_skill_procs.push_back(std::move(pending));
+  }
+}
+
+void SkillGameInstance::UpdateWeaponSkillProcs() {
+  const uint64_t now = Window::dt_time_;
+  std::vector<PendingWeaponSkillProc> ready;
+  for (auto it = pending_weapon_skill_procs.begin();
+       it != pending_weapon_skill_procs.end();) {
+    if (it->due <= now) {
+      ready.push_back(std::move(*it));
+      it = pending_weapon_skill_procs.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const auto& pending : ready) {
+    if (pending.map_id != SceneSystemInstance::map_id_) {
+      continue;
+    }
+    fbs::ClientCharacterAttackT cat;
+    cat.mastery = pending.mastery;
+    std::vector<WeaponSkillProcTarget> live_targets;
+    for (const auto& target : pending.targets) {
+      if (!MobGameInstance::data_.contains(
+              static_cast<int32_t>(target.mob_index))) {
+        continue;
+      }
+      live_targets.push_back(target);
+      auto attack = std::make_unique<fbs::CharacterAttackT>();
+      attack->mob_index = target.mob_index;
+      attack->left = target.left;
+      attack->effect = pending.effect;
+      attack->attack = std::make_unique<fbs::AttackT>();
+      attack->attack->num = pending.damage;
+      attack->attack->delay = target.delay;
+      attack->attack->x = target.x;
+      attack->attack->y = target.y;
+      cat.payload.push_back(std::move(attack));
+    }
+    if (cat.payload.empty()) {
+      continue;
+    }
+    ClientRequest::SendToHost(cat);
+
+    if (pending.debuffs.empty()) {
+      continue;
+    }
+    // 技能自带的 debuff 与额外伤害使用同一时间点；这里显式写技能 1 级作为
+    // 来源，服务端会按该等级重算眩晕时长，不依赖角色是否学过该技能。
+    fbs::ClientMobDebuffT cmb;
+    cmb.map_id = pending.map_id;
+    std::uniform_int_distribution<int> debuff_roll(0, 99);
+    const auto skill_text = SkillIdText(pending.skill_id);
+    const std::u16string skill_uid{skill_text.begin(), skill_text.end()};
+    const std::u16string previous_skill = current_skill_id_;
+    current_skill_id_ = skill_uid;
+    for (const auto& target : live_targets) {
+      auto mob_it = MobGameInstance::data_.find(
+          static_cast<int32_t>(target.mob_index));
+      if (mob_it == MobGameInstance::data_.end()) {
+        continue;
+      }
+      for (const auto& debuff : pending.debuffs) {
+        if (debuff_roll(RandomGameInstance::gen_) >= debuff.prop) {
+          continue;
+        }
+        if (!MobDebuffAllowed(mob_it->second.mob, debuff.type)) {
+          continue;
+        }
+        auto md = std::make_unique<fbs::MobDebuffT>();
+        md->mob_index = target.mob_index;
+        md->payload = std::make_unique<fbs::StateT>();
+        md->payload->val = static_cast<int64_t>(debuff.type);
+        // 客户端按 maplegd MobStatEffects 用该技能的 mob/pos 定位 debuff。
+        md->payload->src_skill = pending.skill_id;
+        md->payload->src_lv = kWeaponSkillLevel;
+        md->payload->delay = target.delay;
+        md->payload->time = target.delay + debuff.duration;
+        cmb.payload.push_back(std::move(md));
+      }
+    }
+    current_skill_id_ = previous_skill;
+    if (!cmb.payload.empty()) {
+      ClientRequest::SendToHost(cmb);
+    }
+  }
 }
 
 }  // namespace sdlms

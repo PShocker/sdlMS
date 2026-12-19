@@ -344,6 +344,8 @@ void ArrowBombBow() {
                          static_cast<uint64_t>(stun_ms), 0, stun_prop, 3101005,
                          static_cast<uint8_t>(ski_lv));
         }
+      } else {
+        SkillGameInstance::HandleMisses(area, mob_pos, impact);
       }
       // Arrow Bomb 是飞行道具攻击，命中后才检查 Ultimate Bow。
       TriggerBowFinalAttack(cm, impact);
@@ -445,6 +447,8 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
     cat = SkillGameInstance::CreateAttackPayload(
         fa_cm, sf.pos, delay + 150, 0, "310.img/skill/3101000/hit/0", "");
     ClientRequest::SendToHost(cat);
+  } else {
+    SkillGameInstance::HandleMisses(fa_cm, sf.pos, delay + 150);
   }
   in_progress = false;
 }

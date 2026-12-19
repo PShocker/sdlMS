@@ -333,6 +333,9 @@ static void PowerKnockback() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay, 60, "",
                                                    "", knockback);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
 
     auto ckt = SkillGameInstance::CreateSkillPayload(cat, 3001003, ski_lv);

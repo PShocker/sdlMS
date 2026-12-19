@@ -363,6 +363,8 @@ void Steal() {
           SendBuffState(4201002, 1);
         }
       }
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos, delay);
     }
     SendSkill(4201002, ski_lv, cat, false);
   };
@@ -412,6 +414,9 @@ void SavageBlow() {
         }
       }
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(4201003, ski_lv, cat, false);
   };

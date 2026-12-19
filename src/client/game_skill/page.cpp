@@ -119,6 +119,8 @@ void ExtraHit(GameCharacter& sf, int percent, int mob_count) {
   }
   auto cm = CharacterLogicSystem::RunAttackCheck(sf, *rect, mob_count);
   if (cm.data.empty()) {
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     return;
   }
   for (auto& mob : cm.data) {
@@ -333,6 +335,9 @@ void Rush() {
         attack->attack->knockback_speed = 1.6f;
       }
       RegisterPageFinalAttack(sf, delay, 1201005);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     struct RushState {
       float remaining = 0.0f;
@@ -545,6 +550,7 @@ void UpdatePageFinalAttack() {
       U16(fa_skill).c_str(), pending_page_final_attack.lv, u"mobCount", 1);
   auto cm = CharacterLogicSystem::RunAttackCheck(sf, *rect, mob_count);
   if (cm.data.empty()) {
+    SkillGameInstance::HandleMisses(cm, sf.pos, Window::dt_time_);
     return;
   }
   for (auto& mob : cm.data) {
@@ -590,4 +596,3 @@ int PageBoosterAttackSpeed(const GameCharacter& g_character) {
 }();
 
 }  // namespace sdlms
-

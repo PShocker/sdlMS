@@ -236,6 +236,9 @@ void ShiningRay() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
+    } else {
+      SkillGameInstance::HandleMisses(cm, sf.pos,
+                                      SkillGameInstance::LoadSkiTime(sf));
     }
     SendSkill(2311003, lv, cat);
   };
@@ -288,6 +291,8 @@ void Doom() {
     auto cm = CharacterLogicSystem::RunAttackCheck(
         sf, g_r,
         std::max(1, SkillGameInstance::LoadSkiMobCount(u"2311004", lv)));
+    SkillGameInstance::HandleMisses(cm, sf.pos,
+                                    SkillGameInstance::LoadSkiTime(sf));
     const int prop = std::clamp(SkillInt(u"2311004", lv, u"prop", 0), 0, 100);
     std::uniform_int_distribution<int> roll(0, 99);
     if (!cm.data.empty() && roll(RandomGameInstance::gen_) < prop) {
