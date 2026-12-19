@@ -456,6 +456,8 @@ struct PendingSpearmanFinalAttack {
   uint8_t lv = 0;
   bool sword = false;
   int absorb = 0;
+  // 武器 info/skill 条目提供的 damage 百分比；-1 表示用技能等级数据。
+  int damage_override = -1;
   // 触发动作没有 afterimage 框时（Rush 的 rushT），用这个技能的 lt/rb 框。
   uint32_t fallback_skill_id = 0;
 };
@@ -467,25 +469,39 @@ PendingSpearmanFinalAttack pending_spearman_final_attack;
 void RegisterSpearmanFinalAttack(GameCharacter& g_character,
                                  uint64_t attack_delay,
                                  uint32_t fallback_skill_id) {
-  if (!JobSkillGameInstance::IsSameJobLine(g_character.job, u"130")) {
-    return;
-  }
   const bool sword = IsSpear(g_character);
   const bool blunt = IsPolearm(g_character);
   if (!sword && !blunt) {
     return;
   }
-  const int mastery = JobSkillGameInstance::LoadSkiLevel(
-      sword ? u"1300000" : u"1300001");
-  if (mastery < 3) {
-    return;
-  }
   const uint32_t id = sword ? 1301000 : 1301001;
-  const int lv = JobSkillGameInstance::LoadSkiLevel(U16(id));
-  if (lv <= 0) {
-    return;
+  // 武器 info/skill 的 {id,prop[,damage]} 可直接授予 Final Attack；未学习时
+  // 按 1 级的 mobCount 等执行并跳过职业线与精通前置。
+  int item_damage = -1;
+  const int item_prop =
+      SkillGameInstance::LoadWeaponSkillProp(id, &item_damage);
+  const bool item_granted = item_prop > 0;
+  if (!item_granted) {
+    if (!JobSkillGameInstance::IsSameJobLine(g_character.job, u"130")) {
+      return;
+    }
+    const int mastery = JobSkillGameInstance::LoadSkiLevel(
+        sword ? u"1300000" : u"1300001");
+    if (mastery < 3) {
+      return;
+    }
   }
-  const int prop = SkillInt(U16(id), lv, u"prop", 0);
+  int lv = JobSkillGameInstance::LoadSkiLevel(U16(id));
+  if (lv <= 0) {
+    if (!item_granted) {
+      return;
+    }
+    lv = 1;
+  }
+  const int learned_prop =
+      std::clamp(SkillInt(U16(id), lv, u"prop", 0), 0, 100);
+  const int prop = item_granted ? std::max(learned_prop, item_prop)
+                                : learned_prop;
   std::uniform_int_distribution<int> roll(0, 99);
   if (roll(RandomGameInstance::gen_) >= prop) {
     return;
@@ -496,6 +512,7 @@ void RegisterSpearmanFinalAttack(GameCharacter& g_character,
   pending_spearman_final_attack.sword = sword;
   pending_spearman_final_attack.absorb =
       SkillInt(U16(id), lv, u"x", 0);
+  pending_spearman_final_attack.damage_override = item_damage;
   pending_spearman_final_attack.fallback_skill_id = fallback_skill_id;
 }
 
@@ -531,8 +548,11 @@ void UpdateSpearmanFinalAttack() {
   // 数据缺失时按无伤害跳过，不做硬编码兜底）。
   const uint32_t fa_skill =
       pending_spearman_final_attack.sword ? 1301000 : 1301001;
-  const int damage = SkillInt(
-      U16(fa_skill).c_str(), pending_spearman_final_attack.lv, u"damage", 0);
+  const int damage =
+      pending_spearman_final_attack.damage_override >= 0
+          ? pending_spearman_final_attack.damage_override
+          : SkillInt(U16(fa_skill).c_str(),
+                     pending_spearman_final_attack.lv, u"damage", 0);
   if (damage <= 0) {
     return;
   }

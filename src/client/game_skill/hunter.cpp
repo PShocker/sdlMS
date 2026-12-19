@@ -403,14 +403,31 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
     return;
   }
   auto& sf = CharacterGameInstance::self_;
-  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"310") || !IsBow(sf)) {
+  if (!IsBow(sf)) {
     return;
   }
-  const int lv = JobSkillGameInstance::LoadSkiLevel(u"3101000");
-  if (lv <= 0 || JobSkillGameInstance::LoadSkiLevel(u"3100000") < 3) {
-    return;
+  // 武器 IMG 的 info/skill/<n>/{id,prop[,damage]} 可以直接授予 Final Attack。
+  // 角色未学习 3101000 时按技能 1 级的 mobCount 执行，也不要求弓精通前置。
+  int item_damage = -1;
+  const int item_prop =
+      SkillGameInstance::LoadWeaponSkillProp(3101000, &item_damage);
+  const bool item_granted = item_prop > 0;
+  int lv = JobSkillGameInstance::LoadSkiLevel(u"3101000");
+  if (item_granted) {
+    if (lv <= 0) {
+      lv = 1;
+    }
+  } else {
+    if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"310") ||
+        lv <= 0 || JobSkillGameInstance::LoadSkiLevel(u"3100000") < 3) {
+      return;
+    }
   }
-  const int prop = std::clamp(SkillInt(u"3101000", lv, u"prop", 0), 0, 100);
+  const int learned_prop =
+      std::clamp(SkillInt(u"3101000", lv, u"prop", 0), 0, 100);
+  // 武器条目与已学技能各提供一个来源；取较大的触发概率（prop=100 即必触发）。
+  const int prop = item_granted ? std::max(learned_prop, item_prop)
+                                : learned_prop;
   std::uniform_int_distribution<int> roll(0, 99);
   if (roll(RandomGameInstance::gen_) >= prop) {
     return;
@@ -419,13 +436,24 @@ void TriggerBowFinalAttack(CheckMobs& cm, uint64_t delay) {
   in_progress = true;
   const int mob_count =
       std::max(1, SkillInt(u"3101000", lv, u"mobCount", 3));
+  // 武器 info/skill 条目的 damage 是终极攻击的伤害百分比，存在时优先于
+  // Skill.wz 中按已学等级/1 级读取的 damage。
   const int damage =
-      std::max(0, SkillInt(u"3101000", lv, u"damage", 0));
+      item_granted && item_damage >= 0
+          ? item_damage
+          : std::max(0, SkillInt(u"3101000", lv, u"damage", 0));
   // maplegd CharacterAttack.shoot_skill：3101000 是 SHOOT 技能且带 process 119，
   // 从身前 65px 起、y = feet - 28 按 20px 分带扫到射程（弓 300 + The Eye of
   // Amazon），最多 mobCount 个，按到原点的距离近的在前。
-  const int fa_range =
+  // 以本次攻击第一个命中的怪物为基准：技能射程可能超过弓基础 300（例如
+  // Arrow Blow 的 range=350），终极攻击的扫描范围至少延伸到该怪物，避免
+  // 人物较远时已命中的目标落在扫描范围之外而不触发。
+  const int base_range =
       300 + static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+  const float first_hit_dx = cm.data.front().mob.pos.x - sf.pos.x;
+  const int first_hit_distance =
+      static_cast<int>(first_hit_dx < 0.0f ? -first_hit_dx : first_hit_dx);
+  const int fa_range = std::max(base_range, first_hit_distance + 20);
   const int direction = sf.flip ? 1 : -1;
   const SDL_FPoint fa_origin{sf.pos.x, sf.pos.y - 28.0f};
   const int near_x = static_cast<int>(sf.pos.x) + direction * 65;

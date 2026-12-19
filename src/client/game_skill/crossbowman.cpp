@@ -364,28 +364,54 @@ void TriggerCrossbowFinalAttack(CheckMobs& cm, uint64_t delay) {
     return;
   }
   auto& sf = CharacterGameInstance::self_;
-  if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"320") || !IsCrossbow(sf)) {
+  if (!IsCrossbow(sf)) {
     return;
   }
-  const int lv = JobSkillGameInstance::LoadSkiLevel(u"3201000");
-  if (lv <= 0 || JobSkillGameInstance::LoadSkiLevel(u"3200000") < 3) {
-    return;
+  // 武器 info/skill 的 {id,prop[,damage]} 可直接授予 Final Attack：未学习时
+  // 按技能 1 级的 mobCount 执行并跳过技能前置；触发率取武器与已学技能中
+  // 较大的值。
+  int item_damage = -1;
+  const int item_prop =
+      SkillGameInstance::LoadWeaponSkillProp(3201000, &item_damage);
+  const bool item_granted = item_prop > 0;
+  int lv = JobSkillGameInstance::LoadSkiLevel(u"3201000");
+  if (item_granted) {
+    if (lv <= 0) {
+      lv = 1;
+    }
+  } else {
+    if (!JobSkillGameInstance::IsSameJobLine(sf.job, u"320") ||
+        lv <= 0 || JobSkillGameInstance::LoadSkiLevel(u"3200000") < 3) {
+      return;
+    }
   }
-  const int prop =
+  const int learned_prop =
       std::clamp(SkillInt(u"3201000", lv, u"prop", 0), 0, 100);
+  const int prop = item_granted ? std::max(learned_prop, item_prop)
+                                : learned_prop;
   std::uniform_int_distribution<int> roll(0, 99);
   if (roll(RandomGameInstance::gen_) >= prop) {
     return;
   }
 
   in_progress = true;
+  // 武器 info/skill 条目的 damage 是终极攻击的伤害百分比，存在时优先于
+  // Skill.wz 中按已学等级/1 级读取的 damage。
   const int damage =
-      std::max(0, SkillInt(u"3201000", lv, u"damage", 0));
+      item_granted && item_damage >= 0
+          ? item_damage
+          : std::max(0, SkillInt(u"3201000", lv, u"damage", 0));
   // maplegd CharacterAttack.shoot_skill：3201000 是 SHOOT 技能且带 process 119，
   // 从身前 65px 起、y = feet - 28 按 20px 分带扫到射程（弩 300 + The Eye of
   // Amazon），只取 1 个目标。
-  const int fa_range =
+  // 以本次攻击第一个命中的怪物为基准：若攻击技能射程超过弩的基础 300，
+  // 终极攻击扫描范围至少延伸到该怪物，避免远处目标落在范围外而不触发。
+  const int base_range =
       300 + static_cast<int>(CharacterStatGameInstance::GetAttackRangeBonus());
+  const float first_hit_dx = cm.data.front().mob.pos.x - sf.pos.x;
+  const int first_hit_distance =
+      static_cast<int>(first_hit_dx < 0.0f ? -first_hit_dx : first_hit_dx);
+  const int fa_range = std::max(base_range, first_hit_distance + 20);
   const int direction = sf.flip ? 1 : -1;
   const SDL_FPoint fa_origin{sf.pos.x, sf.pos.y - 28.0f};
   const int near_x = static_cast<int>(sf.pos.x) + direction * 65;

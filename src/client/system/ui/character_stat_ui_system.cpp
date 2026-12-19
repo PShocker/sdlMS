@@ -49,9 +49,11 @@ constexpr float kDragHeight = 25.0f;    // maplegd DRAG_HEIGHT
 constexpr float kNameWidth = 112.0f;    // maplegd NAME_WIDTH
 constexpr float kAbilityWidth = 86.0f;  // maplegd ABILITY_WIDTH（STR..LUK 的值框）
 constexpr uint8_t kFontSize = 12;       // maplegd FONT_SIZE
-// maplegd SHOWN_JUMP_RANGE：跳跃力显示夹在 80%..120%
+// 095 SetShoeAttr / StatDetail 的跳跃力上限是 123%（旧值 120 只是
+// maplegd SHOWN_JUMP_RANGE 的近似，会让 incJump=23 时面板显示 120 而实际
+// 移动已经按 123% 计算）。
 constexpr int32_t kJumpMin = 80;
-constexpr int32_t kJumpMax = 120;
+constexpr int32_t kJumpMax = 123;
 
 // 文字颜色（maplegd TEXT_COLOR / ABOVE_BASE_COLOR / BELOW_BASE_COLOR）
 enum class TextColor : uint8_t { kNormal, kAbove, kBelow };

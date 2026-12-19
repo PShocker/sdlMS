@@ -498,6 +498,8 @@ struct PendingFinalAttack {
   uint64_t due = 0;
   uint8_t lv = 0;
   bool sword = false;
+  // 武器 info/skill 条目提供的 damage 百分比；-1 表示用技能等级数据。
+  int damage_override = -1;
   // 触发动作没有 afterimage 框时（Rush 的 rushO），用这个技能的 lt/rb 框。
   uint32_t fallback_skill_id = 0;
 };
@@ -513,19 +515,33 @@ void RegisterFinalAttack(GameCharacter& g_character, uint64_t attack_delay,
   if (!sword && !axe) {
     return;
   }
-  // 095：终极攻击需要对应武器精通达到 3 级才会触发。
-  // Page / Spearman 的同类实现都有这个前置，剑客这边之前漏了。
-  const int mastery =
-      JobSkillGameInstance::LoadSkiLevel(sword ? u"1100000" : u"1100001");
-  if (mastery < 3) {
-    return;
-  }
   const uint32_t id = sword ? 1101000 : 1101001;
-  const int lv = JobSkillGameInstance::LoadSkiLevel(U16(id));
-  if (lv <= 0) {
-    return;
+  // 武器 info/skill 的 {id,prop[,damage]} 可直接授予 Final Attack；未学习时
+  // 按 1 级的 mobCount 等执行并跳过精通前置。
+  int item_damage = -1;
+  const int item_prop =
+      SkillGameInstance::LoadWeaponSkillProp(id, &item_damage);
+  const bool item_granted = item_prop > 0;
+  if (!item_granted) {
+    // 095：终极攻击需要对应武器精通达到 3 级才会触发。
+    // Page / Spearman 的同类实现都有这个前置，剑客这边之前漏了。
+    const int mastery =
+        JobSkillGameInstance::LoadSkiLevel(sword ? u"1100000" : u"1100001");
+    if (mastery < 3) {
+      return;
+    }
   }
-  const int prop = SkillInt(U16(id).c_str(), lv, u"prop", 0);
+  int lv = JobSkillGameInstance::LoadSkiLevel(U16(id));
+  if (lv <= 0) {
+    if (!item_granted) {
+      return;
+    }
+    lv = 1;
+  }
+  const int learned_prop =
+      std::clamp(SkillInt(U16(id).c_str(), lv, u"prop", 0), 0, 100);
+  const int prop = item_granted ? std::max(learned_prop, item_prop)
+                                : learned_prop;
   std::uniform_int_distribution<int> roll(0, 99);
   if (roll(RandomGameInstance::gen_) >= prop) {
     return;
@@ -534,6 +550,7 @@ void RegisterFinalAttack(GameCharacter& g_character, uint64_t attack_delay,
   pending_final_attack.due = attack_delay + 150;
   pending_final_attack.lv = static_cast<uint8_t>(lv);
   pending_final_attack.sword = sword;
+  pending_final_attack.damage_override = item_damage;
   pending_final_attack.fallback_skill_id = fallback_skill_id;
 }
 
@@ -567,8 +584,11 @@ void UpdateFinalAttack() {
   // 095：FA 是普通主动攻击技能，伤害/目标数取 WZ damage/mobCount
   //（1101000 剑 / 1101001 斧；数据缺失时按无伤害跳过，不做硬编码兜底）。
   const uint32_t fa_skill = pending_final_attack.sword ? 1101000 : 1101001;
-  const int damage = SkillInt(
-      U16(fa_skill).c_str(), pending_final_attack.lv, u"damage", 0);
+  const int damage =
+      pending_final_attack.damage_override >= 0
+          ? pending_final_attack.damage_override
+          : SkillInt(U16(fa_skill).c_str(), pending_final_attack.lv,
+                     u"damage", 0);
   if (damage <= 0) {
     return;
   }

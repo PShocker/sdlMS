@@ -86,7 +86,8 @@ constexpr int kDetailScrollY = 122;
 constexpr int kDetailScrollH = 244;
 constexpr int kSectionGap = 14;
 constexpr int kDetailLine = 18;
-constexpr int kDetailPage = 16;
+// Only whole scroll steps that fit in the 240 px viewport are visible.
+constexpr int kDetailPage = kDetailClipH / kDetailLine;
 
 enum class RowState : uint8_t {
   kStartable,
@@ -909,13 +910,32 @@ bool IsDigit(char16_t c) { return c >= u'0' && c <= u'9'; }
 
 std::u16string Substitute(const std::u16string& text) {
   // QuestInfo 的 summary 文本把换行写成字面 "\n"（反斜杠 + n），先归一化。
+  // 字面 "\r\n" 也只算一次换行，避免两个物品之间多出空行。
   std::u16string src;
   src.reserve(text.size());
   for (size_t i = 0; i < text.size(); ++i) {
-    if (text[i] == u'\\' && i + 1 < text.size() &&
-        (text[i + 1] == u'n' || text[i + 1] == u'r')) {
+    const char16_t c = text[i];
+    if (c == u'\r') {
       src.push_back(u'\n');
-      ++i;
+      if (i + 1 < text.size() && text[i + 1] == u'\n') {
+        ++i;
+      }
+      continue;
+    }
+    if (c == u'\n') {
+      src.push_back(u'\n');
+      continue;
+    }
+    if (c == u'\\' && i + 1 < text.size() &&
+        (text[i + 1] == u'n' || text[i + 1] == u'r')) {
+      if (text[i + 1] == u'r' && i + 3 < text.size() &&
+          text[i + 2] == u'\\' && text[i + 3] == u'n') {
+        src.push_back(u'\n');
+        i += 3;
+      } else {
+        src.push_back(u'\n');
+        ++i;
+      }
       continue;
     }
     src.push_back(text[i]);
@@ -1337,6 +1357,8 @@ void QuestUiSystem::BuildDetail() {
   } else {
     detail_header_ = WzResource::LoadMSString(u"questui/t2", u"No limit");
   }
+  // Match the earlier quest UI: show the quest id after the level line.
+  detail_header_ += u" (" + id + u")";
 
   const int text_color = tab == 1 ? 0x333333 : 0x666666;
   if (tab == 0 && !meta.self_start && meta.has_npc) {
@@ -1400,8 +1422,12 @@ void QuestUiSystem::BuildDetail() {
       detail_height_ += sections_[i - 1].gap_after;
     }
   }
+  // 滚动条只在内容真正超过视口时启用；kDetailPage 是可见的行步数，
+  // 不是总行数，否则 240 px 视口里只有 13 步却按 16 步判断，会灰掉。
+  const float overflow =
+      std::max(0.0f, detail_height_ - static_cast<float>(kDetailClipH));
   detail_units_ =
-      std::max(1, static_cast<int>(std::ceil(detail_height_ / kDetailLine)));
+      kDetailPage + static_cast<int>(std::ceil(overflow / kDetailLine));
   (void)id;
   (void)tab;
 }

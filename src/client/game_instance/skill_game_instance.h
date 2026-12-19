@@ -197,13 +197,20 @@ class SkillGameInstance {
       std::string effect, std::string sound, float knockback = 0.0f);
 
   // 武器 IMG 的 info/skill 节点（例如 01402999.img）：
-  // info/skill/<n>/{id,dmg,prop}。每次攻击每个条目按 prop% 掷一次；触发后，
-  // 对本次攻击实际命中的每个目标在「该目标最早的原始命中 +120ms」追加 dmg
-  // 固定伤害，并播放 Skill.wz 对应 id 的 hit/0 命中特效。2201004 还会按技能
-  // 1 级的 prop/time 给目标附加眩晕 debuff。
+  // info/skill/<n>/{id,real_damage,prop}。每次攻击每个条目按 prop% 掷一次；
+  // 触发后对本次攻击实际命中的每个目标在「该目标最早的原始命中 +120ms」追加
+  // real_damage 固定伤害，并播放 Skill.wz 对应 id 的 hit/0 命中特效。2201004
+  // 还会按技能 1 级的 prop/time 给目标附加眩晕 debuff。
   static void ApplyWeaponSkillProcs(fbs::ClientCharacterAttackT& attack_payload);
   // 派发已到时间的武器被动技能效果与追加伤害；由 SkillLogicSystem 每帧调用。
   static void UpdateWeaponSkillProcs();
+  // 当前装备武器 IMG 的 info/skill 条目提供的技能触发概率（0-100）。
+  // 兼容 info/skill/{id,prop} 与 info/skill/<n>/{id,prop}；缺失返回 0。
+  // Final Attack 类条目（如 {id:3101000, prop:100, damage:480}）通常没有 dmg，
+  // 由各职业的 Final Attack 触发流程读取这里的 prop / damage，而不是走固定
+  // 伤害 proc。
+  // damage 非空时返回同一条目可选的 damage 字段（技能百分比，-1 表示没有）。
+  static int LoadWeaponSkillProp(uint32_t id, int* damage = nullptr);
 
   static fbs::ClientCharacterSkillT CreateSkillPayload(
       const fbs::ClientCharacterAttackT& attack_payload, int ski_id,

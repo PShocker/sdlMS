@@ -1858,7 +1858,7 @@ bool ParseWeaponSkillProc(wz::Node* node, WeaponSkillProcEntry* out) {
   int64_t damage = 0;
   int64_t prop = 0;
   if (!ReadWeaponSkillInt(node, u"id", &id) ||
-      !ReadWeaponSkillInt(node, u"dmg", &damage) ||
+      !ReadWeaponSkillInt(node, u"real_damage", &damage) ||
       !ReadWeaponSkillInt(node, u"prop", &prop)) {
     return false;
   }
@@ -1880,7 +1880,8 @@ std::vector<WeaponSkillProcEntry> LoadWeaponSkillProcs(wz::Node* weapon_info) {
   if (skill == nullptr) {
     return result;
   }
-  // 同时兼容 info/skill/{id,dmg,prop} 和 info/skill/<n>/{id,dmg,prop}。
+  // 同时兼容 info/skill/{id,real_damage,prop} 和
+  // info/skill/<n>/{id,real_damage,prop}。
   WeaponSkillProcEntry single;
   if (ParseWeaponSkillProc(skill, &single)) {
     result.push_back(single);
@@ -1900,6 +1901,70 @@ std::vector<WeaponSkillProcEntry> LoadWeaponSkillProcs(wz::Node* weapon_info) {
     }
   }
   return result;
+}
+
+// info/skill 除了 {id,real_damage,prop} 的固定伤害条目，也可以只写 {id,prop} 来
+// 授予 Final Attack 一类的概率触发技能（3101000 等没有 dmg 字段）。这类
+// 条目还可以带可选的 damage（技能百分比），Final Attack 触发时优先使用它。
+// 返回该技能的最高 prop；0 表示武器没有提供这个技能。
+int WeaponSkillGrantProp(wz::Node* weapon_info, uint32_t skill_id,
+                         int* damage_out) {
+  if (damage_out != nullptr) {
+    *damage_out = -1;
+  }
+  auto* skill =
+      weapon_info == nullptr ? nullptr : weapon_info->get_child(u"skill");
+  if (skill == nullptr) {
+    return 0;
+  }
+  int best_prop = 0;
+  int best_damage = -1;
+  auto consider = [&](wz::Node* node) {
+    if (node == nullptr) {
+      return;
+    }
+    int64_t id = 0;
+    int64_t prop = 0;
+    if (!ReadWeaponSkillInt(node, u"id", &id) ||
+        !ReadWeaponSkillInt(node, u"prop", &prop)) {
+      return;
+    }
+    if (id <= 0 ||
+        id > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) ||
+        static_cast<uint32_t>(id) != skill_id) {
+      return;
+    }
+    const int parsed_prop =
+        static_cast<int>(std::clamp<int64_t>(prop, 0, 100));
+    if (parsed_prop <= 0) {
+      return;
+    }
+    int64_t damage = 0;
+    const int parsed_damage =
+        ReadWeaponSkillInt(node, u"damage", &damage)
+            ? static_cast<int>(std::clamp<int64_t>(
+                  damage, 0, std::numeric_limits<int>::max()))
+            : -1;
+    if (parsed_prop > best_prop) {
+      best_prop = parsed_prop;
+      best_damage = parsed_damage;
+    } else if (parsed_prop == best_prop && parsed_damage >= 0) {
+      best_damage = std::max(best_damage, parsed_damage);
+    }
+  };
+  consider(skill);
+  if (auto* children = skill->get_children()) {
+    for (const auto& [key, entries] : *children) {
+      (void)key;
+      for (auto* entry : entries) {
+        consider(entry);
+      }
+    }
+  }
+  if (damage_out != nullptr) {
+    *damage_out = best_damage;
+  }
+  return best_prop;
 }
 
 std::string SkillIdText(uint32_t id) {
@@ -1958,6 +2023,18 @@ std::string WeaponSkillHitEffectPath(uint32_t skill_id) {
 }
 
 }  // namespace
+
+int SkillGameInstance::LoadWeaponSkillProp(uint32_t id, int* damage) {
+  auto& self = CharacterGameInstance::self_;
+  if (!self.weapon.has_value()) {
+    if (damage != nullptr) {
+      *damage = -1;
+    }
+    return 0;
+  }
+  auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
+  return WeaponSkillGrantProp(weapon_info, id, damage);
+}
 
 void SkillGameInstance::ApplyWeaponSkillProcs(
     fbs::ClientCharacterAttackT& attack_payload) {
