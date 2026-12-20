@@ -502,6 +502,7 @@ bool QuestAlarmUiSystem::EventUI(SDL_Event* event) {
 void QuestAlarmUiSystem::Open() {
   visible_ = true;
   closed_ = false;
+  max_ = true;
 }
 
 void QuestAlarmUiSystem::Close() {

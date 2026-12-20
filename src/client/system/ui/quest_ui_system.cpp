@@ -655,6 +655,17 @@ void BuildRows() {
   for (const auto& row : rows_) {
     by_area[MetaOf(row.quest_id).area].push_back(row);
   }
+  // 折叠区域只是把行藏起来，detail 仍应保留；只有任务真的不在本页签的列表
+  // 里时才关闭 detail。
+  bool detail_listed = false;
+  if (QuestUiSystem::detail_ && !QuestUiSystem::detail_quest_.empty()) {
+    for (const auto& row : rows_) {
+      if (!row.header && row.quest_id == QuestUiSystem::detail_quest_) {
+        detail_listed = true;
+        break;
+      }
+    }
+  }
   const int tab = QuestUiSystem::active_tab_;
   const auto compare = [tab](const Row& a, const Row& b) {
     if (tab == 2) {
@@ -699,18 +710,10 @@ void BuildRows() {
   QuestUiSystem::pages_[0] =
       std::clamp(QuestUiSystem::pages_[0], 0,
                  std::max(0, static_cast<int>(rows_.size()) - kRows));
-  // The detail closes when its quest is no longer listed in this tab.
-  if (QuestUiSystem::detail_ && !QuestUiSystem::detail_quest_.empty()) {
-    bool found = false;
-    for (const auto& row : rows_) {
-      if (!row.header && row.quest_id == QuestUiSystem::detail_quest_) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      QuestUiSystem::detail_ = false;
-    }
+  // The detail closes only when its quest is no longer listed in this tab.
+  if (QuestUiSystem::detail_ && !QuestUiSystem::detail_quest_.empty() &&
+      !detail_listed) {
+    QuestUiSystem::detail_ = false;
   }
 }
 
@@ -1119,13 +1122,13 @@ UIComponents& QuestUiSystem::GetComponent() {
     enabled.push_back(active_tab_ != 0);
   }
   if (detail_ && !detail_quest_.empty() && active_tab_ == 1) {
-    if (QuestAlarmUiSystem::Count() < 5) {
-      buttons_nodes.push_back(
-          WzResource::ui_->find(u"Quest.img/Quest/quest_info/BtArlim"));
-      buttons_rect.push_back(SDL_FRect{406, 374, 77, 17});
-      callbacks.push_back(EventButtonAlarm);
-      enabled.push_back(QuestAlarmUiSystem::CanAdd(detail_quest_));
-    }
+    // 任务帮助按钮始终可用：任务已经在助手里（原本会禁用）或助手已满
+    // （原本不显示）时，也要能强制打开任务助手。
+    buttons_nodes.push_back(
+        WzResource::ui_->find(u"Quest.img/Quest/quest_info/BtArlim"));
+    buttons_rect.push_back(SDL_FRect{406, 374, 77, 17});
+    callbacks.push_back(EventButtonAlarm);
+    enabled.push_back(true);
     buttons_nodes.push_back(
         WzResource::ui_->find(u"Quest.img/Quest/quest_info/BtGiveup"));
     buttons_rect.push_back(SDL_FRect{488, 374, 57, 17});
@@ -1753,13 +1756,18 @@ void QuestUiSystem::EventButtonGiveup() {
 }
 
 void QuestUiSystem::EventButtonAlarm() {
-  if (detail_quest_.empty() || !QuestAlarmUiSystem::CanAdd(detail_quest_)) {
+  if (detail_quest_.empty()) {
     return;
   }
-  if (!QuestAlarmUiSystem::visible_) {
-    QuestAlarmUiSystem::Open();
+  if (QuestAlarmUiSystem::Contains(detail_quest_)) {
+    // 任务已在助手里：再点一次“任务帮助”把它从助手里移除。
+    QuestAlarmUiSystem::RemoveQuest(detail_quest_);
+  } else if (QuestAlarmUiSystem::CanAdd(detail_quest_)) {
+    // 任务尚未在助手里且可以加入时把它加进去。
+    QuestAlarmUiSystem::AddQuest(detail_quest_, false);
   }
-  QuestAlarmUiSystem::AddQuest(detail_quest_, false);
+  // 无论任务是否已在助手里，都强制显示并展开任务助手。
+  QuestAlarmUiSystem::Open();
   AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
 }
 

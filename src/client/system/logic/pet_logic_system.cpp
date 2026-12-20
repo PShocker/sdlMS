@@ -74,6 +74,9 @@ constexpr float kAutoMoveBelow = 10.0f;
 // 传送门瞬移）时拉回主人身边，并在旧位置播 warp 特效掩饰跳变。
 constexpr float kWarpDistX = 300.0f;  // 095 rcOut: ±300 / ±200
 constexpr float kWarpDistY = 200.0f;
+// 主人离脚下地面不超过这个距离才允许拉回（maplegd WARP_GROUND=50）。
+// 主人在空中时拉回会把宠物放到半空，宠物随即下坠，再触发拉回形成循环。
+constexpr float kWarpGround = 50.0f;
 
 // 一次性宠物动作（喂食/命令的表情、待机随机动作）播放中：动作结束前宠物
 // 原地不动，不跟随主人，也不去追掉落物。
@@ -210,28 +213,35 @@ bool RandomIdleAction(GamePet& pet) {
   return true;
 }
 
-// 在宠物脚下找一块 foothold 并落上去（下绳子时避免直接从地面穿下去）。
-bool SnapToGround(GamePet& pet) {
+// 从 [x] 处向下最多 [max_drop] 找最近一块可站立的地面（有斜率的 foothold，
+// 竖直墙不算）；找不到返回 nullopt。
+std::optional<Physic::IntersectPos> FindGroundBelow(float x, float from_y,
+                                                    float max_drop) {
   auto& fhs = FootholdGameInstance::data_;
   if (fhs.empty()) {
-    return false;
+    return std::nullopt;
   }
-  const SDL_FPoint from{pet.pos.x, pet.pos.y - 4.0f};
-  const SDL_FPoint to{pet.pos.x, pet.pos.y + 400.0f};
+  const SDL_FPoint from{x, from_y - 4.0f};
+  const SDL_FPoint to{x, from_y + max_drop};
   auto inter = Physic::FallIntersectPos(from, to, fhs);
   for (const auto& [y, hit] : inter) {
-    if (!hit.fh.k.has_value()) {
-      continue;
+    if (hit.fh.k.has_value()) {
+      return hit;
     }
-    pet.pos = hit.pos;
-    pet.fh = hit.fh.id;
-    pet.page = hit.fh.page;
-    pet.fall = false;
-    pet.vspeed = 0.0f;
-    pet.hspeed = 0.0f;
-    return true;
   }
-  return false;
+  return std::nullopt;
+}
+
+// 主人站在地面（或离脚下地面不超过 kWarpGround）时才允许把宠物拉回。
+bool OwnerNearGround(const GameCharacter& owner, bool is_self) {
+  // 挂在绳/梯上时 self_fh_ 可能还是上绳前的那块 foothold，不能当脚下地面。
+  if (is_self && CharacterLogicSystem::self_lr_ == 0) {
+    const int32_t fh = CharacterLogicSystem::self_fh_;
+    if (fh != 0 && FootholdGameInstance::data_.contains(fh)) {
+      return true;
+    }
+  }
+  return FindGroundBelow(owner.pos.x, owner.pos.y, kWarpGround).has_value();
 }
 
 // 商城预览台（PetLogicSystem::RunFollowOne）：坐标是合成坐标，不往服务端
@@ -270,17 +280,43 @@ void PushWarpEffect(GamePet& pet, SDL_FPoint old_pos) {
 // 商城预览台是合成坐标，同样不广播。
 void WarpToOwner(GamePet& pet, const GameCharacter& owner, bool broadcast) {
   const SDL_FPoint old_pos = pet.pos;
-  pet.pos = owner.pos;
-  // 拉回到主人身后一点，避免直接叠在人物身上。
-  pet.pos.x = owner.pos.x + (owner.flip == 1 ? -34.0f : 34.0f);
-  PushWarpEffect(pet, old_pos);
   pet.hspeed = 0.0f;
   pet.vspeed = 0.0f;
-  pet.fh = 0;
   pet.following = false;
-  if (!SnapToGround(pet)) {
-    pet.fall = true;
+  // 落点直接取主人当前脚下的 foothold（maplegd _warp：place 到主人坐标和
+  // 主人的 foothold）。不要再把宠物放到“身后 34px”那个点再用射线找地面：
+  // 那个点在平台边缘/台阶处常常悬空，宠物会下坠→拉回→再下坠形成循环。
+  bool landed = false;
+  if (broadcast && CharacterLogicSystem::self_lr_ == 0) {
+    const int32_t owner_fh = CharacterLogicSystem::self_fh_;
+    auto it = owner_fh == 0 ? FootholdGameInstance::data_.end()
+                            : FootholdGameInstance::data_.find(owner_fh);
+    if (owner_fh != 0 && it != FootholdGameInstance::data_.end()) {
+      pet.pos = owner.pos;
+      pet.fh = owner_fh;
+      pet.page = it->second.page;
+      landed = true;
+    }
   }
+  if (!landed) {
+    if (auto hit = FindGroundBelow(owner.pos.x, owner.pos.y, kWarpGround);
+        hit.has_value()) {
+      pet.pos = hit->pos;
+      pet.fh = hit->fh.id;
+      pet.page = hit->fh.page;
+      landed = true;
+    }
+  }
+  if (!landed) {
+    // 主人不在地面附近（比如在上绳/空中）：只把宠物放到主人身边，交给后续的
+    // 挂背/下落逻辑，不强行找一块可能很远的地面。
+    pet.pos = owner.pos;
+    pet.pos.x += owner.flip == 1 ? -34.0f : 34.0f;
+    pet.fh = 0;
+    pet.page = owner.page;
+  }
+  pet.fall = !landed;
+  PushWarpEffect(pet, old_pos);
   // 广播 warp：action="warp"，x/y = 旧位置（远端在旧位置播特效）。
   // 旁观者模拟远端宠物、商城预览台（合成坐标）都不广播。
   if (broadcast && !g_preview_scene) {
@@ -410,14 +446,29 @@ void UpdateFollowing(GamePet& pet, float dx) {
 
 // 095 CVecCtrlPet::WorkUpdateActive 里贴身时的分离输入：宠物和主人重叠时
 // 朝主人朝向的反方向（身后）挪开，避免挂绳/拉回后一直贴在一起。
-float SeparateSpeed(const GameCharacter& owner, float dx) {
+float SeparateSpeed(const GameCharacter& owner, const GamePet& pet, float dx) {
   constexpr float kBehind = 34.0f;   // 目标：站在主人身后 34px
   constexpr float kTooClose = 60.0f;  // 只在贴身范围内生效
   constexpr float kDead = 6.0f;
   if (std::abs(dx) >= kTooClose) {
     return 0.0f;
   }
-  const float desired = owner.flip == 1 ? kBehind : -kBehind;
+  float desired = owner.flip == 1 ? kBehind : -kBehind;
+  // 身后位置落到主人当前平台之外时把它收在平台内侧，否则宠物会自己从平台
+  // 边缘走下去，下坠后又被拉回，形成同样的循环。（只在同一块 foothold 上时
+  // 生效，避免把下方平台上的宠物拽向边缘。）
+  if (pet.fh != 0 && pet.fh == CharacterLogicSystem::self_fh_) {
+    const auto& fhs = FootholdGameInstance::data_;
+    if (auto it = fhs.find(pet.fh); it != fhs.end()) {
+      const auto& fh = it->second;
+      const float left = static_cast<float>(std::min(fh.x1, fh.x2));
+      const float right = static_cast<float>(std::max(fh.x1, fh.x2));
+      const float margin = std::min(30.0f, (right - left) * 0.5f);
+      const float desired_x =
+          std::clamp(owner.pos.x - desired, left + margin, right - margin);
+      desired = owner.pos.x - desired_x;
+    }
+  }
   const float gap = desired - dx;   // >0 需要往左挪（dx 变大）
   if (std::abs(gap) <= kDead) {
     return 0.0f;
@@ -532,7 +583,7 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
 
   // 095 CVecCtrlPet 跟丢拉回：距离过远时瞬移到主人身边并播 warp。
   // 挂背（上绳）不算跟丢；只在正常跟随阶段检测。
-  if (!pet.hang_back &&
+  if (!pet.hang_back && OwnerNearGround(owner, is_self) &&
       (std::abs(pet.pos.x - owner.pos.x) > kWarpDistX ||
        std::abs(pet.pos.y - owner.pos.y) > kWarpDistY)) {
     WarpToOwner(pet, owner, is_self);
@@ -640,7 +691,7 @@ void PetLogicSystem::RunFollow(GamePet& pet, const GameCharacter& owner,
     } else if (!chasing_drop) {
       // 贴在一起时往主人身后退开（095 的 SetInput 分离）。追掉落物时不做这个，
       // 否则会一边走向掉落物一边被"退到身后"的输入拉回去。
-      hspeed = SeparateSpeed(owner, dx);
+      hspeed = SeparateSpeed(owner, pet, dx);
       if (hspeed != 0.0f) {
         pet.flip = hspeed > 0.0f;
       }

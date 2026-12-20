@@ -568,8 +568,9 @@ void CharacterInfoUiSystem::RenderPetInfo() {
           static_cast<float>(texture->w),
           static_cast<float>(texture->h),
       };
+      // 角色信息里的宠物固定为默认朝左姿态（flip=false，不跟随地图朝向）。
       Window::RenderRotated(texture, nullptr, &pet_rect, 0, nullptr,
-                            pet.flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+                            SDL_FLIP_NONE);
     }
   }
   // 宠物装备：vector:equip 是这一行的左上角，行内定位全部取 PetInfo/Equip/pos*
