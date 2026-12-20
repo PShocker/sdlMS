@@ -165,6 +165,8 @@ static void KeenEyes() {
 }
 
 // 4001001 Dark Sight：WZ speed 为移动速度惩罚；开启/关闭切换。
+// 武器 info/skill 条目 {id:4001001, free:1}（例如 01332999 隐身短刀）时，
+// 隐身期间攻击/放技能不再打断隐身。
 static void DarkSight() {
   GameSkill g_skill;
   g_skill.climb = true;
@@ -202,7 +204,13 @@ static void DarkSight() {
     switch (type) {
       case CharacterLogicSystem::ActionEnum::kAttack:
       case CharacterLogicSystem::ActionEnum::kSkill: {
-        g_skill.end();
+        if (SkillGameInstance::LoadWeaponSkillFree(4001001)) {
+          CharacterLogicSystem::self_invincible_cooldown_ = std::max(
+              CharacterLogicSystem::self_invincible_cooldown_,
+              Window::dt_now_ + 100);
+        } else {
+          g_skill.end();
+        }
         break;
       }
       default: {

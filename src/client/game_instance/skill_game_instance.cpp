@@ -1968,6 +1968,44 @@ int WeaponSkillGrantProp(wz::Node* weapon_info, uint32_t skill_id,
   return best_prop;
 }
 
+// info/skill 条目的 free 标志：{id, free}。例如 01332999.img 的
+// {id:4001001, free:1} 表示 Dark Sight 的隐身状态在攻击/放技能时由客户端
+// 保留，而不是按 4001001 原本的规则主动 end。
+bool WeaponSkillFree(wz::Node* weapon_info, uint32_t skill_id) {
+  auto* skill =
+      weapon_info == nullptr ? nullptr : weapon_info->get_child(u"skill");
+  if (skill == nullptr) {
+    return false;
+  }
+  auto matches = [skill_id](wz::Node* node) {
+    if (node == nullptr) {
+      return false;
+    }
+    int64_t id = 0;
+    if (!ReadWeaponSkillInt(node, u"id", &id) || id <= 0 ||
+        id > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) ||
+        static_cast<uint32_t>(id) != skill_id) {
+      return false;
+    }
+    int64_t free_flag = 0;
+    return ReadWeaponSkillInt(node, u"free", &free_flag) && free_flag != 0;
+  };
+  if (matches(skill)) {
+    return true;
+  }
+  if (auto* children = skill->get_children()) {
+    for (const auto& [key, entries] : *children) {
+      (void)key;
+      for (auto* entry : entries) {
+        if (matches(entry)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 std::string SkillIdText(uint32_t id) {
   auto text = std::to_string(id);
   if (text.size() < 7) {
@@ -2035,6 +2073,15 @@ int SkillGameInstance::LoadWeaponSkillProp(uint32_t id, int* damage) {
   }
   auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
   return WeaponSkillGrantProp(weapon_info, id, damage);
+}
+
+bool SkillGameInstance::LoadWeaponSkillFree(uint32_t id) {
+  auto& self = CharacterGameInstance::self_;
+  if (!self.weapon.has_value()) {
+    return false;
+  }
+  auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
+  return WeaponSkillFree(weapon_info, id);
 }
 
 void SkillGameInstance::ApplyWeaponSkillProcs(

@@ -211,6 +211,11 @@ class SkillGameInstance {
   // 伤害 proc。
   // damage 非空时返回同一条目可选的 damage 字段（技能百分比，-1 表示没有）。
   static int LoadWeaponSkillProp(uint32_t id, int* damage = nullptr);
+  // 当前装备武器 IMG 的 info/skill 条目是否给 [param id] 标了 free
+  // （例如 01332999.img 的 {id:4001001, free:1}：隐身期间攻击/放技能不打断
+  // 4001001 Dark Sight）。兼容 info/skill/{id,free} 与
+  // info/skill/<n>/{id,free}；缺失或 free 为 0 返回 false。
+  static bool LoadWeaponSkillFree(uint32_t id);
 
   static fbs::ClientCharacterSkillT CreateSkillPayload(
       const fbs::ClientCharacterAttackT& attack_payload, int ski_id,
