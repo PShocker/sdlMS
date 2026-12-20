@@ -83,9 +83,7 @@ static std::u16string BuildItemExtraText(const GameItem& item) {
   if (read_int(u"quest") != 0 && item.type != ItemEnum::kEtc) {
     append(WzResource::LoadMSString(u"tooltip2/t1", u"Quest Item"));
   }
-  if (read_int(u"tradeBlock") != 0) {
-    append(u"Untradable");
-  }
+  // 不显示 tradeBlock 对应的 “Untradable” 行。
   if (read_int(u"onlyEquip") != 0) {
     append(WzResource::LoadMSString(u"tooltip2/t2", u"Unique Equipped Item"));
   }
