@@ -9,10 +9,23 @@
 #include <flat_map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include FT_FREETYPE_H
 
 namespace sdlms {
+
+// One rich-text icon found while laying out a string (#i / #v item icons and
+// #s skill icons).  NpcDlgUiSystem uses these rectangles for hover tooltips.
+struct RichPiece {
+  SDL_FRect rect = {};
+  uint32_t item_id = 0;
+  uint32_t skill_id = 0;
+  bool full_tip = false;
+  // True for an icon drawn inside DrawRstr's text (so it is clipped by the
+  // scrolling text area); false for a dialog-drawn reward icon.
+  bool from_text = false;
+};
 
 class Freetype {
   struct FreetypeCacheKey {
@@ -71,6 +84,10 @@ class Freetype {
   static DrawData DrawRstr(const std::u16string& str, float x, float y, float w,
                            float h, std::optional<SDL_FRect> obstacle,
                            int default_select, bool dry_run, int visible_count);
+  static DrawData DrawRstr(const std::u16string& str, float x, float y, float w,
+                           float h, std::optional<SDL_FRect> obstacle,
+                           int default_select, bool dry_run, int visible_count,
+                           std::vector<RichPiece>* pieces);
   static DrawData DrawCstr(const std::u16string& str, float x, float y, float w,
                            float h, bool dry_run = false);
 };

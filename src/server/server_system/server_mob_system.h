@@ -151,7 +151,8 @@ class ServerMobSystem {
 
   // ---- 同步 ----
   static void RunNetworkSyncPos(ServerMob& mob, ServerMob& o_mob);
-  static void RunNetworkSyncFlip(ServerMob& mob, ServerMob& o_mob);
+  static void RunNetworkSyncFlip(ServerMob& mob, ServerMob& o_mob,
+                                 bool force = false);
   static void RunNetworkSyncAction(ServerMob& mob, ServerMob& o_mob);
   static void RunNetworkSyncHp(ServerMob& mob, ServerMob& o_mob);
   static void RunNetworkSync(ServerMob& mob, ServerMob& o_mob);

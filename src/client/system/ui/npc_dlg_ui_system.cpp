@@ -27,6 +27,7 @@
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
+#include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -40,6 +41,8 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -52,6 +55,86 @@ namespace sdlms {
 static std::u16string selected;
 
 namespace {
+
+// 文本区版式（与 RenderText / LoadWh 共用）。x/y 是对话框内相对坐标。
+constexpr float kTextX = 163.0f;
+constexpr float kTextY = 30.0f;
+constexpr float kTextLayoutWidth = 330.0f;
+constexpr float kTextDrawWidth = kTextLayoutWidth;
+constexpr float kTextLineHeight = 1.3f;
+constexpr float kMaxTextHeight = 240.0f;
+constexpr float kScrollStep = 8.0f;
+// White text panel: x 152..508.
+constexpr float kWhitePanelRight = 508.0f;
+constexpr float kScrollBarWidth = 15.0f;
+constexpr float kScrollBarX = kWhitePanelRight - kScrollBarWidth;
+// The text viewport and scroll bar end at the same y; the white panel ends
+// there too.  Quest menu / reward rows keep an extra 42px for their content.
+// Text viewport + scroll bar end at kTextY + visible height.  The white panel
+// continues 25px below that for the Prev/Next row (same relative layout as
+// maplegd's NpcDialog: 106 = 6px gap + 18px button + 1px + 25px panel padding,
+// shifted by the 7px text_y difference between the two layouts).
+constexpr float kHeightExtra = 113.0f;
+constexpr float kQuestHeightExtra = 130.0f;
+constexpr float kQuestContentExtra = kQuestHeightExtra - kHeightExtra;
+constexpr float kInputHeightExtra = 130.0f;
+constexpr float kInputWidth = 211.0f;
+constexpr float kInputHeight = 14.0f;
+constexpr int kMaxNumberDigits = 19;
+
+std::u16string IdString(const std::u16string& digits, size_t width) {
+  if (digits.size() >= width) {
+    return digits;
+  }
+  return std::u16string(width - digits.size(), u'0') + digits;
+}
+
+std::u16string UIntString(uint32_t value) {
+  auto text = std::to_string(value);
+  return {text.begin(), text.end()};
+}
+
+std::u16string WidthIdString(uint32_t value, size_t width) {
+  return IdString(UIntString(value), width);
+}
+
+bool AllDigits(const std::u16string& text) {
+  return !text.empty() &&
+         std::all_of(text.begin(), text.end(), [](char16_t c) {
+           return c >= u'0' && c <= u'9';
+         });
+}
+
+std::optional<int64_t> ParseNumber(const std::u16string& text) {
+  if (text.empty()) {
+    return 0;
+  }
+  uint64_t value = 0;
+  for (char16_t c : text) {
+    if (c < u'0' || c > u'9') {
+      return std::nullopt;
+    }
+    const uint64_t digit = static_cast<uint64_t>(c - u'0');
+    if (value > (static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) -
+                 digit) /
+                    10) {
+      return static_cast<int64_t>(std::numeric_limits<int64_t>::max());
+    }
+    value = value * 10 + digit;
+  }
+  return static_cast<int64_t>(value);
+}
+
+bool IsYesNoDialog() {
+  return NpcDlgUiSystem::type_ == NpcDlgUiSystem::NpcDlgEnum::kScript &&
+         NpcDlgUiSystem::buttons_ == NpcDlgUiSystem::NpcDlgButton::kYesNo;
+}
+
+bool IsInputDialogType() {
+  return NpcDlgUiSystem::type_ ==
+             NpcDlgUiSystem::NpcDlgEnum::kAskText ||
+         NpcDlgUiSystem::type_ == NpcDlgUiSystem::NpcDlgEnum::kAskNumber;
+}
 
 // 任务列表里那一行的完整文本："(Lv.10) 任务名 (Available)"
 std::u16string QuestLabel(const std::u16string& quest_id,
@@ -146,36 +229,74 @@ void NpcDlgUiSystem::RenderNpc() {
   auto [w, h] = LoadWh();
   GameNpc npc;
   npc.action = u"stand";
-  const auto& camera = CameraGameInstance::camera_;
-  npc.pos.x = camera.x + pos_.x + 80;
-  // 参考图：NPC 脚底和名牌在对话框的垂直中点（h/2），不再额外 +15。
-  npc.pos.y = camera.y + pos_.y + h / 2;
   npc.ani_index = 0;
   npc.id = npc_id_;
+  static auto bar = WzResource::LoadTexture(
+      WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/bar"));
+  float portrait_h = 0.0f;
+  if (auto* npc_node = NpcGameInstance::LoadLinkNpcNode(npc_id_);
+      npc_node != nullptr) {
+    auto* action = npc_node->get_child(u"stand");
+    auto* frame = action == nullptr ? nullptr : action->get_child(u"0");
+    if (frame != nullptr && frame->type == wz::Type::UOL) {
+      frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
+    }
+    if (frame != nullptr) {
+      if (auto* texture = WzResource::LoadTexture(frame)) {
+        portrait_h = static_cast<float>(texture->h);
+      }
+    }
+  }
+  // maplegd 的说话人固定版式：立绘按文本区垂直居中（扣掉 9px 名牌余量），
+  // 立绘 + 名牌装不下时贴到窗口底部 71px 处。
+  float bottom = pos_.y + h / 2;
+  float tag_overlap = 4.0f;
+  if (portrait_h > 0.0f) {
+    if (portrait_h + static_cast<float>(bar->h) > speaker_height_) {
+      bottom = pos_.y + h - 71.0f;
+      tag_overlap = 1.0f;
+    } else {
+      bottom = pos_.y + kTextY +
+               static_cast<float>(
+                   static_cast<int>((speaker_height_ -
+                                     (portrait_h + 9.0f)) /
+                                    2.0f)) +
+               portrait_h;
+    }
+  }
+  const auto& camera = CameraGameInstance::camera_;
+  npc.pos.x = camera.x + pos_.x + 80;
+  npc.pos.y = camera.y + bottom;
   NpcRenderSystem::RenderNpc(npc);
   //   render bar
-  static auto t = WzResource::LoadTexture(
-      WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/bar"));
+  const float tag_x = pos_.x + 80.0f - static_cast<float>(bar->w) / 2.0f;
+  const float tag_y = bottom - tag_overlap;
   SDL_FRect pos_rect{
-      pos_.x + 80 - t->w / 2,
-      pos_.y + h / 2,
-      static_cast<float>(t->w),
-      static_cast<float>(t->h),
+      tag_x,
+      tag_y,
+      static_cast<float>(bar->w),
+      static_cast<float>(bar->h),
   };
-  Window::Render(t, nullptr, &pos_rect);
+  Window::Render(bar, nullptr, &pos_rect);
   Freetype::LoadSize(12);
   Freetype::LoadColor(255, 255, 255, 255);
-  auto npc_name = NpcGameInstance::LoadNpcText(npc.id, u"name");
-  w = Freetype::LoadW(npc_name);
-  Freetype::DrawLine(npc_name, pos_rect.x + 61 - w / 2, pos_rect.y);
+  auto npc_name = CutToWidth(NpcGameInstance::LoadNpcText(npc.id, u"name"),
+                             static_cast<float>(bar->w));
+  const float name_w = Freetype::LoadW(npc_name);
+  Freetype::DrawLine(
+      npc_name,
+      tag_x + std::floor((static_cast<float>(bar->w) - name_w) / 2.0f),
+      tag_y);
 }
 
 UIComponents& NpcDlgUiSystem::GetComponent() {
   components_.clear();
   auto [w, h] = LoadWh();
   // 脚本对话的确认结果页只有 OK：不显示关闭按钮，也不允许 Esc 退回。
+  // maplegd param 0x01 也要求不显示 End Chat。
   const bool script_result =
-      type_ == NpcDlgEnum::kScript && buttons_ == NpcDlgButton::kOk;
+      (type_ == NpcDlgEnum::kScript && buttons_ == NpcDlgButton::kOk) ||
+      (param_ & kParamNoEndChat) != 0;
   std::vector<wz::Node*> buttons_node;
   std::vector<SDL_FRect> buttons_rect;
   std::vector<Button::Callback> callbacks;
@@ -196,19 +317,17 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
       buttons_rect.push_back(SDL_FRect{w - 56, h - 25, 46, 18});
       callbacks.push_back(EventButtonNo);
     } else {
-      auto w0 = w - 72;
       if (buttons_ == NpcDlgButton::kDefault) {
         if (index_ < max_index_) {
           buttons_node.push_back(
               WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
-          buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
+          buttons_rect.push_back(SDL_FRect{w - 78, h - 77, 46, 18});
           callbacks.push_back(EventButtonNext);
-          w0 -= 52;
         }
         if (index_ > 0) {
           buttons_node.push_back(
               WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtPrev"));
-          buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
+          buttons_rect.push_back(SDL_FRect{w - 128, h - 77, 46, 18});
           callbacks.push_back(EventButtonPrev);
         }
       }
@@ -218,18 +337,16 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
       callbacks.push_back(EventButtonOk);
     }
   } else {
-    auto w0 = w - 72;
     if (index_ < max_index_) {
       buttons_node.push_back(
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
-      buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 78, h - 77, 46, 18});
       callbacks.push_back(EventButtonNext);
-      w0 -= 52;
     }
     if (index_ > 0) {
       buttons_node.push_back(
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtPrev"));
-      buttons_rect.push_back(SDL_FRect{w0, h - 76, 46, 18});
+      buttons_rect.push_back(SDL_FRect{w - 128, h - 77, 46, 18});
       callbacks.push_back(EventButtonPrev);
     }
     if (index_ == max_index_ && cb_ == nullptr &&
@@ -242,10 +359,12 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
       callbacks.push_back(EventButtonQuestNo);
     } else if (type_ == NpcDlgEnum::kSelect) {
       // 选择页：右下角是 NEXT ▶（参考图），点击执行 cb_ 确认当前选项。
-      buttons_node.push_back(
-          WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
-      buttons_rect.push_back(SDL_FRect{w - 72, h - 76, 46, 18});
-      callbacks.push_back(EventButtonOk);
+      if ((param_ & kParamNoMenuNext) == 0) {
+        buttons_node.push_back(
+            WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtNext"));
+        buttons_rect.push_back(SDL_FRect{w - 78, h - 77, 46, 18});
+        callbacks.push_back(EventButtonOk);
+      }
     } else {
       buttons_node.push_back(
           WzResource::ui_->find(u"UtilDlgEx.img/UtilDlgEx/BtOK"));
@@ -264,7 +383,391 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
                .enable = true,
                .focused = CursorGameInstance::cursor_ui_ == Render});
   }
+  if (scrolled_) {
+    const uint32_t page =
+        static_cast<uint32_t>(std::max(1, static_cast<int>(visible_text_height_ /
+                                                           kScrollStep)));
+    Scroll scroll(static_cast<uint32_t>(std::clamp(scroll_step_, 0,
+                                                   scroll_max_step_)),
+                  static_cast<uint32_t>(scroll_max_step_) + page,
+                  static_cast<int32_t>(visible_text_height_), page);
+    scroll.pos = {std::floor(pos_.x + kScrollBarX),
+                  std::floor(pos_.y + kTextY)};
+    scroll.top = CursorGameInstance::cursor_ui_ == Render;
+    components_.push_back(scroll);
+  }
+  // 键盘焦点：没有 keyFocused 素材时退回按钮的 mouseOver 状态，保证焦点可见。
+  const auto order = FocusOrder();
+  bool focused_still_visible = false;
+  for (size_t i = 0; i < order.size(); ++i) {
+    if (order[i] == focused_node_) {
+      focused_still_visible = true;
+      break;
+    }
+  }
+  if (!focused_still_visible) {
+    focused_node_ = nullptr;
+  }
+  for (auto& component : components_) {
+    auto* button = std::get_if<Button>(&component);
+    if (button == nullptr) {
+      continue;
+    }
+    const bool key_focused = button->node != nullptr &&
+                             button->node->find(u"keyFocused/0") != nullptr;
+    button->selected = button->node == focused_node_ && !key_focused;
+  }
   return components_;
+}
+
+std::vector<wz::Node*> NpcDlgUiSystem::FocusOrder() {
+  std::vector<wz::Node*> order;
+  const bool close_hidden =
+      (type_ == NpcDlgEnum::kScript && buttons_ == NpcDlgButton::kOk) ||
+      (param_ & kParamNoEndChat) != 0;
+  const bool prev_shown = index_ > 0;
+  const bool next_shown =
+      type_ == NpcDlgEnum::kScript
+          ? (buttons_ == NpcDlgButton::kDefault && index_ < max_index_)
+          : (index_ < max_index_ ||
+             (type_ == NpcDlgEnum::kSelect &&
+              (param_ & kParamNoMenuNext) == 0));
+  const bool ok_shown =
+      (type_ == NpcDlgEnum::kScript &&
+       buttons_ == NpcDlgButton::kDefault) ||
+      (type_ != NpcDlgEnum::kScript && type_ != NpcDlgEnum::kSelect &&
+       !(index_ == max_index_ && cb_ == nullptr &&
+         type_ == NpcDlgEnum::kQuestAvaliable));
+  const bool yes_no =
+      type_ == NpcDlgEnum::kScript && buttons_ == NpcDlgButton::kYesNo;
+  const bool quest_ok =
+      type_ != NpcDlgEnum::kScript && index_ == max_index_ && cb_ == nullptr &&
+      type_ == NpcDlgEnum::kQuestAvaliable;
+  const bool select_next = type_ == NpcDlgEnum::kSelect &&
+                           (param_ & kParamNoMenuNext) == 0;
+  auto add = [&order](const char16_t* path) {
+    if (auto* node = WzResource::ui_->find(path); node != nullptr) {
+      order.push_back(node);
+    }
+  };
+  if (type_ == NpcDlgEnum::kSelect) {
+    if (!close_hidden) {
+      add(u"UtilDlgEx.img/UtilDlgEx/BtClose");
+    }
+    if (select_next) {
+      add(u"UtilDlgEx.img/UtilDlgEx/BtNext");
+    }
+    return order;
+  }
+  if (yes_no) {
+    add(u"UtilDlgEx.img/UtilDlgEx/BtYes");
+    add(u"UtilDlgEx.img/UtilDlgEx/BtNo");
+  } else {
+    if (prev_shown) {
+      add(u"UtilDlgEx.img/UtilDlgEx/BtPrev");
+    }
+    if (next_shown) {
+      add(u"UtilDlgEx.img/UtilDlgEx/BtNext");
+    }
+    if (ok_shown) {
+      add(u"UtilDlgEx.img/UtilDlgEx/BtOK");
+    }
+    if (quest_ok) {
+      add(u"UIWindow.img/Quest/BtOK");
+      add(u"UIWindow.img/Quest/BtNo");
+    }
+  }
+  if (!close_hidden) {
+    add(u"UtilDlgEx.img/UtilDlgEx/BtClose");
+  }
+  return order;
+}
+
+void NpcDlgUiSystem::MoveFocus(int step) {
+  auto order = FocusOrder();
+  if (order.empty()) {
+    focused_node_ = nullptr;
+    return;
+  }
+  auto it = std::find(order.begin(), order.end(), focused_node_);
+  int index = it == order.end() ? -1 : static_cast<int>(it - order.begin());
+  if (index < 0) {
+    index = step > 0 ? 0 : static_cast<int>(order.size()) - 1;
+  } else {
+    index = (index + step + static_cast<int>(order.size())) %
+            static_cast<int>(order.size());
+  }
+  focused_node_ = order[static_cast<size_t>(index)];
+}
+
+void NpcDlgUiSystem::ActivateFocused() {
+  if (focused_node_ == nullptr) {
+    return;
+  }
+  auto& components = GetComponent();
+  for (auto& component : components) {
+    auto* button = std::get_if<Button>(&component);
+    if (button == nullptr || button->node != focused_node_ ||
+        !button->enable || button->callback == nullptr) {
+      continue;
+    }
+    AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+    auto callback = button->callback;
+    callback();
+    return;
+  }
+}
+
+void NpcDlgUiSystem::RenderFocusFrame() {
+  if (focused_node_ == nullptr) {
+    return;
+  }
+  for (auto& component : components_) {
+    auto* button = std::get_if<Button>(&component);
+    if (button == nullptr || button->node != focused_node_ ||
+        button->node == nullptr) {
+      continue;
+    }
+    auto* frame_node = button->node->find(u"keyFocused/0");
+    if (frame_node == nullptr) {
+      return;
+    }
+    auto* texture = WzResource::LoadTexture(frame_node);
+    if (texture == nullptr) {
+      return;
+    }
+    SDL_FRect dst{
+        std::floor(button->rect.x +
+                   (button->rect.w - static_cast<float>(texture->w)) / 2.0f),
+        std::floor(button->rect.y +
+                   (button->rect.h - static_cast<float>(texture->h)) / 2.0f),
+        static_cast<float>(texture->w),
+        static_cast<float>(texture->h),
+    };
+    Window::Render(texture, nullptr, &dst);
+    return;
+  }
+}
+
+std::u16string NpcDlgUiSystem::CutToWidth(const std::u16string& str,
+                                          float max_w) {
+  if (Freetype::LoadW(str) <= max_w) {
+    return str;
+  }
+  const std::u16string ellipsis = u"...";
+  const float ellipsis_w = Freetype::LoadW(ellipsis);
+  std::u16string out = str;
+  while (!out.empty() && Freetype::LoadW(out) + ellipsis_w > max_w) {
+    out.pop_back();
+  }
+  return out + ellipsis;
+}
+
+bool NpcDlgUiSystem::IsInputDialog() {
+  return IsInputDialogType();
+}
+
+void NpcDlgUiSystem::UpdateScrollLayout() {
+  Freetype::LoadSize(12);
+  text_height_ =
+      Freetype::LoadRh(text_, kTextLayoutWidth, kTextLineHeight, std::nullopt);
+  scrolled_ = !IsInputDialogType() && text_height_ > kMaxTextHeight &&
+              static_cast<int>((text_height_ - kMaxTextHeight) / kScrollStep) >
+                  1;
+  visible_text_height_ = scrolled_ ? kMaxTextHeight : text_height_;
+  scroll_max_step_ =
+      scrolled_
+          ? std::max(
+                1, static_cast<int>((text_height_ - kMaxTextHeight) /
+                                    kScrollStep))
+          : 0;
+  scroll_step_ = std::clamp(scroll_step_, 0, scroll_max_step_);
+}
+
+void NpcDlgUiSystem::PrepareInput() {
+  if (!IsInputDialogType()) {
+    return;
+  }
+  input_ = input_default_;
+  const bool number = type_ == NpcDlgEnum::kAskNumber;
+  int max_size = kMaxNumberDigits;
+  if (!number) {
+    max_size = input_max_ > 0 ? static_cast<int>(std::min<int64_t>(
+                                    input_max_,
+                                    std::numeric_limits<int>::max()))
+                              : 256;
+  }
+  input_text_ = TextInput{};
+  input_text_.max_size = max_size;
+  input_text_.text = input_default_;
+  if (static_cast<int>(input_text_.text.size()) > max_size) {
+    input_text_.text.resize(static_cast<size_t>(max_size));
+  }
+  input_text_.font_color = {0, 0, 0, 255};
+  input_text_.cur_color = {0, 0, 0, 255};
+  input_text_.font_size = 12;
+  input_text_.pos = {0, 0};
+  input_text_.type.reset();
+  if (number) {
+    input_text_.type.set(TextInput::kDigit);
+  } else {
+    input_text_.type.set(TextInput::kDigit);
+    input_text_.type.set(TextInput::kLetter);
+    input_text_.type.set(TextInput::kSymbol);
+    input_text_.type.set(TextInput::kIme);
+  }
+  input_text_.cur = 0;
+  if (input_text_.text.empty()) {
+    input_text_.cur_next = std::nullopt;
+  } else {
+    input_text_.cur_next = static_cast<int>(input_text_.text.size());
+  }
+  LoadWh();
+  input_text_.r = SDL_Rect{
+      static_cast<int>(pos_.x + kTextX + 2),
+      static_cast<int>(pos_.y + kTextY + text_height_ + 5),
+      static_cast<int>(kInputWidth),
+      static_cast<int>(kInputHeight),
+  };
+  input_text_.Active();
+}
+
+void NpcDlgUiSystem::ShowInputNotice(const std::u16string& text) {
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ = text;
+  NoticeUiSystem::Open();
+}
+
+void NpcDlgUiSystem::SubmitInput() {
+  if (type_ == NpcDlgEnum::kAskNumber) {
+    if (!input_text_.text.empty() && !AllDigits(input_text_.text)) {
+      ShowInputNotice(u"Only numbers are allowed.");
+      return;
+    }
+    const auto value = ParseNumber(input_text_.text).value_or(0);
+    if (value < input_min_) {
+      ShowInputNotice(u"You must enter a value of\r\n" +
+                      UIntString(static_cast<uint32_t>(
+                          std::max<int64_t>(0, input_min_))) +
+                      u" higher.");
+      return;
+    }
+    if (value > input_max_) {
+      ShowInputNotice(u"You cannot enter a value\r\nhigher than " +
+                      UIntString(static_cast<uint32_t>(
+                          std::max<int64_t>(0, input_max_))) +
+                      u".");
+      return;
+    }
+    auto text = std::to_string(value);
+    input_ = {text.begin(), text.end()};
+  } else {
+    const auto length = static_cast<int64_t>(input_text_.text.size());
+    if (length < input_min_) {
+      ShowInputNotice(u"Please enter at least " +
+                      UIntString(static_cast<uint32_t>(
+                          std::max<int64_t>(0, input_min_))) +
+                      u" characters.");
+      return;
+    }
+    input_ = input_text_.text;
+  }
+  if (on_ok_) {
+    auto callback = on_ok_;
+    callback();
+  } else {
+    Close();
+  }
+}
+
+std::u16string NpcDlgUiSystem::LoadInput() { return input_; }
+
+void NpcDlgUiSystem::RenderInput() {
+  if (!IsInputDialogType()) {
+    return;
+  }
+  LoadWh();
+  const int edit_x = static_cast<int>(pos_.x + kTextX + 2);
+  const int edit_y =
+      static_cast<int>(pos_.y + kTextY + text_height_ + 5);
+  input_text_.r = SDL_Rect{edit_x, edit_y, static_cast<int>(kInputWidth),
+                           static_cast<int>(kInputHeight)};
+  input_text_.pos = {0, 0};
+  SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 255);
+  SDL_FRect border{
+      static_cast<float>(edit_x - 3),
+      static_cast<float>(edit_y - 3),
+      kInputWidth + 3.0f,
+      18.0f,
+  };
+  Window::FillRect(&border);
+  SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 255);
+  SDL_FRect fill{
+      static_cast<float>(edit_x - 2),
+      static_cast<float>(edit_y - 2),
+      kInputWidth + 1.0f,
+      16.0f,
+  };
+  Window::FillRect(&fill);
+  input_text_.Render();
+}
+
+void NpcDlgUiSystem::RenderTip() {
+  if (CursorGameInstance::cursor_ui_ != Render || text_pieces_.empty()) {
+    return;
+  }
+  const auto& mouse = Window::mouse_pos_;
+  const SDL_FRect text_area{
+      pos_.x + kTextX,
+      pos_.y + kTextY,
+      kTextDrawWidth,
+      scrolled_ ? visible_text_height_ : text_height_,
+  };
+  const bool in_text_area = SDL_PointInRectFloat(&mouse, &text_area);
+  for (auto it = text_pieces_.rbegin(); it != text_pieces_.rend(); ++it) {
+    const auto& piece = *it;
+    if (piece.from_text && !in_text_area) {
+      continue;
+    }
+    SDL_FRect hit = piece.rect;
+    hit.w += 8.0f;
+    if (!SDL_PointInRectFloat(&mouse, &hit)) {
+      continue;
+    }
+    const float x = mouse.x + 20.0f;
+    const float y = mouse.y + 20.0f;
+    if (piece.item_id != 0) {
+      const auto item_id = WidthIdString(piece.item_id, 8);
+      if (piece.full_tip) {
+        auto item = ItemGameInstance::CheckItem(item_id)
+                        ? ItemGameInstance::LoadItem(item_id, 1)
+                        : EquipGameInstance::LoadItem(item_id);
+        if (item->type == ItemEnum::kEquip) {
+          TooltipUiSystem::RenderEquip(static_cast<GameEquipItem&>(*item), x,
+                                       y);
+        } else if (item->type == ItemEnum::kDeco) {
+          TooltipUiSystem::RenderDeco(static_cast<GameDecoItem&>(*item), x, y);
+        } else {
+          TooltipUiSystem::RenderItem(*item, x, y);
+        }
+      } else {
+        auto name = ItemGameInstance::LoadItemText(item_id, u"name");
+        if (name.empty()) {
+          name = EquipGameInstance::LoadEquipName(item_id);
+        }
+        if (!name.empty()) {
+          TooltipUiSystem::RenderStr(name, x, y);
+        }
+      }
+    } else if (piece.skill_id != 0) {
+      const auto skill_id = WidthIdString(piece.skill_id, 7);
+      auto name = SkillGameInstance::LoadSkiName(skill_id).name;
+      if (!name.empty()) {
+        TooltipUiSystem::RenderStr(name, x, y);
+      }
+    }
+    return;
+  }
 }
 
 void NpcDlgUiSystem::RenderText() {
@@ -287,13 +790,34 @@ void NpcDlgUiSystem::RenderText() {
     case NpcDlgEnum::kQuestStopNpc:
     case NpcDlgEnum::kTalk:
     case NpcDlgEnum::kScript:
+    case NpcDlgEnum::kAskText:
+    case NpcDlgEnum::kAskNumber:
     case NpcDlgEnum::kSelect: {
       Freetype::LoadSize(12);
       Freetype::LoadColor(0, 0, 0, 255);
+      text_pieces_.clear();
+      const float scroll =
+          scrolled_
+              ? static_cast<float>(scroll_step_) * kScrollStep
+              : 0.0f;
+      SDL_Rect clip{
+          static_cast<int>(std::floor(pos_.x + kTextX)),
+          static_cast<int>(std::floor(pos_.y + kTextY)),
+          static_cast<int>(kTextDrawWidth),
+          static_cast<int>(std::max(1.0f, visible_text_height_)),
+      };
+      if (scrolled_) {
+        SDL_SetRenderClipRect(Window::renderer_, &clip);
+      }
       select_mouse_ =
-          Freetype::DrawRstr(text_, pos_.x + 163, pos_.y + 30, 336, 1.3,
-                             std::nullopt, select_, false, visible_count)
+          Freetype::DrawRstr(text_, pos_.x + kTextX,
+                             pos_.y + kTextY - scroll, kTextDrawWidth,
+                             kTextLineHeight, std::nullopt, select_, false,
+                             visible_count, &text_pieces_)
               .select;
+      if (scrolled_) {
+        SDL_SetRenderClipRect(Window::renderer_, nullptr);
+      }
       break;
     }
     default: {
@@ -367,7 +891,9 @@ void NpcDlgUiSystem::RenderList() {
     }
     y += 12;
   };
-  auto y = Freetype::LoadCh(text_, 330, 1.3) + 40;
+  auto y = (scrolled_ ? visible_text_height_
+                      : Freetype::LoadCh(text_, 330, 1.3)) +
+           40;
   render_q(t2, progress_complete_quest, y,
            WzResource::LoadMSString(u"questStatusComplete", u"Complete"));
   render_q(t1, avaliable_quest, y,
@@ -420,7 +946,9 @@ void NpcDlgUiSystem::RenderObtain() {
   }
   static auto t =
       WzResource::LoadTexture(WzResource::ui_->find(u"QuestIcon.img/4/0"));
-  auto y = Freetype::LoadRh(text_, 330, 1.3, std::nullopt) + 40;
+  auto y = (scrolled_ ? visible_text_height_
+                      : Freetype::LoadRh(text_, 330, 1.3, std::nullopt)) +
+           40;
   SDL_FRect pos_rect{
       static_cast<float>((int)pos_.x + 165),
       (int)pos_.y + y,
@@ -495,6 +1023,12 @@ void NpcDlgUiSystem::RenderObtain() {
       pos_rect.w = t->w;
       pos_rect.h = t->h;
       Window::Render(t, nullptr, &pos_rect);
+      if (auto id = ParseNumber(k); id.has_value()) {
+        RichPiece piece;
+        piece.rect = pos_rect;
+        piece.item_id = static_cast<uint32_t>(*id);
+        text_pieces_.push_back(piece);
+      }
       Freetype::LoadSize(12);
       Freetype::LoadColor(0, 0, 0, 255);
       auto tmp = std::to_string(v);
@@ -508,20 +1042,26 @@ void NpcDlgUiSystem::RenderObtain() {
 bool NpcDlgUiSystem::Render() {
   RenderBackgrnd();
   RenderNpc();
-  RenderUI();
   RenderText();
   RenderList();
   RenderObtain();
+  RenderInput();
+  RenderUI();
+  RenderFocusFrame();
+  RenderTip();
   return true;
 }
 
 SDL_FPoint NpcDlgUiSystem::LoadWh() {
   Freetype::LoadSize(12);
+  UpdateScrollLayout();
+  speaker_height_ = visible_text_height_;
   // 对话/任务/脚本文字放不下时把对话框加宽（最宽 900）。
   float need_w = 529.0f;
-  auto h = Freetype::LoadRh(text_, 330, 1.3, std::nullopt);
-  h = h + 130;
+  auto h = visible_text_height_ +
+           (IsInputDialogType() ? kInputHeightExtra : kHeightExtra);
   if (type_ == NpcDlgEnum::kQuest && index_ == 0) {
+    h += kQuestContentExtra;
     auto avaliable_quest = NpcGameInstance::LoadAvaliableQuest(npc_id_);
     auto progress_quest = NpcGameInstance::LoadProgressQuest(npc_id_);
     auto progress_complete_quest =
@@ -555,16 +1095,21 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     quest_w(avaliable_quest, available_text.c_str());
     quest_w(progress_quest, progress_text.c_str());
     quest_w(progress_complete_quest, complete_text.c_str());
+    float list_height = 0.0f;
     for (const auto& v :
          {avaliable_quest, progress_quest, progress_complete_quest}) {
       if (!v.empty()) {
         h += v.size() * lh;
         h += 18;
+        // RenderList: header +20, each line lh, then 12px gap.
+        list_height += 20.0f + static_cast<float>(v.size()) * lh + 12.0f;
       }
     }
     auto scp_id = NpcGameInstance::LoadNpcScript(npc_id_);
     if (!scp_id.empty()) {
       h += 36;
+      // RenderList: 10px gap, 23x16 list2 header, text at +16 with lh.
+      list_height += 10.0f + 16.0f + lh;
       std::u16string str =
           u"(" + scp_id + u")" +
           WzResource::LoadMSString(u"talkTo", u"  Talk to ") +
@@ -572,21 +1117,41 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
       need_w =
           std::max(need_w, kTextLeft + Freetype::LoadW(str) + kTextPad);
     }
+    if (list_height > 0.0f) {
+      const float list_start =
+          (scrolled_ ? visible_text_height_
+                     : Freetype::LoadCh(text_, kTextLayoutWidth,
+                                        kTextLineHeight)) +
+          10.0f;
+      speaker_height_ = list_start + list_height;
+    }
   } else if (type_ == NpcDlgEnum::kQuestComplete && index_ == max_index_) {
+    h += kQuestContentExtra;
+    float reward_height = 20.0f;  // 奖励标题图标 + 20px 行高
     if (act_exp_ != 0) {
       h += 22;
+      reward_height += 18.0f + 8.0f;
     }
     if (!act_random_item_.empty()) {
       h += 27;
+      reward_height += 27.0f + 8.0f;
     }
     for (auto [k, v] : act_item_) {
       if (v > 0) {
         h += 32;
+        reward_height += 32.0f;
       }
     }
     if (act_meso_ != 0) {
       h += 22;
+      reward_height += 3.0f + 17.0f + 8.0f;
     }
+    const float reward_start =
+        (scrolled_ ? visible_text_height_
+                   : Freetype::LoadRh(text_, kTextLayoutWidth,
+                                      kTextLineHeight, std::nullopt)) +
+        10.0f;
+    speaker_height_ = reward_start + reward_height;
   }
   h = std::max((int)h, 190);
   return {std::min(need_w, 900.0f), h};
@@ -596,7 +1161,12 @@ void NpcDlgUiSystem::Open() {
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
+    scroll_step_ = 0;
+    focused_node_ = nullptr;
     ResetPos();
+    if (IsInputDialogType()) {
+      PrepareInput();
+    }
     KeyboardInputSystem::Reset();
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -604,6 +1174,8 @@ void NpcDlgUiSystem::Open() {
 }
 
 void NpcDlgUiSystem::Close() {
+  input_text_.Close();
+  focused_node_ = nullptr;
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
   // 选择页回调跟着窗口一起清掉：否则 ESC 关掉职业分支菜单后，下一次任意
@@ -760,6 +1332,10 @@ bool NpcDlgUiSystem::FinishQuest() {
 }
 
 void NpcDlgUiSystem::EventButtonOk() {
+  if (IsInputDialogType()) {
+    SubmitInput();
+    return;
+  }
   if (type_ == NpcDlgEnum::kScript) {
     if (on_ok_) {
       on_ok_();
@@ -1264,7 +1840,22 @@ void NpcDlgUiSystem::EventButtonQuestNo() {
 }
 
 bool NpcDlgUiSystem::EventUI(SDL_Event* event) {
-  return DispatchButtonClick(GetComponent(), true);
+  auto& components = GetComponent();
+  for (auto& component : components) {
+    auto* scroll = std::get_if<Scroll>(&component);
+    if (scroll == nullptr) {
+      continue;
+    }
+    SDL_FRect area{scroll->pos.x, scroll->pos.y, 15.0f,
+                   static_cast<float>(scroll->length)};
+    if (SDL_PointInRectFloat(&Window::mouse_pos_, &area)) {
+      const uint32_t page = scroll->Click();
+      scroll_step_ = std::clamp<int32_t>(static_cast<int32_t>(page), 0,
+                                         scroll_max_step_);
+      return true;
+    }
+  }
+  return DispatchButtonClick(components, true);
 }
 
 bool NpcDlgUiSystem::CursorIn() {
@@ -1284,15 +1875,46 @@ void NpcDlgUiSystem::EventMotionBtAudio(SDL_Event* event) {
 }
 
 bool NpcDlgUiSystem::Event(SDL_Event* event) {
+  static int vscroll_drag = -1;
   bool r = false;
   switch (event->type) {
+    case SDL_EVENT_TEXT_INPUT:
+    case SDL_EVENT_TEXT_EDITING: {
+      if (IsInputDialogType()) {
+        input_text_.Event(event);
+      }
+      return false;
+    }
     case SDL_EVENT_KEY_DOWN: {
       auto scan_code = event->key.scancode;
+      if (IsInputDialogType()) {
+        if (scan_code == SDL_SCANCODE_RETURN ||
+            scan_code == SDL_SCANCODE_KP_ENTER) {
+          if (!event->key.repeat) {
+            EventButtonOk();
+          }
+          return false;
+        }
+        if (scan_code == SDL_SCANCODE_ESCAPE) {
+          if (!event->key.repeat) {
+            AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+            EventButtonClose();
+          }
+          return false;
+        }
+        input_text_.Event(event);
+        return false;
+      }
+      if (event->key.repeat) {
+        return false;
+      }
       switch (scan_code) {
         case SDL_SCANCODE_UP: {
           if (type_ == NpcDlgEnum::kSelect) {
             select_--;
             select_ = std::max((int8_t)0, select_);
+          } else if (scrolled_) {
+            scroll_step_ = std::max(0, scroll_step_ - 1);
           }
           break;
         }
@@ -1300,6 +1922,28 @@ bool NpcDlgUiSystem::Event(SDL_Event* event) {
           if (type_ == NpcDlgEnum::kSelect) {
             select_++;
             select_ = std::min(select_, max_select_);
+          } else if (scrolled_) {
+            scroll_step_ = std::min(scroll_max_step_, scroll_step_ + 1);
+          }
+          break;
+        }
+        case SDL_SCANCODE_LEFT: {
+          MoveFocus(-1);
+          break;
+        }
+        case SDL_SCANCODE_RIGHT: {
+          MoveFocus(1);
+          break;
+        }
+        case SDL_SCANCODE_Y: {
+          if (IsYesNoDialog()) {
+            EventButtonYes();
+          }
+          break;
+        }
+        case SDL_SCANCODE_N: {
+          if (IsYesNoDialog()) {
+            EventButtonNo();
           }
           break;
         }
@@ -1313,7 +1957,12 @@ bool NpcDlgUiSystem::Event(SDL_Event* event) {
           return false;
           break;
         }
-        case SDL_SCANCODE_RETURN: {
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: {
+          if (focused_node_ != nullptr) {
+            ActivateFocused();
+            return false;
+          }
           if (type_ == NpcDlgEnum::kScript) {
             if (buttons_ == NpcDlgButton::kOk) {
               EventButtonOk();
@@ -1362,6 +2011,17 @@ bool NpcDlgUiSystem::Event(SDL_Event* event) {
       if (event->button.button == SDL_BUTTON_LEFT) {
         if (CursorGameInstance::cursor_ui_ == Render) {
           time_ = UINT64_MAX;
+          if (IsInputDialogType()) {
+            const SDL_Point point{
+                static_cast<int>(Window::mouse_pos_.x),
+                static_cast<int>(Window::mouse_pos_.y),
+            };
+            if (SDL_PointInRect(&point, &input_text_.r)) {
+              input_text_.Event(event);
+            }
+          }
+          DispatchScrollDragStart(GetComponent(), vscroll_drag,
+                                  {event->button.x, event->button.y});
         }
       }
       break;
@@ -1379,11 +2039,44 @@ bool NpcDlgUiSystem::Event(SDL_Event* event) {
             EventButtonNext();
           }
         }
+        vscroll_drag = -1;
       }
       break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
+      if (vscroll_drag >= 0) {
+        uint32_t val = static_cast<uint32_t>(std::max(0, scroll_step_));
+        if (DispatchScrollDragMove(GetComponent(), vscroll_drag,
+                                   {event->motion.x, event->motion.y}, val)) {
+          scroll_step_ = std::clamp<int32_t>(static_cast<int32_t>(val), 0,
+                                             scroll_max_step_);
+        }
+      }
+      if (IsInputDialogType()) {
+        input_text_.Event(event);
+      }
       EventMotionBtAudio(event);
+      break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL: {
+      if (!scrolled_ || CursorGameInstance::cursor_ui_ != Render) {
+        break;
+      }
+      const auto& mouse = Window::mouse_pos_;
+      const SDL_FRect area{
+          pos_.x + 155.0f,
+          pos_.y + kTextY,
+          kTextDrawWidth + 12.0f,
+          visible_text_height_,
+      };
+      if (!SDL_PointInRectFloat(&mouse, &area)) {
+        break;
+      }
+      if (event->wheel.integer_y > 0) {
+        scroll_step_ = std::max(0, scroll_step_ - 1);
+      } else if (event->wheel.integer_y < 0) {
+        scroll_step_ = std::min(scroll_max_step_, scroll_step_ + 1);
+      }
       break;
     }
     default: {

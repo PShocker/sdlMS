@@ -212,8 +212,12 @@ ChatballoonRenderSystem::RenderBackgrnd(GameChatballoon& g_chatballoon,
 
   // 转到屏幕坐标。所有素材都先摆到以气泡左上角为原点的局部坐标，
   // 最后统一减去相机偏移。
-  const float ox = box_left - camera.x;
-  const float oy = box_top - camera.y;
+  // Snap the whole balloon to screen pixels.  The pieces are laid out in
+  // integer steps relative to ox/oy; leaving a fractional origin makes the
+  // bottom-edge right segment end half a pixel short of the se corner, which
+  // shows the map through a 1px vertical notch at the bottom-right.
+  const float ox = std::floor(box_left - camera.x);
+  const float oy = std::floor(box_top - camera.y);
   const float ix0 = left;
   const float iy0_local = top;
   const float ix1 = ix0 + inner_w;
@@ -235,7 +239,9 @@ ChatballoonRenderSystem::RenderBackgrnd(GameChatballoon& g_chatballoon,
   // 尾巴放在内容区底部；南边素材在尾巴两侧分段绘制，避免半透明像素
   // 叠加在尾巴自带的底边上（25 号气泡的 arrow 上半部分就是一段底边）。
   const float arrow_x =
-      base.x - box_left - static_cast<float>(arrow.texture->w) / 2.0f;
+      std::floor(base.x - camera.x -
+                 static_cast<float>(arrow.texture->w) / 2.0f) -
+      ox;
   const float s_y = oy + iy1_local - s.origin.y;
   const float s_left_w = arrow_x + arrow.origin.x - ix0;
   if (s_left_w > 0.0f) {

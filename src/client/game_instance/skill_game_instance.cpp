@@ -207,6 +207,7 @@ void SkillGameInstance::ResetRuntime() {
     ski.lv = 0;
   }
   ClearPendingWeaponSkillProcs();
+  current_skill_id_.clear();
 }
 
 bool SkillGameInstance::LoadSkillCooldown(const std::u16string& id,

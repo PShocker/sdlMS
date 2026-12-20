@@ -674,6 +674,7 @@ void StatusbarUiSystem::RenderChatTargetMenu() {
 }
 
 bool StatusbarUiSystem::Render() {
+  ChatGameInstance::Trim();
   if (Window::picture_mode_) {
     return true;
   }
@@ -1535,6 +1536,13 @@ void StatusbarUiSystem::Reset() {
   chat_.type.set(TextInput::kIme);
   chat_type_ = std::nullopt;
   chat_target_menu_ = false;
+}
+
+void StatusbarUiSystem::ResetForCharacter() {
+  Reset();
+  chat_history_.clear();
+  chat_history_idx_ = 0;
+  chat_target_ = GameChatEnum::kMap;
 }
 
 }  // namespace sdlms

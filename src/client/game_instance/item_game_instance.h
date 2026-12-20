@@ -67,6 +67,8 @@ class ItemGameInstance {
   static bool UseConsumeItem(std::polymorphic<GameItem>& itm);
   // 所有使用物品的入口共用 1 秒冷却。
   static inline uint64_t item_use_cooldown_ = 0;
+  // 清空跨角色保留的物品/效果道具冷却（选角进入游戏时调用）。
+  static void ResetRuntime();
   // 物品自身/共享组的冷却（maplegd server ITEM_COOLDOWN）：
   // info/useCooldown 秒；info/useCooldownSharedItemID 用于同组共享。
   static void StartItemCooldown(const std::u16string& id);

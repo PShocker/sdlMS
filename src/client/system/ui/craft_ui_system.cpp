@@ -908,6 +908,27 @@ void CraftUiSystem::CancelCraft() {
   self.action_time = 0;
   self.action_animate = true;
 }
+
+void CraftUiSystem::Reset() {
+  pending_craft_ = std::nullopt;
+  craft_finish_time_ = 0;
+  craft_next_time_ = 0;
+  craft_success_time_ = 0;
+  craft_cooldowns_.clear();
+  drag_.reset();
+  craft_count_ = 1;
+  additive_checked_ = false;
+  last_request_time_ = 0;
+  craft_sound_time_ = 0;
+  drag_scroll_ = -1;
+  hover_recipe_.reset();
+  hover_ingredient_.reset();
+  pos_ = {0, 0};
+  selected_tab_ = 0;
+  selected_recipe_ = 0;
+  recipe_scroll_ = 0;
+}
+
 void CraftUiSystem::EventCountDelta(int delta) {
   // maplegd Crafting.MAX_COUNT = 9999（数量框最多 4 位）。
   const int v = std::clamp<int>(static_cast<int>(craft_count_) + delta, 1, 9999);

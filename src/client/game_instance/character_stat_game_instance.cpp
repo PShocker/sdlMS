@@ -829,11 +829,10 @@ void CharacterStatGameInstance::AddExp(uint32_t num) {
   Update();
   // 095 CWvsContext::OnStatChanged：EXP 达 90% 后宠物催升级（goprelevelup），
   // 7 分钟最多提醒一次（m_tNextUrgingForLevelUp）。台词数据缺失时静默。
-  static uint64_t next_urge = 0;
   const auto exp_max = GetExpMax();
   if (exp_max > 0 && exp_point_ * 10 >= exp_max * 9 &&
-      Window::dt_now_ >= next_urge) {
-    next_urge = Window::dt_now_ + 420000;
+      Window::dt_now_ >= next_urge_) {
+    next_urge_ = Window::dt_now_ + 420000;
     PetGameInstance::AutoSpeakEvent(1);
   }
 }
@@ -938,6 +937,10 @@ void CharacterStatGameInstance::ResetAp() {
       hp_ap_ + mp_ap_ + str_ap_ + dex_ap_ + int_ap_ + luk_ap_;
   remain_ap_ = total_ap > used_ap ? total_ap - used_ap : 0;
   Update();
+}
+
+void CharacterStatGameInstance::ResetCharacterState() {
+  next_urge_ = 0;
 }
 
 // ============================================================

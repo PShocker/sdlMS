@@ -1503,6 +1503,13 @@ static inline std::u16string g_active_effect_item_;
 static inline bool g_effect_item_on_at_recorded_ = false;
 static inline uint64_t g_effect_item_on_at_ = 0;
 
+void ItemGameInstance::ResetRuntime() {
+  item_use_cooldown_ = 0;
+  g_item_cooldowns.clear();
+  g_effect_item_on_at_recorded_ = false;
+  g_effect_item_on_at_ = 0;
+}
+
 uint32_t ItemGameInstance::GetActiveEffectItem() {
   if (g_active_effect_item_.empty()) {
     return 0;

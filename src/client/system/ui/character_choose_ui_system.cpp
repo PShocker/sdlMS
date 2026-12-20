@@ -3,6 +3,7 @@
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/craft_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/housing_game_instance.h"
@@ -14,16 +15,24 @@
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/game_instance/summon_entity_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/character_create_ui_system.h"
+#include "src/client/system/ui/chat_log_ui_system.h"
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/client/system/ui/craft_ui_system.h"
+#include "src/client/system/ui/equip_ui_system.h"
+#include "src/client/system/ui/keybinding_ui_system.h"
 #include "src/client/system/ui/login_notice_ui_system.h"
 #include "src/client/system/ui/login_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
+#include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
+#include "src/client/system/ui/skill_ui_system.h"
+#include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/system_instance/character_create_system_instance.h"
 #include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
@@ -297,8 +306,17 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   // Skis() 是静态初始化时建立的技能定义表，不能 clear（否则登录后所有技能
   // 都找不到定义、按键静默失效），这里只清冷却等运行时状态。
   SkillGameInstance::ResetRuntime();
-  // 快捷栏的行数和按键是角色存档里的设置（maplegd KeySettings）。
-  QuickSlotUiSystem::LoadSettings();
+  SummonEntityGameInstance::Clear();
+  ItemGameInstance::ResetRuntime();
+  CharacterStatGameInstance::ResetCharacterState();
+  // 上一角色的聊天记录、界面页签/滚动位置和制作冷却不随角色加载重置。
+  ChatGameInstance::Clear();
+  ChatLogUiSystem::Reset();
+  CraftUiSystem::Reset();
+  EquipUiSystem::Reset();
+  PackageUiSystem::Reset();
+  KeybindingUiSystem::Reset();
+  StatusbarUiSystem::ResetForCharacter();
   SkillGameInstance::combo_count_ = 0;
   SkillGameInstance::combo_max_ = 0;
   SkillGameInstance::claw_guard_chance_ = 0;
@@ -326,6 +344,10 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   CharacterLogicSystem::self_miss_invincible_cooldown_ = 0;
   CharacterLogicSystem::self_two_jump_cooldown_ = 0;
   CharacterLogicSystem::self_climb_animate_cooldown_ = 0;
+  CharacterLogicSystem::self_skill_request_ = 0;
+  CharacterLogicSystem::self_buff_request_ = 0;
+  CharacterLogicSystem::self_hp_synced_ = 0;
+  CharacterLogicSystem::self_max_hp_synced_ = 0;
   CharacterLogicSystem::self_mp_recovery_time_ = 0;
   CharacterLogicSystem::self_foothold_cooldown_ = 0;
   CharacterLogicSystem::self_sit_cooldown_ = 0;
@@ -344,6 +366,8 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   uint32_t portal_id;
   // 先应用角色自身数据，再按该角色计算 HP/MP 上限。
   CharacterGameInstance::self_ = character;
+  // 快捷栏的行数和按键按角色存放在 options 表里（maplegd KeySettings）。
+  QuickSlotUiSystem::LoadSettings();
   // Effects Settings 的开关位（options 里的 effectOptions；缺省全开）。
   if (auto it = GameSaveSystemInstance::save_.options.find(u"effectOptions");
       it != GameSaveSystemInstance::save_.options.end()) {
@@ -385,6 +409,8 @@ void CharacterChooseUiSystem::EventButtonSelect() {
 
   // 清除登录页/上一角色遗留的 QuestUI 窗口、页签和详情状态。
   QuestUiSystem::Reset();
+  // 技能页签也是跨角色保留的静态状态，切角色后回到新手页。
+  SkillUiSystem::Reset();
 
   // Option 配置在角色正式进入游戏时才应用，不能在角色选择页提前生效。
   OptionUiSystem::Load();

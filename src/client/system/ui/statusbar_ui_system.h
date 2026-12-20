@@ -82,6 +82,8 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static inline size_t chat_history_idx_ = 0;
 
   static void Reset();
+  // 切换角色时额外清掉聊天输入历史和聊天目标。
+  static void ResetForCharacter();
   static bool Render();
   // 鼠标悬停在 EXP 槽上时显示 "EXP: 当前 / 升级所需"（maplegd StatusBar）。
   static void RenderExpTooltip();

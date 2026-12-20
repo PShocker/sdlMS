@@ -642,6 +642,23 @@ void PackageUiSystem::Open() {
   }
 }
 
+void PackageUiSystem::Reset() {
+  page_ = 0;
+  tab_rows_.fill(0);
+  last_tab_ = 0;
+  pick_time_ = 0;
+  pick_pos_ = {};
+  pick_tab_ = 0;
+  pick_index_ = 0;
+  drag_.reset();
+  pos_ = {0, 0};
+  coupon_tab_ = 4;
+  last_action_ms_ = 0;
+  mouse_index_.reset();
+  active_tab_ = 0;
+  new_itm_.reset();
+}
+
 void PackageUiSystem::Close() {
   const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);

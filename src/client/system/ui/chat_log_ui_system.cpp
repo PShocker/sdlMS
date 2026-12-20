@@ -232,6 +232,12 @@ void ChatLogUiSystem::Close() {
   std::erase(System::event_systems_, Event);
 }
 
+void ChatLogUiSystem::Reset() {
+  line_types_.clear();
+  page_ = 0;
+  selected_line_ = -1;
+}
+
 void ChatLogUiSystem::Toggle() {
   auto fn = &Render;
   if (std::ranges::contains(System::render_systems_, fn)) {

@@ -68,8 +68,9 @@ class QuickSlotUiSystem {
   static inline float slide_ = 0.0f;
   // 12 个快捷栏按键，PC set-1 扫描码（和 maplegd KeySettings.quick_slot_keys
   // 以及 QuickSlot.img/key/<code> 的编号一致）。2 行只用前 8 个。
-  static inline std::array<int, 12> keys_ = {42, 82, 71, 73, 29, 83, 79, 81,
-                                             2,  3,  4,  5};
+  static constexpr std::array<int, 12> kDefaultKeys = {
+      42, 82, 71, 73, 29, 83, 79, 81, 2, 3, 4, 5};
+  static inline std::array<int, 12> keys_ = kDefaultKeys;
 
   static const std::array<int, 12>& LoadKeys() { return keys_; }
   // 「Quick Slot Keys」对话框确认：写回按键与 2/3 行并落存档。

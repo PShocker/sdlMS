@@ -108,6 +108,8 @@ class EquipUiSystem : public UiComponentHost<EquipUiSystem> {
 
   static void Open();
   static void Close();
+  // 登录界面选择角色后清空上一角色残留的界面状态。
+  static void Reset();
 
   static bool Render();
   static bool Event(SDL_Event* event);

@@ -2189,6 +2189,7 @@ void ServerMobSystem::RunTryJump(ServerMob& mob) {
   // 斜坡上）。方向优先取行走输入，其次取朝向；速度取当前水平速度与最大
   // 速度的较大者，避免被墙/悬崖挡停后只剩原地起跳。
   const int32_t dir = mob.input_x != 0 ? mob.input_x : (mob.flip ? 1 : -1);
+  mob.flip = dir > 0;
   const float base_speed = mob.hspeed_max > 0.0f ? mob.hspeed_max : 100.0f;
   const float speed = std::max(std::fabs(mob.hspeed), base_speed * 0.6f);
   mob.hspeed = static_cast<float>(dir) * speed;
@@ -2883,7 +2884,10 @@ bool ServerMobSystem::RunHitting(ServerMob& mob) {
   }
 
   // 7) 受击动作：hit1..hit3 随机。模板没有受击动作时只结算伤害。
-  mob.flip = !first.left;
+  // 跳跃/腾空中的地面怪不能改朝向：受击时保持起跳时的朝向。
+  if (!IsMobAirborne(mob)) {
+    mob.flip = !first.left;
+  }
   mob.hspeed = 0.0f;
   mob.hforce = 0.0f;
   // 清掉受击前的移动输入：否则物理层的 RunWalk 会沿用旧方向继续撞墙，
@@ -3173,8 +3177,9 @@ void ServerMobSystem::RunNetworkSyncPos(ServerMob& mob, ServerMob& o_mob) {
   }
 }
 
-void ServerMobSystem::RunNetworkSyncFlip(ServerMob& mob, ServerMob& o_mob) {
-  if (o_mob.flip != mob.flip) {
+void ServerMobSystem::RunNetworkSyncFlip(ServerMob& mob, ServerMob& o_mob,
+                                         bool force) {
+  if (force || o_mob.flip != mob.flip) {
     fbs::FlipT ft;
     ft.flip = mob.flip;
 
@@ -3222,13 +3227,17 @@ void ServerMobSystem::RunNetworkSyncHp(ServerMob& mob, ServerMob& o_mob) {
 }
 
 void ServerMobSystem::RunNetworkSync(ServerMob& mob, ServerMob& o_mob) {
-  // 受击动作开始时客户端会丢掉之前残留的移动段（见
+  // 受击动作和起跳动作开始时客户端会丢掉之前残留的移动段（见
   // ServerMobInstance::HandleServerAction）。所以要把动作事件放在本帧
-  // 位移之前下发，否则本帧的击退位移也会被客户端一起丢掉。
-  if (o_mob.action != mob.action && mob.action.starts_with(u"hit")) {
+  // 位移之前下发，否则本帧的击退/起跳位移也会被客户端一起丢掉。
+  if (o_mob.action != mob.action &&
+      (mob.action.starts_with(u"hit") || mob.action == u"jump")) {
     RunNetworkSyncAction(mob, o_mob);
+    // 客户端会把 move/fly 的朝向按回放中的移动段覆盖掉；到受击/起跳这种
+    // 重新以服务端 flip 为准的动作时，即使服务端 flip 这段没变也要重发一次，
+    // 否则客户端可能一直沿用旧的本地朝向。
+    RunNetworkSyncFlip(mob, o_mob, true);
     RunNetworkSyncPos(mob, o_mob);
-    RunNetworkSyncFlip(mob, o_mob);
     RunNetworkSyncHp(mob, o_mob);
     return;
   }

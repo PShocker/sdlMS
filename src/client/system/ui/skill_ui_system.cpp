@@ -123,6 +123,13 @@ void SkillUiSystem::Close() {
   }
 }
 
+void SkillUiSystem::Reset() {
+  active_tab_ = 0;
+  page_ = 0;
+  pos_ = {0, 0};
+  drag_.reset();
+}
+
 void SkillUiSystem::SelectFirstJobTab() {
   active_tab_ = 1;
   page_ = 0;

@@ -457,6 +457,15 @@ void KeybindingUiSystem::Close() {
   }
 }
 
+void KeybindingUiSystem::Reset() {
+  drag_.reset();
+  active_tab_ = 0;
+  quick_slots_bak_.fill(0);
+  quick_three_rows_bak_ = false;
+  pos_ = {0, 0};
+  data_bak.clear();
+}
+
 bool KeybindingUiSystem::IsChanged() {
   if (KeyboardGameInstance::data_.size() != data_bak.size()) {
     return true;

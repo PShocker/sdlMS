@@ -53,6 +53,8 @@ class SkillUiSystem : public UiComponentHost<SkillUiSystem> {
 
   static void Open();
   static void Close();
+  // 登录界面选择角色后调用，清掉上一角色留下的技能页签。
+  static void Reset();
   // 一转完成后切到新职业的技能页。
   static void SelectFirstJobTab();
   // 二转完成后切到新职业的技能页（技能树里最后一个职业页）。

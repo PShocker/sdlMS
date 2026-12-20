@@ -895,12 +895,26 @@ void ServerMobInstance::HandleAttack(uint64_t client_id,
 void ServerMobInstance::HandleServerMv(const fbs::ServerMobMvT& m) {
   auto& data = MobGameInstance::data_.at(m.mob_index);
   if (data.rebase_mv && m.payload != nullptr) {
-    // 受击时刚把旧移动段清掉，画面位置可能还没走到服务端的 x1。
-    // 让第一段新位移从当前画面位置起步，避免怪物在 hit 动作开始时瞬移。
-    m.payload->x1 = data.mob.pos.x;
-    m.payload->y1 = data.mob.pos.y;
+    bool allow_rebase = true;
+    if (data.mob.action == u"jump") {
+      // 起跳前可能刚掉头，客户端画面位置在旧方向一侧；如果直接把新段起点
+      // 改到当前画面位置，跳跃第一段会变成朝反方向移动。只有重定位后仍与
+      // 服务端原跳跃段同方向时才允许 rebase。
+      const float original_dx = m.payload->x2 - m.payload->x1;
+      const float rebased_dx = m.payload->x2 - data.mob.pos.x;
+      allow_rebase = original_dx == 0.0f
+                         ? rebased_dx == 0.0f
+                         : (original_dx > 0.0f ? rebased_dx >= 0.0f
+                                               : rebased_dx <= 0.0f);
+    }
+    if (allow_rebase) {
+      // 受击时刚把旧移动段清掉，画面位置可能还没走到服务端的 x1。
+      // 让第一段新位移从当前画面位置起步，避免怪物在 hit 动作开始时瞬移。
+      m.payload->x1 = data.mob.pos.x;
+      m.payload->y1 = data.mob.pos.y;
+      data.mv_elapsed_ms = 0;
+    }
     data.rebase_mv = false;
-    data.mv_elapsed_ms = 0;
   }
   auto& mvs = data.mvs;
   mvs.push_back(*m.payload);
@@ -936,6 +950,14 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
     data.mv_elapsed_ms = 0;
     data.mvs.clear();
     data.rebase_mv = false;
+  }
+  // 起跳：丢掉起跳前残留的移动段，从当前画面位置续播跳跃的第一段，
+  // 避免客户端在 jump 动作下继续沿旧方向的移动段滑行。
+  if (!action.empty() && action == u"jump") {
+    data.stand_pending = false;
+    data.mv_elapsed_ms = 0;
+    data.mvs.clear();
+    data.rebase_mv = true;
   }
   // 服务端把动作和移动段分开下发；如果 stand 到达时客户端还在播放上一条
   // 移动段，直接切 stand 会出现“站着滑步”。先挂起，RunMv 播完最后一段

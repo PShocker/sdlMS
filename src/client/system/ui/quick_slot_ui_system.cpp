@@ -3,6 +3,7 @@
 #include "src/client/game/game_input.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
+#include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
@@ -141,6 +142,15 @@ constexpr float kSlotTopY = 8.0f;
 // 显示/隐藏的滑动距离与时长（maplegd WINDOW_SIZE.y / hideAnimDuration）。
 constexpr float kSlideDistance = 114.0f;
 constexpr float kSlideDuration = 200.0f;
+
+// 快捷栏按键按角色存在 options 表里（旧存档仍回退读全局 quickslot/key*）。
+std::u16string QuickSlotOptionPrefix() {
+  const auto& name = CharacterGameInstance::self_.name;
+  if (name.empty()) {
+    return u"quickslot/";
+  }
+  return std::u16string{u"quickslot/"} + name + u"/";
+}
 
 }  // namespace
 
@@ -484,9 +494,10 @@ void QuickSlotUiSystem::ApplySettings(const std::array<int, 12>& keys,
   quick_slot_ = three_rows ? QuickSlot::kThree : QuickSlot::kTwo;
   // 跟 maplegd 的 KeySettings 一样按角色存（走存档的 options 表）。
   auto& saved = GameSaveSystemInstance::save_.options;
-  saved[u"quickslot/rows"] = three_rows ? 3 : 2;
+  const auto prefix = QuickSlotOptionPrefix();
+  saved[prefix + u"rows"] = three_rows ? 3 : 2;
   for (int i = 0; i < 12; ++i) {
-    std::u16string key = u"quickslot/key";
+    std::u16string key = prefix + u"key";
     const std::string index = std::to_string(i);
     for (char c : index) {
       key.push_back(static_cast<char16_t>(c));
@@ -497,22 +508,34 @@ void QuickSlotUiSystem::ApplySettings(const std::array<int, 12>& keys,
 
 void QuickSlotUiSystem::LoadSettings() {
   quick_slot_ = QuickSlot::kTwo;
+  keys_ = kDefaultKeys;
   auto& saved = GameSaveSystemInstance::save_.options;
-  auto it = saved.find(u"quickslot/rows");
-  if (it != saved.end() && it->second >= 3) {
+  const auto prefix = QuickSlotOptionPrefix();
+  const auto read = [&](const std::u16string& suffix) -> const int32_t* {
+    if (auto it = saved.find(prefix + suffix); it != saved.end()) {
+      return &it->second;
+    }
+    if (prefix != u"quickslot/") {
+      if (auto it = saved.find(u"quickslot/" + suffix); it != saved.end()) {
+        return &it->second;
+      }
+    }
+    return nullptr;
+  };
+  if (const int32_t* rows = read(u"rows"); rows != nullptr && *rows >= 3) {
     quick_slot_ = QuickSlot::kThree;
   }
   for (int i = 0; i < 12; ++i) {
-    std::u16string key = u"quickslot/key";
+    std::u16string key = u"key";
     const std::string index = std::to_string(i);
     for (char c : index) {
       key.push_back(static_cast<char16_t>(c));
     }
-    auto found = saved.find(key);
-    if (found == saved.end() || PcToSdl(found->second) == SDL_SCANCODE_UNKNOWN) {
+    const int32_t* found = read(key);
+    if (found == nullptr || PcToSdl(*found) == SDL_SCANCODE_UNKNOWN) {
       continue;
     }
-    keys_[static_cast<size_t>(i)] = found->second;
+    keys_[static_cast<size_t>(i)] = *found;
   }
 }
 

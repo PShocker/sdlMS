@@ -2,6 +2,7 @@
 
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
@@ -12,12 +13,38 @@
 #include <cmath>
 #include <cstdint>
 #include <flat_map>
+#include <limits>
 #include <string>
 #include <vector>
 #include FT_FREETYPE_H
 #include FT_SYNTHESIS_H  // 这个宏对应 ftsynth.h
 
 namespace sdlms {
+
+namespace {
+
+std::u16string PadId(const std::u16string& digits, size_t width) {
+  if (digits.size() >= width) {
+    return digits;
+  }
+  return std::u16string(width - digits.size(), u'0') + digits;
+}
+
+uint32_t ParseId(const std::u16string& digits) {
+  uint32_t value = 0;
+  for (char16_t c : digits) {
+    if (c < u'0' || c > u'9') {
+      break;
+    }
+    if (value > (std::numeric_limits<uint32_t>::max() - 9) / 10) {
+      break;
+    }
+    value = value * 10 + static_cast<uint32_t>(c - u'0');
+  }
+  return value;
+}
+
+}  // namespace
 
 void Freetype::LoadSize(uint8_t i) {
   size_ = i;
@@ -211,7 +238,8 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
                                       float y, float w, float h,
                                       std::optional<SDL_FRect> obstacle,
                                       int default_select, bool dry_run,
-                                      int visible_count /* = -1 */) {
+                                      int visible_count,
+                                      std::vector<RichPiece>* pieces) {
   // === 常量 ===
   // 选项箭头到文字的间距（比原来多留一个空格的位置）。
   constexpr float kBulletOffsetX = 19.0f;
@@ -223,6 +251,9 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
   // 选项文字统一用参考图的蓝色（从参考图取色，约 RGB(48,40,165)）。
   constexpr SDL_Color kOptionColor{48, 40, 165, 255};
   const SDL_Color base_color = color_;
+  if (pieces != nullptr) {
+    pieces->clear();
+  }
 
   // === 初始化 ===
   const float base_line_height =
@@ -271,7 +302,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
         if (j + 1 >= str.size())
           continue;
         const char16_t d = str[j + 1];
-        if (d == u'i')
+        if (d == u'i' || d == u'v' || d == u's')
           return true;
 
         // 跳过转义指令
@@ -427,14 +458,59 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
               SDL_FPoint{l - size_ * 0.5f - 2.0f, t + size_ * 0.5f});
           break;
         }
-        case u'i': {
-          auto itm_id = str.substr(i + 2, 7);
-          itm_id = u"0" + itm_id;
-          auto node = ItemGameInstance::LoadItemInfo(itm_id, 1);
-          if (!ItemGameInstance::CheckItem(itm_id)) {
-            node = EquipGameInstance::LoadEquipInfo(itm_id);
+        case u'i':
+        case u'v':
+        case u's': {
+          size_t j = i + 2;
+          std::u16string digits;
+          while (j < str.size() && str[j] >= u'0' && str[j] <= u'9') {
+            digits.push_back(str[j]);
+            ++j;
           }
-          icon = WzResource::LoadTexture(node->get_child(u"icon"));
+          bool full_tip = false;
+          if (j < str.size() && str[j] == u':') {
+            full_tip = true;
+            ++j;
+          }
+          if (j < str.size() && str[j] == u'#') {
+            ++j;
+          }
+          i = j - 1;
+          if (digits.empty()) {
+            break;
+          }
+          icon = nullptr;
+          uint32_t item_value = 0;
+          uint32_t skill_value = 0;
+          if (d == u's') {
+            skill_value = ParseId(digits);
+            auto skill_id = PadId(digits, 7);
+            auto* skill_node = SkillGameInstance::LoadSkiNode(skill_id);
+            if (skill_node != nullptr) {
+              auto* icon_node = skill_node->get_child(u"icon");
+              if (icon_node != nullptr) {
+                icon = WzResource::LoadTexture(icon_node);
+              }
+            }
+          } else {
+            item_value = ParseId(digits);
+            auto item_id = PadId(digits, 8);
+            wz::Node* node = nullptr;
+            if (ItemGameInstance::CheckItem(item_id)) {
+              node = ItemGameInstance::LoadItemInfo(item_id, 1);
+            } else {
+              node = EquipGameInstance::LoadEquipInfo(item_id);
+            }
+            if (node != nullptr) {
+              auto* icon_node = node->get_child(u"icon");
+              if (icon_node != nullptr) {
+                icon = WzResource::LoadTexture(icon_node);
+              }
+            }
+          }
+          if (icon == nullptr) {
+            break;
+          }
 
           // 行高已在本行开始时确定为 32，这里直接底部对齐绘制
           SDL_FRect pos{
@@ -445,10 +521,18 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           };
           if (should_show() && !dry_run) {
             Window::Render(icon, nullptr, &pos);
+            if (pieces != nullptr) {
+              RichPiece piece;
+              piece.rect = pos;
+              piece.item_id = item_value;
+              piece.skill_id = skill_value;
+              piece.full_tip = full_tip;
+              piece.from_text = true;
+              pieces->push_back(piece);
+            }
           }
 
           l += static_cast<float>(icon->w);
-          i += 9;
           break;
         }
         case u'l': {
@@ -677,6 +761,15 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
                                       float y, float w, float h,
                                       std::optional<SDL_FRect> obstacle) {
   return DrawRstr(str, x, y, w, h, obstacle, -1, false, INT32_MAX);
+}
+
+Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
+                                      float y, float w, float h,
+                                      std::optional<SDL_FRect> obstacle,
+                                      int default_select, bool dry_run,
+                                      int visible_count) {
+  return DrawRstr(str, x, y, w, h, obstacle, default_select, dry_run,
+                  visible_count, nullptr);
 }
 
 }  // namespace sdlms

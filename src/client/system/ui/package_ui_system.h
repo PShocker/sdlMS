@@ -75,6 +75,8 @@ class PackageUiSystem : public UiComponentHost<PackageUiSystem> {
 
   static void Open();
   static void Close();
+  // 登录界面选择角色后清空上一角色残留的界面状态。
+  static void Reset();
   // Selective 5-slot Coupon（5680001）：依次询问 Equip/Use/Set-up/Etc，
   // 选 Yes 的页 +5 格并消耗一张券。
   static void BeginSlotCoupon();

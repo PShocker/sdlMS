@@ -851,6 +851,14 @@ void EquipUiSystem::Open() {
   }
 }
 
+void EquipUiSystem::Reset() {
+  drag_.reset();
+  active_tab_ = 0;
+  beauty_hover_ = -1;
+  mouse_index_.reset();
+  pos_ = {0, 0};
+}
+
 
 void EquipUiSystem::Close() {
   const bool was_open = std::ranges::contains(System::render_systems_, &Render);

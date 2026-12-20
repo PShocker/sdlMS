@@ -192,6 +192,8 @@ class CharacterStatGameInstance {
   // 与上面两项一起在 UpdateMoveLimits() 里算好。
   static inline int32_t total_speed_ = 100;
   static inline int32_t total_jump_ = 100;
+  // 宠物催升级提醒的节流时间（毫秒时间戳）。
+  static inline uint64_t next_urge_ = 0;
 
   static void UpdateSfSkillStat();
   static void UpdateSfEquipStat();
@@ -228,6 +230,8 @@ class CharacterStatGameInstance {
   // 直接压会把满血角色永久扣血），最终压血由 Update() 末尾那次负责。
   static void UpdateHpMpMax(bool clamp_current = true);
   static void Load(const CharacterSaveData& cs);
+  // 选角进入游戏时清掉跨角色保留的提醒节流状态。
+  static void ResetCharacterState();
 
   // ============================================================
   // HP / MP

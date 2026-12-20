@@ -1,9 +1,11 @@
 #pragma once
 
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/common/freetype/freetype.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
+#include <wz/Node.h>
 
 #include <cstdint>
 #include <flat_map>
@@ -23,8 +25,20 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   static void RenderText();
   static void RenderList();
   static void RenderObtain();
+  static void RenderInput();
+  static void RenderTip();
+  static void RenderFocusFrame();
 
   static SDL_FPoint LoadWh();
+  static void UpdateScrollLayout();
+  static bool IsInputDialog();
+  static void PrepareInput();
+  static void SubmitInput();
+  static std::u16string CutToWidth(const std::u16string& str, float max_w);
+  static std::vector<wz::Node*> FocusOrder();
+  static void MoveFocus(int step);
+  static void ActivateFocused();
+  static void ShowInputNotice(const std::u16string& text);
 
   static void EventMotionBtAudio(SDL_Event* event);
 
@@ -68,6 +82,8 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   // 选项页（kSelect）当前选中项：优先鼠标悬停（渲染选项列表时更新），
   // 没有悬停时退回键盘选择的 select_。脚本回调用它取玩家选的选项。
   static int8_t LoadSelect();
+  // AskText / AskNumber 通过校验后的文本（数值型为十进制字符串）。
+  static std::u16string LoadInput();
 
   // 脚本（startscript / endscript）接管交任务流程时调用：结算当前任务
   // （quest_id_）的 Act 奖励并标记完成。成功返回 true。
@@ -98,6 +114,13 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   };
   static inline NpcDlgButton buttons_ = NpcDlgButton::kDefault;
 
+  // maplegd NpcDialog 的 param 位：
+  //   0x01  不显示 End Chat 关闭按钮
+  //   0x400 菜单（AskMenu / kSelect）不显示 Next 按钮
+  static constexpr uint32_t kParamNoEndChat = 0x01;
+  static constexpr uint32_t kParamNoMenuNext = 0x400;
+  static inline uint32_t param_ = 0;
+
   static inline std::function<void()> on_yes_;
   static inline std::function<void()> on_no_;
   static inline std::function<void()> on_ok_;
@@ -126,11 +149,30 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   static inline int8_t select_attempt_ = 0;
   static inline bool select_retry_ = false;
 
+  // AskText / AskNumber（maplegd 4 / 5）：调用方在 Open 前设置默认值、上下限；
+  // 校验通过后从 input_ 或 LoadInput() 读取结果。
+  static inline std::u16string input_;
+  static inline std::u16string input_default_;
+  static inline int64_t input_min_ = 0;
+  static inline int64_t input_max_ = 0;
+
+  // 长文本滚动（maplegd：文本区最高 240px，VScr4 滚动条）。
+  static inline float text_height_ = 0;
+  static inline float visible_text_height_ = 0;
+  // 供说话人立绘居中使用的文本/列表内容总高度（含任务列表、奖励行，
+  // 不含按钮区和底部留白）。普通对话等于 visible_text_height_。
+  static inline float speaker_height_ = 0;
+  static inline bool scrolled_ = false;
+  static inline int32_t scroll_step_ = 0;
+  static inline int32_t scroll_max_step_ = 0;
+
   enum class NpcDlgEnum {
     kQuest,
     kTalk,
     kSelect,
     kScript,
+    kAskText,
+    kAskNumber,
 
     kQuestAvaliable,
 
@@ -148,6 +190,10 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
 
   static inline uint64_t time_;
   static inline std::function<void()> cb_;
+
+  static inline TextInput input_text_{};
+  static inline std::vector<RichPiece> text_pieces_;
+  static inline wz::Node* focused_node_ = nullptr;
 };
 
 }  // namespace sdlms
