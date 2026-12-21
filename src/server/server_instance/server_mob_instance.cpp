@@ -1360,7 +1360,8 @@ void ServerMobInstance::HandleServerAttackPlayer(
       g_mob.pos);
 
   CharacterLogicSystem::RunBeingHit(g_mob.pos.x,
-                                    static_cast<uint64_t>(final_damage));
+                                    static_cast<uint64_t>(final_damage),
+                                    m.mob_index);
 
   // 把真正的伤害数字广播出去：服务端 HandleAttack 会转发给同地图其他客户端，
   // 旁观者按 payload.type 显示同样的紫色数字。

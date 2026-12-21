@@ -3450,7 +3450,8 @@ std::u16string CharacterLogicSystem::LoadMorphType(GameCharacter& g_character) {
   return u"";
 }
 
-void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
+void CharacterLogicSystem::RunBeingHit(
+    float x, uint64_t num, std::optional<uint32_t> attacker_mob_index) {
   auto& sf = CharacterGameInstance::self_;
   // 4110000 爪之守护：y% 概率格挡物理攻击。伤害已由服务端事件扣过，
   // 这里把这次伤害补回，并跳过受击动作/击退。
@@ -3555,6 +3556,12 @@ void CharacterLogicSystem::RunBeingHit(float x, uint64_t num) {
     } else {
       CharacterLogicSystem::self_vspeed_ -= speed;
     }
+  }
+  // Weapon reflect buff: the hit was not guarded, so the attacking monster can
+  // be frozen.  This runs before HP is deducted so a lethal hit still counts.
+  if (num > 0 && attacker_mob_index.has_value()) {
+    SkillGameInstance::ApplyWeaponReflectBuffs(*attacker_mob_index,
+                                               Window::dt_time_);
   }
   auto sf_hp = CharacterStatGameInstance::GetHp();
   sf_hp -= num;

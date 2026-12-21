@@ -204,6 +204,16 @@ class SkillGameInstance {
   static void ApplyWeaponSkillProcs(fbs::ClientCharacterAttackT& attack_payload);
   // 派发已到时间的武器被动技能效果与追加伤害；由 SkillLogicSystem 每帧调用。
   static void UpdateWeaponSkillProcs();
+  // Weapon info/skill/<n>/{buff:"freeze", attack|reflect, prop}:
+  // attack  - on hitting a monster, roll prop% per hit target and freeze it.
+  // reflect - on being hit by a monster, roll prop% and freeze the attacker.
+  static void ApplyWeaponAttackBuffs(
+      const fbs::ClientCharacterAttackT& attack_payload);
+  static void ApplyWeaponReflectBuffs(uint32_t attacker_mob_index,
+                                      uint64_t delay);
+  // info/skill buff entries with fix_damage (percent, e.g. 150 = 1.5x): while
+  // the target has the entry's buff debuff active, scale each damage line.
+  static double WeaponBuffDamageMultiplier(const GameMob& mob);
   // 当前装备武器 IMG 的 info/skill 条目提供的技能触发概率（0-100）。
   // 兼容 info/skill/{id,prop} 与 info/skill/<n>/{id,prop}；缺失返回 0。
   // Final Attack 类条目（如 {id:3101000, prop:100, damage:480}）通常没有 dmg，

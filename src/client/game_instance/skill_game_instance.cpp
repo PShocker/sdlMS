@@ -1369,6 +1369,8 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   for (int m = 0; m < Mobs.size(); m++) {
     auto& mob = Mobs[m];
     auto& mb = MobGameInstance::data_.at(mob.mob.index).mob;
+    const double weapon_buff_damage_multiplier =
+        WeaponBuffDamageMultiplier(mb);
     bool mob_critical = false;
     uint64_t total_damage = 0;
     std::vector<int64_t> hits = mob.hits;
@@ -1386,7 +1388,6 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
       ct.attack = std::make_unique<fbs::AttackT>();
       if (mob.raw_damage) {
         ct.attack->num = static_cast<uint64_t>(std::max<int64_t>(1, hits[n]));
-        total_damage += ct.attack->num;
       } else if (mob.base_damage > 0.0) {
         // 技能已算好基础值（2301001 Heal 的不死伤害）：只补魔防 / 等级差 /
         // 暴击（maplegd DamageFormulas.roll_heal 的尾段）。
@@ -1398,7 +1399,6 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
               static_cast<uint8_t>(DamageData::DamageColor::kCrit);
           mob_critical = true;
         }
-        total_damage += ct.attack->num;
       } else {
         auto percent = static_cast<uint32_t>(
             std::max<int64_t>(0, hits[n]));
@@ -1419,8 +1419,14 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
           mob_critical = true;
           any_critical = true;
         }
-        total_damage += ct.attack->num;
       }
+      if (weapon_buff_damage_multiplier != 1.0) {
+        ct.attack->num = static_cast<uint64_t>(
+            std::max<uint64_t>(1, static_cast<uint64_t>(std::trunc(
+                                      static_cast<double>(ct.attack->num) *
+                                      weapon_buff_damage_multiplier))));
+      }
+      total_damage += ct.attack->num;
       ct.attack->delay = delay + n * interval + mob.delay;
       ct.attack->x = mob.x;
       ct.attack->y = mob.y;
@@ -1557,6 +1563,7 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     }
   }
   ApplyWeaponSkillProcs(attack_payload);
+  ApplyWeaponAttackBuffs(attack_payload);
   return attack_payload;
 }
 
@@ -1781,6 +1788,21 @@ namespace {
 constexpr uint64_t kWeaponSkillProcDelayMs = 120;
 // info/skill 节点没有等级字段，触发的技能统一按 1 级读取。
 constexpr uint8_t kWeaponSkillLevel = 1;
+// info/skill buff entries currently have no duration field.  Freeze uses the
+// same 3 seconds as Ice Strike (2201003 level time=3).
+constexpr uint64_t kWeaponBuffFreezeMs = 3000;
+
+enum class WeaponBuffKind {
+  kFreeze,
+};
+
+struct WeaponBuffProc {
+  WeaponBuffKind kind = WeaponBuffKind::kFreeze;
+  int prop = 0;
+  int fix_damage = 0;  // percent; 150 means 1.5x while the buff is active
+  bool on_attack = false;
+  bool on_reflect = false;
+};
 
 struct WeaponSkillProcEntry {
   uint32_t id = 0;
@@ -1849,6 +1871,94 @@ bool ReadWeaponSkillInt(wz::Node* node, const char16_t* key, int64_t* out) {
     }
   }
   return false;
+}
+
+bool ReadWeaponSkillString(wz::Node* node, const char16_t* key,
+                           std::u16string* out) {
+  if (node == nullptr || out == nullptr) {
+    return false;
+  }
+  auto* child = node->get_child(key);
+  if (child == nullptr || child->type != wz::Type::String) {
+    return false;
+  }
+  *out = static_cast<wz::Property<std::u16string>*>(child)->get();
+  return true;
+}
+
+bool ParseWeaponBuffProc(wz::Node* node, WeaponBuffProc* out) {
+  if (node == nullptr || out == nullptr) {
+    return false;
+  }
+  std::u16string buff;
+  if (!ReadWeaponSkillString(node, u"buff", &buff)) {
+    return false;
+  }
+  WeaponBuffKind kind;
+  if (buff == u"freeze") {
+    kind = WeaponBuffKind::kFreeze;
+  } else {
+    return false;
+  }
+  int64_t prop = 0;
+  int64_t attack = 0;
+  int64_t reflect = 0;
+  int64_t fix_damage = 0;
+  if (!ReadWeaponSkillInt(node, u"prop", &prop)) {
+    return false;
+  }
+  const bool on_attack =
+      ReadWeaponSkillInt(node, u"attack", &attack) && attack != 0;
+  const bool on_reflect =
+      ReadWeaponSkillInt(node, u"reflect", &reflect) && reflect != 0;
+  const bool has_fix_damage =
+      ReadWeaponSkillInt(node, u"fix_damage", &fix_damage) && fix_damage > 0;
+  if (!on_attack && !on_reflect && !has_fix_damage) {
+    return false;
+  }
+  const int parsed_prop = static_cast<int>(std::clamp<int64_t>(prop, 0, 100));
+  if (parsed_prop <= 0) {
+    return false;
+  }
+  out->kind = kind;
+  out->prop = parsed_prop;
+  out->on_attack = on_attack;
+  out->on_reflect = on_reflect;
+  out->fix_damage =
+      has_fix_damage
+          ? static_cast<int>(std::clamp<int64_t>(
+                fix_damage, 1, std::numeric_limits<int>::max()))
+          : 0;
+  return true;
+}
+
+std::vector<WeaponBuffProc> LoadWeaponBuffs(wz::Node* weapon_info) {
+  std::vector<WeaponBuffProc> result;
+  auto* skill =
+      weapon_info == nullptr ? nullptr : weapon_info->get_child(u"skill");
+  if (skill == nullptr) {
+    return result;
+  }
+  // Accept both info/skill/{buff,...} and info/skill/<n>/{buff,...}.
+  WeaponBuffProc single;
+  if (ParseWeaponBuffProc(skill, &single)) {
+    result.push_back(single);
+    return result;
+  }
+  auto* children = skill->get_children();
+  if (children == nullptr) {
+    return result;
+  }
+  for (const auto& [key, entries] : *children) {
+    (void)key;
+    for (auto* entry : entries) {
+      WeaponBuffProc proc;
+      if (ParseWeaponBuffProc(entry, &proc)) {
+        result.push_back(proc);
+      }
+    }
+  }
+  return result;
 }
 
 bool ParseWeaponSkillProc(wz::Node* node, WeaponSkillProcEntry* out) {
@@ -2232,6 +2342,157 @@ void SkillGameInstance::UpdateWeaponSkillProcs() {
       ClientRequest::SendToHost(cmb);
     }
   }
+}
+
+namespace {
+
+bool WeaponBuffTargetAllowed(uint32_t mob_index) {
+  auto it = MobGameInstance::data_.find(static_cast<int32_t>(mob_index));
+  if (it == MobGameInstance::data_.end()) {
+    return false;
+  }
+  // maplegd/ServerMobInstance: bosses ignore freeze.  The server validates the
+  // same rule; checking here avoids sending a debuff that will be rejected.
+  return !SkillGameInstance::IsBossMob(it->second.mob);
+}
+
+bool WeaponBuffActiveOnTarget(const GameMob& mob, WeaponBuffKind kind) {
+  switch (kind) {
+    case WeaponBuffKind::kFreeze: {
+      auto it = mob.debuffs.find(GameDebuff::DebuffType::kFreeze);
+      return it != mob.debuffs.end() &&
+             it->second.destroy > Window::dt_time_;
+    }
+  }
+  return false;
+}
+
+void AppendWeaponFreezeDebuff(fbs::ClientMobDebuffT& cmb, uint32_t mob_index,
+                              uint64_t delay) {
+  auto md = std::make_unique<fbs::MobDebuffT>();
+  md->mob_index = mob_index;
+  md->payload = std::make_unique<fbs::StateT>();
+  md->payload->val =
+      static_cast<int64_t>(GameDebuff::DebuffType::kFreeze);
+  md->payload->sub_val = 0;
+  md->payload->delay = delay;
+  md->payload->time = delay + kWeaponBuffFreezeMs;
+  cmb.payload.push_back(std::move(md));
+}
+
+}  // namespace
+
+void SkillGameInstance::ApplyWeaponAttackBuffs(
+    const fbs::ClientCharacterAttackT& attack_payload) {
+  if (attack_payload.payload.empty()) {
+    return;
+  }
+  auto& self = CharacterGameInstance::self_;
+  if (!self.weapon.has_value()) {
+    return;
+  }
+  auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
+  const auto buffs = LoadWeaponBuffs(weapon_info);
+  if (buffs.empty()) {
+    return;
+  }
+
+  // Use the earliest hit time for each target; multi-line attacks should roll
+  // the weapon buff once per attacked monster, not once per damage line.
+  std::flat_map<uint32_t, uint64_t> targets;
+  for (const auto& attack : attack_payload.payload) {
+    if (attack == nullptr || attack->attack == nullptr ||
+        attack->attack->num == 0) {
+      continue;
+    }
+    auto [it, inserted] =
+        targets.emplace(attack->mob_index, attack->attack->delay);
+    if (!inserted && attack->attack->delay < it->second) {
+      it->second = attack->attack->delay;
+    }
+  }
+  if (targets.empty()) {
+    return;
+  }
+
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  std::uniform_int_distribution<int> roll(0, 99);
+  for (const auto& buff : buffs) {
+    if (!buff.on_attack) {
+      continue;
+    }
+    for (const auto& [mob_index, delay] : targets) {
+      if (roll(RandomGameInstance::gen_) >= buff.prop) {
+        continue;
+      }
+      if (!WeaponBuffTargetAllowed(mob_index)) {
+        continue;
+      }
+      if (buff.kind == WeaponBuffKind::kFreeze) {
+        AppendWeaponFreezeDebuff(cmb, mob_index, delay);
+      }
+    }
+  }
+  if (!cmb.payload.empty()) {
+    ClientRequest::SendToHost(cmb);
+  }
+}
+
+void SkillGameInstance::ApplyWeaponReflectBuffs(uint32_t attacker_mob_index,
+                                                uint64_t delay) {
+  auto& self = CharacterGameInstance::self_;
+  if (!self.weapon.has_value()) {
+    return;
+  }
+  auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
+  const auto buffs = LoadWeaponBuffs(weapon_info);
+  if (buffs.empty() || !WeaponBuffTargetAllowed(attacker_mob_index)) {
+    return;
+  }
+
+  fbs::ClientMobDebuffT cmb;
+  cmb.map_id = SceneSystemInstance::map_id_;
+  std::uniform_int_distribution<int> roll(0, 99);
+  for (const auto& buff : buffs) {
+    if (!buff.on_reflect) {
+      continue;
+    }
+    if (roll(RandomGameInstance::gen_) >= buff.prop) {
+      continue;
+    }
+    if (buff.kind == WeaponBuffKind::kFreeze) {
+      AppendWeaponFreezeDebuff(cmb, attacker_mob_index, delay);
+    }
+  }
+  if (!cmb.payload.empty()) {
+    ClientRequest::SendToHost(cmb);
+  }
+}
+
+double SkillGameInstance::WeaponBuffDamageMultiplier(const GameMob& mob) {
+  auto& self = CharacterGameInstance::self_;
+  if (!self.weapon.has_value()) {
+    return 1.0;
+  }
+  auto* weapon_info = EquipGameInstance::LoadEquipInfo(self.weapon->id);
+  const auto buffs = LoadWeaponBuffs(weapon_info);
+  if (buffs.empty()) {
+    return 1.0;
+  }
+
+  double multiplier = 1.0;
+  std::uniform_int_distribution<int> roll(0, 99);
+  for (const auto& buff : buffs) {
+    if (buff.fix_damage <= 0 || !WeaponBuffActiveOnTarget(mob, buff.kind)) {
+      continue;
+    }
+    if (roll(RandomGameInstance::gen_) >= buff.prop) {
+      continue;
+    }
+    multiplier *= static_cast<double>(buff.fix_damage) / 100.0;
+  }
+  return multiplier;
 }
 
 }  // namespace sdlms

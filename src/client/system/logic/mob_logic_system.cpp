@@ -382,7 +382,7 @@ void MobLogicSystem::RunCollision() {
     // maplegd player_hits.gd：触碰（bodyAttack）伤害不播 Mob/<id>/CharDam；
     // CharDam 只用于怪物主动攻击命中（ServerMobInstance::HandleSAttack 那条路径），
     // 否则身体碰撞和技能/普通攻击命中的声音会混成同一个。
-    CharacterLogicSystem::RunBeingHit(mob.pos.x, hit_num);
+    CharacterLogicSystem::RunBeingHit(mob.pos.x, hit_num, mob.index);
     fbs::AttackT at{
         .delay = Window::dt_time_,
         .num = hit_num,
