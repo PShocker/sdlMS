@@ -30,7 +30,10 @@ class WorldmapUiSystem : public UiComponentHost<WorldmapUiSystem> {
   static void EventDragEnd();
   static void EventDragMove(SDL_Event* event);
 
+#ifndef NDEBUG
+  // 开发用：点大地图上的 spot 直接跳到那张图，只在 Debug 构建里存在。
   static void EventClickSpot();
+#endif
   static bool EventUI(SDL_Event* event);
 
   static inline std::optional<SDL_FPoint> drag_;

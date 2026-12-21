@@ -211,22 +211,6 @@ void MinigameOmokUiSystem::EnterRoomByItem() {
   SendStep(0);
 }
 
-void MinigameOmokUiSystem::EnsureTableItem() {
-  auto& items = PackageGameInstance::data_[(int)ItemEnum::kInstall];
-  for (auto& itm : items) {
-    // 注意：卡片桌是 04080100，用 "0408" 判断会把它当五子棋桌，导致五子棋桌永远补不上。
-    if (itm->id.starts_with(u"040800")) {
-      return;
-    }
-  }
-  for (auto& slot : items) {
-    if (slot->id.empty()) {
-      slot = ItemGameInstance::LoadItem(u"04080000", 1);
-      return;
-    }
-  }
-}
-
 void MinigameOmokUiSystem::RenderBackgrnd() {
   static auto backgrnd = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/Omok/backgrnd"));

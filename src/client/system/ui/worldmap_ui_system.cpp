@@ -412,6 +412,9 @@ void WorldmapUiSystem::EventClose() {
   Close();
 }
 
+#ifndef NDEBUG
+// 开发用：点大地图上的 spot 直接弹出"传送到该地图"的确认框，确认后跳图。
+// 正式玩法里大地图只能看、不能传送，Release 构建整段不编译。
 void WorldmapUiSystem::EventClickSpot() {
   if (spot_info_id != 0) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kWorldmapTeleport;
@@ -420,12 +423,15 @@ void WorldmapUiSystem::EventClickSpot() {
     NoticeUiSystem::Open();
   }
 }
+#endif  // !NDEBUG
 
 bool WorldmapUiSystem::EventUI(SDL_Event* event) {
   if (DispatchButtonClick(GetComponent(), true)) {
     return true;
   }
+#ifndef NDEBUG
   EventClickSpot();
+#endif
   return false;
 }
 

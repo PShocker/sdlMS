@@ -109,8 +109,6 @@ class MinigameOmokUiSystem : public UiComponentHost<MinigameOmokUiSystem> {
 
   // 进房请求（背包道具触发）。
   static void EnterRoomByItem();
-  // 开发便利：确保背包里有一张五子棋桌。
-  static void EnsureTableItem();
 
   static void Open();
   static void Close();

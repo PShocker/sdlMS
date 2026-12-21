@@ -1819,20 +1819,4 @@ void ItemGameInstance::UsePortableStorage(std::polymorphic<GameItem>& itm) {
   NoticeUiSystem::Open();
 }
 
-void ItemGameInstance::EnsureMountItem() {
-  auto& items = PackageGameInstance::data_[(int)ItemEnum::kInstall];
-  for (auto& itm : items) {
-    if (itm->id.starts_with(u"0190") || itm->id.starts_with(u"0191") ||
-        itm->id.starts_with(u"0193")) {
-      return;
-    }
-  }
-  for (auto& slot : items) {
-    if (slot->id.empty()) {
-      slot = LoadItem(u"01902000", 1);
-      return;
-    }
-  }
-}
-
 }  // namespace sdlms

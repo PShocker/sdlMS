@@ -200,21 +200,6 @@ void MinigameCardUiSystem::EnterRoomByItem() {
   SendStep(0, 1);
 }
 
-void MinigameCardUiSystem::EnsureItem() {
-  auto& items = PackageGameInstance::data_[(int)ItemEnum::kInstall];
-  for (auto& itm : items) {
-    if (itm->id.starts_with(u"040801")) {
-      return;
-    }
-  }
-  for (auto& slot : items) {
-    if (slot->id.empty()) {
-      slot = ItemGameInstance::LoadItem(u"04080100", 1);
-      return;
-    }
-  }
-}
-
 void MinigameCardUiSystem::RenderBackgrnd() {
   static auto backgrnd = WzResource::LoadTexture(
       WzResource::ui_->find(u"Minigame.img/MatchCards/backgrnd"));

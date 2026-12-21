@@ -73,7 +73,7 @@ void EnsureJobIntroQuests() {
        WzResource::LoadMSString(
            u"quest2/t3",
            u"Grendel in Ellinia can grant you the power of a Magician."),
-       101, 8, 313},
+       101, 10, 313},
       {u"job300", WzResource::LoadMSString(u"quest2/t4", u"Bowman's Path"),
        WzResource::LoadMSString(
            u"quest2/t5",

@@ -23,10 +23,10 @@ struct FirstJob {
   uint32_t level;
 };
 
-// 095 get_job_change_level：法师 8 级，其余职业 10 级。
+// 一转等级门槛：四个职业统一 10 级（魔法师不再享受 8 级的提前转职）。
 // 一转不要求能力值（只要等级达标）。
 constexpr FirstJob kWarrior{u"100", u"0000511", 10};
-constexpr FirstJob kMagician{u"200", u"0000313", 8};
+constexpr FirstJob kMagician{u"200", u"0000313", 10};
 constexpr FirstJob kBowman{u"300", u"0000221", 10};
 constexpr FirstJob kThief{u"400", u"0000411", 10};
 

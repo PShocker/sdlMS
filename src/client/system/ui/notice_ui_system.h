@@ -31,7 +31,10 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static void EventButtonThrowClose();
 
   static void EventButtonQuestGiveup();
+#ifndef NDEBUG
+  // 开发用：大地图 spot 确认框的"确认"——直接跳图。
   static void EventButtonWorldmapTeleport();
+#endif
   static void EventButtonApInc();
   static void EventButtonEquipNoAp();
 
@@ -65,7 +68,7 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
 
     kApInc,
     kWorldmapDisable,
-    kWorldmapTeleport,
+    kWorldmapTeleport,  // 开发用，仅 Debug：#ifndef NDEBUG 才会被创建
 
     kThrowMul,
     kCannotThrow,

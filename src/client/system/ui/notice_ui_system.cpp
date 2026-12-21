@@ -142,10 +142,12 @@ UIComponents& NoticeUiSystem::GetComponent() {
       ok = EventButtonApInc;
       break;
     }
+#ifndef NDEBUG
     case NoticeEnum::kWorldmapTeleport: {
       ok = EventButtonWorldmapTeleport;
       break;
     }
+#endif
     case NoticeEnum::kEquipNoAbility:
     case NoticeEnum::kCannotChangeEquip: {
       ok = EventButtonEquipNoAp;
@@ -319,11 +321,13 @@ void NoticeUiSystem::RenderText() {
       p = {20, 20};
       break;
     }
+#ifndef NDEBUG
     case NoticeEnum::kWorldmapTeleport: {
       text = NoticeText(u"worldMapTel");
       p = {20, 20};
       break;
     }
+#endif
     case NoticeEnum::kThrowMul: {
       text = NoticeText(u"throwMul");
       p = {20, 20};
@@ -796,10 +800,12 @@ void NoticeUiSystem::EventButtonApInc() {
   Close();
 }
 
+#ifndef NDEBUG
 void NoticeUiSystem::EventButtonWorldmapTeleport() {
   auto p = std::any_cast<uint32_t>(NoticeUiSystem::data_);
   SceneSystemInstance::EnterPrepare(p, u"sp", 0);
 }
+#endif  // !NDEBUG
 
 void NoticeUiSystem::EventButtonThrowMul() {
   if (CharacterLogicSystem::IsAlert()) {
@@ -989,10 +995,12 @@ bool NoticeUiSystem::Event(SDL_Event* event) {
               EventButtonApInc();
               break;
             }
+#ifndef NDEBUG
             case NoticeEnum::kWorldmapTeleport: {
               EventButtonWorldmapTeleport();
               break;
             }
+#endif
             case NoticeEnum::kThrowMul: {
               EventButtonThrowMul();
               break;

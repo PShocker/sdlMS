@@ -98,9 +98,6 @@ class ItemGameInstance {
   static void UseCrate(std::polymorphic<GameItem>& itm);
   // 便携仓库 5450000：打开仓库 NPC 交互。
   static void UsePortableStorage(std::polymorphic<GameItem>& itm);
-
-  // 骑宠道具 id（095：Hog/猪猪 01902000），开发便利：背包保底一张。
-  static void EnsureMountItem();
 };
 
 }  // namespace sdlms

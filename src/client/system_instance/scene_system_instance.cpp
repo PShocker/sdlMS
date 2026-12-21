@@ -95,7 +95,6 @@
 #include <any>
 #include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <cstdio>
 #include <optional>
 #include <ranges>
@@ -228,12 +227,6 @@ bool SceneSystemInstance::RenderGame() {
   for (auto& cs : character_array) {
     for (auto& c : cs) {
       CharacterRenderSystem::RenderChatballoon(*c);
-    }
-  }
-  // TEMP: 验证"怪物闪是被后画的层盖住"——把怪物放到最后再画一遍。
-  if (std::getenv("SDLMS_MOB_ON_TOP") != nullptr) {
-    for (auto& mob_data : MobGameInstance::data_ | std::views::values) {
-      MobRenderSystem::Render(mob_data.mob);
     }
   }
 

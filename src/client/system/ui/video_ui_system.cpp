@@ -112,14 +112,9 @@ static SDL_Colorspace GetFrameColorspace(AVFrame* frame) {
 
 static AVCodecContext* OpenVideoStream(AVFormatContext* ic, int stream,
                                        const AVCodec* codec) {
-  AVStream* st = ic->streams[stream];
-  AVCodecParameters* codecpar = st->codecpar;
   AVCodecContext* context;
   const AVCodecHWConfig* config = nullptr;
   int result;
-
-  SDL_Log("Video stream: %s %dx%d", avcodec_get_name(codec->id),
-          codecpar->width, codecpar->height);
 
   context = avcodec_alloc_context3(NULL);
   if (!context) {
@@ -151,13 +146,8 @@ static AVCodecContext* OpenVideoStream(AVFormatContext* ic, int stream,
 
 static AVCodecContext* OpenAudioStream(AVFormatContext* ic, int stream,
                                        const AVCodec* codec) {
-  AVStream* st = ic->streams[stream];
-  AVCodecParameters* codecpar = st->codecpar;
   AVCodecContext* context;
   int result;
-
-  SDL_Log("Audio stream: %s %d channels, %d Hz", avcodec_get_name(codec->id),
-          codecpar->ch_layout.nb_channels, codecpar->sample_rate);
 
   context = avcodec_alloc_context3(NULL);
   if (!context) {

@@ -132,8 +132,6 @@ class MinigameCardUiSystem : public UiComponentHost<MinigameCardUiSystem> {
 
   // 进房请求（背包使用 Match Cards 道具）。
   static void EnterRoomByItem();
-  // 开发便利：确保背包里有一套 Match Cards。
-  static void EnsureItem();
 
   static void Open();
   static void Close();
