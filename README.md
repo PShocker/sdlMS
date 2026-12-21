@@ -10,7 +10,7 @@ sdlms 是一个用 **C++26** 实现的 2.5D 横版游戏（MapleStory风格）�
 | --- | --- | --- |
 | [SDL3](https://github.com/libsdl-org/SDL) | **3.4.10** | 窗口、渲染、音频、输入 |
 | [libuv](https://github.com/libuv/libuv) | **1.52.1-dev**（1.x） | UDP 网络事件循环 |
-| [wzlib](https://github.com/PShocker/wzlib) | **git `5b7d465`**，内置 zlib 1.3.2.1 | WZ 资源解析 |
+| [wzlib](https://github.com/PShocker/wzlib) | **b4c7828**，内置 zlib 1.3.2.1 | WZ 资源解析 |
 | [FlatBuffers](https://github.com/google/flatbuffers) | **25.12.19**（HEAD `10c99415`） | 网络协议序列化 |
 | [FFmpeg](https://ffmpeg.org/) | **N-115845-g7c95c7de4a**（2024-06-16，gpl-shared 动态库） | 音频/视频解码 |
 | [FreeType](https://github.com/freetype/freetype) | **2.13.2** | 文字渲染 |
