@@ -29,7 +29,6 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
-#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -1017,39 +1016,6 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
   return r;
 }
 
-#ifndef NDEBUG
-// 聊天指令 /buffcast 的实现：依次释放 6 个职业的组队增益，用于验证 buff 同步。
-void StatusbarUiSystem::DebugCastNextPartyBuff() {
-  struct DebugBuff {
-    const char16_t* job;
-    const char16_t* skill;
-  };
-  static const DebugBuff kBuffs[] = {
-      {u"110", u"1101004"},  // 剑客 Rage
-      {u"230", u"2301003"},  // 牧师 Bless
-      {u"210", u"2101000"},  // 火毒 Meditation
-      {u"220", u"2201000"},  // 冰雷 Meditation
-      {u"410", u"4101001"},  // 刺客 Haste
-      {u"420", u"4201001"},  // 侠盗 Haste
-  };
-  static size_t index = 0;
-  const auto& b = kBuffs[index % std::size(kBuffs)];
-  ++index;
-
-  CharacterGameInstance::self_.job = b.job;
-  // 补 1 级技能，否则 LoadSkiLevel 为 0 → time 取不到 → buff 只有 1 秒
-  const uint32_t ski_id =
-      static_cast<uint32_t>(std::stoul(std::string(b.skill, b.skill + 7)));
-  JobSkillGameInstance::skill_point_[ski_id] = 1;
-  auto& skills = SkillGameInstance::Skis();
-  if (!skills.contains(b.skill) || !skills[b.skill].use) {
-    return;
-  }
-  auto& ski = skills[b.skill];
-  ski.use(0, 1);
-}
-#endif  // !NDEBUG
-
 void StatusbarUiSystem::EventChatSend() {
   if (chat_.text == u"") {
     return;
@@ -1072,11 +1038,9 @@ void StatusbarUiSystem::EventChatSend() {
   // 宏（CMAKE_CXX_FLAGS_RELEASE = -O3 -DNDEBUG），Debug 配置没有它 ——
   // 所以下面这段只在 Debug 构建里编译。要在 Release 里临时带上，configure 时
   // 加 -DCMAKE_CXX_FLAGS=-UNDEBUG 即可。
-  //   /job 110            切换职业（如 100/110/230/410...）
+  //   /job 110            切换职业（如 100/110/230/410...），重置 SP 和技能页签
   //   /lv 120             切换人物等级（1～200），并重置 AP
   //   /skill 1101004 20   学习/设置技能等级
-  //   /cast 1101004       直接释放技能（等价于点技能）
-  //   /buffcast           依次释放 6 个职业的组队增益（自动切职业、跳过前置）
   //   /item 2000000 100   给自己发可堆叠物品（测试交易数量输入）
   //   /give 2000000       给自己发道具（装备给 1 件，其它给一个满堆）
   if (chat_.text.starts_with(u"/item ")) {
@@ -1114,7 +1078,11 @@ void StatusbarUiSystem::EventChatSend() {
         std::all_of(arg.begin(), arg.end(),
                     [](char16_t c) { return c >= u'0' && c <= u'9'; })) {
       CharacterGameInstance::self_.job = arg;
-      JobSkillGameInstance::RecalculateRemainSp();
+      // 转职后重置 SP（清空职业技能加点并按新职业重算剩余 SP），
+      // 技能窗页签也切到新职业，避免沿用旧职业页签/加点。
+      JobSkillGameInstance::ResetSp();
+      SkillUiSystem::ResetJobTab();
+      CharacterStatGameInstance::Update();
     }
     Reset();
     return;
@@ -1158,26 +1126,6 @@ void StatusbarUiSystem::EventChatSend() {
         } catch (...) {
         }
       }
-    }
-    Reset();
-    return;
-  }
-  // 开发用：/buffcast 依次释放 6 个职业的组队增益（自动切职业、跳过前置条件）
-  if (chat_.text.starts_with(u"/buffcast")) {
-    DebugCastNextPartyBuff();
-    Reset();
-    return;
-  }
-  if (chat_.text.starts_with(u"/cast ")) {
-    auto id = chat_.text.substr(6);
-    if (id.size() == 7) {
-      // 未学过的技能按 1 级处理，方便测试
-      const uint32_t ski = static_cast<uint32_t>(
-          std::stoul(std::string(id.begin() + 3, id.end())));
-      if (JobSkillGameInstance::LoadSkiLevel(id) == 0) {
-        JobSkillGameInstance::skill_point_[ski] = 1;
-      }
-      CharacterLogicSystem::RunSkill(CharacterGameInstance::self_, id);
     }
     Reset();
     return;

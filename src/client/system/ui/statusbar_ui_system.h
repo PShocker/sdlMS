@@ -34,12 +34,6 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static void RememberChat(const std::u16string& line);
   static void BrowseChatHistory(int step);
 
-#ifndef NDEBUG
-  // 开发用（聊天指令 /buffcast）：依次释放各职业的组队增益（跳过前置条件），
-  // 用于验证 buff 同步。只在 Debug 构建里存在（Release 由 CMake 注入 NDEBUG）。
-  static void DebugCastNextPartyBuff();
-#endif
-
   static std::u16string LoadChatType();
   // 聊天目标下拉：点“All/Party”按钮打开；开着的菜单先吃输入。
   static bool EventChatTargetMenu(SDL_Event* event);

@@ -232,20 +232,26 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
   }
   const std::string path = SaveDir() + login + ".bin";
 
-  size_t file_size = 0;
-  void* data = SDL_LoadFile(path.c_str(), &file_size);
-  if (data == nullptr) {
+  // 只有文件确实不存在才算新账号；文件在但读不出来按不兼容拒收，不能当成新档
+  // 去覆盖原文件。
+  SDL_PathInfo path_info;
+  if (!SDL_GetPathInfo(path.c_str(), &path_info)) {
     // 没有存档 = 新账号，可以写。
     save_.username = login;
     return LoadResult::kNoSave;
   }
-  // 文件在但读不出来：改名留个底，并且**不填** save_.username —— 于是这次登录
-  // 期间 SaveGame() 一律直接返回 false，谁都没法拿一份空存档把它覆盖掉。
+  size_t file_size = 0;
+  void* data = SDL_LoadFile(path.c_str(), &file_size);
+  if (data == nullptr) {
+    SDL_Log("sdlMS: 存档 %s 读取失败，保留原文件", path.c_str());
+    return LoadResult::kIncompatible;
+  }
+  // 文件在但不兼容：原文件原样保留（不改名、不删除、不覆盖），并且**不填**
+  // save_.username —— 于是这次登录期间 SaveGame() 一律直接返回 false，谁也
+  // 没法拿一份空存档把它覆盖掉。下次登录还会读到这份文件，继续弹不兼容提示。
   auto corrupt = [&] {
     SDL_free(data);
-    const std::string keep = path + ".corrupt";
-    SDL_RenamePath(path.c_str(), keep.c_str());
-    SDL_Log("sdlMS: 存档 %s 解析失败，已另存为 %s", path.c_str(), keep.c_str());
+    SDL_Log("sdlMS: 存档 %s 解析失败或版本不兼容，保留原文件", path.c_str());
     return LoadResult::kIncompatible;
   };
 
@@ -447,13 +453,26 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
     save_.storage.data[slot->index] = std::move(item);
   }
 
+  // 现金仓库（Cash Shop 的 Cash Locker）是账号级数据，和仓库一起读回。
+  for (const auto& slot : gst.data->cash_locker) {
+    if (slot == nullptr || slot->item_id == 0 || slot->count == 0) {
+      continue;
+    }
+    CashLockerItem item;
+    item.id = FormatItemId(slot->item_id);
+    item.expire = slot->expire;
+    item.count = static_cast<int>(slot->count);
+    item.serial = slot->serial;
+    save_.cash_locker.push_back(std::move(item));
+  }
+
   SDL_free(data);
   return LoadResult::kOk;
 }
 
 bool GameSaveSystemInstance::SaveGame() {
-  // 没有可写的账号 = 还没登录，或者这次登录的存档读不出来（读不出来的那份已经
-  // 改名成 .corrupt 留底，这里绝不能拿一份空存档把它覆盖掉）。
+  // 没有可写的账号 = 还没登录，或者这次登录的存档不兼容（原文件保持不动，
+  // 这里绝不能拿一份空存档把它覆盖掉）。
   if (save_.username.empty()) {
     return false;
   }
@@ -768,6 +787,21 @@ bool GameSaveSystemInstance::SaveGame() {
   }
   pst.storage_meso =
       std::min<uint64_t>(StorageGameInstance::storage_.meso, kMesoMax);
+  // 现金仓库（Cash Shop 的 Cash Locker）是账号级数据：把当前内存内容同步回
+  // save_ 再写进账号档，和普通仓库只序列化一次。
+  CashShopUiSystem::SaveCashLocker(save_);
+  for (const auto& locker_item : save_.cash_locker) {
+    if (locker_item.id.empty()) {
+      continue;
+    }
+    fbs::CashLockerSaveT lsi;
+    lsi.item_id = static_cast<uint32_t>(
+        std::stoul(std::string{locker_item.id.begin(), locker_item.id.end()}));
+    lsi.expire = locker_item.expire;
+    lsi.count = static_cast<uint32_t>(std::max(1, locker_item.count));
+    lsi.serial = locker_item.serial;
+    pst.cash_locker.push_back(std::make_unique<fbs::CashLockerSaveT>(lsi));
+  }
   // Effects Settings 的 5 个开关位存进 options（key: effectOptions）。
   save_.options[u"effectOptions"] =
       CharacterGameInstance::self_.effect_options & 0x1F;

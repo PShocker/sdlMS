@@ -137,6 +137,10 @@ void SkillUiSystem::SelectFirstJobTab() {
 
 void SkillUiSystem::SelectSecondJobTab() {
   // 技能树按 [新手, 一转, 二转, ...] 排列，二转就是最后一个职业页。
+  ResetJobTab();
+}
+
+void SkillUiSystem::ResetJobTab() {
   auto ski_tree =
       JobSkillGameInstance::LoadSkiTree(CharacterGameInstance::self_.job);
   if (ski_tree.empty()) {

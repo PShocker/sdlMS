@@ -408,6 +408,16 @@ table CharacterSave{
     slot_counts:[uint16];
 }
 
+// Cash Shop 现金仓库（Cash Locker）的一条记录。属于账号级数据（整个账号共用），
+// 按存入顺序保存。item_id 为 8 位道具 id 的数值；expire 是 Unix 毫秒（0 = 永久）；
+// serial 是选中/搬运时用的稳定键。
+table CashLockerSave{
+    item_id:uint32;
+    expire:uint64;
+    count:uint32;
+    serial:uint64;
+}
+
 table PlayerSave{
     data:[CharacterSave];
     // 仓库道具：和背包的 PackageSave 同构（index = 仓库格子下标，expire = 到期
@@ -417,6 +427,8 @@ table PlayerSave{
     options:[OptionSave];
     // 仓库金币（095 仓库可以存取金币，原先存在内存里、从来没落过盘）。
     storage_meso:uint64;
+    // 现金仓库（Cash Shop 的 Cash Locker）：账号级数据，所有角色共用。
+    cash_locker:[CashLockerSave];
 }
 
 table OptionSave{

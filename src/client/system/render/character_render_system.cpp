@@ -410,7 +410,7 @@ void DrawEffectItemLayer(GameCharacter& g) {
 
 void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
                          uint32_t action_index, bool front,
-                         bool cash_weapon_shown) {
+                         bool cash_weapon_worn) {
   auto draw = [&](const std::optional<GameEquipItem>& equip,
                   const std::optional<GameDecoItem>& deco, int gate) {
     if (equip.has_value()) {
@@ -422,9 +422,9 @@ void DrawWornItemEffects(GameCharacter& g, const std::u16string& action,
   };
   draw(g.cap, g.cap_deco, 4);
   draw(g.cape, g.cape_deco, 3);
-  // 点装武器实际画出来时用点装的 id；点装当前动作取不到帧、回退普通武器时
-  // 用普通武器的 id。
-  if (cash_weapon_shown && g.weapon_deco.has_value()) {
+  // 穿着点装武器时（含没有可画帧的透明点装）用点装的 id；没有点装才用
+  // 普通武器的 id。
+  if (cash_weapon_worn && g.weapon_deco.has_value()) {
     DrawItemEffect(g, g.weapon_deco->id, 0, action, action_index, front);
   } else if (g.weapon.has_value()) {
     DrawItemEffect(g, g.weapon->id, 0, action, action_index, front);
@@ -491,40 +491,48 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
   add_part(g_character.hair);
 
   // 长袍会同时覆盖上衣和裤子；没有长袍才画上衣/裤子（点装优先）。
+  // 点装存在就算穿着——即使没有任何可画帧（透明点装）也要盖住普通装备。
   bool longcoat = false;
   if (g_character.longcoat_deco.has_value()) {
-    longcoat = add_part(g_character.longcoat_deco->id, u"Ma");
-  }
-  if (!longcoat && g_character.longcoat.has_value()) {
+    longcoat = true;
+    add_part(g_character.longcoat_deco->id, u"Ma");
+  } else if (g_character.longcoat.has_value()) {
     longcoat = add_part(g_character.longcoat->id, u"Ma");
   }
   if (!longcoat) {
     bool coat = false;
     if (g_character.coat_deco.has_value()) {
-      coat = add_part(g_character.coat_deco->id);
-    }
-    if (!coat && g_character.coat.has_value()) {
-      coat = add_part(g_character.coat->id);
-    }
-    if (!coat) {
-      add_part(u"01040000");
+      coat = true;
+      add_part(g_character.coat_deco->id);
+    } else {
+      if (g_character.coat.has_value()) {
+        coat = add_part(g_character.coat->id);
+      }
+      if (!coat) {
+        add_part(u"01040000");
+      }
     }
     bool pant = false;
     if (g_character.pant_deco.has_value()) {
-      pant = add_part(g_character.pant_deco->id);
-    }
-    if (!pant && g_character.pant.has_value()) {
-      pant = add_part(g_character.pant->id);
-    }
-    if (!pant) {
-      add_part(u"01060000");
+      pant = true;
+      add_part(g_character.pant_deco->id);
+    } else {
+      if (g_character.pant.has_value()) {
+        pant = add_part(g_character.pant->id);
+      }
+      if (!pant) {
+        add_part(u"01060000");
+      }
     }
   }
 
   // 帽子 / 披风 / 手套 / 鞋 / 盾牌 / 饰品：点装优先，其次普通装备。
+  // 有点装就不再画普通装备：透明点装没有可画帧，但不能因此回退去画
+  // 被盖住的普通装备。
   auto add_slot = [&add_part](const std::optional<GameDecoItem>& deco,
                               const std::optional<GameEquipItem>& equip) {
-    if (deco.has_value() && add_part(deco->id)) {
+    if (deco.has_value()) {
+      add_part(deco->id);
       return;
     }
     if (equip.has_value()) {
@@ -569,8 +577,9 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
         cash_weapon_shown =
             add_part(g_character.weapon_deco->id + u"/" + sub, u"Wp");
       }
-    }
-    if (!cash_weapon_shown) {
+      // 点装武器存在时普通武器永远不画（maplegd：拿不到帧 = 这个动作不画
+      // 武器）；透明武器（没有子目录/帧）也靠这一点把普通武器盖掉。
+    } else {
       add_part(weapon_id, u"Wp");
     }
   }
@@ -706,7 +715,7 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
     DrawEffectItemLayer(g_character);
     // 穿戴道具自带的特效：z<0 的先画（人物身后），z>=0 的在人物之后画。
     DrawWornItemEffects(g_character, action, action_index, false,
-                        cash_weapon_shown);
+                        g_character.weapon_deco.has_value());
   }
 
   for (const auto& index : CharacterGameInstance::zmap_) {
@@ -756,7 +765,7 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
   }
   if (extras) {
     DrawWornItemEffects(g_character, action, action_index, true,
-                        cash_weapon_shown);
+                        g_character.weapon_deco.has_value());
   }
   return true;
 }
@@ -991,7 +1000,7 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
     auto tmp2 = std::to_string(style);
     nametag = {tmp2.begin(), tmp2.end()};
   }
-  if (nametag.empty()) {
+  auto render_plain = [&] {
     SDL_FRect rect;
     rect.w = w + 4;
     rect.h = h + 4;
@@ -1006,52 +1015,71 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
       Freetype::LoadColor(255, 255, 255, 255);
       Freetype::DrawLine(g_character.name, x - camera.x - w / 2, y - camera.y);
     }
-  } else {
-    static auto nametag_node = WzResource::ui_->find(u"NameTag.img");
-    auto texture_node = nametag_node->get_child(nametag);
-    auto texture_w = WzResource::LoadTexture(texture_node->get_child("w"));
-    auto texture_c = WzResource::LoadTexture(texture_node->get_child("c"));
-    auto texture_e = WzResource::LoadTexture(texture_node->get_child("e"));
+  };
+  if (nametag.empty()) {
+    render_plain();
+    return;
+  }
+  static auto nametag_node = WzResource::ui_->find(u"NameTag.img");
+  auto* texture_node = nametag_node == nullptr
+                           ? nullptr
+                           : nametag_node->get_child(nametag);
+  auto* w_node =
+      texture_node == nullptr ? nullptr : texture_node->get_child(u"w");
+  auto* c_node =
+      texture_node == nullptr ? nullptr : texture_node->get_child(u"c");
+  auto* e_node =
+      texture_node == nullptr ? nullptr : texture_node->get_child(u"e");
+  auto texture_w = WzResource::LoadTexture(w_node);
+  auto texture_c = WzResource::LoadTexture(c_node);
+  auto texture_e = WzResource::LoadTexture(e_node);
+  if (texture_w == nullptr || texture_c == nullptr || texture_e == nullptr) {
+    // 数据包的 NameTag.img 不一定有这个编号（例如 190）：按 maplegd 的规则
+    // 退回普通黑框，不能对空节点解引用。
+    render_plain();
+    return;
+  }
 
-    auto ow = WzResource::LoadFpoint(texture_node->find(u"w/origin"));
-    auto oc = WzResource::LoadFpoint(texture_node->find(u"c/origin"));
+  auto ow = WzResource::LoadFpoint(texture_node->find(u"w/origin"));
+  auto oc = WzResource::LoadFpoint(texture_node->find(u"c/origin"));
 
-    auto a = (float)texture_c->w;
-    auto b = w;
-    auto result = a * ((b + a - 1) / a);  // 整数向上取整技巧
+  auto a = (float)texture_c->w;
+  auto b = w;
+  auto result = a * ((b + a - 1) / a);  // 整数向上取整技巧
 
-    SDL_FRect rect;
-    rect.w = result + texture_w->w + texture_e->w;
+  SDL_FRect rect;
+  rect.w = result + texture_w->w + texture_e->w;
+  rect.h = texture_c->h;
+  rect.x = x - rect.w / 2;
+  rect.y = y;
+  if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
+    rect.x -= camera.x;
+    rect.y -= camera.y;
+    rect.x = (int)rect.x;
+    rect.y = (int)(rect.y - (ow.y - oc.y));
+    rect.w = texture_w->w;
+    rect.h = texture_w->h;
+    Window::Render(texture_w, nullptr, &rect);
+    rect.x += (int)texture_w->w;
+    rect.y = (int)(y - camera.y);
+    rect.w = result;
     rect.h = texture_c->h;
-    rect.x = x - rect.w / 2;
-    rect.y = y;
-    if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-      rect.x -= camera.x;
-      rect.y -= camera.y;
-      rect.x = (int)rect.x;
-      rect.y = (int)(rect.y - (ow.y - oc.y));
-      rect.w = texture_w->w;
-      rect.h = texture_w->h;
-      Window::Render(texture_w, nullptr, &rect);
-      rect.x += (int)texture_w->w;
-      rect.y = (int)(y - camera.y);
-      rect.w = result;
-      rect.h = texture_c->h;
-      Window::RenderTiled(texture_c, nullptr, 1, &rect);
-      rect.x += result;
-      rect.w = texture_e->w;
-      Window::Render(texture_e, nullptr, &rect);
-      auto clr =
-          static_cast<wz::Property<int32_t>*>(texture_node->get_child(u"clr"))
-              ->get();
-      uint8_t a, r, g, b;
-      a = (clr >> 24) & 0xFF;
-      r = (clr >> 16) & 0xFF;
-      g = (clr >> 8) & 0xFF;
-      b = clr & 0xFF;
-      Freetype::LoadColor(r, g, b, a);
-      Freetype::DrawLine(g_character.name, rect.x - result, y - camera.y);
+    Window::RenderTiled(texture_c, nullptr, 1, &rect);
+    rect.x += result;
+    rect.w = texture_e->w;
+    Window::Render(texture_e, nullptr, &rect);
+    int32_t clr = -1;
+    if (auto* clr_node = texture_node->get_child(u"clr");
+        clr_node != nullptr && clr_node->type == wz::Type::Int) {
+      clr = static_cast<wz::Property<int32_t>*>(clr_node)->get();
     }
+    uint8_t a, r, g, b;
+    a = (clr >> 24) & 0xFF;
+    r = (clr >> 16) & 0xFF;
+    g = (clr >> 8) & 0xFF;
+    b = clr & 0xFF;
+    Freetype::LoadColor(r, g, b, a);
+    Freetype::DrawLine(g_character.name, rect.x - result, y - camera.y);
   }
   return;
 }

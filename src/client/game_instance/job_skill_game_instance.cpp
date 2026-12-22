@@ -83,6 +83,19 @@ void JobSkillGameInstance::RecalculateRemainSp() {
   }
 }
 
+void JobSkillGameInstance::ResetSp() {
+  // 职业技能 id 最多 7 位（新手 000xxxx 转成整数只有 4 位）；制作等专业
+  // 技能从 92000000 起是 8 位（见 CraftSkillId），不能跟着清掉。
+  for (auto it = skill_point_.begin(); it != skill_point_.end();) {
+    if (it->first < 10000000u) {
+      it = skill_point_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  RecalculateRemainSp();
+}
+
 uint8_t JobSkillGameInstance::LoadSkiLevel(const std::u16string& id) {
   auto ski_id = std::stoi(std::string(id.begin(), id.end()));
   if (skill_point_.contains(ski_id)) {

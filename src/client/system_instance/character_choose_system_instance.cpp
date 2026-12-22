@@ -14,6 +14,7 @@
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/character_choose_ui_system.h"
+#include "src/client/system/ui/cash_shop_ui_system.h"
 #include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/system_instance/login_system_instance.h"
 #include "src/common/wz/wz_resource.h"
@@ -28,7 +29,7 @@ namespace sdlms {
 bool CharacterChooseSystemInstance::EnterPrepare(const std::string& login) {
   // 存档读不出来（或者格式版本不兼容）：不进选角页，也不给任何"新账号"的待遇。
   // LoadSave 这时不会填 save_.username，所以这次登录里任何 SaveGame 都会直接失败，
-  // 那份读不出来的存档已经改名成 .corrupt 留底，不会被空档盖掉。
+  // 原存档保持原样不会被空档盖掉；继续登录还会再次命中不兼容并弹出提示。
   if (GameSaveSystemInstance::LoadSave(login) ==
       GameSaveSystemInstance::LoadResult::kIncompatible) {
     CharacterChooseUiSystem::characters_.clear();
@@ -36,6 +37,8 @@ bool CharacterChooseSystemInstance::EnterPrepare(const std::string& login) {
   }
   // 仓库是账号级数据，登录后一次性载入
   StorageGameInstance::Load(GameSaveSystemInstance::save_);
+  // 现金仓库（Cash Shop 的 Cash Locker）同样是账号级数据。
+  CashShopUiSystem::LoadCashLocker(GameSaveSystemInstance::save_);
   // 进入角色选择页时清空上一次的选中状态和卷轴动画。
   CharacterChooseUiSystem::choose_ = std::nullopt;
   CharacterChooseUiSystem::board_ = {};

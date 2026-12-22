@@ -1,6 +1,7 @@
 #include "src/client/system/ui/cash_shop_ui_system.h"
 
 #include "src/client/game/game_character.h"
+#include "src/client/game/game_save.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -262,17 +263,8 @@ constexpr float kCategoryTextX = 471.0f;
 constexpr float kCategoryTextY = 128.0f;
 
 // Cash Inventory 暂存区：购买后先进这里，再搬进 Item Inventory。
-struct LockerItem {
-  std::u16string id;
-  // 过期时刻（Unix 毫秒；0 = 永久），由商品的 Period（天）折算。
-  uint64_t expire = 0;
-  // 这一条的堆叠数量（商品的 Count）。
-  int count = 1;
-  // 选中键。暂存区是 vector，增删会让下标滑动，所以选中按序列号记
-  // （maplegd 的 record.serial）。
-  uint64_t serial = 0;
-};
-std::vector<LockerItem> g_locker_items;
+// 每条记录同时是账号存档的一部分（CashLockerItem，见 game_save.h）。
+std::vector<CashLockerItem> g_locker_items;
 uint64_t g_locker_next_serial = 1;
 // 两块面板都是多选（maplegd CashShopItemGrid.selected_keys）。
 std::flat_set<uint64_t> g_locker_sel;
@@ -3103,7 +3095,7 @@ void RenderContextPanel() {
 
 // 真正放进背包：装备类进 Deco 页，其余进 Cash 页。
 // 返回 false 表示背包已满，道具未放入。
-bool AddPurchasedItem(const LockerItem& locker_item) {
+bool AddPurchasedItem(const CashLockerItem& locker_item) {
   if (EquipGameInstance::LoadEquipType(locker_item.id).empty()) {
     GameCashItem cash;
     cash.id = locker_item.id;
@@ -3138,13 +3130,14 @@ bool IsNoRemove(const std::u16string& id) {
 // （装备进 Deco 页，其余进 Cash 页）。
 // 返回 false 表示没搬成（背包满，已提示）。
 bool MoveLockerItemToInventory(uint64_t serial) {
-  auto it = std::ranges::find_if(g_locker_items, [serial](const LockerItem& item) {
+  auto it = std::ranges::find_if(
+      g_locker_items, [serial](const CashLockerItem& item) {
     return item.serial == serial;
   });
   if (it == g_locker_items.end()) {
     return false;
   }
-  const LockerItem locker_item = *it;
+  const CashLockerItem locker_item = *it;
   // 暂存区道具取出时检查过期。
   const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
   if (locker_item.expire > 0 && locker_item.expire <= now_ms) {
@@ -3200,9 +3193,9 @@ bool MoveInventoryItemToLocker(int slot) {
       (g_item_inven_tab == 1)
           ? 1
           : static_cast<int>(static_cast<GameCashItem&>(*items[slot]).num);
-  g_locker_items.push_back(LockerItem{items[slot]->id, items[slot]->expire,
-                                      std::max(1, count),
-                                      g_locker_next_serial++});
+  g_locker_items.push_back(CashLockerItem{items[slot]->id, items[slot]->expire,
+                                          std::max(1, count),
+                                          g_locker_next_serial++});
   items[slot]->id.clear();
   items[slot]->expire = 0;
   g_item_inven_sel.erase(slot);
@@ -3248,7 +3241,7 @@ void AskDeleteLockerItems() {
     g_delete_armed = true;
     return;
   }
-  std::erase_if(g_locker_items, [](const LockerItem& item) {
+  std::erase_if(g_locker_items, [](const CashLockerItem& item) {
     return g_locker_sel.contains(item.serial);
   });
   g_locker_sel.clear();
@@ -3347,7 +3340,7 @@ void PreviewBuyAll() {
   g_checkout_open = true;
 }
 
-bool HandleCashShopClick(float mx, float my, bool double_click) {
+bool HandleCashShopClick(float mx, float my) {
   SDL_FPoint p{mx, my};
 
   // 展开的排序列表盖在面板上，先处理它（点空处收起）。
@@ -3380,7 +3373,8 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
     }
   }
 
-  // Cash Inventory 暂存区格子：单击切换选中（可多选），双击搬进 Item Inventory。
+  // Cash Inventory 暂存区格子：第一次点击选中（可多选），点击已选中的格子
+  // 搬进 Item Inventory；点空格子清空选中。
   {
     const float grid_left = g_cash_shop_pos.x + kLockerItemX;
     const float grid_top = g_cash_shop_pos.y + kLockerItemY;
@@ -3395,21 +3389,24 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
       const auto shown = LockerShown();
       if (at >= 0 && at < static_cast<int>(shown.size())) {
         const uint64_t serial = g_locker_items[shown[at]].serial;
-        if (double_click && !g_checkout_open) {
-          g_locker_sel.insert(serial);
-          MoveLockerItemToInventory(serial);
-        } else if (g_locker_sel.contains(serial)) {
-          g_locker_sel.erase(serial);
+        if (g_locker_sel.contains(serial)) {
+          // 已选中的道具再点一次：移入背包（不需要双击）。
+          if (!g_checkout_open) {
+            MoveLockerItemToInventory(serial);
+          }
         } else {
           g_locker_sel.insert(serial);
         }
-        g_delete_armed = false;
+      } else {
+        // 点空格子：取消当前选中（与点已选格子相反）。
+        g_locker_sel.clear();
       }
+      g_delete_armed = false;
       return true;
     }
   }
 
-  // Item Inventory 格子：单击切换选中，双击搬回 Cash Inventory。
+  // Item Inventory 格子：第一次点击选中，点击已选中的格子搬回 Cash Inventory。
   {
     const float grid_left = g_cash_shop_pos.x + kItemInvenX;
     const float grid_top = g_cash_shop_pos.y + kItemInvenY;
@@ -3424,16 +3421,19 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
       const auto shown = ItemInvenShown();
       if (at >= 0 && at < static_cast<int>(shown.size())) {
         const int slot = shown[at];
-        if (double_click && !g_checkout_open) {
-          g_item_inven_sel.insert(slot);
-          MoveInventoryItemToLocker(slot);
-        } else if (g_item_inven_sel.contains(slot)) {
-          g_item_inven_sel.erase(slot);
+        if (g_item_inven_sel.contains(slot)) {
+          // 已选中的道具再点一次：移回现金仓库（与上面的逻辑一致）。
+          if (!g_checkout_open) {
+            MoveInventoryItemToLocker(slot);
+          }
         } else {
           g_item_inven_sel.insert(slot);
         }
-        g_delete_armed = false;
+      } else {
+        // 点空格子：取消当前选中（与上面的暂存区逻辑一致）。
+        g_item_inven_sel.clear();
       }
+      g_delete_armed = false;
       return true;
     }
   }
@@ -3602,8 +3602,8 @@ bool HandleCashShopClick(float mx, float my, bool double_click) {
                 : 0;
         for (int i = 0; i < std::max(1, entry.count); ++i) {
           g_locker_items.push_back(
-              LockerItem{commodity.id, expire, std::max(1, commodity.count),
-                         g_locker_next_serial++});
+              CashLockerItem{commodity.id, expire, std::max(1, commodity.count),
+                             g_locker_next_serial++});
         }
         // 记录购买。
         auto& rec = g_purchase_records[entry.commodity_index];
@@ -4570,12 +4570,8 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
       if (event->button.button == SDL_BUTTON_LEFT) {
-        // clicks 由 SDL 判好双击（500ms 内同一目标），和 maplegd 的
-        // DoubleClick 一致，不用自己记时间。
-        const bool double_click = event->button.clicks >= 2;
         // 和其他 UI 一致：点到商城里的可交互元素就播按钮点击音。
-        if (HandleCashShopClick(Window::mouse_pos_.x, Window::mouse_pos_.y,
-                                double_click)) {
+        if (HandleCashShopClick(Window::mouse_pos_.x, Window::mouse_pos_.y)) {
           AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
         }
       }
@@ -4586,6 +4582,26 @@ bool CashShopUiSystem::Event(SDL_Event* event) {
     }
   }
   return true;
+}
+
+void CashShopUiSystem::LoadCashLocker(const GameSaveData& save) {
+  g_locker_items = save.cash_locker;
+  g_locker_sel.clear();
+  g_delete_armed = false;
+  g_locker_next_serial = 1;
+  std::flat_set<uint64_t> used_serials;
+  for (auto& item : g_locker_items) {
+    item.count = std::max(1, item.count);
+    if (item.serial == 0 || used_serials.contains(item.serial)) {
+      item.serial = g_locker_next_serial;
+    }
+    used_serials.insert(item.serial);
+    g_locker_next_serial = std::max(g_locker_next_serial, item.serial + 1);
+  }
+}
+
+void CashShopUiSystem::SaveCashLocker(GameSaveData& save) {
+  save.cash_locker = g_locker_items;
 }
 
 void CashShopUiSystem::Open() {

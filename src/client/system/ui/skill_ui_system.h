@@ -59,6 +59,8 @@ class SkillUiSystem : public UiComponentHost<SkillUiSystem> {
   static void SelectFirstJobTab();
   // 二转完成后切到新职业的技能页（技能树里最后一个职业页）。
   static void SelectSecondJobTab();
+  // /job 转职后把技能页签重置到新职业树的职业页（最后一个页签）。
+  static void ResetJobTab();
   static bool Render();
   static bool Event(SDL_Event* event);
 };

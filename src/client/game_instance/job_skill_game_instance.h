@@ -60,6 +60,9 @@ class JobSkillGameInstance {
   static wz::WzMap LoadJobSkis(JobType type);
   // 按 MeowDB 的 9 + 3/级 SP 公式重新校验剩余 SP。
   static void RecalculateRemainSp();
+  // 重置职业技能点：清空已分配的职业技能等级（制作等专业技能不受影响），
+  // 再按当前职业重算剩余 SP。用于 /job 调试转职。
+  static void ResetSp();
 
   static std::u16string LoadTwoJump();
 

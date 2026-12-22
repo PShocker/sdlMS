@@ -115,12 +115,24 @@ struct CharacterSaveData {
   std::array<uint16_t, 6> slot_counts = {30, 30, 30, 30, 150, 150};
 };
 
+// Cash Shop 现金仓库（Cash Locker）的一条记录：账号级数据，所有角色共用。
+// id 为 8 位道具 id；expire 是 Unix 毫秒（0 = 永久）；serial 是选中/搬运时
+// 使用的稳定键。
+struct CashLockerItem {
+  std::u16string id;
+  uint64_t expire = 0;
+  int count = 1;
+  uint64_t serial = 0;
+};
+
 struct GameSaveData {
   std::string username;
   std::vector<CharacterSaveData> characters;
   GameStorage storage;
   // 选项窗口的设置，key = "<tab>/<element>"
   std::flat_map<std::u16string, int32_t> options;
+  // Cash Shop 的现金仓库（Cash Locker）：账号级数据，所有角色共用。
+  std::vector<CashLockerItem> cash_locker;
 };
 
 }  // namespace sdlms

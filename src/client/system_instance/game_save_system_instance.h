@@ -9,8 +9,8 @@ namespace sdlms {
 
 class GameSaveSystemInstance {
  public:
-  // 读档结果。kIncompatible = 存档文件在，但读不出来或者格式版本不对（那份
-  // 文件会被改名成「<文件名>.corrupt」留底）。调用方据此拒绝这次登录。
+  // 读档结果。kIncompatible = 存档文件在，但读不出来或者格式版本不对；原存档
+  // 文件保持原样，不修改/改名。调用方据此拒绝这次登录，下次登录仍会得到同样结果。
   enum class LoadResult {
     kOk,
     kNoSave,
@@ -20,8 +20,8 @@ class GameSaveSystemInstance {
   static inline GameSaveData save_;
 
   // 读档。只有 kOk / kNoSave 才会填 save_.username —— kIncompatible 时用户名
-  // 留空，于是 SaveGame() 一律直接返回 false：读不出来的那份存档已经改名留底，
-  // 不会被一份空存档盖掉。
+  // 留空，于是 SaveGame() 一律直接返回 false：原存档保持不动，也不会被一份
+  // 空存档盖掉。
   static LoadResult LoadSave(const std::string& login);
 
   static bool SaveGame();
