@@ -712,7 +712,8 @@ void OptionUiSystem::Save() {
   AppliedValues() = values;
   Apply();
   // maplegd 的 OK 会立刻写 options.cfg；这里借存档系统落盘（退出时也会写）。
-  GameSaveSystemInstance::SaveGame();
+  // 写不进去要提示，不然玩家以为存上了。
+  GameSaveSystemInstance::SaveGameAndNotify();
 }
 
 uint8_t OptionUiSystem::HpWarnPercent() {

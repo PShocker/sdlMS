@@ -2524,13 +2524,15 @@ inline ::flatbuffers::Offset<Equip> CreateEquipDirect(
 struct DecoT : public ::flatbuffers::NativeTable {
   typedef Deco TableType;
   uint32_t deco_id = 0;
+  uint64_t expire = 0;
 };
 
 struct Deco FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef DecoT NativeTableType;
   typedef DecoBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_DECO_ID = 4
+    VT_DECO_ID = 4,
+    VT_EXPIRE = 6
   };
   uint32_t deco_id() const {
     return GetField<uint32_t>(VT_DECO_ID, 0);
@@ -2538,10 +2540,17 @@ struct Deco FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_deco_id(uint32_t _deco_id = 0) {
     return SetField<uint32_t>(VT_DECO_ID, _deco_id, 0);
   }
+  uint64_t expire() const {
+    return GetField<uint64_t>(VT_EXPIRE, 0);
+  }
+  bool mutate_expire(uint64_t _expire = 0) {
+    return SetField<uint64_t>(VT_EXPIRE, _expire, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_DECO_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_EXPIRE, 8) &&
            verifier.EndTable();
   }
   DecoT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2556,6 +2565,9 @@ struct DecoBuilder {
   void add_deco_id(uint32_t deco_id) {
     fbb_.AddElement<uint32_t>(Deco::VT_DECO_ID, deco_id, 0);
   }
+  void add_expire(uint64_t expire) {
+    fbb_.AddElement<uint64_t>(Deco::VT_EXPIRE, expire, 0);
+  }
   explicit DecoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2569,8 +2581,10 @@ struct DecoBuilder {
 
 inline ::flatbuffers::Offset<Deco> CreateDeco(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t deco_id = 0) {
+    uint32_t deco_id = 0,
+    uint64_t expire = 0) {
   DecoBuilder builder_(_fbb);
+  builder_.add_expire(expire);
   builder_.add_deco_id(deco_id);
   return builder_.Finish();
 }
@@ -4594,6 +4608,7 @@ struct PetSaveT : public ::flatbuffers::NativeTable {
   uint32_t equip_id = 0;
   uint32_t skill = 0;
   uint64_t expire = 0;
+  uint8_t ordinal = 0;
 };
 
 struct PetSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -4608,7 +4623,8 @@ struct PetSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ACTIVE = 14,
     VT_EQUIP_ID = 16,
     VT_SKILL = 18,
-    VT_EXPIRE = 20
+    VT_EXPIRE = 20,
+    VT_ORDINAL = 22
   };
   uint32_t item_id() const {
     return GetField<uint32_t>(VT_ITEM_ID, 0);
@@ -4664,6 +4680,12 @@ struct PetSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_expire(uint64_t _expire = 0) {
     return SetField<uint64_t>(VT_EXPIRE, _expire, 0);
   }
+  uint8_t ordinal() const {
+    return GetField<uint8_t>(VT_ORDINAL, 0);
+  }
+  bool mutate_ordinal(uint8_t _ordinal = 0) {
+    return SetField<uint8_t>(VT_ORDINAL, _ordinal, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4677,6 +4699,7 @@ struct PetSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint32_t>(verifier, VT_EQUIP_ID, 4) &&
            VerifyField<uint32_t>(verifier, VT_SKILL, 4) &&
            VerifyField<uint64_t>(verifier, VT_EXPIRE, 8) &&
+           VerifyField<uint8_t>(verifier, VT_ORDINAL, 1) &&
            verifier.EndTable();
   }
   PetSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -4715,6 +4738,9 @@ struct PetSaveBuilder {
   void add_expire(uint64_t expire) {
     fbb_.AddElement<uint64_t>(PetSave::VT_EXPIRE, expire, 0);
   }
+  void add_ordinal(uint8_t ordinal) {
+    fbb_.AddElement<uint8_t>(PetSave::VT_ORDINAL, ordinal, 0);
+  }
   explicit PetSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4736,7 +4762,8 @@ inline ::flatbuffers::Offset<PetSave> CreatePetSave(
     bool active = false,
     uint32_t equip_id = 0,
     uint32_t skill = 0,
-    uint64_t expire = 0) {
+    uint64_t expire = 0,
+    uint8_t ordinal = 0) {
   PetSaveBuilder builder_(_fbb);
   builder_.add_expire(expire);
   builder_.add_skill(skill);
@@ -4744,6 +4771,7 @@ inline ::flatbuffers::Offset<PetSave> CreatePetSave(
   builder_.add_closeness(closeness);
   builder_.add_name(name);
   builder_.add_item_id(item_id);
+  builder_.add_ordinal(ordinal);
   builder_.add_active(active);
   builder_.add_fullness(fullness);
   builder_.add_level(level);
@@ -4760,7 +4788,8 @@ inline ::flatbuffers::Offset<PetSave> CreatePetSaveDirect(
     bool active = false,
     uint32_t equip_id = 0,
     uint32_t skill = 0,
-    uint64_t expire = 0) {
+    uint64_t expire = 0,
+    uint8_t ordinal = 0) {
   auto name__ = name ? _fbb.CreateVector<uint16_t>(*name) : 0;
   return fbs::CreatePetSave(
       _fbb,
@@ -4772,7 +4801,8 @@ inline ::flatbuffers::Offset<PetSave> CreatePetSaveDirect(
       active,
       equip_id,
       skill,
-      expire);
+      expire,
+      ordinal);
 }
 
 ::flatbuffers::Offset<PetSave> CreatePetSave(::flatbuffers::FlatBufferBuilder &_fbb, const PetSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4797,7 +4827,6 @@ struct CharacterSaveT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<fbs::QuestAlarmSaveT>> quest_alarm{};
   std::vector<std::unique_ptr<fbs::KeyConfigSaveT>> key{};
   std::vector<std::unique_ptr<fbs::CraftSaveT>> craft{};
-  std::unique_ptr<fbs::PetSaveT> pet{};
   std::vector<std::unique_ptr<fbs::PetSaveT>> pets{};
   uint32_t house_town = 0;
   uint32_t effect_item_id = 0;
@@ -4834,15 +4863,14 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_QUEST_ALARM = 34,
     VT_KEY = 36,
     VT_CRAFT = 38,
-    VT_PET = 40,
-    VT_PETS = 42,
-    VT_HOUSE_TOWN = 44,
-    VT_EFFECT_ITEM_ID = 46,
-    VT_PET_POTION_HP = 48,
-    VT_PET_POTION_MP = 50,
-    VT_QUEST_ALARM_AUTO_OFF = 52,
-    VT_QUEST_ALARM_CLOSED = 54,
-    VT_SLOT_COUNTS = 56
+    VT_PETS = 40,
+    VT_HOUSE_TOWN = 42,
+    VT_EFFECT_ITEM_ID = 44,
+    VT_PET_POTION_HP = 46,
+    VT_PET_POTION_MP = 48,
+    VT_QUEST_ALARM_AUTO_OFF = 50,
+    VT_QUEST_ALARM_CLOSED = 52,
+    VT_SLOT_COUNTS = 54
   };
   const fbs::Character *character() const {
     return GetPointer<const fbs::Character *>(VT_CHARACTER);
@@ -4952,12 +4980,6 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CraftSave>> *mutable_craft() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CraftSave>> *>(VT_CRAFT);
   }
-  const fbs::PetSave *pet() const {
-    return GetPointer<const fbs::PetSave *>(VT_PET);
-  }
-  fbs::PetSave *mutable_pet() {
-    return GetPointer<fbs::PetSave *>(VT_PET);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>> *pets() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>> *>(VT_PETS);
   }
@@ -5044,8 +5066,6 @@ struct CharacterSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_CRAFT) &&
            verifier.VerifyVector(craft()) &&
            verifier.VerifyVectorOfTables(craft()) &&
-           VerifyOffset(verifier, VT_PET) &&
-           verifier.VerifyTable(pet()) &&
            VerifyOffset(verifier, VT_PETS) &&
            verifier.VerifyVector(pets()) &&
            verifier.VerifyVectorOfTables(pets()) &&
@@ -5122,9 +5142,6 @@ struct CharacterSaveBuilder {
   void add_craft(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CraftSave>>> craft) {
     fbb_.AddOffset(CharacterSave::VT_CRAFT, craft);
   }
-  void add_pet(::flatbuffers::Offset<fbs::PetSave> pet) {
-    fbb_.AddOffset(CharacterSave::VT_PET, pet);
-  }
   void add_pets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>>> pets) {
     fbb_.AddOffset(CharacterSave::VT_PETS, pets);
   }
@@ -5180,7 +5197,6 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::QuestAlarmSave>>> quest_alarm = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::KeyConfigSave>>> key = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CraftSave>>> craft = 0,
-    ::flatbuffers::Offset<fbs::PetSave> pet = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PetSave>>> pets = 0,
     uint32_t house_town = 0,
     uint32_t effect_item_id = 0,
@@ -5198,7 +5214,6 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSave(
   builder_.add_effect_item_id(effect_item_id);
   builder_.add_house_town(house_town);
   builder_.add_pets(pets);
-  builder_.add_pet(pet);
   builder_.add_craft(craft);
   builder_.add_key(key);
   builder_.add_quest_alarm(quest_alarm);
@@ -5240,7 +5255,6 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
     const std::vector<::flatbuffers::Offset<fbs::QuestAlarmSave>> *quest_alarm = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::KeyConfigSave>> *key = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::CraftSave>> *craft = nullptr,
-    ::flatbuffers::Offset<fbs::PetSave> pet = 0,
     const std::vector<::flatbuffers::Offset<fbs::PetSave>> *pets = nullptr,
     uint32_t house_town = 0,
     uint32_t effect_item_id = 0,
@@ -5279,7 +5293,6 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
       quest_alarm__,
       key__,
       craft__,
-      pet,
       pets__,
       house_town,
       effect_item_id,
@@ -5295,8 +5308,9 @@ inline ::flatbuffers::Offset<CharacterSave> CreateCharacterSaveDirect(
 struct PlayerSaveT : public ::flatbuffers::NativeTable {
   typedef PlayerSave TableType;
   std::vector<std::unique_ptr<fbs::CharacterSaveT>> data{};
-  std::vector<fbs::ItemUnionUnion> storage{};
+  std::vector<std::unique_ptr<fbs::PackageSaveT>> storage{};
   std::vector<std::unique_ptr<fbs::OptionSaveT>> options{};
+  uint64_t storage_meso = 0;
   PlayerSaveT() = default;
   PlayerSaveT(const PlayerSaveT &o);
   PlayerSaveT(PlayerSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -5308,9 +5322,9 @@ struct PlayerSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef PlayerSaveBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_DATA = 4,
-    VT_STORAGE_TYPE = 6,
-    VT_STORAGE = 8,
-    VT_OPTIONS = 10
+    VT_STORAGE = 6,
+    VT_OPTIONS = 8,
+    VT_STORAGE_MESO = 10
   };
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>> *data() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>> *>(VT_DATA);
@@ -5318,17 +5332,11 @@ struct PlayerSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>> *mutable_data() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>> *>(VT_DATA);
   }
-  const ::flatbuffers::Vector<uint8_t> *storage_type() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_STORAGE_TYPE);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>> *storage() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>> *>(VT_STORAGE);
   }
-  ::flatbuffers::Vector<uint8_t> *mutable_storage_type() {
-    return GetPointer<::flatbuffers::Vector<uint8_t> *>(VT_STORAGE_TYPE);
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *storage() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *>(VT_STORAGE);
-  }
-  ::flatbuffers::Vector<::flatbuffers::Offset<void>> *mutable_storage() {
-    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<void>> *>(VT_STORAGE);
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>> *mutable_storage() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>> *>(VT_STORAGE);
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>> *options() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>> *>(VT_OPTIONS);
@@ -5336,20 +5344,25 @@ struct PlayerSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>> *mutable_options() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>> *>(VT_OPTIONS);
   }
+  uint64_t storage_meso() const {
+    return GetField<uint64_t>(VT_STORAGE_MESO, 0);
+  }
+  bool mutate_storage_meso(uint64_t _storage_meso = 0) {
+    return SetField<uint64_t>(VT_STORAGE_MESO, _storage_meso, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyOffset(verifier, VT_DATA) &&
            verifier.VerifyVector(data()) &&
            verifier.VerifyVectorOfTables(data()) &&
-           VerifyOffset(verifier, VT_STORAGE_TYPE) &&
-           verifier.VerifyVector(storage_type()) &&
            VerifyOffset(verifier, VT_STORAGE) &&
            verifier.VerifyVector(storage()) &&
-           VerifyItemUnionVector(verifier, storage(), storage_type()) &&
+           verifier.VerifyVectorOfTables(storage()) &&
            VerifyOffset(verifier, VT_OPTIONS) &&
            verifier.VerifyVector(options()) &&
            verifier.VerifyVectorOfTables(options()) &&
+           VerifyField<uint64_t>(verifier, VT_STORAGE_MESO, 8) &&
            verifier.EndTable();
   }
   PlayerSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -5364,14 +5377,14 @@ struct PlayerSaveBuilder {
   void add_data(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>>> data) {
     fbb_.AddOffset(PlayerSave::VT_DATA, data);
   }
-  void add_storage_type(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> storage_type) {
-    fbb_.AddOffset(PlayerSave::VT_STORAGE_TYPE, storage_type);
-  }
-  void add_storage(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<void>>> storage) {
+  void add_storage(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>>> storage) {
     fbb_.AddOffset(PlayerSave::VT_STORAGE, storage);
   }
   void add_options(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>>> options) {
     fbb_.AddOffset(PlayerSave::VT_OPTIONS, options);
+  }
+  void add_storage_meso(uint64_t storage_meso) {
+    fbb_.AddElement<uint64_t>(PlayerSave::VT_STORAGE_MESO, storage_meso, 0);
   }
   explicit PlayerSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -5387,13 +5400,13 @@ struct PlayerSaveBuilder {
 inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>>> data = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> storage_type = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<void>>> storage = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>>> options = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>>> storage = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>>> options = 0,
+    uint64_t storage_meso = 0) {
   PlayerSaveBuilder builder_(_fbb);
+  builder_.add_storage_meso(storage_meso);
   builder_.add_options(options);
   builder_.add_storage(storage);
-  builder_.add_storage_type(storage_type);
   builder_.add_data(data);
   return builder_.Finish();
 }
@@ -5401,19 +5414,18 @@ inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(
 inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSaveDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const std::vector<::flatbuffers::Offset<fbs::CharacterSave>> *data = nullptr,
-    const std::vector<uint8_t> *storage_type = nullptr,
-    const std::vector<::flatbuffers::Offset<void>> *storage = nullptr,
-    const std::vector<::flatbuffers::Offset<fbs::OptionSave>> *options = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::PackageSave>> *storage = nullptr,
+    const std::vector<::flatbuffers::Offset<fbs::OptionSave>> *options = nullptr,
+    uint64_t storage_meso = 0) {
   auto data__ = data ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSave>>(*data) : 0;
-  auto storage_type__ = storage_type ? _fbb.CreateVector<uint8_t>(*storage_type) : 0;
-  auto storage__ = storage ? _fbb.CreateVector<::flatbuffers::Offset<void>>(*storage) : 0;
+  auto storage__ = storage ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>>(*storage) : 0;
   auto options__ = options ? _fbb.CreateVector<::flatbuffers::Offset<fbs::OptionSave>>(*options) : 0;
   return fbs::CreatePlayerSave(
       _fbb,
       data__,
-      storage_type__,
       storage__,
-      options__);
+      options__,
+      storage_meso);
 }
 
 ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(::flatbuffers::FlatBufferBuilder &_fbb, const PlayerSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -5504,6 +5516,7 @@ struct GameSaveT : public ::flatbuffers::NativeTable {
   typedef GameSave TableType;
   std::string username{};
   std::unique_ptr<fbs::PlayerSaveT> data{};
+  uint32_t version = 0;
   GameSaveT() = default;
   GameSaveT(const GameSaveT &o);
   GameSaveT(GameSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -5515,7 +5528,8 @@ struct GameSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef GameSaveBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_USERNAME = 4,
-    VT_DATA = 6
+    VT_DATA = 6,
+    VT_VERSION = 8
   };
   const ::flatbuffers::String *username() const {
     return GetPointer<const ::flatbuffers::String *>(VT_USERNAME);
@@ -5529,6 +5543,12 @@ struct GameSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   fbs::PlayerSave *mutable_data() {
     return GetPointer<fbs::PlayerSave *>(VT_DATA);
   }
+  uint32_t version() const {
+    return GetField<uint32_t>(VT_VERSION, 0);
+  }
+  bool mutate_version(uint32_t _version = 0) {
+    return SetField<uint32_t>(VT_VERSION, _version, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -5536,6 +5556,7 @@ struct GameSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(username()) &&
            VerifyOffset(verifier, VT_DATA) &&
            verifier.VerifyTable(data()) &&
+           VerifyField<uint32_t>(verifier, VT_VERSION, 4) &&
            verifier.EndTable();
   }
   GameSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -5553,6 +5574,9 @@ struct GameSaveBuilder {
   void add_data(::flatbuffers::Offset<fbs::PlayerSave> data) {
     fbb_.AddOffset(GameSave::VT_DATA, data);
   }
+  void add_version(uint32_t version) {
+    fbb_.AddElement<uint32_t>(GameSave::VT_VERSION, version, 0);
+  }
   explicit GameSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5567,8 +5591,10 @@ struct GameSaveBuilder {
 inline ::flatbuffers::Offset<GameSave> CreateGameSave(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> username = 0,
-    ::flatbuffers::Offset<fbs::PlayerSave> data = 0) {
+    ::flatbuffers::Offset<fbs::PlayerSave> data = 0,
+    uint32_t version = 0) {
   GameSaveBuilder builder_(_fbb);
+  builder_.add_version(version);
   builder_.add_data(data);
   builder_.add_username(username);
   return builder_.Finish();
@@ -5577,12 +5603,14 @@ inline ::flatbuffers::Offset<GameSave> CreateGameSave(
 inline ::flatbuffers::Offset<GameSave> CreateGameSaveDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *username = nullptr,
-    ::flatbuffers::Offset<fbs::PlayerSave> data = 0) {
+    ::flatbuffers::Offset<fbs::PlayerSave> data = 0,
+    uint32_t version = 0) {
   auto username__ = username ? _fbb.CreateString(username) : 0;
   return fbs::CreateGameSave(
       _fbb,
       username__,
-      data);
+      data,
+      version);
 }
 
 ::flatbuffers::Offset<GameSave> CreateGameSave(::flatbuffers::FlatBufferBuilder &_fbb, const GameSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -6453,6 +6481,7 @@ inline void Deco::UnPackTo(DecoT *_o, const ::flatbuffers::resolver_function_t *
   (void)_o;
   (void)_resolver;
   { auto _e = deco_id(); _o->deco_id = _e; }
+  { auto _e = expire(); _o->expire = _e; }
 }
 
 inline ::flatbuffers::Offset<Deco> CreateDeco(::flatbuffers::FlatBufferBuilder &_fbb, const DecoT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6464,9 +6493,11 @@ inline ::flatbuffers::Offset<Deco> Deco::Pack(::flatbuffers::FlatBufferBuilder &
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const DecoT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _deco_id = _o->deco_id;
+  auto _expire = _o->expire;
   return fbs::CreateDeco(
       _fbb,
-      _deco_id);
+      _deco_id,
+      _expire);
 }
 
 inline ItemT *Item::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -7202,6 +7233,7 @@ inline void PetSave::UnPackTo(PetSaveT *_o, const ::flatbuffers::resolver_functi
   { auto _e = equip_id(); _o->equip_id = _e; }
   { auto _e = skill(); _o->skill = _e; }
   { auto _e = expire(); _o->expire = _e; }
+  { auto _e = ordinal(); _o->ordinal = _e; }
 }
 
 inline ::flatbuffers::Offset<PetSave> CreatePetSave(::flatbuffers::FlatBufferBuilder &_fbb, const PetSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7221,6 +7253,7 @@ inline ::flatbuffers::Offset<PetSave> PetSave::Pack(::flatbuffers::FlatBufferBui
   auto _equip_id = _o->equip_id;
   auto _skill = _o->skill;
   auto _expire = _o->expire;
+  auto _ordinal = _o->ordinal;
   return fbs::CreatePetSave(
       _fbb,
       _item_id,
@@ -7231,7 +7264,8 @@ inline ::flatbuffers::Offset<PetSave> PetSave::Pack(::flatbuffers::FlatBufferBui
       _active,
       _equip_id,
       _skill,
-      _expire);
+      _expire,
+      _ordinal);
 }
 
 inline CharacterSaveT::CharacterSaveT(const CharacterSaveT &o)
@@ -7246,7 +7280,6 @@ inline CharacterSaveT::CharacterSaveT(const CharacterSaveT &o)
         hp(o.hp),
         mp(o.mp),
         exp(o.exp),
-        pet((o.pet) ? new fbs::PetSaveT(*o.pet) : nullptr),
         house_town(o.house_town),
         effect_item_id(o.effect_item_id),
         pet_potion_hp(o.pet_potion_hp),
@@ -7291,7 +7324,6 @@ inline CharacterSaveT &CharacterSaveT::operator=(CharacterSaveT o) FLATBUFFERS_N
   std::swap(quest_alarm, o.quest_alarm);
   std::swap(key, o.key);
   std::swap(craft, o.craft);
-  std::swap(pet, o.pet);
   std::swap(pets, o.pets);
   std::swap(house_town, o.house_town);
   std::swap(effect_item_id, o.effect_item_id);
@@ -7330,7 +7362,6 @@ inline void CharacterSave::UnPackTo(CharacterSaveT *_o, const ::flatbuffers::res
   { auto _e = quest_alarm(); if (_e) { _o->quest_alarm.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->quest_alarm[_i]) { _e->Get(_i)->UnPackTo(_o->quest_alarm[_i].get(), _resolver); } else { _o->quest_alarm[_i] = std::unique_ptr<fbs::QuestAlarmSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->quest_alarm.resize(0); } }
   { auto _e = key(); if (_e) { _o->key.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->key[_i]) { _e->Get(_i)->UnPackTo(_o->key[_i].get(), _resolver); } else { _o->key[_i] = std::unique_ptr<fbs::KeyConfigSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->key.resize(0); } }
   { auto _e = craft(); if (_e) { _o->craft.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->craft[_i]) { _e->Get(_i)->UnPackTo(_o->craft[_i].get(), _resolver); } else { _o->craft[_i] = std::unique_ptr<fbs::CraftSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->craft.resize(0); } }
-  { auto _e = pet(); if (_e) { if(_o->pet) { _e->UnPackTo(_o->pet.get(), _resolver); } else { _o->pet = std::unique_ptr<fbs::PetSaveT>(_e->UnPack(_resolver)); } } else if (_o->pet) { _o->pet.reset(); } }
   { auto _e = pets(); if (_e) { _o->pets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->pets[_i]) { _e->Get(_i)->UnPackTo(_o->pets[_i].get(), _resolver); } else { _o->pets[_i] = std::unique_ptr<fbs::PetSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->pets.resize(0); } }
   { auto _e = house_town(); _o->house_town = _e; }
   { auto _e = effect_item_id(); _o->effect_item_id = _e; }
@@ -7367,7 +7398,6 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
   auto _quest_alarm = _o->quest_alarm.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestAlarmSave>> (_o->quest_alarm.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestAlarmSave(*__va->__fbb, __va->__o->quest_alarm[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _key = _o->key.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::KeyConfigSave>> (_o->key.size(), [](size_t i, _VectorArgs *__va) { return CreateKeyConfigSave(*__va->__fbb, __va->__o->key[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _craft = _o->craft.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CraftSave>> (_o->craft.size(), [](size_t i, _VectorArgs *__va) { return CreateCraftSave(*__va->__fbb, __va->__o->craft[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _pet = _o->pet ? CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
   auto _pets = _o->pets.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PetSave>> (_o->pets.size(), [](size_t i, _VectorArgs *__va) { return CreatePetSave(*__va->__fbb, __va->__o->pets[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _house_town = _o->house_town;
   auto _effect_item_id = _o->effect_item_id;
@@ -7396,7 +7426,6 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
       _quest_alarm,
       _key,
       _craft,
-      _pet,
       _pets,
       _house_town,
       _effect_item_id,
@@ -7408,9 +7437,11 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
 }
 
 inline PlayerSaveT::PlayerSaveT(const PlayerSaveT &o)
-      : storage(o.storage) {
+      : storage_meso(o.storage_meso) {
   data.reserve(o.data.size());
   for (const auto &data_ : o.data) { data.emplace_back((data_) ? new fbs::CharacterSaveT(*data_) : nullptr); }
+  storage.reserve(o.storage.size());
+  for (const auto &storage_ : o.storage) { storage.emplace_back((storage_) ? new fbs::PackageSaveT(*storage_) : nullptr); }
   options.reserve(o.options.size());
   for (const auto &options_ : o.options) { options.emplace_back((options_) ? new fbs::OptionSaveT(*options_) : nullptr); }
 }
@@ -7419,6 +7450,7 @@ inline PlayerSaveT &PlayerSaveT::operator=(PlayerSaveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(data, o.data);
   std::swap(storage, o.storage);
   std::swap(options, o.options);
+  std::swap(storage_meso, o.storage_meso);
   return *this;
 }
 
@@ -7432,9 +7464,9 @@ inline void PlayerSave::UnPackTo(PlayerSaveT *_o, const ::flatbuffers::resolver_
   (void)_o;
   (void)_resolver;
   { auto _e = data(); if (_e) { _o->data.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->data[_i]) { _e->Get(_i)->UnPackTo(_o->data[_i].get(), _resolver); } else { _o->data[_i] = std::unique_ptr<fbs::CharacterSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->data.resize(0); } }
-  { auto _e = storage_type(); if (_e) { _o->storage.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->storage[_i].type = static_cast<fbs::ItemUnion>(_e->Get(_i)); } } else { _o->storage.resize(0); } }
-  { auto _e = storage(); if (_e) { _o->storage.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->storage[_i].value = fbs::ItemUnionUnion::UnPack(_e->Get(_i), storage_type()->GetEnum<ItemUnion>(_i), _resolver); } } else { _o->storage.resize(0); } }
+  { auto _e = storage(); if (_e) { _o->storage.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->storage[_i]) { _e->Get(_i)->UnPackTo(_o->storage[_i].get(), _resolver); } else { _o->storage[_i] = std::unique_ptr<fbs::PackageSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->storage.resize(0); } }
   { auto _e = options(); if (_e) { _o->options.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->options[_i]) { _e->Get(_i)->UnPackTo(_o->options[_i].get(), _resolver); } else { _o->options[_i] = std::unique_ptr<fbs::OptionSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->options.resize(0); } }
+  { auto _e = storage_meso(); _o->storage_meso = _e; }
 }
 
 inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(::flatbuffers::FlatBufferBuilder &_fbb, const PlayerSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7446,15 +7478,15 @@ inline ::flatbuffers::Offset<PlayerSave> PlayerSave::Pack(::flatbuffers::FlatBuf
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const PlayerSaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _data = _o->data.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSave>> (_o->data.size(), [](size_t i, _VectorArgs *__va) { return CreateCharacterSave(*__va->__fbb, __va->__o->data[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _storage_type = _o->storage.size() ? _fbb.CreateVector<uint8_t>(_o->storage.size(), [](size_t i, _VectorArgs *__va) { return static_cast<uint8_t>(__va->__o->storage[i].type); }, &_va) : 0;
-  auto _storage = _o->storage.size() ? _fbb.CreateVector<::flatbuffers::Offset<void>>(_o->storage.size(), [](size_t i, _VectorArgs *__va) { return __va->__o->storage[i].Pack(*__va->__fbb, __va->__rehasher); }, &_va) : 0;
+  auto _storage = _o->storage.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>> (_o->storage.size(), [](size_t i, _VectorArgs *__va) { return CreatePackageSave(*__va->__fbb, __va->__o->storage[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _options = _o->options.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::OptionSave>> (_o->options.size(), [](size_t i, _VectorArgs *__va) { return CreateOptionSave(*__va->__fbb, __va->__o->options[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _storage_meso = _o->storage_meso;
   return fbs::CreatePlayerSave(
       _fbb,
       _data,
-      _storage_type,
       _storage,
-      _options);
+      _options,
+      _storage_meso);
 }
 
 inline OptionSaveT *OptionSave::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -7488,12 +7520,14 @@ inline ::flatbuffers::Offset<OptionSave> OptionSave::Pack(::flatbuffers::FlatBuf
 
 inline GameSaveT::GameSaveT(const GameSaveT &o)
       : username(o.username),
-        data((o.data) ? new fbs::PlayerSaveT(*o.data) : nullptr) {
+        data((o.data) ? new fbs::PlayerSaveT(*o.data) : nullptr),
+        version(o.version) {
 }
 
 inline GameSaveT &GameSaveT::operator=(GameSaveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(username, o.username);
   std::swap(data, o.data);
+  std::swap(version, o.version);
   return *this;
 }
 
@@ -7508,6 +7542,7 @@ inline void GameSave::UnPackTo(GameSaveT *_o, const ::flatbuffers::resolver_func
   (void)_resolver;
   { auto _e = username(); if (_e) _o->username = _e->str(); }
   { auto _e = data(); if (_e) { if(_o->data) { _e->UnPackTo(_o->data.get(), _resolver); } else { _o->data = std::unique_ptr<fbs::PlayerSaveT>(_e->UnPack(_resolver)); } } else if (_o->data) { _o->data.reset(); } }
+  { auto _e = version(); _o->version = _e; }
 }
 
 inline ::flatbuffers::Offset<GameSave> CreateGameSave(::flatbuffers::FlatBufferBuilder &_fbb, const GameSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7520,10 +7555,12 @@ inline ::flatbuffers::Offset<GameSave> GameSave::Pack(::flatbuffers::FlatBufferB
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const GameSaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _username = _o->username.empty() ? 0 : _fbb.CreateString(_o->username);
   auto _data = _o->data ? CreatePlayerSave(_fbb, _o->data.get(), _rehasher) : 0;
+  auto _version = _o->version;
   return fbs::CreateGameSave(
       _fbb,
       _username,
-      _data);
+      _data,
+      _version);
 }
 
 inline ShopGoodsT *ShopGoods::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

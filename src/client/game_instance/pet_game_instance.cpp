@@ -43,6 +43,33 @@ std::u16string PetImageKey(const std::u16string& id) {
   return std::u16string(view.begin(), view.end());
 }
 
+// pets_ 的键：低 27 位是宠物道具 id（8 位 id 最大 99999999 < 2^27），高 5 位
+// 是"同一道具 id 的第几只"。现金栏里可以同时持有两件同 id 的宠物道具，每件在
+// 095 里都是独立的 CPet；只用 item_id 做键会让第二只的名字/等级/饱食度/
+// 亲密度/寿命把第一只覆盖掉（存档里就丢过）。
+constexpr uint32_t kPetIdBits = 27;
+constexpr uint32_t kPetIdMask = (1u << kPetIdBits) - 1;
+constexpr uint32_t kPetMaxOrdinal = 31;
+
+// 键 → 道具 id / 序号。序号 0 才是"按道具 id 查得到"的那一只（运行期一律用
+// 道具 id 激活宠物，见 pet_id_）。
+uint32_t PetStateKey(uint32_t item_id, uint32_t ordinal = 0) {
+  return (item_id & kPetIdMask) | ((ordinal & kPetMaxOrdinal) << kPetIdBits);
+}
+
+uint32_t PetStateItemId(uint32_t key) {
+  return key & kPetIdMask;
+}
+
+uint32_t PetStateOrdinal(uint32_t key) {
+  return (key >> kPetIdBits) & kPetMaxOrdinal;
+}
+
+std::u16string PetIdText(uint32_t item_id) {
+  auto text = std::format("{:08d}", item_id);
+  return {text.begin(), text.end()};
+}
+
 // HeavenMS ExpTable.pet：升到 level+1 级所需的亲密度（等级上限 30）。
 constexpr int32_t kPetClosenessNeed[] = {
     1,    1,    3,    6,    14,   31,   60,   108,  181,  287,
@@ -802,13 +829,26 @@ void PetGameInstance::Load(const CharacterSaveData& cs) {
     if (state.item_id == 0) {
       continue;
     }
-    pets_[state.item_id] = state;
+    // 同一道具 id 的多只宠物按序号分开存；序号撞了就往后找一个空位，
+    // 不能像以前那样 pets_[item_id] = state 直接把前一只覆盖掉。
+    uint32_t ordinal = std::min<uint32_t>(state.ordinal, kPetMaxOrdinal);
+    uint32_t key = PetStateKey(state.item_id, ordinal);
+    while (pets_.contains(key) && ordinal < kPetMaxOrdinal) {
+      key = PetStateKey(state.item_id, ++ordinal);
+    }
+    if (pets_.contains(key)) {
+      continue;
+    }
+    pets_[key] = state;
+    pets_[key].ordinal = static_cast<uint8_t>(ordinal);
+    // 运行期是按道具 id 激活宠物的（pet_id_ 只认序号 0 那一只），
+    // 序号 > 0 的记录不可能是在场宠物。
+    pets_[key].active = state.active && ordinal == 0;
   }
-  for (auto&& [id, state] : pets_) {
-    // 老存档（或本次改动之前的存档）没有 expire / skill 字段：进图时就按模板
-    // 补上，否则已经在场的宠物永远拿不到寿命和默认技能位。
-    auto id_text = std::format("{:08d}", id);
-    const std::u16string id16{id_text.begin(), id_text.end()};
+  for (auto&& [key, state] : pets_) {
+    // 存档里缺 expire / skill 字段时（早期角色/刚改格式）：进图时就按模板补上，
+    // 否则已经在场的宠物永远拿不到寿命和默认技能位。
+    const std::u16string id16 = PetIdText(PetStateItemId(key));
     if (state.expire == 0) {
       const auto days = LoadPetLifeDays(id16);
       if (days > 0) {
@@ -849,10 +889,12 @@ void PetGameInstance::Save(CharacterSaveData& cs) {
     active_id = static_cast<uint32_t>(
         std::stoi(std::string{pet_id_.begin(), pet_id_.end()}));
   }
-  for (auto&& [id, state] : pets_) {
+  for (auto&& [key, state] : pets_) {
     auto saved = state;
-    saved.item_id = id;
-    saved.active = id == active_id;
+    saved.item_id = PetStateItemId(key);
+    saved.ordinal = static_cast<uint8_t>(PetStateOrdinal(key));
+    // 只有序号 0 的那一只才可能是"在场宠物"（pet_id_ 按道具 id 查的就是它）。
+    saved.active = saved.item_id == active_id && saved.ordinal == 0;
     cs.pets.push_back(saved);
   }
 }
@@ -1730,13 +1772,12 @@ void PetGameInstance::UseLifeWater(std::polymorphic<GameItem>& itm) {
     target = state;
     target_id = pet_id_;
   } else {
-    for (auto&& [id, state] : pets_) {
+    for (auto&& [key, state] : pets_) {
       if (!IsPetDead(state)) {
         continue;
       }
       target = &state;
-      auto text = std::format("{:08d}", id);
-      target_id = {text.begin(), text.end()};
+      target_id = PetIdText(PetStateItemId(key));
       break;
     }
   }

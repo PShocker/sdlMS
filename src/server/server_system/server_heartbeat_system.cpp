@@ -1,6 +1,7 @@
 #include "src/server/server_system/server_heartbeat_system.h"
 
 #include "src/client/system_instance/fade_system_instance.h"
+#include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/system_instance/login_notice_system_instance.h"
 #include "src/client/system_instance/login_system_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
@@ -37,6 +38,9 @@ bool ServerHeartbeatSystem::RunClientHeartbeat() {
        ServerHeartbeatInstance::heartbeat_timeout_ms)) {
     // 心跳断开：先渐隐到黑屏，再回到登录页并显示无法连接提示。
     ServerHeartbeatInstance::client_started = false;
+    // 掉线也是一次"离开游戏"：不先存盘的话，从上次存盘到掉线这段时间的进度
+    // 全丢（这条路径以前完全不存档）。
+    GameSaveSystemInstance::SaveGame();
     FadeSystemInstance::EnterIn([] {
       LoginSystemInstance::Enter();
       LoginNoticeSystemInstance::Enter(

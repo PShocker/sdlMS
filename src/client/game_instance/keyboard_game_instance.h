@@ -24,6 +24,11 @@ class KeyboardGameInstance {
   static void Load(const CharacterSaveData& cs);
   static void Load();
   static std::vector<KeySave> DefaultKeys();
+  // 经典默认键位（不改动 data_）。空预设/空键位表都用它兜底：一张空键位表
+  // 等于所有按键（连打开键位窗口的 ui/keyBind）都失效，玩家再也救不回来。
+  static std::flat_map<SDL_Scancode, GameInput> DefaultData();
+  // 当前键位表是空的时候灌回默认键位（存盘前兜底，见 SaveGame）。
+  static void EnsureUsableKeys();
   // 三套键位预设（maplegd KeySettings：preset 0/1/2，服务器各存一套）。
   // 本地存档用 KeyConfigSave.scan_code 的高 2 位区分预设。
   static inline std::array<std::flat_map<SDL_Scancode, GameInput>, 3> presets_;

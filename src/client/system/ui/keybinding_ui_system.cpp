@@ -484,7 +484,8 @@ bool KeybindingUiSystem::IsChanged() {
 void KeybindingUiSystem::CloseKeep() {
   Close();
   // 改过的键位立刻落盘（maplegd 在 CONFIRM / 关闭时把改动发给服务器）。
-  GameSaveSystemInstance::SaveGame();
+  // 写不进去要提示，不然玩家以为存上了。
+  GameSaveSystemInstance::SaveGameAndNotify();
 }
 
 

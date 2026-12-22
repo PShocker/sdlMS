@@ -171,6 +171,9 @@ table Equip{
 
 table Deco{
     deco_id:uint32;
+    // 到期时间（毫秒时间戳，0 = 永不过期）。穿在身上的点装也要保留时限，
+    // 否则存档一轮时限点装就变成永久的（背包里的 expire 存在 PackageSave 上）。
+    expire:uint64;
 }
 
 table Item{
@@ -356,6 +359,10 @@ table PetSave{
     // info/life（天）算出来；到期后宠物变回娃娃（095 iconD/descD），
     // 召唤会被拒绝，要用生命之水（05180000）复活。
     expire:uint64;
+    // 同一宠物道具 id 的第几只（0 = 第一只）。现金栏里可以同时持有两件同 id
+    // 的宠物道具（每件都是独立的 095 CPet），只用 item_id 做键会把第二只的
+    // 名字/等级/饱食度/亲密度/寿命覆盖掉，所以存档里补一个序号。
+    ordinal:uint8;
 }
 
 table CharacterSave{
@@ -377,8 +384,6 @@ table CharacterSave{
     quest_alarm:[QuestAlarmSave];
     key:[KeyConfigSave];
     craft:[CraftSave];
-    // 旧版单宠物存档（兼容读取，新存档写 pets）
-    pet:PetSave;
     // 拥有的全部宠物状态（095：每个宠物道具都有独立的等级/饱食度/名字）
     pets:[PetSave];
     // 拥有房屋的城镇：0 = 没有，1 = 弓箭手村（房屋地图 088000000）。
@@ -405,9 +410,13 @@ table CharacterSave{
 
 table PlayerSave{
     data:[CharacterSave];
-    storage:[ItemUnion];
+    // 仓库道具：和背包的 PackageSave 同构（index = 仓库格子下标，expire = 到期
+    // 时间）。原先只存了 ItemUnion，格子位置和过期时间都丢了。
+    storage:[PackageSave];
     // 选项窗口：key = "<tab>/<element>"
     options:[OptionSave];
+    // 仓库金币（095 仓库可以存取金币，原先存在内存里、从来没落过盘）。
+    storage_meso:uint64;
 }
 
 table OptionSave{
@@ -418,6 +427,10 @@ table OptionSave{
 table GameSave{
     username:string;
     data:PlayerSave;
+    // 存档格式版本（当前 = 1）。字段布局已经改过（PlayerSave.storage 曾经是
+    // ItemUnion、CharacterSave 还有单宠物字段），旧档能过 flatbuffers 校验但
+    // 读出来是串味的（金币/房屋/宠物全错），读档时按版本号直接拒收。
+    version:uint32;
 }
 
 // 摆摊商品（095 CPersonalShopDlg 的 Goods 条目）：client/server 共用。

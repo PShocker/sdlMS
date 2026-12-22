@@ -18,294 +18,443 @@
 #include "src/client/game_instance/storage_game_instance.h"
 #include "src/client/system/ui/cash_shop_ui_system.h"
 #include "src/client/system/ui/character_choose_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
+#include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_character_instance.h"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_log.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <flat_map>
 #include <format>
 #include <memory>
+#include <ranges>
 #include <string>
 
 namespace sdlms {
 
-bool GameSaveSystemInstance::LoadSave(const std::string& login) {
-  save_ = {};
-  save_.username = login;
-  // 目录已存在时 SDL_CreateDirectory 可能返回 false，不算致命错误；
-  // 后续 SDL_LoadFile/SDL_IOFromFile 会处理文件不存在的情况。
-  SDL_CreateDirectory("./Save");
-  size_t file_size = 0;
-  std::string path = "./Save/" + login + ".bin";
-  void* data = SDL_LoadFile(path.c_str(), &file_size);
-  if (data != nullptr) {
-    flatbuffers::Verifier verifier(static_cast<const uint8_t*>(data),
-                                   file_size);
-    if (!verifier.VerifyBuffer<fbs::GameSave>()) {
-      SDL_free(data);
-      return false;
+namespace {
+
+// 存档目录。以前用相对路径 "./Save/"，跟着进程的当前工作目录走：从快捷方式
+// 或者调试器用另一个 CWD 启动就读不到旧档，还会在那边新建一份空档。改成可执行
+// 文件目录下的 Save/，和 exe 的相对位置固定。
+const std::string& SaveDir() {
+  static const std::string dir = [] {
+    std::string r;
+    if (const char* base = SDL_GetBasePath()) {
+      r = base;
     }
-    auto root = flatbuffers::GetRoot<fbs::GameSave>(data);
-    fbs::GameSaveT gst;
-    root->UnPackTo(&gst);
-    if (gst.data == nullptr) {
-      SDL_free(data);
-      return false;
+    if (r.empty()) {
+      r = "./";
     }
-    for (const auto& c : gst.data->data) {
-      CharacterSaveData cs{};
-      cs.map_id = c->map_id;
-      // 背包格数（Equip/Use/Set-up/Etc/Deco/Cash 六页）：扩充券加的就是它，
-      // 按角色存在 CharacterSave.slot_counts 里；没有这一项就是默认值。
-      if (c->slot_counts.size() >= 6) {
-        for (size_t i = 0; i < cs.slot_counts.size(); ++i) {
-          cs.slot_counts[i] = c->slot_counts[i];
-        }
-      }
-      cs.character = ServerCharacterInstance::LoadGCharacter(c->character);
-      // 存档/读档都从默认表情开始显示。
-      cs.character.face.action = u"default";
-      cs.character.face.index = 0;
-      cs.character.face.time = 0;
-      cs.character.face.destroy = Window::dt_now_ + 4000;
-      std::u16string name{c->character->name.begin(), c->character->name.end()};
-      cs.character.name = name;
-      for (auto& item : c->package) {
-        switch (item->data.type) {
-          case fbs::ItemUnion_Equip: {
-            auto eqp = item->data.AsEquip();
-            auto tmp = std::format("{:08d}", eqp->equip_id);
-            std::u16string equip_id{tmp.begin(), tmp.end()};
-            // deco 道具存的是 EquipT，读回时需区分真实装备和 deco。
-            auto item_type = ItemGameInstance::LoadItemType(equip_id);
-            if (item_type == u"Deco") {
-              GameDecoItem g_deco;
-              g_deco.id = equip_id;
-              g_deco.expire = item->expire;
-              cs.package.emplace_back(item->index,
-                                      std::polymorphic<GameItem>(g_deco));
-            } else {
-              GameEquipItem g_equip;
-              g_equip.id = equip_id;
-              g_equip.expire = item->expire;
-              for (const auto& scroll : eqp->scroll) {
-                tmp = std::format("{:08d}", scroll->scroll_id);
-                std::u16string scroll_id{tmp.begin(), tmp.end()};
-                g_equip.scroll.push_back({scroll_id, scroll->success});
-              }
-              cs.package.emplace_back(
-                  item->index, std::polymorphic<GameItem>(
-                                   std::in_place_type<GameEquipItem>, g_equip));
-            }
-            break;
-          }
-          case fbs::ItemUnion_Item: {
-            auto itm = item->data.AsItem();
-            auto tmp = std::format("{:08d}", itm->item_id);
-            std::u16string item_id{tmp.begin(), tmp.end()};
-            uint32_t num = itm->item_num;
-            auto item2 = ItemGameInstance::LoadItem(item_id, num);
-            item2->expire = item->expire;
-            cs.package.emplace_back(item->index, std::move(item2));
-            break;
-          }
-          default: {
-            break;
-          }
-        }
-      }
-      cs.meso = c->meso;
-      if (c->ap != nullptr) {
-        cs.ap.hp_ap = c->ap->hp_ap;
-        cs.ap.mp_ap = c->ap->mp_ap;
-        cs.ap.str_ap = c->ap->str_ap;
-        cs.ap.dex_ap = c->ap->dex_ap;
-        cs.ap.int_ap = c->ap->int_ap;
-        cs.ap.luk_ap = c->ap->luk_ap;
-      }
+    r += "Save/";
+    // 目录已存在时 SDL_CreateDirectory 会返回 false，不算致命错误。
+    SDL_CreateDirectory(r.c_str());
+    return r;
+  }();
+  return dir;
+}
 
-      cs.exp = c->exp;
-      cs.remain_ap = c->remain_ap;
-      cs.remain_sp = c->remain_sp;
-      cs.hp = c->hp;
-      cs.mp = c->mp;
-      cs.portal_id = c->portal_id;
-      cs.return_map_id = c->return_map_id;
-      // 房屋归属（0 = 没有，1 = 弓箭手村）。
-      cs.house_town = c->house_town;
-      // 效果道具 id（0 = 无）。
-      cs.effect_item_id = c->effect_item_id;
-      // 兼容旧存档：角色数据里的 effect_item_id 可能还没有写入，统一以
-      // CharacterSave.effect_item_id 为准（角色选择界面的预览也据此显示）。
-      cs.character.effect_item_id = cs.effect_item_id;
-      cs.pet_potion_hp = c->pet_potion_hp;
-      cs.pet_potion_mp = c->pet_potion_mp;
+// 存档格式版本。字段布局改过（PlayerSave.storage 曾经是 ItemUnion、CharacterSave
+// 还有单宠物字段），旧档能过 flatbuffers 的校验但读出来是串味的，必须按版本拒收。
+constexpr uint32_t kSaveVersion = 1;
 
-      // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 /
-      // 是否激活
-      for (const auto& p : c->pets) {
-        if (p == nullptr) {
-          continue;
-        }
-        PetSaveData state;
-        state.item_id = p->item_id;
-        state.name = {p->name.begin(), p->name.end()};
-        state.level = p->level;
-        state.fullness = p->fullness;
-        state.closeness = p->closeness;
-        state.active = p->active;
-        state.equip_id = p->equip_id;
-        state.skill = p->skill;
-        state.expire = p->expire;
-        cs.pets.push_back(std::move(state));
-      }
-      // 旧存档只有单只宠物，读进来迁移成 pets 列表。
-      if (c->pets.empty() && c->pet != nullptr) {
-        PetSaveData state;
-        state.item_id = c->pet->item_id;
-        state.name = {c->pet->name.begin(), c->pet->name.end()};
-        state.level = c->pet->level;
-        state.fullness = c->pet->fullness;
-        state.closeness = c->pet->closeness;
-        state.active = c->pet->active;
-        state.equip_id = c->pet->equip_id;
-        state.skill = c->pet->skill;
-        state.expire = c->pet->expire;
-        cs.pets.push_back(std::move(state));
-      }
+// 空格子占位物（和 StorageGameInstance::EnsureSlots 用的同一个哨兵）。
+std::polymorphic<GameItem> EmptySaveItem() {
+  return std::polymorphic<GameItem>(std::in_place_type<GameEtcItem>);
+}
 
-      // 打造进度
-      for (const auto& cr : c->craft) {
-        if (cr == nullptr) {
-          continue;
-        }
-        CraftSave cs_craft;
-        cs_craft.type = cr->type;
-        cs_craft.level = cr->level;
-        cs_craft.exp = cr->exp;
-        cs.craft.push_back(std::move(cs_craft));
-      }
+std::u16string FormatItemId(uint32_t id) {
+  auto text = std::format("{:08d}", id);
+  return {text.begin(), text.end()};
+}
 
-      for (const auto& quest : c->quest) {
-        GameQuest g_quest;
-        g_quest.quest_id = {quest->id.begin(), quest->id.end()};
-        g_quest.index = quest->index;
-        g_quest.type =
-            static_cast<QuestEnum>(std::clamp<uint8_t>(quest->type, 0, 2));
-        g_quest.complete_time = quest->time;
-        for (const auto& v : quest->mob) {
-          QuestMob q_mob;
-          auto tmp = std::format("{:07d}", v->mob_id);
-          q_mob.id = {tmp.begin(), tmp.end()};
-          q_mob.count = v->mob_num;
-          g_quest.mob[q_mob.id] = q_mob;
-        }
-        cs.quests.push_back(g_quest);
-      }
-
-      for (const auto& qa : c->quest_alarm) {
-        if (qa != nullptr) {
-          cs.quest_alarms.push_back({qa->id});
-        }
-      }
-      cs.quest_alarm_auto_off = c->quest_alarm_auto_off;
-      cs.quest_alarm_closed = c->quest_alarm_closed;
-
-      // 循环任务池：本周期提供列表（095 QuestRecord qrID/qrKey）。
-      for (const auto& qe : c->quest_ex) {
-        if (qe == nullptr) {
-          continue;
-        }
-        QuestExSaveData ex;
-        ex.qr_id = qe->qr_id;
-        ex.key = {qe->key.begin(), qe->key.end()};
-        ex.ids = {qe->ids.begin(), qe->ids.end()};
-        ex.period = {qe->period.begin(), qe->period.end()};
-        cs.quest_ex.push_back(std::move(ex));
-      }
-
-      for (const auto& k : c->key) {
-        KeySave ks;
-        ks.scan_code = k->scan_code;
-        ks.type = k->type;
-        ks.val = k->val;
-        ks.sub_val = k->sub_val;
-        cs.keys.push_back(ks);
-      }
-
-      for (auto& i : c->sp) {
-        cs.sp.ski_sp[i->id] =
-            static_cast<uint8_t>(std::min<uint32_t>(i->val, 255));
-      }
-      save_.characters.push_back(std::move(cs));
-    }
-    for (const auto& option : gst.data->options) {
-      std::u16string key{option->key.begin(), option->key.end()};
-      save_.options[key] = option->val;
-    }
-    for (const auto& s : gst.data->storage) {
-      switch (s.type) {
-        case fbs::ItemUnion_Equip: {
-          auto eqp = s.AsEquip();
-          auto tmp = std::format("{:08d}", eqp->equip_id);
-          std::u16string equip_id{tmp.begin(), tmp.end()};
-          // A deco item is saved as an EquipT too (same as the bag), so the
-          // type has to come back from the id prefix; otherwise it is
-          // restored as a normal equip and lands in the wrong tab.
-          if (ItemGameInstance::LoadItemType(equip_id) == u"Deco") {
-            GameDecoItem g_deco;
-            g_deco.id = equip_id;
-            save_.storage.data.push_back(
-                std::polymorphic<GameItem>(g_deco));
-            break;
-          }
-          GameEquipItem g_equip;
-          g_equip.id = equip_id;
-          for (const auto& scroll : eqp->scroll) {
-            tmp = std::format("{:08d}", scroll->scroll_id);
-            std::u16string scroll_id{tmp.begin(), tmp.end()};
-            g_equip.scroll.push_back({scroll_id, scroll->success});
-          }
-          auto g_item = std::polymorphic<GameItem>(
-              std::in_place_type<GameEquipItem>, g_equip);
-          save_.storage.data.push_back(std::move(g_item));
-          break;
-        }
-        case fbs::ItemUnion_Item: {
-          auto itm = s.AsItem();
-          auto tmp = std::format("{:08d}", itm->item_id);
-          std::u16string item_id{tmp.begin(), tmp.end()};
-          auto item2 = ItemGameInstance::LoadItem(item_id, itm->item_num);
-          save_.storage.data.push_back(std::move(item2));
-          break;
-        }
-        default: {
-          break;
-        }
-      }
-    }
-    SDL_free(data);
-    return true;
+// 原子写盘：先写 <path>.tmp，成功后再把旧档挪成 <path>.bak、把 tmp 改名成正式档。
+// 以前是直接 "wb" 截断覆盖，写到一半进程没了/磁盘满了存档就报废，而且
+// SDL_CloseIO 的 flush 结果没人看。
+bool WriteFileAtomic(const std::string& path, const void* data, size_t size) {
+  const std::string tmp = path + ".tmp";
+  const std::string bak = path + ".bak";
+  SDL_IOStream* io = SDL_IOFromFile(tmp.c_str(), "wb");
+  if (io == nullptr) {
+    return false;
   }
-  return false;
+  const size_t written = SDL_WriteIO(io, data, size);
+  const bool flushed = SDL_CloseIO(io);
+  if (written != size || !flushed) {
+    SDL_RemovePath(tmp.c_str());
+    return false;
+  }
+  // 旧档留一份 .bak：新档万一写坏/读不出来还有得救。
+  SDL_PathInfo info;
+  const bool had_old = SDL_GetPathInfo(path.c_str(), &info);
+  if (had_old) {
+    SDL_RenamePath(path.c_str(), bak.c_str());
+  }
+  if (!SDL_RenamePath(tmp.c_str(), path.c_str())) {
+    SDL_RemovePath(tmp.c_str());
+    if (had_old) {
+      SDL_RenamePath(bak.c_str(), path.c_str());  // 尽量把旧档还回去
+    }
+    return false;
+  }
+  return true;
+}
+
+// 存档里的道具（Equip / Item 两个分片）→ 内存里的 GameItem。
+// 认不出来的类型返回 id 为空的占位对象，调用方据此跳过。
+std::polymorphic<GameItem> LoadSaveItem(const fbs::ItemUnionUnion& data,
+                                        uint64_t expire) {
+  switch (data.type) {
+    case fbs::ItemUnion_Equip: {
+      const auto* eqp = data.AsEquip();
+      if (eqp == nullptr) {
+        break;
+      }
+      auto equip_id = FormatItemId(eqp->equip_id);
+      // 点装也是按 EquipT 存的，读回来要按 id 前缀区分真实装备和点装，
+      // 否则会恢复成普通装备、落到错误的页签里。
+      if (ItemGameInstance::LoadItemType(equip_id) == u"Deco") {
+        GameDecoItem deco;
+        deco.id = equip_id;
+        deco.expire = expire;
+        return std::polymorphic<GameItem>(deco);
+      }
+      GameEquipItem equip;
+      equip.id = equip_id;
+      equip.expire = expire;
+      for (const auto& scroll : eqp->scroll) {
+        if (scroll == nullptr) {
+          continue;
+        }
+        equip.scroll.push_back(
+            {FormatItemId(scroll->scroll_id), scroll->success});
+      }
+      return std::polymorphic<GameItem>(std::in_place_type<GameEquipItem>,
+                                        equip);
+    }
+    case fbs::ItemUnion_Item: {
+      const auto* itm = data.AsItem();
+      if (itm == nullptr) {
+        break;
+      }
+      auto item =
+          ItemGameInstance::LoadItem(FormatItemId(itm->item_id), itm->item_num);
+      item->expire = expire;
+      return item;
+    }
+    default: {
+      break;
+    }
+  }
+  return EmptySaveItem();
+}
+
+// 内存里的 GameItem → 存档的 ItemUnion。
+fbs::ItemUnionUnion SaveItemUnion(std::polymorphic<GameItem>& item) {
+  fbs::ItemUnionUnion out;
+  uint32_t item_id =
+      std::stoi(std::string{item->id.begin(), item->id.end()});
+  switch (item->type) {
+    case ItemEnum::kEquip: {
+      auto& equip = static_cast<GameEquipItem&>(*item);
+      fbs::EquipT et;
+      et.equip_id = item_id;
+      for (auto& scroll : equip.scroll) {
+        fbs::EquipScrollT est;
+        est.scroll_id =
+            std::stoi(std::string{scroll.id.begin(), scroll.id.end()});
+        est.success = scroll.success;
+        et.scroll.push_back(std::make_unique<fbs::EquipScrollT>(est));
+      }
+      out.Set(et);
+      break;
+    }
+    case ItemEnum::kConsume: {
+      auto& consume = static_cast<GameConsumeItem&>(*item);
+      fbs::ItemT it;
+      it.item_id = item_id;
+      it.item_num = consume.num;
+      out.Set(it);
+      break;
+    }
+    case ItemEnum::kEtc: {
+      auto& etc = static_cast<GameEtcItem&>(*item);
+      fbs::ItemT it;
+      it.item_id = item_id;
+      it.item_num = etc.num;
+      out.Set(it);
+      break;
+    }
+    case ItemEnum::kInstall: {
+      fbs::ItemT it;
+      it.item_id = item_id;
+      it.item_num = 1;
+      out.Set(it);
+      break;
+    }
+    case ItemEnum::kCash: {
+      fbs::ItemT it;
+      it.item_id = item_id;
+      it.item_num =
+          static_cast<uint32_t>(std::max(1, ItemGameInstance::LoadItemNum(item)));
+      out.Set(it);
+      break;
+    }
+    case ItemEnum::kDeco: {
+      fbs::EquipT et;
+      et.equip_id = item_id;
+      out.Set(et);
+      break;
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
+    const std::string& login) {
+  save_ = {};
+  if (login.empty()) {
+    return LoadResult::kNoSave;
+  }
+  const std::string path = SaveDir() + login + ".bin";
+
+  size_t file_size = 0;
+  void* data = SDL_LoadFile(path.c_str(), &file_size);
+  if (data == nullptr) {
+    // 没有存档 = 新账号，可以写。
+    save_.username = login;
+    return LoadResult::kNoSave;
+  }
+  // 文件在但读不出来：改名留个底，并且**不填** save_.username —— 于是这次登录
+  // 期间 SaveGame() 一律直接返回 false，谁都没法拿一份空存档把它覆盖掉。
+  auto corrupt = [&] {
+    SDL_free(data);
+    const std::string keep = path + ".corrupt";
+    SDL_RenamePath(path.c_str(), keep.c_str());
+    SDL_Log("sdlMS: 存档 %s 解析失败，已另存为 %s", path.c_str(), keep.c_str());
+    return LoadResult::kIncompatible;
+  };
+
+  flatbuffers::Verifier verifier(static_cast<const uint8_t*>(data), file_size);
+  if (!verifier.VerifyBuffer<fbs::GameSave>()) {
+    return corrupt();
+  }
+  auto root = flatbuffers::GetRoot<fbs::GameSave>(data);
+  fbs::GameSaveT gst;
+  root->UnPackTo(&gst);
+  if (gst.data == nullptr) {
+    return corrupt();
+  }
+  // 旧格式（这个字段不存在 = 0）的字段布局已经变了：它能通过上面的校验，但读出来
+  // 是串味的（仓库金币变成几亿、房屋归属/宠物/选项全错）。宁可拒收，也不能让玩家
+  // 带着一份错乱的数据继续玩。
+  if (gst.version != kSaveVersion) {
+    SDL_Log("sdlMS: 存档版本 %u != %u", gst.version, kSaveVersion);
+    return corrupt();
+  }
+  // 到这里才算读档成功：只有现在才填用户名（下面的存盘路径要用它）。
+  save_.username = login;
+  for (const auto& c : gst.data->data) {
+    if (c == nullptr || c->character == nullptr) {
+      continue;
+    }
+    CharacterSaveData cs{};
+    cs.map_id = c->map_id;
+    // 背包格数（Equip/Use/Set-up/Etc/Cash/Deco 六页）：扩充券加的就是它，
+    // 按角色存在 CharacterSave.slot_counts 里；没有这一项就是默认值。
+    if (c->slot_counts.size() >= 6) {
+      for (size_t i = 0; i < cs.slot_counts.size(); ++i) {
+        cs.slot_counts[i] = c->slot_counts[i];
+      }
+    }
+    cs.character = ServerCharacterInstance::LoadGCharacter(c->character);
+    // 存档/读档都从默认表情开始显示。
+    cs.character.face.action = u"default";
+    cs.character.face.index = 0;
+    cs.character.face.time = 0;
+    cs.character.face.destroy = Window::dt_now_ + 4000;
+    std::u16string name{c->character->name.begin(), c->character->name.end()};
+    cs.character.name = name;
+    for (auto& item : c->package) {
+      if (item == nullptr) {
+        continue;
+      }
+      auto g_item = LoadSaveItem(item->data, item->expire);
+      if (g_item->id.empty()) {
+        continue;
+      }
+      cs.package.emplace_back(item->index, std::move(g_item));
+    }
+    cs.meso = c->meso;
+    if (c->ap != nullptr) {
+      cs.ap.hp_ap = c->ap->hp_ap;
+      cs.ap.mp_ap = c->ap->mp_ap;
+      cs.ap.str_ap = c->ap->str_ap;
+      cs.ap.dex_ap = c->ap->dex_ap;
+      cs.ap.int_ap = c->ap->int_ap;
+      cs.ap.luk_ap = c->ap->luk_ap;
+    }
+
+    cs.exp = c->exp;
+    cs.remain_ap = c->remain_ap;
+    cs.remain_sp = c->remain_sp;
+    cs.hp = c->hp;
+    cs.mp = c->mp;
+    cs.portal_id = c->portal_id;
+    cs.return_map_id = c->return_map_id;
+    // 房屋归属（0 = 没有，1 = 弓箭手村）。
+    cs.house_town = c->house_town;
+    // 效果道具 id（0 = 无）。
+    cs.effect_item_id = c->effect_item_id;
+    // 角色数据里的 effect_item_id 统一以 CharacterSave.effect_item_id 为准
+    //（角色选择界面的预览也据此显示）。
+    cs.character.effect_item_id = cs.effect_item_id;
+    cs.pet_potion_hp = c->pet_potion_hp;
+    cs.pet_potion_mp = c->pet_potion_mp;
+
+    // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 /
+    // 是否激活。同一道具 id 可以有多只，序号记在 ordinal 里。
+    for (const auto& p : c->pets) {
+      if (p == nullptr) {
+        continue;
+      }
+      PetSaveData state;
+      state.item_id = p->item_id;
+      state.ordinal = p->ordinal;
+      state.name = {p->name.begin(), p->name.end()};
+      state.level = p->level;
+      state.fullness = p->fullness;
+      state.closeness = p->closeness;
+      state.active = p->active;
+      state.equip_id = p->equip_id;
+      state.skill = p->skill;
+      state.expire = p->expire;
+      cs.pets.push_back(std::move(state));
+    }
+
+    // 打造进度
+    for (const auto& cr : c->craft) {
+      if (cr == nullptr) {
+        continue;
+      }
+      CraftSave cs_craft;
+      cs_craft.type = cr->type;
+      cs_craft.level = cr->level;
+      cs_craft.exp = cr->exp;
+      cs.craft.push_back(std::move(cs_craft));
+    }
+
+    for (const auto& quest : c->quest) {
+      if (quest == nullptr) {
+        continue;
+      }
+      GameQuest g_quest;
+      g_quest.quest_id = {quest->id.begin(), quest->id.end()};
+      g_quest.index = quest->index;
+      g_quest.type =
+          static_cast<QuestEnum>(std::clamp<uint8_t>(quest->type, 0, 2));
+      g_quest.complete_time = quest->time;
+      for (const auto& v : quest->mob) {
+        if (v == nullptr) {
+          continue;
+        }
+        QuestMob q_mob;
+        auto tmp = std::format("{:07d}", v->mob_id);
+        q_mob.id = {tmp.begin(), tmp.end()};
+        q_mob.count = v->mob_num;
+        g_quest.mob[q_mob.id] = q_mob;
+      }
+      cs.quests.push_back(g_quest);
+    }
+
+    for (const auto& qa : c->quest_alarm) {
+      if (qa != nullptr) {
+        cs.quest_alarms.push_back({qa->id});
+      }
+    }
+    cs.quest_alarm_auto_off = c->quest_alarm_auto_off;
+    cs.quest_alarm_closed = c->quest_alarm_closed;
+
+    // 循环任务池：本周期提供列表（095 QuestRecord qrID/qrKey）。
+    for (const auto& qe : c->quest_ex) {
+      if (qe == nullptr) {
+        continue;
+      }
+      QuestExSaveData ex;
+      ex.qr_id = qe->qr_id;
+      ex.key = {qe->key.begin(), qe->key.end()};
+      ex.ids = {qe->ids.begin(), qe->ids.end()};
+      ex.period = {qe->period.begin(), qe->period.end()};
+      cs.quest_ex.push_back(std::move(ex));
+    }
+
+    for (const auto& k : c->key) {
+      if (k == nullptr) {
+        continue;
+      }
+      KeySave ks;
+      ks.scan_code = k->scan_code;
+      ks.type = k->type;
+      ks.val = k->val;
+      ks.sub_val = k->sub_val;
+      cs.keys.push_back(ks);
+    }
+
+    for (auto& i : c->sp) {
+      if (i == nullptr) {
+        continue;
+      }
+      cs.sp.ski_sp[i->id] =
+          static_cast<uint8_t>(std::min<uint32_t>(i->val, 255));
+    }
+    save_.characters.push_back(std::move(cs));
+  }
+  for (const auto& option : gst.data->options) {
+    if (option == nullptr) {
+      continue;
+    }
+    std::u16string key{option->key.begin(), option->key.end()};
+    save_.options[key] = option->val;
+  }
+  // 仓库是账号级数据：道具按格子下标放回去（以前只有 ItemUnion，位置压缩了），
+  // 过期时间也一起读回（以前整条丢了，有时限的点装进一趟仓库就变永久）。
+  save_.storage.meso = std::min<uint64_t>(gst.data->storage_meso, kMesoMax);
+  for (const auto& slot : gst.data->storage) {
+    if (slot == nullptr || slot->index >= StorageGameInstance::kSlotCount) {
+      continue;
+    }
+    auto item = LoadSaveItem(slot->data, slot->expire);
+    if (item->id.empty()) {
+      continue;
+    }
+    if (save_.storage.data.size() <= slot->index) {
+      save_.storage.data.resize(slot->index + 1, EmptySaveItem());
+    }
+    save_.storage.data[slot->index] = std::move(item);
+  }
+
+  SDL_free(data);
+  return LoadResult::kOk;
 }
 
 bool GameSaveSystemInstance::SaveGame() {
+  // 没有可写的账号 = 还没登录，或者这次登录的存档读不出来（读不出来的那份已经
+  // 改名成 .corrupt 留底，这里绝不能拿一份空存档把它覆盖掉）。
   if (save_.username.empty()) {
-    return false;
-  }
-  if (CharacterChooseUiSystem::characters_.empty()) {
     return false;
   }
   // 商城开着（正在试穿）时存盘会把试用外观当成真的装备写进去——商城里 Alt+F4
@@ -314,9 +463,17 @@ bool GameSaveSystemInstance::SaveGame() {
   // 备份旧角色数据，写盘失败时回滚，避免内存/磁盘不一致。
   std::optional<CharacterSaveData> backup;
   bool was_replacing = false;
+  // 只保存"这个账号现在确实还存在的角色"：删号之后 CharacterGameInstance::self_
+  // 里还留着被删角色的数据，不挡住就会在存盘时把它写回去（删号被撤销）。
+  const auto character = CharacterGameInstance::self_;
+  const bool save_self =
+      !character.name.empty() &&
+      std::ranges::any_of(CharacterChooseUiSystem::characters_,
+                          [&](const GameCharacter& c) {
+                            return c.name == character.name;
+                          });
   // save
-  auto character = CharacterGameInstance::self_;
-  if (!character.name.empty()) {
+  if (save_self) {
     CharacterSaveData cs{};
     cs.character = character;
     // 保存时也把表情固定为 default。
@@ -324,12 +481,12 @@ bool GameSaveSystemInstance::SaveGame() {
     cs.character.face.index = 0;
     cs.character.face.time = 0;
     cs.character.face.destroy = 0;
-    cs.ap.hp_ap = CharacterStatGameInstance::GetHpAp(),
-    cs.ap.mp_ap = CharacterStatGameInstance::GetMpAp(),
-    cs.ap.str_ap = CharacterStatGameInstance::GetStrAp(),
-    cs.ap.dex_ap = CharacterStatGameInstance::GetDexAp(),
-    cs.ap.int_ap = CharacterStatGameInstance::GetIntAp(),
-    cs.ap.luk_ap = CharacterStatGameInstance::GetLukAp(),
+    cs.ap.hp_ap = CharacterStatGameInstance::GetHpAp();
+    cs.ap.mp_ap = CharacterStatGameInstance::GetMpAp();
+    cs.ap.str_ap = CharacterStatGameInstance::GetStrAp();
+    cs.ap.dex_ap = CharacterStatGameInstance::GetDexAp();
+    cs.ap.int_ap = CharacterStatGameInstance::GetIntAp();
+    cs.ap.luk_ap = CharacterStatGameInstance::GetLukAp();
     cs.sp = {JobSkillGameInstance::skill_point_};
     cs.remain_ap = CharacterStatGameInstance::GetRemainAp();
     cs.remain_sp = JobSkillGameInstance::remain_point_;
@@ -366,13 +523,18 @@ bool GameSaveSystemInstance::SaveGame() {
       }
     }
 
-    cs.meso = PackageGameInstance::meso_;
+    cs.meso = std::min<uint64_t>(
+        PackageGameInstance::meso_ + TradeUiSystem::my_meso_, kMesoMax);
     cs.house_town = HousingGameInstance::house_town_;
     cs.effect_item_id = ItemGameInstance::GetActiveEffectItem();
 
     cs.hp = CharacterStatGameInstance::GetHp();
     cs.mp = CharacterStatGameInstance::GetMp();
     cs.exp = CharacterStatGameInstance::GetExp();
+
+    // 背包格数是**按角色**存的：这里取当前角色的格数写给自己，
+    // 别的角色写它们各自读进来的那一份（以前一律写全局值，会把别人的格数覆盖掉）。
+    cs.slot_counts = PackageGameInstance::GetSlotCounts();
 
     for (auto&& [k, v] : QuestGameInstance::progress_quests_) {
       cs.quests.push_back(v);
@@ -393,6 +555,9 @@ bool GameSaveSystemInstance::SaveGame() {
     cs.quest_ex = QuestRecurringInstance::Save();
 
     // 三套键位预设：当前编辑写回活动预设后一起存，高 2 位是预设号。
+    // 空键位表等于"一个键都按不了"，而且 preset_ 会跟着落盘 → 下次登录直接锁死，
+    // 所以存盘前兜底回默认键位。
+    KeyboardGameInstance::EnsureUsableKeys();
     KeyboardGameInstance::StoreActivePreset();
     for (int preset = 0; preset < 3; ++preset) {
       for (auto&& [k, v] : KeyboardGameInstance::presets_[preset]) {
@@ -470,6 +635,7 @@ bool GameSaveSystemInstance::SaveGame() {
   fbs::GameSaveT gst;
   fbs::PlayerSaveT pst;
   gst.username = save_.username;
+  gst.version = kSaveVersion;
   for (uint32_t i = 0; i < save_.characters.size(); i++) {
     fbs::CharacterSaveT cst;
     auto& character_s = save_.characters[i];
@@ -507,6 +673,7 @@ bool GameSaveSystemInstance::SaveGame() {
       }
       fbs::PetSaveT pet;
       pet.item_id = state.item_id;
+      pet.ordinal = state.ordinal;
       pet.name = {state.name.begin(), state.name.end()};
       pet.level = state.level;
       pet.fullness = state.fullness;
@@ -575,110 +742,32 @@ bool GameSaveSystemInstance::SaveGame() {
       cst.craft.push_back(std::make_unique<fbs::CraftSaveT>(cst_craft));
     }
     for (auto& pkg : character_s.package) {
-      fbs::PackageSaveT pst;
-      uint32_t item_id =
-          std::stoi(std::string{pkg.val->id.begin(), pkg.val->id.end()});
-      switch (pkg.val->type) {
-        case ItemEnum::kEquip: {
-          GameEquipItem& equip = static_cast<GameEquipItem&>(*pkg.val);
-          fbs::EquipT et;
-          et.equip_id = item_id;
-          for (auto& scroll : equip.scroll) {
-            fbs::EquipScrollT est;
-            est.scroll_id =
-                std::stoi(std::string{scroll.id.begin(), scroll.id.end()});
-            est.success = scroll.success;
-            et.scroll.push_back(std::make_unique<fbs::EquipScrollT>(est));
-          }
-          pst.data.Set(et);
-          break;
-        }
-        case ItemEnum::kConsume: {
-          GameConsumeItem& consume = static_cast<GameConsumeItem&>(*pkg.val);
-          fbs::ItemT it;
-          it.item_id = item_id;
-          it.item_num = consume.num;
-          pst.data.Set(it);
-          break;
-        }
-        case ItemEnum::kEtc: {
-          GameEtcItem& etc = static_cast<GameEtcItem&>(*pkg.val);
-          fbs::ItemT it;
-          it.item_id = item_id;
-          it.item_num = etc.num;
-          pst.data.Set(it);
-          break;
-        }
-        case ItemEnum::kInstall: {
-          fbs::ItemT it;
-          it.item_id = item_id;
-          it.item_num = 1;
-          pst.data.Set(it);
-          break;
-        }
-        case ItemEnum::kCash: {
-          fbs::ItemT it;
-          it.item_id = item_id;
-          it.item_num = static_cast<uint32_t>(std::max(
-              1, ItemGameInstance::LoadItemNum(pkg.val)));
-          pst.data.Set(it);
-          break;
-        }
-        case ItemEnum::kDeco: {
-          fbs::EquipT et;
-          et.equip_id = item_id;
-          pst.data.Set(et);
-          break;
-        }
-      }
-      pst.expire = pkg.val->expire;
-      pst.index = pkg.index;
-      cst.package.push_back(std::make_unique<fbs::PackageSaveT>(pst));
+      fbs::PackageSaveT pst_slot;
+      pst_slot.data = SaveItemUnion(pkg.val);
+      pst_slot.expire = pkg.val->expire;
+      pst_slot.index = pkg.index;
+      cst.package.push_back(std::make_unique<fbs::PackageSaveT>(pst_slot));
     }
-    // 背包格数（扩充券的结果）按角色存：CharacterSave.slot_counts。
-    for (const auto count : PackageGameInstance::GetSlotCounts()) {
+    // 背包格数（扩充券的结果）按角色存：写这个角色自己的那一份。
+    for (const auto count : character_s.slot_counts) {
       cst.slot_counts.push_back(count);
     }
     pst.data.push_back(std::make_unique<fbs::CharacterSaveT>(cst));
   }
-  // 仓库是账号级数据，只序列化一次
-  for (auto& slot : StorageGameInstance::storage_.data) {
+  // 仓库是账号级数据，只序列化一次：道具带格子下标和过期时间，金币单独一条。
+  for (uint32_t i = 0; i < StorageGameInstance::storage_.data.size(); ++i) {
+    auto& slot = StorageGameInstance::storage_.data[i];
     if (slot->id.empty()) {
       continue;
     }
-    const uint32_t item_id =
-        std::stoi(std::string{slot->id.begin(), slot->id.end()});
-    uint32_t item_num = 1;
-    fbs::ItemUnionUnion item;
-    switch (slot->type) {
-      case ItemEnum::kEquip:
-      case ItemEnum::kDeco: {
-        fbs::EquipT et;
-        et.equip_id = item_id;
-        if (slot->type == ItemEnum::kEquip) {
-          GameEquipItem& equip = static_cast<GameEquipItem&>(*slot);
-          for (auto& scroll : equip.scroll) {
-            fbs::EquipScrollT est;
-            est.scroll_id =
-                std::stoi(std::string{scroll.id.begin(), scroll.id.end()});
-            est.success = scroll.success;
-            et.scroll.push_back(std::make_unique<fbs::EquipScrollT>(est));
-          }
-        }
-        item.Set(et);
-        break;
-      }
-      default: {
-        item_num = static_cast<uint32_t>(ItemGameInstance::LoadItemNum(slot));
-        fbs::ItemT it;
-        it.item_id = item_id;
-        it.item_num = item_num;
-        item.Set(it);
-        break;
-      }
-    }
-    pst.storage.push_back(std::move(item));
+    fbs::PackageSaveT pst_slot;
+    pst_slot.index = i;
+    pst_slot.expire = slot->expire;
+    pst_slot.data = SaveItemUnion(slot);
+    pst.storage.push_back(std::make_unique<fbs::PackageSaveT>(pst_slot));
   }
+  pst.storage_meso =
+      std::min<uint64_t>(StorageGameInstance::storage_.meso, kMesoMax);
   // Effects Settings 的 5 个开关位存进 options（key: effectOptions）。
   save_.options[u"effectOptions"] =
       CharacterGameInstance::self_.effect_options & 0x1F;
@@ -688,23 +777,17 @@ bool GameSaveSystemInstance::SaveGame() {
     ost.val = val;
     pst.options.push_back(std::make_unique<fbs::OptionSaveT>(ost));
   }
-  // 背包格数（扩充券的结果）按角色写进 CharacterSave.slot_counts，见上面。
   gst.data = std::make_unique<fbs::PlayerSaveT>(pst);
   flatbuffers::FlatBufferBuilder builder;
   auto offset = fbs::GameSave::Pack(builder, &gst);
   builder.Finish(offset);
   uint8_t* pointer = builder.GetBufferPointer();
   size_t size = builder.GetSize();
-  auto save_path = "./Save/" + save_.username + ".bin";
-  SDL_IOStream* io = SDL_IOFromFile(save_path.c_str(), "wb");
-  if (io == NULL) {
-    return false;
-  }
-  const size_t written = SDL_WriteIO(io, pointer, size);
-  SDL_CloseIO(io);
-  if (written != size) {
+  const std::string path = SaveDir() + save_.username + ".bin";
+  if (!WriteFileAtomic(path, pointer, size)) {
+    SDL_Log("sdlMS: 写存档失败 %s", path.c_str());
     // 写盘失败：回滚 save_ 到旧状态（仅在确实修改过 save_ 时）。
-    if (!character.name.empty()) {
+    if (save_self) {
       if (was_replacing && backup.has_value()) {
         for (auto& save_character : save_.characters) {
           if (save_character.character.name == character.name) {
@@ -719,6 +802,17 @@ bool GameSaveSystemInstance::SaveGame() {
     return false;
   }
   return true;
+}
+
+bool GameSaveSystemInstance::SaveGameAndNotify() {
+  if (SaveGame()) {
+    return true;
+  }
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+      u"saveFailed", u"存档写入失败，本次进度可能没有保存。");
+  NoticeUiSystem::Open();
+  return false;
 }
 
 }  // namespace sdlms

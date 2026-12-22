@@ -8,6 +8,7 @@
 #include "src/client/system/ui/character_choose_ui_system.h"
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/login_notice_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/component/text_input.h"
 #include "src/client/system_instance/character_choose_system_instance.h"
 #include "src/client/system_instance/login_system_instance.h"
@@ -272,7 +273,18 @@ void LoginUiSystem::EventButtonLogin() {
     return;
   }
 
-  CharacterChooseSystemInstance::EnterPrepare(username);
+  // 存档不兼容（读不出来 / 格式版本不对）：提示并拒掉这次登录，留在登录页。
+  if (!CharacterChooseSystemInstance::EnterPrepare(username)) {
+    // 命名管道刚绑上，得先关掉，否则这次会话里同一个账号再也登不进来。
+    if (g_pipe_.type == UV_NAMED_PIPE) {
+      uv_close((uv_handle_t*)&g_pipe_, nullptr);
+    }
+    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+        u"saveIncompatible", u"存档与当前版本不兼容，无法登录。");
+    NoticeUiSystem::Open();
+    return;
+  }
   System::logic_systems_.push_back(LoginAnimate);
   System::render_systems_ = {
       LoginSystemInstance::RenderGame,

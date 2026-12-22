@@ -53,6 +53,9 @@ struct QuestAlarmSave {
 // 角色可以拥有多只宠物，用 pets 列表保存，active 只有一只是 true。
 struct PetSaveData {
   uint32_t item_id = 0;
+  // 同一个宠物道具 id 的第几只（0 = 第一只）。现金栏里可以同时持有两件同 id
+  // 的宠物道具，每件其实是独立的 095 CPet，只用 item_id 做键会互相覆盖。
+  uint8_t ordinal = 0;
   std::u16string name;
   uint8_t level = 1;
   uint8_t fullness = 100;

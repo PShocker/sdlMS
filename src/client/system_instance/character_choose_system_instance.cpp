@@ -25,8 +25,15 @@
 
 namespace sdlms {
 
-void CharacterChooseSystemInstance::EnterPrepare(const std::string& login) {
-  GameSaveSystemInstance::LoadSave(login);
+bool CharacterChooseSystemInstance::EnterPrepare(const std::string& login) {
+  // 存档读不出来（或者格式版本不兼容）：不进选角页，也不给任何"新账号"的待遇。
+  // LoadSave 这时不会填 save_.username，所以这次登录里任何 SaveGame 都会直接失败，
+  // 那份读不出来的存档已经改名成 .corrupt 留底，不会被空档盖掉。
+  if (GameSaveSystemInstance::LoadSave(login) ==
+      GameSaveSystemInstance::LoadResult::kIncompatible) {
+    CharacterChooseUiSystem::characters_.clear();
+    return false;
+  }
   // 仓库是账号级数据，登录后一次性载入
   StorageGameInstance::Load(GameSaveSystemInstance::save_);
   // 进入角色选择页时清空上一次的选中状态和卷轴动画。
@@ -43,10 +50,13 @@ void CharacterChooseSystemInstance::EnterPrepare(const std::string& login) {
         CharacterChooseUiSystem::characters_[i]);
     CharacterChooseUiSystem::characters_[i].flip = 1;
   }
+  return true;
 }
 
 void CharacterChooseSystemInstance::Enter(const std::string& login) {
-  EnterPrepare(login);
+  if (!EnterPrepare(login)) {
+    return;
+  }
   Enter();
 }
 

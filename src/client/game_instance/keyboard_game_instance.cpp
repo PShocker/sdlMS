@@ -73,6 +73,22 @@ void KeyboardGameInstance::ApplyDefaultSet(int set) {
   InsertInput(SDL_SCANCODE_D, {.type = "action", .val = "right"});
 }
 
+std::flat_map<SDL_Scancode, GameInput> KeyboardGameInstance::DefaultData() {
+  // 经典键位（maplegd KeySettings 的默认套）。和 DefaultKeys 一样借 Reset()
+  // 生成，再把自己原来的键位表还原回去。
+  auto current = data_;
+  Reset();
+  auto r = data_;
+  data_ = std::move(current);
+  return r;
+}
+
+void KeyboardGameInstance::EnsureUsableKeys() {
+  if (data_.empty()) {
+    data_ = DefaultData();
+  }
+}
+
 void KeyboardGameInstance::Load() {
   Reset();
   presets_ = {};
@@ -91,6 +107,14 @@ void KeyboardGameInstance::Load(const CharacterSaveData& cs) {
         .val = k.val,
         .sub_val = k.sub_val,
     };
+  }
+  // 没存过的预设（通常是 1 / 2）是空的：切过去就是一张空键位表，连打开键位
+  // 窗口的 ui/keyBind 都没了，而且 preset_ 会跟着落盘 → 下次登录直接锁死。
+  // 空预设一律用默认键位兜底。
+  for (auto& preset : presets_) {
+    if (preset.empty()) {
+      preset = DefaultData();
+    }
   }
   preset_ = 0;
   auto it = GameSaveSystemInstance::save_.options.find(u"keybind/preset");
@@ -111,7 +135,12 @@ void KeyboardGameInstance::SwitchPreset(int preset) {
   }
   StoreActivePreset();
   preset_ = preset;
-  data_ = presets_[static_cast<size_t>(preset)];
+  // 切到一套从没存过的预设（1 / 2）时它还是空的：空键位表等于一个键都按不了，
+  // 先灌默认键位，切过去之后玩家至少还能打开键位窗口改。
+  if (presets_[static_cast<size_t>(preset_)].empty()) {
+    presets_[static_cast<size_t>(preset_)] = DefaultData();
+  }
+  data_ = presets_[static_cast<size_t>(preset_)];
   GameSaveSystemInstance::save_.options[u"keybind/preset"] = preset_;
 }
 

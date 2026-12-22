@@ -362,8 +362,10 @@ void CharacterChooseUiSystem::EventButtonSelect() {
 
   auto cse = choose_.value();
   auto character = characters_[cse];
-  uint32_t map_id;
-  uint32_t portal_id;
+  // 找得到角色就用存档里的地图/传送门；找不到（数据不一致）时退回新角色的
+  // 出生点，别把未初始化的值传进 EnterPrepare。
+  uint32_t map_id = 1;
+  uint32_t portal_id = 0;
   // 先应用角色自身数据，再按该角色计算 HP/MP 上限。
   CharacterGameInstance::self_ = character;
   // 快捷栏的行数和按键按角色存放在 options 表里（maplegd KeySettings）。
@@ -447,18 +449,25 @@ void CharacterChooseUiSystem::EventButtonDeleteCb() {
   if (!choose_.has_value()) {
     return;
   }
-  auto cse = choose_.value();
-  auto character = characters_[cse];
+  const auto cse = choose_.value();
+  const auto character = characters_[cse];
   auto& save = GameSaveSystemInstance::save_;
-  for (int i = 0; i < save.characters.size(); i++) {
-    auto& save_character = save.characters[i].character;
-    if (save_character.name == character.name) {
-      save.characters.erase(save.characters.begin() + i);
-    }
-  }
+  // erase_if：照着下标 erase 完再 i++ 会跳过紧跟其后的那一项。
+  std::erase_if(save.characters, [&](const CharacterSaveData& c) {
+    return c.character.name == character.name;
+  });
   characters_.erase(characters_.begin() + cse);
+  // CharacterGameInstance::self_ 是"上次玩过的那个角色"，删号之后它还留着被删
+  // 角色的数据：不清掉的话，后面任何一次存盘都会按内存里的旧数据把它写回去
+  //（删号被撤销）。SaveGame 里也有同样的判断兜底。
+  if (CharacterGameInstance::self_.name == character.name) {
+    CharacterGameInstance::self_ = {};
+  }
   choose_ = std::nullopt;
   LoginNoticeUiSystem::EventClose();
+  // 删号立刻落盘：以前只在后续别的操作里顺带保存，而删掉最后一个角色时
+  // SaveGame 还会因为角色列表为空直接返回，这次删除等于没发生过。
+  GameSaveSystemInstance::SaveGame();
 }
 
 void CharacterChooseUiSystem::EventButtonDelete() {

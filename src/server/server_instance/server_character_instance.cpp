@@ -1352,6 +1352,7 @@ void ServerCharacterInstance::LoadGCharacter(
     tmp = std::format("{:08d}", equip->equip_id);
     GameEquipItem e;
     e.id = {tmp.begin(), tmp.end()};
+    e.expire = equip->expire;
     for (const auto& scroll : equip->scroll) {
       tmp = std::format("{:08d}", scroll->scroll_id);
       e.scroll.push_back({{tmp.begin(), tmp.end()}, scroll->success});
@@ -1372,6 +1373,7 @@ void ServerCharacterInstance::LoadGCharacter(
     tmp = std::format("{:08d}", id);
     GameEquipItem e;
     e.id = {tmp.begin(), tmp.end()};
+    e.expire = equip->expire;
     for (const auto& scroll : equip->scroll) {
       tmp = std::format("{:08d}", scroll->scroll_id);
       e.scroll.push_back({{tmp.begin(), tmp.end()}, scroll->success});
@@ -1380,9 +1382,13 @@ void ServerCharacterInstance::LoadGCharacter(
     break;
   }
   for (auto& deco : c->decos) {
+    if (deco == nullptr) {
+      continue;
+    }
     tmp = std::format("{:08d}", deco->deco_id);
     GameDecoItem e;
     e.id = {tmp.begin(), tmp.end()};
+    e.expire = deco->expire;
     EquipGameInstance::AddEquipDeco(e, g_character, -1);
   }
 }
@@ -1411,6 +1417,9 @@ fbs::CharacterT ServerCharacterInstance::LoadCharactert(
     auto id = eq.id;
     fbs::EquipT et;
     et.equip_id = std::stoi(std::string{id.begin(), id.end()});
+    // 穿在身上的时限装备/点装也要带到期时间：不带的话存一轮档就变成永久
+    //（背包里的 expire 存在 PackageSave 上，身上这层以前漏了）。
+    et.expire = eq.expire;
     for (const auto& scroll : eq.scroll) {
       fbs::EquipScrollT est;
       est.scroll_id =
@@ -1425,6 +1434,7 @@ fbs::CharacterT ServerCharacterInstance::LoadCharactert(
   for (const auto& de : decos) {
     fbs::DecoT dt;
     dt.deco_id = std::stoi(std::string{de.id.begin(), de.id.end()});
+    dt.expire = de.expire;
     c.decos.push_back(std::make_unique<fbs::DecoT>(dt));
   }
 
