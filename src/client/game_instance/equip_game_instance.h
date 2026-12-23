@@ -88,8 +88,11 @@ class EquipGameInstance {
   // 普通戒指在 Character.wz/Ring/<id>.img/info。返回 0 = 无效果。
   static int32_t LoadRingStyle(const std::u16string& id,
                                const char16_t* field);
-  // 按佩戴的一对点装戒指（ring0/ring1 deco）解析效果样式，
-  // ring0 优先；都没有时返回 def。
+  // 这枚戒指的 info 里有没有这个字段（值可以是 0）。商城试穿按它给戒指分类：
+  // 有 chatBalloon 的是气泡戒指、有 nameTag 的是名牌戒指、都没有是外观戒指。
+  static bool HasRingStyle(const std::u16string& id, const char16_t* field);
+  // 095 SetAbilityEquip 的遍历语义：按戒指槽 0..3 顺序读（每槽点装优先于
+  // 普通装备），后扫到的非零值覆盖前面的；都没有时返回 def。
   static int32_t LoadRingStyle(const GameCharacter& g, const char16_t* field,
                                int32_t def);
   static std::u16string LoadEquipName(const std::u16string& id);
@@ -115,8 +118,11 @@ class EquipGameInstance {
   static bool AddEquipDecoLimit(GameDecoItem& deco, GameCharacter& character,
                                 int slot);
 
+  // 穿戴时要卸下来的那几件：戒指按 slot 取那一槽的（slot -1 = 顺位放空槽，
+  // 谁都不顶），其余类型与 slot 无关（上衣/套服、双手武器/盾等互斥）。
   static std::vector<GameEquipItem> LoadEquipSlot(const std::u16string& id,
-                                                  GameCharacter& character);
+                                                  GameCharacter& character,
+                                                  int slot = -1);
 
   // 点装替换时要把被顶掉的槽位取回来（返回被卸下的那几件）。
   // slot：戒指槽 0~3；-1 = 按空槽顺位（其它类型忽略）。
@@ -135,8 +141,11 @@ class EquipGameInstance {
   static std::vector<GameEquipItem> LoadEquips(const GameCharacter& c);
   static std::vector<GameDecoItem> LoadDecos(const GameCharacter& c);
 
-  static int UseEquip(int i, int slot = 0);
-  static int UseDeco(int i, int slot = 0);
+  // slot：戒指槽 0~3（装备栏拖到哪个槽就传哪个）；-1 = 按空槽顺位，也就是
+  // 背包双击的语义（maplegd EquipSlots.pick_position：取第一个空戒指槽，
+  // 4 个都占满时 AddEquipLimit / AddEquipDecoLimit 会直接拒绝）。其它类型忽略。
+  static int UseEquip(int i, int slot = -1);
+  static int UseDeco(int i, int slot = -1);
   static int UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s);
 
   static int UnuseEquip(int i);

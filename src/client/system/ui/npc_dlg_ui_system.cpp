@@ -1785,26 +1785,18 @@ void NpcDlgUiSystem::EventButtonQuestYes() {
     RunScript(script_id_);
     return;
   }
-  // 接任务前先发�?Act/0 中对�?Check/1 的起始任务道具，
-  // 例如 1001 的镜�?4031000�?
-  auto start_items = QuestGameInstance::LoadQuestStartItem(quest_id_);
-  auto back_data = PackageGameInstance::data_;
-  for (auto [k, v] : start_items) {
-    std::polymorphic<GameItem> item;
-    if (ItemGameInstance::CheckItem(k)) {
-      item = ItemGameInstance::LoadItem(k, v);
-    } else {
-      item = EquipGameInstance::LoadItem(k);
-    }
-    if (!PackageGameInstance::AddNewItem(item)) {
-      NoticeUiSystem::OpenNoSpace(item->type);
-      PackageGameInstance::data_ = back_data;
-      Close();
-      return;
-    }
+  // 起始任务道具由 QuestGameInstance::AcceptQuest -> GrantAcceptActItems 统一
+  // 发放（Act/0/item）。原来这里自己又发了一次（走 LoadQuestStartItem），
+  // 那个函数现在恒返回空表，所以这段循环已经永远不会执行 —— 满格的
+  // OpenNoSpace 也跟着成了死代码，接任务道具放不下时玩家看不到任何提示。
+  // 这里删掉死代码，改成直接看 AcceptQuest 的返回值。
+  // 接任务只改变任务状态，不发 Act/1 的完成奖励。
+  if (!QuestGameInstance::AcceptQuest(quest_id_)) {
+    // 起始道具放不下：AcceptQuest 已经回滚并弹了「格子空间不足」提示，
+    // 任务也没接成，直接把对话框关掉。
+    Close();
+    return;
   }
-  // 接任务只改变任务状态，不发�?Act/1 的完成奖励�?
-  QuestGameInstance::AcceptQuest(quest_id_);
   QuestAlarmUiSystem::AcceptQuest(quest_id_);
   static wz::Node* yes_node;
   yes_node = QuestGameInstance::LoadQuestNode(quest_id_);

@@ -284,7 +284,12 @@ void StartTest(std::any) {
   }
   if (!QuestGameInstance::progress_quests_.contains(id) &&
       !QuestGameInstance::complete_quests_.contains(id)) {
-    QuestGameInstance::AcceptQuest(id);
+    if (!QuestGameInstance::AcceptQuest(id)) {
+      // 试炼起始道具（如资格证明）放不下：AcceptQuest 已回滚并弹了
+      // 「格子空间不足」，任务也没接成，不要再往下走（否则会把玩家
+      // 空手送进试炼场）。
+      return;
+    }
     QuestAlarmUiSystem::AcceptQuest(id);
   }
   const auto area = QuestGameInstance::LoadJobTestArea(id);

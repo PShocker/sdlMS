@@ -80,9 +80,12 @@ void ClampPage(const std::vector<std::polymorphic<GameItem>>& items,
 
 // 某一侧的行数（仓库 0 / 背包 1）。
 uint32_t SideRows(int side, int tab) {
+  // 背包侧用 GetSlotCount（普通页 30 / Cash·Deco 150），不是底层 vector 的
+  // 150 格：背包窗口就是按 GetSlotCount 渲染的，这里若按 150 算会多翻出几页
+  // 看不到内容的"隐藏格"。
   const auto count =
       side == 0 ? StorageGameInstance::storage_.data.size()
-                : PackageGameInstance::data_[tab].size();
+                : static_cast<size_t>(PackageGameInstance::GetSlotCount(tab));
   return static_cast<uint32_t>(std::ceil(count / (float)kSlotsPerRow));
 }
 
@@ -599,8 +602,8 @@ bool StorageUiSystem::AddItem(std::polymorphic<GameItem>& item,
   return false;
 }
 
-// 从仓库第 slot_index 格取回 limit 件：先并进背包同 id 未满堆叠，再放空槽，
-// 然后按实际取出的数量扣减/清空仓库那一格。
+// 从仓库第 slot_index 格取回 limit 件：入包交给 PackageGameInstance::AddItem
+// （按 GetSlotCount 判空），再按实际放进去的数量扣减/清空仓库那一格。
 void StorageUiSystem::TakeOutItem(int slot_index, uint64_t limit) {
   StorageGameInstance::NormalizeTypes();
   auto& slots = StorageGameInstance::storage_.data;
@@ -637,46 +640,21 @@ void StorageUiSystem::TakeOutItem(int slot_index, uint64_t limit) {
     return;
   }
   const int want = remain;
-  auto& pkg = PackageGameInstance::data_[bucket];
-  const int slot_max = std::max(ItemGameInstance::LoadSlotMax(itm->id), 1);
-
-  if (stackable) {
-    // 1) 并入背包里已有的同 id 堆叠
-    for (int i = 0; i < static_cast<int>(pkg.size()) && remain > 0; ++i) {
-      if (pkg[i]->id != itm->id) {
-        continue;
-      }
-      const int cur = static_cast<int>(ItemGameInstance::LoadItemNum(pkg[i]));
-      if (cur >= slot_max) {
-        continue;
-      }
-      const int add = std::min(remain, slot_max - cur);
-      ItemGameInstance::AddItemNum(pkg[i], add);
-      remain -= add;
-    }
-    // 2) 剩余放进空槽
-    for (int i = 0; i < static_cast<int>(pkg.size()) && remain > 0; ++i) {
-      if (!pkg[i]->id.empty()) {
-        continue;
-      }
-      const int add = std::min(remain, slot_max);
-      pkg[i] = itm;  // 整份复制（保留 type/expire）
-      ItemGameInstance::SetItemNum(pkg[i], add);
-      remain -= add;
-    }
-  } else {
-    // 装备一件：找一个空槽整体放入
-    for (int i = 0; i < static_cast<int>(pkg.size()); ++i) {
-      if (!pkg[i]->id.empty()) {
-        continue;
-      }
-      pkg[i] = itm;
-      remain = 0;
-      break;
-    }
+  // 入包统一走 PackageGameInstance::AddItem：它内部用 LoadEmptyIndex() 按
+  // GetSlotCount(tab) 判空（普通页 30 格 / Cash·Deco 150 格），和商店购买、
+  // 掉落拾取、开箱子用的是同一套容量。原来这里自己写了一遍入包循环，扫的是
+  // data_[tab] 的 150 格 —— 普通页 30 格塞满后仍然算"有空位"，于是既不弹
+  // 「格子空间不足」，物品还被静默塞进第 31 格以后的隐藏格（背包窗口按
+  // GetSlotCount 渲染，根本看不到，只能靠「整理」压回来）。
+  std::polymorphic<GameItem> incoming = itm;  // 整份复制（保留 type/expire）
+  ItemGameInstance::SetItemNum(incoming, want);
+  if (!PackageGameInstance::AddItem(incoming).has_value()) {
+    NoticeUiSystem::OpenNoSpace(item_type);
+    return;
   }
-
-  const int moved = want - remain;
+  // AddItem 会把实际放进去的数量从 incoming 里扣掉，剩下的就是放不下的。
+  const int moved =
+      want - std::max(ItemGameInstance::LoadItemNum(incoming), 0);
   if (moved <= 0) {
     NoticeUiSystem::OpenNoSpace(item_type);
     return;

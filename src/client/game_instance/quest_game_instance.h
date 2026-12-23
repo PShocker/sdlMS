@@ -55,14 +55,16 @@ class QuestGameInstance {
   // grant_accept_items：接任务时是否补发 Act/0 的起始道具。读档恢复进行中
   // 任务时必须传 false，否则每次登录都会把起始道具再发一次（如任务 1007 的
   // 4031001，每登录 +1）。
-  static void AcceptQuest(GameQuest& q, bool grant_accept_items = true);
+  // 返回 false 表示起始道具放不下（已回滚 + 已弹「格子空间不足」提示），
+  // 这次接取被撤销 —— 调用方不要继续做发任务的后续流程。
+  static bool AcceptQuest(GameQuest& q, bool grant_accept_items = true);
   static void CompleteQuest(GameQuest& q);
   static void DeclineQuest(GameQuest& q);
   // maplegd: 放弃任务（forfeit）——从 progress_quests_ 移到 decline_quests_，
   // 回收 Act/0 的起始道具（resignRemove）。
   static void ForfeitQuest(GameQuest& q);
 
-  static void AcceptQuest(const std::u16string& quest_id);
+  static bool AcceptQuest(const std::u16string& quest_id);
   static void CompleteQuest(const std::u16string& quest_id);
   static void DeclineQuest(const std::u16string& quest_id);
 

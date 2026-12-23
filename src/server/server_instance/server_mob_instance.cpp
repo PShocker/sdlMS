@@ -645,6 +645,11 @@ void ServerMobInstance::LoadDefaultMob(const std::u16string id,
   mob.vspeed = 0;
   mob.hforce = 0;
   mob.input_x = 0;
+  mob.direction = 0;
+  mob.edge_turn = 0;
+  mob.jump_check_pending = false;
+  mob.jump_check_y = 0;
+  mob.jump_check_time = 0;
   mob.think = Window::dt_now_;
   mob.chase_end = 0;
   mob.attack_cd = Window::dt_now_;

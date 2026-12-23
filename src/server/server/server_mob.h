@@ -276,8 +276,18 @@ struct ServerMob {
   uint8_t move_ability = 1;
   int8_t input_x = 0;       // 移动输入 -1 / 0 / 1
   int8_t input_y = 0;       // 爬梯 / 绳的纵向输入 -1 / 0 / 1
+  // maplegd MobMovementController.direction：AI 决策方向。与 input_x 分开存——
+  // 走到 foothold 端点的掉头只改 input_x（_steer），direction 与 think 都不动，
+  // 否则会在边上 0.5s 一次地反复横跳。
+  int8_t direction = 0;
   uint64_t target_id = 0;   // 正在追击的玩家（client_id）
-  uint64_t think = 0;       // 下次巡游换向时刻
+  uint64_t think = 0;       // 下次巡游/追击决策时刻（下一个方向）
+  // 上次边界掉头的时刻：巡逻范围退化成 rx0 == rx1 时防止每帧掉头。
+  uint64_t edge_turn = 0;
+  // maplegd _jump_and_check：起跳后一个 AI step 还在原高度 → 判定跳失败，掉头。
+  bool jump_check_pending = false;
+  int32_t jump_check_y = 0;
+  uint64_t jump_check_time = 0;
   uint64_t chase_end = 0;   // 放弃追击时刻
   uint64_t attack_cd = 0;   // 下次允许攻击的时刻
   uint64_t attack_hit = 0;  // 本次攻击的判定时刻，0 表示没有待结算攻击

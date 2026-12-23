@@ -39,6 +39,7 @@
 #include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/logic/mob_logic_system.h"
 #include "src/client/system/ui/craft_ui_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/revive_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -994,25 +995,40 @@ void CharacterLogicSystem::RunPick(GameCharacter& g_character) {
     return;
   }
   if (character_action_input_.contains("pick")) {
+    // 满格时捡不起来：原来这里直接 continue，玩家按 Z 毫无反应，和商店/仓库
+    // 那些弹「格子空间不足」的地方不一致。遍历完再弹一次提示（带冷却，
+    // 避免按住 Z 每帧弹窗）。
+    constexpr uint64_t kPickFullNoticeGap = 1500;
+    static uint64_t next_pick_full_notice = 0;
+    std::optional<ItemEnum> full_type;
+    const auto pos = g_character.pos;
     for (auto& v : DropGameInstance::data_ | std::views::values) {
-      if (v.type == GameDrop::DropEnum::kLand && !v.local_fade) {
-        if (PackageGameInstance::LoadEmptyIndex(v.data).empty()) {
-          continue;
-        }
-        auto pos = g_character.pos;
-        // 095 TryPickUpDrop：拾取框对掉落落点 x±25、y-50..+10（原
-        // x-20..+40/y±20 朝右偏且缺上方判定）。
-        if (pos.x == std::clamp(pos.x, v.goal.x - 25, v.goal.x + 25) &&
-            pos.y == std::clamp(pos.y, v.goal.y - 50, v.goal.y + 10)) {
-          ccp_.map_id = SceneSystemInstance::map_id_;
-          ccp_.random_id = v.random_id;
-          // pet_index < 0 表示由角色自己捡（宠物捡取时填宠物栏位）。
-          ccp_.pet_index = -1;
-          ccp_time_ = Window::dt_now_;
-          ClientRequest::SendToHost(ccp_);
-          return;
-        }
+      if (v.type != GameDrop::DropEnum::kLand || v.local_fade) {
+        continue;
       }
+      // 095 TryPickUpDrop：拾取框对掉落落点 x±25、y-50..+10（原
+      // x-20..+40/y±20 朝右偏且缺上方判定）。
+      if (pos.x != std::clamp(pos.x, v.goal.x - 25, v.goal.x + 25) ||
+          pos.y != std::clamp(pos.y, v.goal.y - 50, v.goal.y + 10)) {
+        continue;
+      }
+      if (PackageGameInstance::LoadEmptyIndex(v.data).empty()) {
+        if (!full_type.has_value()) {
+          full_type = v.data->type;
+        }
+        continue;
+      }
+      ccp_.map_id = SceneSystemInstance::map_id_;
+      ccp_.random_id = v.random_id;
+      // pet_index < 0 表示由角色自己捡（宠物捡取时填宠物栏位）。
+      ccp_.pet_index = -1;
+      ccp_time_ = Window::dt_now_;
+      ClientRequest::SendToHost(ccp_);
+      return;
+    }
+    if (full_type.has_value() && Window::dt_now_ >= next_pick_full_notice) {
+      next_pick_full_notice = Window::dt_now_ + kPickFullNoticeGap;
+      NoticeUiSystem::OpenNoSpace(full_type.value());
     }
     return;
   }

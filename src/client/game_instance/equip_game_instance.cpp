@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <flat_map>
 #include <flat_set>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -213,6 +214,9 @@ std::u16string EquipGameInstance::LoadEquipType(const std::u16string& id) {
       {u"133", u"Weapon"},
       {u"137", u"Weapon"},
       {u"138", u"Weapon"},
+      // 空手伪武器 01392000（maplegd Avatar.BAREHANDS，islot Wp、攻击类型 39）：
+      // 会用到它的只有渲染时"空槽补默认"，不在任何装备栏里。
+      {u"139", u"Weapon"},
       {u"140", u"Weapon"},
       {u"141", u"Weapon"},
       {u"142", u"Weapon"},
@@ -316,55 +320,86 @@ bool EquipGameInstance::FitsGender(const std::u16string& id, uint8_t gender) {
 // 095 CUser::SetAbilityEquip：戒指槽 info 的 nameTag/chatBalloon。
 // 点装戒指是 Item.wz/Cash 下的道具（本数据包 050107xx 等），没有
 // Character.wz 资源——必须从 Item.wz 读，否则点装名片/气泡永远取不到。
-int32_t EquipGameInstance::LoadRingStyle(const std::u16string& id,
-                                         const char16_t* field) {
-  static std::flat_map<std::u16string, int32_t> cache;
-  auto key = id + u"/" + field;
-  if (!cache.contains(key)) {
-    int32_t result = 0;
-    auto read = [&field](wz::Node* info) -> int32_t {
-      if (info == nullptr) {
-        return 0;
-      }
-      auto* v = info->get_child(field);
-      if (v == nullptr || v->type != wz::Type::Int) {
-        return 0;
-      }
-      return static_cast<wz::Property<int32_t>*>(v)->get();
-    };
-    // 1) 点装：Item.wz/Cash/<段>.img/<id>/info。
-    if (id.size() >= 8) {
-      auto seg = id.substr(0, 4) + u".img";
-      if (auto* image = WzResource::item_->find(u"Cash/" + seg);
-          image != nullptr) {
-        if (auto* item = image->get_child(id); item != nullptr) {
-          result = read(item->get_child(u"info"));
+// 返回 std::nullopt = info 里没有这个字段（和"字段存在但值为 0"区分开）。
+namespace {
+
+std::optional<int32_t> ReadRingField(const std::u16string& id,
+                                     const char16_t* field) {
+  auto read = [&field](wz::Node* info) -> std::optional<int32_t> {
+    if (info == nullptr) {
+      return std::nullopt;
+    }
+    auto* v = info->get_child(field);
+    if (v == nullptr || v->type != wz::Type::Int) {
+      return std::nullopt;
+    }
+    return static_cast<wz::Property<int32_t>*>(v)->get();
+  };
+  // 1) 点装：Item.wz/Cash/<段>.img/<id>/info。
+  if (id.size() >= 8) {
+    auto seg = id.substr(0, 4) + u".img";
+    if (auto* image = WzResource::item_->find(u"Cash/" + seg);
+        image != nullptr) {
+      if (auto* item = image->get_child(id); item != nullptr) {
+        if (auto v = read(item->get_child(u"info")); v.has_value()) {
+          return v;
         }
       }
     }
-    // 2) 普通戒指（带同名字段的普通装备）：Character.wz/Ring。
-    if (result == 0) {
-      result = read(LoadEquipInfo(id));
-    }
-    cache[key] = result;
+  }
+  // 2) 普通戒指（带同名字段的普通装备）：Character.wz/Ring。
+  return read(EquipGameInstance::LoadEquipInfo(id));
+}
+
+const std::optional<int32_t>& CachedRingField(const std::u16string& id,
+                                              const char16_t* field) {
+  static std::flat_map<std::u16string, std::optional<int32_t>> cache;
+  auto key = id + u"/" + field;
+  if (!cache.contains(key)) {
+    cache[key] = ReadRingField(id, field);
   }
   return cache.at(key);
 }
 
+}  // namespace
+
+int32_t EquipGameInstance::LoadRingStyle(const std::u16string& id,
+                                         const char16_t* field) {
+  return CachedRingField(id, field).value_or(0);
+}
+
+bool EquipGameInstance::HasRingStyle(const std::u16string& id,
+                                     const char16_t* field) {
+  return CachedRingField(id, field).has_value();
+}
+
 int32_t EquipGameInstance::LoadRingStyle(const GameCharacter& g,
                                          const char16_t* field, int32_t def) {
-  // 095 SetAbilityEquip 遍历 g_anRingBodyPart 的顺序语义：后扫到的非零
-  // 值覆盖前面的；这里 ring0 先查、非零立即返回。
-  for (auto r : {g.ring0_deco, g.ring1_deco}) {
-    if (!r.has_value()) {
+  // 095 SetAbilityEquip：按 g_anRingBodyPart 的顺序（4 个戒指槽）逐槽读
+  // info 里的 chatBalloon / nameTag，只有非零值才覆盖（`if (int32)
+  // m_nChatBalloonType = int32`）→ 下标靠后的槽最终说了算。
+  // 每个槽先看点装（ringN_deco），没有再回退普通装备（ringN）——和渲染
+  // 用的"点装盖住同名普通装备"一致。
+  const std::optional<GameDecoItem>* decos[4] = {
+      &g.ring0_deco, &g.ring1_deco, &g.ring2_deco, &g.ring3_deco};
+  const std::optional<GameEquipItem>* equips[4] = {
+      &g.ring0, &g.ring1, &g.ring2, &g.ring3};
+  int32_t result = def;
+  for (int i = 0; i < 4; ++i) {
+    std::u16string id;
+    if (decos[i]->has_value()) {
+      id = decos[i]->value().id;
+    } else if (equips[i]->has_value()) {
+      id = equips[i]->value().id;
+    } else {
       continue;
     }
-    auto style = LoadRingStyle(r->id, field);
+    const int32_t style = LoadRingStyle(id, field);
     if (style != 0) {
-      return style;
+      result = style;
     }
   }
-  return def;
+  return result;
 }
 
 EquipGameInstance::WeaponType EquipGameInstance::LoadWeaponType(
@@ -645,7 +680,12 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
     }
   } else if (type == u"Shield") {
     CharacterGameInstance::AddShield(character, equip.id);
-    // 095 IsAbleToEquip：穿盾时若当前武器是双手武器，卸武器并放回背包。
+    // 095 IsAbleToEquip：穿盾时若当前武器是双手武器，卸武器。
+    // **这里不能往背包里放东西**：被顶掉的武器已经由 LoadEquipSlot() 报给
+    // UseEquip()，由它按 blank_slot 统一回流。原来这里又调一次 AddItem，而
+    // UseEquip 随后还会把 ev 写回 blank_slot[0] —— 当槽位下标 i 小于第一个
+    // 真空格时两处落点不同，被顶掉的武器会被复制成两件；而 AddItem 的返回值
+    // 又是丢弃的，背包放不下时会静默丢件。
     if (character.weapon.has_value()) {
       auto wenum = LoadWeaponEnum(character.weapon->id);
       if (wenum == WeaponEnum::kSword2H || wenum == WeaponEnum::kAxe2H ||
@@ -653,10 +693,7 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
           wenum == WeaponEnum::kPolearm || wenum == WeaponEnum::kBow ||
           wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
           wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
-        auto old_weapon = std::move(character.weapon.value());
         character.weapon = std::nullopt;
-        std::polymorphic<GameItem> w_item{std::move(old_weapon)};
-        PackageGameInstance::AddItem(w_item);
       }
     }
     character.shield = equip;
@@ -664,7 +701,9 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
     CharacterGameInstance::AddShoes(character, equip.id);
     character.shoes = equip;
   } else if (type == u"Weapon") {
-    // 095 IsAbleToEquip：穿双手武器时卸盾并放回背包。
+    // 095 IsAbleToEquip：穿双手武器时卸盾。与上面 Shield 分支同理，被顶掉的
+    // 盾由 LoadEquipSlot() -> UseEquip() 回流，这里只负责清除身上的字段，
+    // 不能自己 AddItem（否则重复入包 / 返回值丢弃导致丢件）。
     {
       auto wenum = LoadWeaponEnum(equip.id);
       if (wenum == WeaponEnum::kSword2H || wenum == WeaponEnum::kAxe2H ||
@@ -673,10 +712,7 @@ void EquipGameInstance::AddEquip(GameEquipItem& equip, GameCharacter& character,
           wenum == WeaponEnum::kCrossbow || wenum == WeaponEnum::kClaw ||
           wenum == WeaponEnum::kKnuckle || wenum == WeaponEnum::kGun) {
         if (character.shield.has_value()) {
-          auto old_shield = std::move(character.shield.value());
           character.shield = std::nullopt;
-          std::polymorphic<GameItem> s_item{std::move(old_shield)};
-          PackageGameInstance::AddItem(s_item);
         }
       }
     }
@@ -923,7 +959,7 @@ bool EquipGameInstance::AddEquipDecoLimit(GameDecoItem& deco,
 }
 
 std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
-    const std::u16string& id, GameCharacter& character) {
+    const std::u16string& id, GameCharacter& character, int slot) {
   std::vector<GameEquipItem> r;
   // A two-handed weapon and a shield share a slot (095 IsAbleToEquip):
   // equipping one also unequips the other, so both have to be reported to
@@ -979,14 +1015,16 @@ std::vector<GameEquipItem> EquipGameInstance::LoadEquipSlot(
       r.push_back(character.longcoat.value());
     }
   } else if (type == u"Ring") {
-    if (character.ring0.has_value())
-      r.push_back(character.ring0.value());
-    if (character.ring1.has_value())
-      r.push_back(character.ring1.value());
-    if (character.ring2.has_value())
-      r.push_back(character.ring2.value());
-    if (character.ring3.has_value())
-      r.push_back(character.ring3.value());
+    // 4 个戒指槽：只有指定槽（0~3）那一枚会被顶掉，其余三枚继续戴着。
+    // slot == -1 是按空槽顺位放进去（AddEquip），谁都不顶；4 槽全满时
+    // AddEquipLimit 已经先一步拒绝了。原来这里把 4 枚全当"被顶掉"返回，
+    // 背包双击时会把戴着的其余戒指复制一份出来（身上还在、背包又多一件）。
+    std::optional<GameEquipItem>* rings[4] = {
+        &character.ring0, &character.ring1, &character.ring2,
+        &character.ring3};
+    if (slot >= 0 && slot < 4 && rings[slot]->has_value()) {
+      r.push_back(rings[slot]->value());
+    }
     return r;
   } else if (type == u"Shield") {
     if (character.shield.has_value()) {
@@ -1337,7 +1375,7 @@ int EquipGameInstance::UseEquip(int i, int slot) {
   auto& itm = equips[i];
   auto& sf = CharacterGameInstance::self_;
   auto& eq = static_cast<GameEquipItem&>(*itm);
-  auto ev = EquipGameInstance::LoadEquipSlot(eq.id, sf);
+  auto ev = EquipGameInstance::LoadEquipSlot(eq.id, sf, slot);
   auto blank_slot = PackageGameInstance::LoadEmptyIndex((int)ItemEnum::kEquip);
   blank_slot.push_back(i);
   std::ranges::sort(blank_slot);

@@ -218,11 +218,21 @@ void CharacterGameInstance::InitCharacterBone() {
   }
 }
 
+// 渲染时「空槽补默认」要用的那几件：男 / 女默认内衣各一套（Coat + Pants）和
+// 空手伪武器（maplegd Avatar.implicit_parts 的 DEFAULT_COAT / DEFAULT_PANTS /
+// BAREHANDS）。它们不进任何装备栏，所以这里只把它们解析进 avatar_data_ 缓存
+// —— CharacterRenderSystem::RenderCharacterBody 的 add_part 只查缓存，没预热
+// 就画不出来（也不该在渲染中途插入：avatar_data_ 是 flat_map，插入会让先前
+// 取到的指针失效）。
 void CharacterGameInstance::InitDefaultClothes() {
-  GameCharacter g;
-  AddCoat(g, u"01040000");
-  AddPants(g, u"01060000");
-  return;
+  // 男：Blue Striped Undershirt / Blue-Striped Boxers
+  AddAvatarCache(u"01040000", u"");
+  AddAvatarCache(u"01060000", u"");
+  // 女：Pink Tank Top / Pink Cotton Boxers
+  AddAvatarCache(u"01041000", u"");
+  AddAvatarCache(u"01061000", u"");
+  // 空手：barehands（islot Wp，攻击类型 39）
+  AddAvatarCache(u"1392000", u"");
 }
 
 // 当前动作帧的脸部锚点（相对人物原点 pos 的偏移）。

@@ -785,7 +785,9 @@ CraftUiSystem::CraftCheck CraftUiSystem::CheckCraft(
       static_cast<uint64_t>(recipe.meso) * wanted) {
     return CraftCheck::kMeso;
   }
-  if (!HasRoomForResult(ItemId(recipe.result.item))) {
+  if (!HasRoomForResult(ItemId(recipe.result.item),
+                        static_cast<int>(recipe.result.count) *
+                            static_cast<int>(wanted))) {
     return CraftCheck::kRoom;
   }
   // 技能前置检查（095 ServerCrafting：技能等级达标才能制作）。
@@ -832,21 +834,14 @@ uint32_t CraftUiSystem::MaxCraftCount(
 }
 
 // maplegd _has_room：结果道具的 tab 有空槽，或已有同 id 的堆未叠满。
-bool CraftUiSystem::HasRoomForResult(const std::u16string& item_id) {
-  auto probe = ItemGameInstance::LoadItem(item_id, 1);
-  const int tab = static_cast<int>(probe->type);
-  const int slot_max = ItemGameInstance::LoadSlotMax(item_id);
-  auto& slots = PackageGameInstance::data_[tab];
-  for (auto& itm : slots) {
-    if (itm->id.empty()) {
-      return true;
-    }
-    if (tab != static_cast<int>(ItemEnum::kEquip) && itm->id == item_id &&
-        ItemGameInstance::LoadItemNum(itm) < slot_max) {
-      return true;
-    }
-  }
-  return false;
+bool CraftUiSystem::HasRoomForResult(const std::u16string& item_id, int count) {
+  // 判据必须跟真正发货的 PackageGameInstance::AddNewItem 完全一致：容量是
+  // GetSlotCount(tab)（普通页 30 / Cash·Deco 150），不是底层 vector 的 150 格。
+  // 原来这里扫满 data_[tab] 的 150 格，普通页塞满 30 格后第 31 格永远算"空"，
+  // 于是两道闸门全部放行，等 5 秒血条走完才发现放不下 —— 而那时材料已经扣了。
+  auto probe = ItemGameInstance::LoadItem(item_id, static_cast<uint32_t>(
+                                                      std::max(1, count)));
+  return !PackageGameInstance::LoadEmptyIndex(probe).empty();
 }
 
 // 检查角色是否在对应职业的工具 NPC 旁边（095：矩形 90×50px）。
@@ -1096,7 +1091,7 @@ bool CraftUiSystem::Run() {
     // maplegd server_crafting.gd::_finish：先给成品，放不下 → INVENTORY 错误并
     // 整轮停止，此时不扣材料。
     const auto result_id = ItemId(pending.item_id);
-    if (!HasRoomForResult(result_id)) {
+    if (!HasRoomForResult(result_id, pending.result_count)) {
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
       NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
           u"craft/t22",
@@ -1139,7 +1134,27 @@ bool CraftUiSystem::Run() {
       return true;
     }
 
-    // 每完成一个 5 秒血条，消耗一次材料并制作一个物品。
+    // 制作音效（maplegd：每个物品完成播 Game/CraftingCompleted）。
+    AudioGameInstance::PlayNow(u"Game.img/CraftingCompleted");
+
+    // maplegd server_crafting.gd::_finish：**先给成品**，放不下就回 INVENTORY
+    // 错误并整轮停止，此时不扣材料。原来这里是先扣金币/材料再发货，兜底的
+    // AddNewItem 一旦失败，材料就白扣了（弹了 craft/t25 但没有任何回滚）。
+    std::polymorphic<GameItem> item =
+        ItemGameInstance::CheckItem(result_id)
+            ? ItemGameInstance::LoadItem(result_id, pending.result_count)
+            : EquipGameInstance::LoadItem(result_id);
+    if (!PackageGameInstance::AddNewItem(item).has_value()) {
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
+      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+          u"craft/t25",
+          u"You do not have enough inventory space to craft this item.");
+      NoticeUiSystem::Open();
+      CancelCraft();
+      return true;
+    }
+
+    // 成品已经进包，再消耗这一次的材料与金币（每完成一个 5 秒血条扣一次）。
     PackageGameInstance::meso_ -= pending.meso;
     for (const auto& [ingredient_id, ingredient_count] : pending.ingredients) {
       PackageGameInstance::DecItemNumById(ItemId(ingredient_id),
@@ -1149,26 +1164,6 @@ bool CraftUiSystem::Run() {
     if (pending.additive != 0) {
       PackageGameInstance::DecItemNumById(
           ItemId(pending.additive), static_cast<int>(pending.additive_count));
-    }
-
-    // 制作音效（maplegd：每个物品完成播 Game/CraftingCompleted）。
-    AudioGameInstance::PlayNow(u"Game.img/CraftingCompleted");
-
-    // 装备类结果（锻造防具等）走装备实例，非装备按堆叠数量发放。
-    std::polymorphic<GameItem> item =
-        ItemGameInstance::CheckItem(result_id)
-            ? ItemGameInstance::LoadItem(result_id, pending.result_count)
-            : EquipGameInstance::LoadItem(result_id);
-    if (!PackageGameInstance::AddNewItem(item).has_value()) {
-      // 理论上 HasRoomForResult 已经拦住，这里兜底：材料已经扣了，至少要让
-      // 玩家知道并停止整轮，避免继续白扣。
-      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kCraftState;
-      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
-          u"craft/t25",
-          u"You do not have enough inventory space to craft this item.");
-      NoticeUiSystem::Open();
-      CancelCraft();
-      return true;
     }
 
     auto& craft = CraftGameInstance::datas_[pending.tab];

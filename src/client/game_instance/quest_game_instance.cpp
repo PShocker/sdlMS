@@ -10,6 +10,7 @@
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
@@ -386,14 +387,17 @@ namespace {
 // Act/0 是接任务时立刻发放的奖励（例如二转 20003 的资格证明 4031018）。
 // 交任务走 FinishQuest/SettleAct，只结算 Act/<当前 index>，这里补上接取时
 // 的 Act/0 道具。
-void GrantAcceptActItems(const std::u16string& quest_id) {
+// 返回 false 表示背包放不下、已把本次发出的道具全部回滚（并且已经弹了
+// 「格子空间不足」提示）。调用方必须放弃这次接取，否则会变成
+// "任务已接、起始道具没发、也没有任何提示"的卡流程。
+bool GrantAcceptActItems(const std::u16string& quest_id) {
   auto* node = QuestGameInstance::LoadQuestNode(quest_id);
   if (node == nullptr) {
-    return;
+    return true;
   }
   auto* act = node->find("Act/0/item");
   if (act == nullptr || act->get_children() == nullptr) {
-    return;
+    return true;
   }
   auto back_data = PackageGameInstance::data_;
   for (const auto& [k, v] : *act->get_children()) {
@@ -426,25 +430,32 @@ void GrantAcceptActItems(const std::u16string& quest_id) {
       item = EquipGameInstance::LoadItem(id);
     }
     if (!PackageGameInstance::AddNewItem(item)) {
-      // 背包放不下：回滚本次已发放的起始道具，避免只发一半。
+      // 背包放不下：回滚本次已发放的起始道具，避免只发一半，并告诉玩家原因。
+      NoticeUiSystem::OpenNoSpace(item->type);
       PackageGameInstance::data_ = back_data;
-      break;
+      return false;
     }
   }
+  return true;
 }
 
 }  // namespace
 
-void QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
+bool QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
   const bool was_new = !progress_quests_.contains(q.quest_id) &&
                        !complete_quests_.contains(q.quest_id);
-  auto grant = [&] {
-    if (was_new && grant_accept_items) {
-      GrantAcceptActItems(q.quest_id);
+  // 发放 Act/0 起始道具失败（背包放不下）时撤销这次接取：GrantAcceptActItems
+  // 已经回滚道具并弹了「格子空间不足」，这里只要把刚写进 progress_quests_ 的
+  // 记录删掉，别让玩家带着一个拿不到起始道具的任务卡住流程。
+  auto grant = [&]() -> bool {
+    if (was_new && grant_accept_items && !GrantAcceptActItems(q.quest_id)) {
+      progress_quests_.erase(q.quest_id);
+      return false;
     }
     // maplegd QuestHelper.on_record: a started quest with requirements is
     // registered automatically (restoring_ suppresses this during Load).
     QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
+    return true;
   };
   if (q.index == 0) {
     q.index = 1;
@@ -455,21 +466,18 @@ void QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
   auto node = LoadQuestNode(q.quest_id);
   if (node == nullptr) {
     progress_quests_[q.quest_id] = q;
-    grant();
-    return;
+    return grant();
   }
   auto check = node->get_child(u"Check");
   if (check == nullptr) {
     progress_quests_[q.quest_id] = q;
-    grant();
-    return;
+    return grant();
   }
   auto i = std::to_string(q.index);
   node = check->get_child(i);
   if (node == nullptr) {
     progress_quests_[q.quest_id] = q;
-    grant();
-    return;
+    return grant();
   }
   if (auto n = node->get_child(u"item"); n != nullptr) {
     for (auto [k, v] : *n->get_children()) {
@@ -516,7 +524,7 @@ void QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
     }
   }
   progress_quests_[q.quest_id] = q;
-  grant();
+  return grant();
 }
 
 void QuestGameInstance::UpdateAcceptQuestTip(const std::u16string& quest_id) {
@@ -526,13 +534,18 @@ void QuestGameInstance::UpdateAcceptQuestTip(const std::u16string& quest_id) {
   }
 }
 
-void QuestGameInstance::AcceptQuest(const std::u16string& id) {
+bool QuestGameInstance::AcceptQuest(const std::u16string& id) {
   GameQuest q;
   q.quest_id = id;
-  AcceptQuest(q);
+  if (!AcceptQuest(q)) {
+    // 起始道具放不下：任务没接成，不要再做后续的 check/tip 更新
+    // （那些都用 progress_quests_.at() 拿任务，会直接抛异常）。
+    return false;
+  }
   UpdateCheckMob(u"", 0);
   UpdateCheckItem(q.quest_id);
   UpdateAcceptQuestTip(q.quest_id);
+  return true;
 }
 
 void QuestGameInstance::CompleteQuest(GameQuest& q) {

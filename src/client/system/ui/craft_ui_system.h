@@ -80,7 +80,8 @@ class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
   // maplegd Crafting.get_max_count：材料/追加材料/金币夹出的最多可制作数量。
   static uint32_t MaxCraftCount(const CraftGameInstance::CraftRecipe& recipe);
   // maplegd _has_room：结果道具所在 tab 有空槽，或已有同类堆未满。
-  static bool HasRoomForResult(const std::u16string& item_id);
+  // count 是这一件成品的数量（>1 时要占的格数会变），默认 1。
+  static bool HasRoomForResult(const std::u16string& item_id, int count = 1);
   static bool IsNearCraftTool(uint8_t profession);
 
   static inline std::optional<SDL_FPoint> drag_;

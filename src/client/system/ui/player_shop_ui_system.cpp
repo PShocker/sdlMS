@@ -1148,8 +1148,18 @@ void PlayerShopUiSystem::HandleServer(uint64_t client_id,
         if (index >= 0 && index < static_cast<int>(goods_.size())) {
           const auto& g = goods_[index];
           auto item = ItemGameInstance::LoadItem(g.item_id, 1);
-          if (!item->id.empty()) {
-            PackageGameInstance::AddItem(item);
+          if (!item->id.empty() &&
+              !PackageGameInstance::AddItem(item).has_value()) {
+            // EventButtonBuy 里的 LoadEmptyIndex 预检过了，但"预检 → 服务端
+            // 回包"这一帧之间背包被占满了（宠物捡走掉落、别处入包）。
+            // 原来这里丢弃返回值、照样扣金币，道具静默蒸发。现在提示玩家，
+            // 并且不扣货款。
+            NoticeUiSystem::notice_text_ =
+                WzResource::LoadMSString(u"playerShopNoSpace");
+            NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+            NoticeUiSystem::Open();
+            goods_[index].num = goods_[index].num > 0 ? goods_[index].num - 1 : 0;
+            break;
           }
           PackageGameInstance::meso_ -= g.price;
           goods_[index].num = goods_[index].num > 0 ? goods_[index].num - 1 : 0;

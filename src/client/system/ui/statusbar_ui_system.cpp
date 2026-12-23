@@ -1066,7 +1066,10 @@ void StatusbarUiSystem::EventChatSend() {
       }
       if (n > 0) {
         auto item = ItemGameInstance::LoadItem(id, n);
-        PackageGameInstance::AddItem(item);
+        // 放不下要说一声：原来这里丢弃 AddItem 的返回值，背包满时指令毫无反应。
+        if (!PackageGameInstance::AddItem(item).has_value()) {
+          NoticeUiSystem::OpenNoSpace(item->type);
+        }
       }
     }
     Reset();

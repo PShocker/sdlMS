@@ -11,6 +11,7 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/server.h"
 #include "src/common/physic/physic.h"
@@ -155,6 +156,26 @@ void ServerDropInstance::HandlePick(uint64_t client_id,
         ServerResponse::SendToClient(client_id, t);
         return;
       }
+      // 本地客户端背包放不下就别放行：客户端 RunPick 里也预检过一次，但从
+      // 发请求到这里之间背包可能被占满（宠物刚捡走一件、别处入包）。放行
+      // 就会变成「掉落物飞进包里 → 入包失败 → 物品蒸发」，这里直接回失败包，
+      // 掉落物留在原地，腾出格子还能再捡。
+      if (client_id == ServerMain::local_addr_) {
+        if (auto dit = DropGameInstance::data_.find(r.random_id);
+            dit != DropGameInstance::data_.end() &&
+            PackageGameInstance::LoadEmptyIndex(dit->second.data).empty()) {
+          // 宠物自动捡取时不弹窗（玩家没按任何键，弹窗只会打扰；
+          // pet_logic_system 里本来也会静默跳过），只有玩家自己按拾取键才提示。
+          if (r.pet_index < 0) {
+            NoticeUiSystem::OpenNoSpace(dit->second.data->type);
+          }
+          fbs::ServerCharacterPickT t;
+          t.random_id = 0;
+          t.client_id = client_id;
+          ServerResponse::SendToClient(client_id, t);
+          return;
+        }
+      }
       fbs::ServerCharacterPickT t;
       t.random_id = r.random_id;
       t.client_id = client_id;
@@ -206,15 +227,21 @@ void ServerDropInstance::HandleServerPick(uint64_t client_id,
 
     if (r.client_id == ServerMain::local_addr_) {
       auto itm = dt.data;
-      PackageGameInstance::AddNewItem(itm);
-      AudioGameInstance::PlayNow(u"Game.img/PickUpItem");
+      // 客户端 RunPick 会先用 LoadEmptyIndex 预检，但预检到落地之间背包可能
+      // 已经满了（宠物和角色抢同一个掉落、堆叠被别处占满）。放不进去时不能
+      // 装成捡到了：原来这里丢弃返回值，照样播拾取音效、照样写"获得记录"，
+      // 于是记录里写着"获得了 X"、背包里却没有。
+      if (PackageGameInstance::AddNewItem(itm).has_value()) {
+        AudioGameInstance::PlayNow(u"Game.img/PickUpItem");
+        auto itm_num = ItemGameInstance::LoadItemNum(dt.data);
+        itm_num = std::max(1, itm_num);
+        GainLogGameInstance::Add(dt.data->id, itm_num, GainEnum::kItem);
+      } else {
+        NoticeUiSystem::OpenNoSpace(dt.data->type);
+      }
 
       CharacterLogicSystem::ccp_ = {};
       CharacterLogicSystem::ccp_time_ = 0;
-
-      auto itm_num = ItemGameInstance::LoadItemNum(dt.data);
-      itm_num = std::max(1, itm_num);
-      GainLogGameInstance::Add(dt.data->id, itm_num, GainEnum::kItem);
     }
   }
 }

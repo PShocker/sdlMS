@@ -823,7 +823,8 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
             if (hand.sub_val == index.value()) {
               // 双击成功判定后先放手：穿戴失败时也不要把物品挂在光标上。
               CursorGameInstance::cursor_hand_ = std::nullopt;
-              EquipGameInstance::UseEquip(index.value());
+              // slot = -1：戒指按空槽顺位（第一个空戒指槽，4 个都满则提示）。
+              EquipGameInstance::UseEquip(index.value(), -1);
               return true;
             } else {
               auto& equips = r;
@@ -839,7 +840,8 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
         case ItemEnum::kDeco: {
           AudioGameInstance::PlayNow(u"UI.img/DragEnd");
           if (hand.sub_val == index.value()) {
-            EquipGameInstance::UseDeco(index.value());
+            // slot = -1：戒指按空槽顺位，和普通装备一侧一致。
+            EquipGameInstance::UseDeco(index.value(), -1);
             CursorGameInstance::cursor_hand_ = std::nullopt;
             return true;
           } else {

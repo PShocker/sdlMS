@@ -241,6 +241,8 @@ struct DecoSnapshot {
   std::optional<GameDecoItem> pant;
   std::optional<GameDecoItem> ring0;
   std::optional<GameDecoItem> ring1;
+  std::optional<GameDecoItem> ring2;
+  std::optional<GameDecoItem> ring3;
   std::optional<GameDecoItem> shield;
   std::optional<GameDecoItem> longcoat;
   std::optional<GameDecoItem> shoes;
@@ -499,7 +501,8 @@ void SaveDecoSnapshot() {
                      s.eye_accessory, s.face_accessory,
                      s.weapon_deco,  s.cap_deco,      s.cape_deco,
                      s.coat_deco,    s.glove_deco,    s.pant_deco,
-                     s.ring0_deco,   s.ring1_deco,    s.shield_deco,
+                     s.ring0_deco,   s.ring1_deco,    s.ring2_deco,
+                     s.ring3_deco,   s.shield_deco,
                      s.longcoat_deco, s.shoes_deco,   s.accessory_deco,
                      s.eye_accessory_deco, s.face_accessory_deco};
 }
@@ -530,6 +533,8 @@ void RestoreDecoSnapshot() {
   s.pant_deco = g_deco_snapshot.pant;
   s.ring0_deco = g_deco_snapshot.ring0;
   s.ring1_deco = g_deco_snapshot.ring1;
+  s.ring2_deco = g_deco_snapshot.ring2;
+  s.ring3_deco = g_deco_snapshot.ring3;
   s.shield_deco = g_deco_snapshot.shield;
   s.longcoat_deco = g_deco_snapshot.longcoat;
   s.shoes_deco = g_deco_snapshot.shoes;
@@ -580,6 +585,104 @@ bool PlayCommodityEmotion(const std::u16string& id) {
   // 表情保持 1.5 秒（帧延迟为 0 的情绪否则一帧就被切回 default）。
   self.face.destroy = Window::dt_now_ + 1500;
   return true;
+}
+
+// ---- 戒指试穿的槽位选择 ----
+// 戒指按 info 字段分三类，各有基准槽：气泡(chatBalloon) 0 / 名牌(nameTag) 1 /
+// 外观戒指 2，所以三类可以同时试穿。
+// 但 095 CUser::SetAbilityEquip 是按 4 个戒指槽顺序读、**下标靠后的非零值覆盖
+// 前面的**（`if (int32) m_nChatBalloonType = int32`），玩家自己戴着的同类戒指
+// 可能落在更靠后的槽里——那就得把试穿的那枚再往后挪，才能压过它。
+std::optional<GameDecoItem>* LiveRingDeco(GameCharacter& s, int slot) {
+  switch (slot) {
+    case 0:
+      return &s.ring0_deco;
+    case 1:
+      return &s.ring1_deco;
+    case 2:
+      return &s.ring2_deco;
+    default:
+      return &s.ring3_deco;
+  }
+}
+
+// 进商城时（试穿之前）第 slot 个戒指槽里穿的是什么：点装优先、否则普通装备。
+std::u16string SnapshotRingId(int slot) {
+  const std::optional<GameDecoItem>* decos[4] = {&g_deco_snapshot.ring0,
+                                                 &g_deco_snapshot.ring1,
+                                                 &g_deco_snapshot.ring2,
+                                                 &g_deco_snapshot.ring3};
+  const std::optional<GameEquipItem>* equips[4] = {
+      &g_deco_snapshot.eq_ring0, &g_deco_snapshot.eq_ring1,
+      &g_deco_snapshot.eq_ring2, &g_deco_snapshot.eq_ring3};
+  if (decos[slot]->has_value()) {
+    return decos[slot]->value().id;
+  }
+  if (equips[slot]->has_value()) {
+    return equips[slot]->value().id;
+  }
+  return u"";
+}
+
+// 戒指分类（= 它占的基准槽）：0 气泡(chatBalloon) / 1 名牌(nameTag) /
+// 2 外观（两个字段都没有）。看字段**是否存在**，不看取值。
+int RingKind(const std::u16string& id) {
+  if (EquipGameInstance::HasRingStyle(id, u"chatBalloon")) {
+    return 0;
+  }
+  if (EquipGameInstance::HasRingStyle(id, u"nameTag")) {
+    return 1;
+  }
+  return 2;
+}
+
+const char16_t* RingKindField(int kind) {
+  if (kind == 0) {
+    return u"chatBalloon";
+  }
+  if (kind == 1) {
+    return u"nameTag";
+  }
+  return nullptr;  // 外观戒指没有样式字段，不参与覆盖竞争
+}
+
+// 试穿一枚戒指时写进哪个槽（0..3）。
+// 1) 从它这类戒指的基准槽起步；
+// 2) 玩家自己戴着的同类戒指可能落在更靠后的槽，而 v95 是"下标靠后的非零值
+//    覆盖前面的"——所以抬到「玩家同类戒指所在最高槽 + 1」，试穿的那枚才会赢；
+// 3) 抬手时避开正被另一类试穿戒指占着的槽（同类则直接顶掉，那把旧戒指会从
+//    试穿行里移除）；玩家自己的戒指可以盖，toggle 会记着还原。
+int PickRingTryOnSlot(const std::u16string& id) {
+  const int kind = RingKind(id);
+  const char16_t* field = RingKindField(kind);
+  int slot = kind;
+  if (field != nullptr) {
+    for (int i = 3; i >= 0; --i) {
+      const auto worn = SnapshotRingId(i);
+      if (!worn.empty() && EquipGameInstance::LoadRingStyle(worn, field) != 0) {
+        slot = std::max(slot, i + 1);
+        break;
+      }
+    }
+  }
+  slot = std::min(slot, 3);
+  auto& live = CharacterGameInstance::self_;
+  while (slot < 3) {
+    auto* deco = LiveRingDeco(live, slot);
+    if (!deco->has_value()) {
+      break;  // 空槽，直接用
+    }
+    const auto& cur = deco->value().id;
+    if (cur == id ||
+        std::ranges::find(g_preview_items, cur) == g_preview_items.end()) {
+      break;  // 就是这枚 / 玩家自己的戒指（可以盖，toggle 会还原）
+    }
+    if (RingKind(cur) == kind) {
+      break;  // 同类试穿戒指：顶掉它（toggle 会把它的图标一起去掉）
+    }
+    ++slot;  // 另一类正在试穿的戒指：让开
+  }
+  return slot;
 }
 
 // 试穿一件点装：按 Character.wz 的分类找到对应槽位套到小人身上；
@@ -703,22 +806,37 @@ void TryOnItem(const std::u16string& id) {
     toggle(s.shield_deco, g_deco_snapshot.shield,
            &CharacterGameInstance::AddShieldDeco);
   } else if (type == u"Ring") {
-    // 戒指分三类，按 WZ 的 info 字段区分：
-    //   info/chatBalloon -> 聊天戒指（改聊天气泡样式）
-    //   info/nameTag     -> 名片/标签戒指（改人物名牌样式）
-    //   两者都没有       -> 普通外观戒指
-    // 聊天戒指放 ring0、名片戒指放 ring1，这样两枚可以同时试穿、互不覆盖。
-    const bool chat_ring =
-        EquipGameInstance::LoadRingStyle(id, u"chatBalloon") != 0;
-    const bool label_ring =
-        EquipGameInstance::LoadRingStyle(id, u"nameTag") != 0;
-    if (label_ring && !chat_ring) {
-      toggle(s.ring1_deco, g_deco_snapshot.ring1,
-             &CharacterGameInstance::AddRing1Deco);
-    } else {
-      toggle(s.ring0_deco, g_deco_snapshot.ring0,
-             &CharacterGameInstance::AddRing0Deco);
+    // 戒指按 info 字段分类（看字段**是否存在**，不看取值：chatBalloon /
+    // nameTag 写成 0 的仍然是气泡 / 名牌戒指，只是样式取默认）：
+    //   info/chatBalloon -> 聊天气泡戒指，基准槽 ring0
+    //   info/nameTag     -> 名牌戒指，基准槽 ring1
+    //   两者都没有       -> 普通外观戒指，基准槽 ring2
+    // 三类各占一个槽位，所以气泡 / 名牌 / 外观戒指可以同时试穿、互不覆盖；
+    // 只有同类换新的一件才顶掉上一件（toggle 的同槽语义）。
+    std::optional<GameDecoItem>* slots[4] = {&s.ring0_deco, &s.ring1_deco,
+                                             &s.ring2_deco, &s.ring3_deco};
+    const std::optional<GameDecoItem>* origins[4] = {
+        &g_deco_snapshot.ring0, &g_deco_snapshot.ring1,
+        &g_deco_snapshot.ring2, &g_deco_snapshot.ring3};
+    using AddRingFn = void (*)(GameCharacter&, const std::u16string&);
+    const AddRingFn add_fns[4] = {
+        &CharacterGameInstance::AddRing0Deco,
+        &CharacterGameInstance::AddRing1Deco,
+        &CharacterGameInstance::AddRing2Deco,
+        &CharacterGameInstance::AddRing3Deco};
+    // 这枚已经在试穿（槽位可能被抬到后面）→ 在它所在的槽里取下；
+    // 不能重新算一遍槽位，否则会"取错槽"留下残影。
+    int slot = -1;
+    for (int i = 0; i < 4; ++i) {
+      if (slots[i]->has_value() && slots[i]->value().id == id) {
+        slot = i;
+        break;
+      }
     }
+    if (slot < 0) {
+      slot = PickRingTryOnSlot(id);
+    }
+    toggle(*slots[slot], *origins[slot], add_fns[slot]);
   } else if (type == u"Accessory") {
     // 饰品按 vslot 落到对应的身体槽位：帽子(Cp)、披风(Sr)、鞋(So)……
     if (vslot_has(u"Cp")) {
@@ -3188,6 +3306,14 @@ bool MoveInventoryItemToLocker(int slot) {
       items[slot]->id.empty()) {
     return false;
   }
+  // 暂存区上限 12 格：原来只在校验结账那一侧，这一侧不校验，于是把背包里的
+  // 现金/点装道具搬回暂存区就能无限突破（面板有滚动条所以看不出来），
+  // 和结账侧的硬上限自相矛盾。
+  if (static_cast<int>(g_locker_items.size()) >= kLockerSlotCount) {
+    ShowCashShopNotice(
+        WzResource::LoadMSString(u"cash/t18", u"Your locker is full."));
+    return false;
+  }
   // 装备类（Deco 页）不堆叠，数量恒为 1；只有现金道具才读 num。
   const int count =
       (g_item_inven_tab == 1)
@@ -3211,7 +3337,10 @@ void MoveSelectedInventoryToLocker() {
     }
   }
   for (const int slot : picked) {
-    MoveInventoryItemToLocker(slot);
+    // 暂存区满了就停（MoveInventoryItemToLocker 已经弹过提示）。
+    if (!MoveInventoryItemToLocker(slot)) {
+      break;
+    }
   }
   g_item_inven_sel.clear();
   ClampPanelScrolls();
@@ -3306,6 +3435,8 @@ void PreviewRemoveAll() {
   s.pant_deco = std::nullopt;
   s.ring0_deco = std::nullopt;
   s.ring1_deco = std::nullopt;
+  s.ring2_deco = std::nullopt;
+  s.ring3_deco = std::nullopt;
   s.shield_deco = std::nullopt;
   s.longcoat_deco = std::nullopt;
   s.shoes_deco = std::nullopt;
@@ -3568,18 +3699,13 @@ bool HandleCashShopClick(float mx, float my) {
       return true;
     }
     if (SDL_PointInRectFloat(&p, &buy)) {
-      // 售价固定为 0（全部免费），做限购+冷却校验后把道具放进暂存区。
+      // 售价固定为 0（全部免费），做限购校验后把道具放进暂存区。
       const uint64_t now_ms = static_cast<uint64_t>(std::time(nullptr)) * 1000;
-      // 先算总件数，暂存区 12 格放不下就拒绝并提示。
-      int total = static_cast<int>(g_locker_items.size());
-      for (const auto& entry : g_checkout_entries) {
-        total += std::max(1, entry.count);
-      }
-      if (total > kLockerSlotCount) {
-        ShowCashShopNotice(
-            WzResource::LoadMSString(u"cash/t18", u"Your locker is full."));
-        return true;
-      }
+      // 暂存区 12 格：装得下几件就买几件。原来是「已有 + 本单件数 > 12 就把
+      // 整单拒掉」，一次买 13 件就一件都买不到；而且反向（背包 → 暂存区）
+      // 根本没校验，这个上限其实是单向的。
+      int bought_total = 0;
+      bool locker_full = false;
       for (const auto& entry : g_checkout_entries) {
         if (entry.commodity_index < 0 ||
             entry.commodity_index >= static_cast<int>(g_commodities.size())) {
@@ -3601,14 +3727,30 @@ bool HandleCashShopClick(float mx, float my) {
                 ? now_ms + static_cast<uint64_t>(commodity.period) * 86400000ULL
                 : 0;
         for (int i = 0; i < std::max(1, entry.count); ++i) {
+          if (static_cast<int>(g_locker_items.size()) >= kLockerSlotCount) {
+            locker_full = true;
+            break;
+          }
           g_locker_items.push_back(
               CashLockerItem{commodity.id, expire, std::max(1, commodity.count),
                              g_locker_next_serial++});
+          // 记录购买（只记真正买到的件数）。
+          auto& rec = g_purchase_records[entry.commodity_index];
+          rec.bought += 1;
+          rec.last_buy_ms = now_ms;
+          ++bought_total;
         }
-        // 记录购买。
-        auto& rec = g_purchase_records[entry.commodity_index];
-        rec.bought += std::max(1, entry.count);
-        rec.last_buy_ms = now_ms;
+        if (locker_full) {
+          break;
+        }
+      }
+      if (locker_full) {
+        ShowCashShopNotice(
+            WzResource::LoadMSString(u"cash/t18", u"Your locker is full."));
+        if (bought_total == 0) {
+          // 一件都没买成：留着结账面板，让玩家先腾出格子。
+          return true;
+        }
       }
       g_locker_sel.clear();
       g_delete_armed = false;

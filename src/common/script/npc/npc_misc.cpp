@@ -11,6 +11,7 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
+#include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -112,10 +113,18 @@ bool QuestCompleted(const char16_t* id) {
                                                       u".img");
 }
 
-// 发道具；背包满返回 false（AddNewItem 自己会弹提示）。
+// 发道具；背包满返回 false，**并且在这里弹「格子空间不足」**。
+// PackageGameInstance::AddNewItem 本身只返回 nullopt、不会弹任何东西，所以
+// 提示统一在这里做：脚本侧大多数调用点都是 `if (!GiveItem(...)) return;`，
+// 不在这里弹的话玩家什么都看不到（原来这里的注释写"AddNewItem 自己会弹提示"，
+// 是错的）。
 bool GiveItem(const std::u16string& id, uint32_t num) {
   auto item = ItemGameInstance::LoadItem(id, num);
-  return PackageGameInstance::AddNewItem(item).has_value();
+  if (PackageGameInstance::AddNewItem(item).has_value()) {
+    return true;
+  }
+  NoticeUiSystem::OpenNoSpace(item->type);
+  return false;
 }
 
 // 从一组候选里随机挑一个（元素可以是 const char16_t* 或 std::u16string）。
@@ -167,6 +176,13 @@ bool HasTrade(const TradeItem* items, size_t n) {
 bool DoTrade(uint64_t cost, const TradeItem* items, size_t n,
              const char16_t* product, uint32_t product_count) {
   if (PackageGameInstance::meso_ < cost || !HasTrade(items, n)) {
+    return false;
+  }
+  // 先确认成品放得下，再扣金币和材料。原来是先扣再说，背包满时 GiveItem
+  // 返回 false 也回不去了 —— 金币和材料白扣、成品没给。
+  auto probe = ItemGameInstance::LoadItem(product, product_count);
+  if (PackageGameInstance::LoadEmptyIndex(probe).empty()) {
+    NoticeUiSystem::OpenNoSpace(probe->type);
     return false;
   }
   PackageGameInstance::meso_ -= cost;
@@ -899,9 +915,16 @@ bool PqTakeItem(const std::u16string& id, uint32_t count) {
 }
 
 // 发一个可用道具（客户端结算，服务端不权威）。
-void PqAddItem(const std::u16string& id, uint32_t num) {
+// 返回 false = 背包放不下（已弹「格子空间不足」）。调用方必须判返回值：
+// 原来这里丢弃了 AddNewItem 的结果，PQ 里"先扣入场券再发通行证"的流程在
+// 背包满时会白扣票且没有任何提示。
+bool PqAddItem(const std::u16string& id, uint32_t num) {
   auto item = ItemGameInstance::LoadItem(id, num);
-  PackageGameInstance::AddNewItem(item);
+  if (PackageGameInstance::AddNewItem(item).has_value()) {
+    return true;
+  }
+  NoticeUiSystem::OpenNoSpace(item->type);
+  return false;
 }
 
 // 过关/失败的整屏特效（素材在 Map.wz 的 Effect.img/quest/party 下）。
@@ -1012,8 +1035,12 @@ void PQEnter800000(std::any) {
                 WzResource::LoadMSString(u"PQEnter800000/t2", u" 张。"));
         return;
       }
+      // 先发通行证、再扣入场券：背包 Etc 页满时 PqAddItem 会弹「格子空间不足」
+      // 并返回 false，这时绝不能扣票。
+      if (!PqAddItem(u"04001002", 1)) {
+        return;
+      }
       PqTakeItem(u"04001001", need);
-      PqAddItem(u"04001002", 1);
       ServerPartyQuestSystem::MarkPassed(me);
       PqPlay(u"Party1/Clear");
       ShowScript(u"0800000",
@@ -1801,8 +1828,12 @@ void CloyTransfer() {
                          u"金币好像不够。\n凑够 250,000 金币再来吧。"));
           return;
         }
+        // 先发货再扣钱：GiveItem 放不下会弹「格子空间不足」并返回 false，
+        // 原来丢弃返回值 + 先扣 250,000 金币，背包满就是白扣钱、拿不到卷轴。
+        if (!GiveItem(u"04160000", 1)) {
+          return;
+        }
         PackageGameInstance::meso_ -= kCloyTransferPrice;
-        GiveItem(u"04160000", 1);
         ShowScript(u"0000219",
                    WzResource::LoadMSString(
                        u"CloyTransfer/t2",

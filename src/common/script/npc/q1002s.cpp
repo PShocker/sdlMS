@@ -26,7 +26,8 @@ static void state() {
       if (!i.has_value()) {
         NoticeUiSystem::OpenNoSpace(itm->type);
       } else {
-        // accept quest
+        // accept quest（它自己发的 Act/0 起始道具放不下时会回滚并弹提示，
+        // 这时任务不算接成，不要紧跟着做后面的 UI 更新）。
         QuestGameInstance::AcceptQuest(u"1002.img");
       }
       break;

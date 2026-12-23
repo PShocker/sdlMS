@@ -492,6 +492,10 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
 
   // 长袍会同时覆盖上衣和裤子；没有长袍才画上衣/裤子（点装优先）。
   // 点装存在就算穿着——即使没有任何可画帧（透明点装）也要盖住普通装备。
+  // 上衣 / 裤子都空着时按性别补默认内衣（maplegd Avatar.implicit_parts）：
+  // 男 01040000 Blue Striped Undershirt / 01060000 Blue-Striped Boxers，
+  // 女 01041000 Pink Tank Top / 01061000 Pink Cotton Boxers。
+  const bool female = g_character.gender == 1;
   bool longcoat = false;
   if (g_character.longcoat_deco.has_value()) {
     longcoat = true;
@@ -509,7 +513,7 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
         coat = add_part(g_character.coat->id);
       }
       if (!coat) {
-        add_part(u"01040000");
+        add_part(female ? u"01041000" : u"01040000");
       }
     }
     bool pant = false;
@@ -521,7 +525,7 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
         pant = add_part(g_character.pant->id);
       }
       if (!pant) {
-        add_part(u"01060000");
+        add_part(female ? u"01061000" : u"01060000");
       }
     }
   }
@@ -547,12 +551,8 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
   add_slot(g_character.shield_deco, g_character.shield);
   add_slot(g_character.ring0_deco, g_character.ring0);
   add_slot(g_character.ring1_deco, g_character.ring1);
-  if (g_character.ring2.has_value()) {
-    add_part(g_character.ring2->id);
-  }
-  if (g_character.ring3.has_value()) {
-    add_part(g_character.ring3->id);
-  }
+  add_slot(g_character.ring2_deco, g_character.ring2);
+  add_slot(g_character.ring3_deco, g_character.ring3);
 
   std::u16string action = g_character.action;
   auto action_index = g_character.action_index;
@@ -582,6 +582,10 @@ bool CharacterRenderSystem::RenderCharacterBody(GameCharacter& g_character,
     } else {
       add_part(weapon_id, u"Wp");
     }
+  } else {
+    // maplegd Avatar.BAREHANDS：空手时画伪武器 01392000（islot Wp、
+    // info/hide 1、攻击类型 39），空手这才有手部贴图和空手攻击动作。
+    add_part(u"1392000", u"Wp");
   }
 
   // 个别脸型某个表情缺 map/brow（加载时已跳过该帧），这里按数据是否存在
