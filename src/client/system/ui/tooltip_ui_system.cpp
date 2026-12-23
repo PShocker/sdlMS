@@ -446,7 +446,12 @@ void TooltipUiSystem::RenderEquipBottom(GameEquipItem& equip, float x,
   }
   // enh
   auto enh_str = WzResource::LoadMSString(u"remainingEnhancements");
-  auto val = EquipGameInstance::LoadEquipTuc(id) - equip.scroll.size();
+  // 剩余强化次数 = 总次数 tuc − 已用掉的次数（成功失败都占 1 次）。
+  // 旧存档里可能存在超过 tuc 的记录，这里夹到 0，避免显示成负数。
+  const int enh_used = static_cast<int>(equip.scroll.size());
+  const int val =
+      std::max(0, static_cast<int>(EquipGameInstance::LoadEquipTuc(id)) -
+                      enh_used);
   auto val_str = std::to_string(val);
   RenderEquipBottomInc(enh_str, std::u16string{val_str.begin(), val_str.end()},
                        x, y);

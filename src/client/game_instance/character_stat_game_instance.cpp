@@ -432,6 +432,9 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
   equip_speed_ = 0;
   equip_jump_ = 0;
 
+  equip_crit_rate_ = 0;
+  equip_crit_damage_ = 0;
+
   equip_exp_ = 0;
 
   const auto& sf = CharacterGameInstance::self_;
@@ -483,7 +486,15 @@ void CharacterStatGameInstance::UpdateSfEquipStat() {
             case EquipGameInstance::IncType::kJump:
               equip_jump_ += v;
               break;
-            default:  // 攻速/CRT 等暂不进入面板数值
+            case EquipGameInstance::IncType::kCrtr:
+              // incCRT：暴击率（%）。装备本体与已成功卷轴都从这里进来。
+              equip_crit_rate_ += static_cast<uint32_t>(std::max(v, 0));
+              break;
+            case EquipGameInstance::IncType::kCrtd:
+              // incCRD：暴击伤害（百分点，加到 120% 的基础倍率上）。
+              equip_crit_damage_ += static_cast<uint32_t>(std::max(v, 0));
+              break;
+            default:  // 攻速（kWeaponSpeed）暂不进入面板数值
               break;
           }
         }
@@ -706,8 +717,11 @@ void CharacterStatGameInstance::Update() {
   // ---- 暴击 ----
   // MeowDB：基础值 c = 0.05、d = 0.20，全员适用（装备/技能/被动再加成）。
   // crit_rate_ 每次整体重算，不能把上一轮结果继续叠加。
-  crit_rate_ = 5 + ski_crit_rate_;
-  crit_damage_ = 120 + ski_crit_damage_ + item_crit_damage_;
+  // equip_crit_*_ 是装备本体 + 已成功卷轴的 incCRT/incCRD（暴击卷轴靠这个生效，
+  // 以前漏掉 → 卷轴 tooltip 显示 +暴击率 但实际不生效）。
+  crit_rate_ = 5 + ski_crit_rate_ + equip_crit_rate_;
+  crit_damage_ =
+      120 + ski_crit_damage_ + item_crit_damage_ + equip_crit_damage_;
 
   // 速度/跳跃上限只在属性变化时刷新 (技能 buff / 药水 / 装备都会走到这里)
   UpdateMoveLimits();
@@ -1421,7 +1435,8 @@ void CharacterStatGameInstance::AddItemCritDamage(int32_t delta) {
     item_crit_damage_ =
         item_crit_damage_ > loss ? item_crit_damage_ - loss : 0;
   }
-  crit_damage_ = 120 + ski_crit_damage_ + item_crit_damage_;
+  crit_damage_ = 120 + ski_crit_damage_ + item_crit_damage_ +
+                 equip_crit_damage_;
 }
 
 uint32_t CharacterStatGameInstance::GetCritDamage() {

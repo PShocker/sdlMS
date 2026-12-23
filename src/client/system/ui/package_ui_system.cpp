@@ -875,13 +875,23 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
           // 处理普通背包栏
           auto& r = PackageGameInstance::data_[hand.val];
           if ((int)ItemEnum::kEquip == active_tab_) {
-            // 卷轴
+            // 背包里的装备也能砸卷：手里拿着 0204 卷轴、点装备栏某一格 =
+            // 给那一格的装备砸卷（095 只允许砸已穿戴的，本工程按需求放开，
+            // 已穿戴那一路在 equip_ui_system.cpp 里）。
+            // 注意这里必须自己校验"消耗栏 + 0204 卷轴 + 目标是一格装备"：
+            // 原来是无条件 static_cast<GameConsumeItem&>(*itm)，手里拿的是
+            // Etc / Install 道具时就是拿错类型的引用去调 UseEquipScroll
+            //（未定义行为），而且点空格子时还会把空 id 传进去。
             auto& equips = PackageGameInstance::data_[active_tab_];
             auto& equip = equips[index.value()];
             auto& itm = r.at(hand.sub_val);
-            auto& eq = static_cast<GameEquipItem&>(*equip);
-            auto& it = static_cast<GameConsumeItem&>(*itm);
-            EquipGameInstance::UseEquipScroll(eq, it);
+            if (hand.val == (int)ItemEnum::kConsume &&
+                itm->id.starts_with(u"0204") && !equip->id.empty() &&
+                equip->type == ItemEnum::kEquip) {
+              EquipGameInstance::UseEquipScroll(
+                  static_cast<GameEquipItem&>(*equip),
+                  static_cast<GameConsumeItem&>(*itm));
+            }
             CursorGameInstance::cursor_hand_ = std::nullopt;
             return true;
           }

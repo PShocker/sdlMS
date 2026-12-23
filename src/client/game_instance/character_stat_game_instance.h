@@ -123,6 +123,12 @@ class CharacterStatGameInstance {
   static inline int32_t equip_speed_ = 0;
   static inline int32_t equip_jump_ = 0;
 
+  // 装备本体 + 已成功卷轴带来的暴击率/暴击伤害（incCRT/incCRD）。
+  // 这两项以前被 UpdateSfEquipStat 的 default 分支丢掉、也没进 crit_rate_ /
+  // crit_damage_，于是暴击卷轴（2040800 段，实测 incCRT/incCRD）等于白砸。
+  static inline uint32_t equip_crit_rate_ = 0;
+  static inline uint32_t equip_crit_damage_ = 0;
+
   static inline uint32_t equip_exp_ = 0;
 
   // ============ 道具加成 (item_) ============

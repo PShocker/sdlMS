@@ -461,6 +461,23 @@ std::u16string EquipGameInstance::LoadEquipName(const std::u16string& id) {
   return static_cast<wz::Property<std::u16string>*>(str)->get();
 }
 
+bool EquipGameInstance::IsCursedScroll(const std::u16string& id) {
+  // 缓存：tooltip / 格子配色每帧都会问。值用 uint8_t 而不是 bool ——
+  // flat_map 的映射容器是 vector<T>，vector<bool> 是位压缩特化，取引用编译不过。
+  static std::flat_map<std::u16string, uint8_t> cache;
+  if (auto it = cache.find(id); it != cache.end()) {
+    return it->second != 0;
+  }
+  bool cursed = false;
+  if (auto* info = ItemGameInstance::LoadItemInfo(id, 0); info != nullptr) {
+    auto* node = info->get_child(u"cursed");
+    cursed = node != nullptr && node->type == wz::Type::Int &&
+             static_cast<wz::Property<int>*>(node)->get() > 0;
+  }
+  cache[id] = cursed ? uint8_t{1} : uint8_t{0};
+  return cursed;
+}
+
 // 095 GW_ItemSlotEquip::GetItemGrade（option & 3）：
 //   0=未强化 1=卷轴成功（蓝名 #5CA1FF）2=诅咒卷成功（紫名 #C261FF）
 // 3=特级（橙 #FFCC00，DrawGradeFrame 同款）。由装备的强化记录推导。
@@ -470,7 +487,12 @@ int EquipGameInstance::LoadEquipGrade(const GameEquipItem& equip) {
     if (!scroll.success) {
       continue;
     }
-    grade = std::max(grade, scroll.cursed ? 2 : 1);
+    // GameScroll::cursed 只有在"当场砸卷"那一刻才被赋值，其它重建路径都拿不到
+    //（存档 LoadItemUnion、交易 FromUnion、角色快照 LoadGCharacter 都只还原
+    // scroll_id + success）→ 诅咒卷成功后一重登/一交易，紫名就掉回蓝名。
+    // 这里按卷轴 id 现查 WZ 的 info/cursed 兜底。
+    const bool is_cursed = scroll.cursed || IsCursedScroll(scroll.id);
+    grade = std::max(grade, is_cursed ? 2 : 1);
   }
   return grade;
 }
@@ -1283,14 +1305,13 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
     }
   }
   auto tuc = EquipGameInstance::LoadEquipTuc(eqp.id);
-  // 095 ItemOptionModifyEquipItem：只有成功才消耗 tuc，失败不消耗。
-  int success_count = 0;
-  for (const auto& s : eqp.scroll) {
-    if (s.success) {
-      ++success_count;
-    }
-  }
-  if (tuc == 0 || success_count >= tuc) {
+  // maplegd server_scrolls.gd：**每一次尝试都占 1 次升级次数**（成功、失败都算；
+  // 只有"装备被诅咒破坏"和"用不了"不占 —— 那时物品已经没了/没动）。
+  // 原来这里只统计成功的次数（success_count >= tuc），失败不计数 →
+  // 10% 卷轴可以无限重试直到成功；而且和 tooltip 的「剩余强化次数 =
+  // tuc - scroll.size()」直接矛盾：显示 0 次剩余却还能继续砸。
+  if (tuc == 0 ||
+      static_cast<int>(eqp.scroll.size()) >= static_cast<int>(tuc)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
     NoticeUiSystem::notice_text_ =
         WzResource::LoadMSString(u"equipUpgradeMax");
@@ -1302,16 +1323,17 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
     CursorGameInstance::cursor_hand_ = std::nullopt;
     return false;
   }
-  int success = 100;
-  if (item_info->get_child(u"success")) {
-    success = static_cast<wz::Property<int>*>(item_info->get_child(u"success"))
-                  ->get();
-  }
-  int cursed = 0;
-  if (item_info->get_child(u"cursed")) {
-    cursed =
-        static_cast<wz::Property<int>*>(item_info->get_child(u"cursed"))->get();
-  }
+  // success / cursed 都挂在在卷轴的 info 下。本数据集实测：success ∈
+  // {10, 60, 100}，诅咒卷额外带 cursed=50。缺少节点（或类型不对）时按
+  // "100% 成功、不破坏"处理。
+  auto read_info_int = [item_info](const char16_t* key, int fallback) {
+    auto* node = item_info->get_child(key);
+    return node != nullptr && node->type == wz::Type::Int
+               ? static_cast<wz::Property<int>*>(node)->get()
+               : fallback;
+  };
+  const int success = read_info_int(u"success", 100);
+  const int cursed = read_info_int(u"cursed", 0);
   std::uniform_int_distribution<int> dist(0, 99);
   const bool scroll_success = dist(RandomGameInstance::gen_) < success;
   // 095：cursed 是失败时的破坏概率（百分数），不是布尔值。
@@ -1340,8 +1362,10 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
       }
     }
     if (!was_equipped) {
-      // 背包里的装备：清空该格与卷轴记录。
+      // 背包里的装备（装备栏那一格）：清空该格与卷轴记录。expire 一并清零，
+      // 和别处的 ClearItem 保持一致，避免残留字段。
       eqp.id = u"";
+      eqp.expire = 0;
       eqp.scroll.clear();
     }
     AudioGameInstance::PlayNow(u"Game.img/EnchantFailure");
@@ -1354,7 +1378,11 @@ int EquipGameInstance::UseEquipScroll(GameEquipItem& eqp, GameConsumeItem& s) {
   fbs::StateT st;
   st.state = fbs::StateEnum_ITEM_USE;
   st.val = scroll_id;
-  st.sub_val = 1;
+  // sub_val 是这次砸卷的**结果**：服务端 ServerCharacterInstance::HandleState
+  // 只把状态广播给"除自己以外"的玩家，那边 HandleItemUse 用 sub_val == 1 判
+  // 成功，播 BasicEff.img/Enchant/Success 还是 /Failure。原来这里恒为 1 →
+  // 别人看到的永远是"成功"（失败、甚至装备被诅咒破坏都播成功特效）。
+  st.sub_val = (scroll_success && !destroyed) ? 1 : 0;
   CharacterLogicSystem::ccs_.payload.push_back(
       std::make_unique<fbs::StateT>(st));
   s.num -= 1;

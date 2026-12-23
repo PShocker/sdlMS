@@ -103,6 +103,10 @@ class EquipGameInstance {
   // 其余类别按当前语言取 equipType<Type>，都缺失才回退英文标识符。
   static std::u16string LoadEquipTypeName(const std::u16string& id);
   static uint8_t LoadEquipTuc(const std::u16string& id);
+  // 这张卷轴是不是诅咒卷（卷轴 info/cursed > 0）。存档 / 交易包 / 角色快照
+  // 里的 EquipScrollT 只有 scroll_id + success，"cursed" 是纯运行时字段，
+  // 所以判诅咒卷只能按 id 现查 WZ。
+  static bool IsCursedScroll(const std::u16string& id);
   // 095 GW_ItemSlotEquip::GetItemGrade（option & 3）：
   //   0=未强化（白名）1=卷轴成功（蓝名）2=诅咒卷成功（紫名）。
   // 从装备的 scroll 记录推导（任一成功诅咒卷 → 2；否则任一成功 → 1）。
