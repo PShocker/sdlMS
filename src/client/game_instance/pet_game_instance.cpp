@@ -1290,6 +1290,30 @@ std::vector<std::u16string> SplitAliases(const std::u16string& text) {
   return r;
 }
 
+// 一次性动作该保持多久（ms）：和 PetLogicSystem 的 EnterAction 同一套算法 ——
+// 把动作下所有帧（键名是数字）的 delay 累加起来，缺 delay 的帧按 100ms；
+// UOL 帧跟到实际画布上取 delay。
+// 用在饥饿台词的 hungry 动作上（调用方还会夹到 [1500, 3000]）。
+uint32_t PetActionCycleMs(wz::Node* action) {
+  if (action == nullptr || action->get_children() == nullptr) {
+    return 100;
+  }
+  uint32_t cycle = 0;
+  for (const auto& [key, value] : *action->get_children()) {
+    if (!IsAllDigits(key) || value.empty() || value[0] == nullptr) {
+      continue;
+    }
+    wz::Node* frame = value[0];
+    if (frame->type == wz::Type::UOL) {
+      frame = static_cast<wz::Property<wz::WzUOL>*>(frame)->get_uol();
+    }
+    const int32_t delay = ReadNodeInt(
+        frame == nullptr ? nullptr : frame->get_child(u"delay"));
+    cycle += delay > 0 ? static_cast<uint32_t>(delay) : 100u;
+  }
+  return std::max<uint32_t>(cycle, 100);
+}
+
 }  // namespace
 
 std::vector<std::u16string> PetGameInstance::LoadPetCommandLines(
@@ -1387,9 +1411,12 @@ int32_t PetGameInstance::LoadPetChatBalloonIndex(const std::u16string& id) {
   return ReadNodeInt(info->get_child(u"chatBalloon"));
 }
 
-// maplegd PetClient.run_command："/pet <台词>"——宠物把台词复述一遍。
-// 等级 15 级（PetClient.SPEAK_LEVEL）以下静默；没有宠物时也只吞掉聊天。
-// 095 里宠物说话只在自己屏幕上（LocalOnly），这里同样只做本地气泡 + 广播。
+// "/pet <台词>"——宠物把台词复述一遍（本地气泡 + 广播给同图其他玩家）。
+// 没有宠物在场时只吞掉聊天，不做别的。
+//
+// 注意：095 CPet::ChatCommand（0x6A4020）和 maplegd PetClient.run_command 都有
+// 「宠物等级 >= 15（SPEAK_LEVEL）」这个门槛，**本工程按需求去掉了**
+// —— 任何等级都能用 /pet。不要按参考实现把它"修"回去。
 bool PetGameInstance::RunSpeakCommand(const std::u16string& raw) {
   auto text = TrimCommand(raw);
   if (text.size() < 5 || LowerCommand(text.substr(0, 5)) != u"/pet ") {
@@ -1399,7 +1426,7 @@ bool PetGameInstance::RunSpeakCommand(const std::u16string& raw) {
     return true;
   }
   auto* pet = FindPet(0);
-  if (pet == nullptr || pet->level < 15) {
+  if (pet == nullptr) {
     return true;
   }
   auto line = TrimCommand(text.substr(5));
@@ -1657,6 +1684,65 @@ void PetGameInstance::AutoSpeakEvent(int event) {
   }
   MakeChatBalloon(*pet, dialog);
   SendActionToServer(u"", dialog);
+}
+
+// 饥饿提醒：饱食度低于阈值时由 PetLogicSystem 每 2 分钟调一次——冒一句台词
+// 提示主人喂食，并广播给同图其他玩家（SendActionToServer 走服务端中转，
+// 对面 HandleServerPetAction 的空 action 分支只出气泡、不改动作）。
+//
+// 本数据集 PetDialog.img 里没有饥饿台词键（实测 36 只宠物只有 c*_s*/c*_f*、
+// f*_s/f*_f、s1..s4，以及 5000028 的 autoSpeaking/e_*），所以文案走
+// sdlMS.wz 的 pet2/t10，按当前语言取。
+// 返回 true 表示这一轮真的说出来了（调用方据此重排下一次 2 分钟）。
+bool PetGameInstance::AutoSpeakHungry() {
+  if (!active_ || data_.empty() || pet_id_.empty()) {
+    return false;
+  }
+  auto* pet = FindPet(0);
+  if (pet == nullptr) {
+    return false;
+  }
+  // 饱食度门槛就在这儿判：< kHungrySpeakFullness（30）才出声。
+  // DecayHungerOnce 每 60 秒掉 info/hungry，掉到 5 就回家，
+  // 没喂食的话这段提醒会一路说到回家前。
+  if (pet->fullness >= kHungrySpeakFullness) {
+    return false;
+  }
+  if (pet->action_end != 0) {
+    // 095：正在播一次性动作时不插嘴（和 AutoSpeakEvent 一致）。
+    return false;
+  }
+  // 表情动作 hungry（实测 36 只宠物全都有这个动作）。
+  std::u16string act;
+  uint32_t act_ms = 0;
+  if (auto* node = LoadPetNode(pet_id_); node != nullptr) {
+    if (auto* action = node->get_child(u"hungry"); action != nullptr) {
+      // 保持时长 = 动作自己的帧延迟和，但夹到 [1500, 3000]：
+      // 实测 hungry 有 8 只宠物只有 1 帧、没写 delay（算出来 100ms，一闪而过
+      // 根本看不见），最长的到 8400ms；下限保证看得见，上限别让宠物僵太久
+      //（action_end 期间命令/AutoSpeak 都不响应）。
+      act = u"hungry";
+      act_ms = std::clamp(PetActionCycleMs(action), 1500u, 3000u);
+    }
+  }
+  const auto dialog = WzResource::LoadMSString(
+      u"pet2/t10", u"肚子饿了……能给我点吃的吗？");
+  if (dialog.empty()) {
+    return false;
+  }
+  if (!act.empty()) {
+    // 和 RunCommand / 喂食反应同一套：换了动作就把帧索引和时间归零，
+    // action_end 按住这段时长，到点由 RunStateMachine 恢复 stand0/stand1。
+    pet->action = act;
+    pet->ani_index = 0;
+    pet->ani_time = 0;
+    pet->action_end = Window::dt_now_ + act_ms;
+    pet->next_idle = Window::dt_now_ + 4000;
+  }
+  MakeChatBalloon(*pet, dialog);
+  // 带上动作广播：对面 HandleServerPetAction 的 action 非空分支会一起播 cry。
+  SendActionToServer(act, dialog);
+  return true;
 }
 
 // 095 CPet::AutoSpeakingByRandom：随机台词（PetDialog/<id>/autoSpekaing，

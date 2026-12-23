@@ -161,9 +161,10 @@ class PetGameInstance {
   // 播放一次性动作并用 PetDialog 的台词冒泡。命中命令返回 true。
   static bool RunCommand(const std::u16string& text);
 
-  // maplegd PetClient.run_command："/pet <台词>"——宠物把台词复述一遍（只在自己
-  // 屏幕上冒泡 + 本地聊天栏），宠物等级要 15 级以上（PetClient.SPEAK_LEVEL）。
-  // 命中（含"有 /pet 前缀但条件不满足"）返回 true，调用方吞掉这次聊天。
+  // "/pet <台词>"——宠物把台词复述一遍（本地气泡 + 广播给同图其他玩家）。
+  // 命中（含"有 /pet 前缀但没有宠物/台词为空"）返回 true，调用方吞掉这次聊天。
+  // 注：095 CPet::ChatCommand 和 maplegd PetClient.run_command 都要求宠物等级
+  // >= 15（SPEAK_LEVEL），**本工程按需求去掉了这个门槛**，任何等级都能用。
   static bool RunSpeakCommand(const std::u16string& text);
 
   // 095 CPet::AutoSpeakingByEvent（事件索引与 095 客户端一致）：
@@ -173,6 +174,15 @@ class PetGameInstance {
   // 台词在 String.wz/PetDialog.img/<宠物id>/<事件标签>，数据缺失时静默
   // （095 客户端同样静默）。气泡只做本地+广播，不带动作。
   static void AutoSpeakEvent(int event);
+
+  // 饥饿提醒：饱食度 < kHungrySpeakFullness 时由 PetLogicSystem 每 2 分钟调一次，
+  // 播 hungry 表情 + 冒一句提示喂食的台词，并把动作和台词一起广播给同图其他玩家。
+  // 这是**唯一**的饥饿表现（idle 随机小动作里不再播饥饿表情，见
+  // PetLogicSystem::RandomIdleAction）。
+  // 台词走 sdlMS.wz 的 pet2/t10（本数据集 PetDialog.img 没有饥饿键）。
+  // 返回 true 表示这一轮真的说出来了（调用方据此重排下一次）。
+  static constexpr uint8_t kHungrySpeakFullness = 30;
+  static bool AutoSpeakHungry();
 
   // 095 CPet::AutoSpeakingByRandom：宠物在场每 30 分钟随机说一句，
   // 台词列表在 String.wz/PetDialog.img/<宠物id>/autoSpekaing/0..N

@@ -57,11 +57,18 @@ constexpr uint64_t kPickCooldown = 100;   // 连续捡取的间隔 0.1s
 constexpr float kPickRangeX = 25.0f;
 constexpr float kPickRangeYUp = 50.0f;
 constexpr float kPickRangeYDown = 10.0f;
-// 饱食度检查间隔与饥饿阈值（maplegd ServerPets.HUNGER_MS = 60s；
-// PetView.HUNGRY_FULLNESS = 30 决定站定时改播 hungry；ServerPets.HUNGRY_FULLNESS
+// 饱食度检查间隔（maplegd ServerPets.HUNGER_MS = 60s；ServerPets.HUNGRY_FULLNESS
 // = 5 在 PetGameInstance::DecayHungerOnce 里处理成"回家"）。
+// 注：maplegd PetView.HUNGRY_FULLNESS = 30 那套「站定时改播 hungry 表情」按需求
+// 去掉了（见 RandomIdleAction），饥饿只靠下面的 2 分钟台词提醒。
 constexpr uint64_t kFullnessInterval = 60000;
-constexpr uint8_t kHungryEmoteFullness = 30;
+// 饥饿台词提醒：饱食度低于 PetGameInstance::kHungrySpeakFullness（=30，在
+// PetGameInstance::AutoSpeakHungry 里判）时，每 kHungrySpeakInterval 播一次
+// hungry 表情 + 冒一句台词提示主人喂食（本地气泡 + 广播给同图其他玩家）。
+constexpr uint64_t kHungrySpeakInterval = 2 * 60 * 1000;
+// 没出声时（不饿 / 正在播一次性动作）多久后再看一次。用 1 秒而不是重排 2 分钟：
+// 宠物正好在播 idle 小动作时不能插嘴，晚 1 秒补上比再等两分钟合理。
+constexpr uint64_t kHungrySpeakRetry = 1000;
 // 宠物药剂袋的用药间隔（maplegd PetClient.MP_POUCH_GAP_MS = 200）。
 constexpr uint64_t kPetPotionGap = 200;
 // Auto Move 的搜索框（maplegd SEARCH_HALF_WIDTH / LONG_SEARCH_HALF_WIDTH、
@@ -177,18 +184,10 @@ void EnterAction(GamePet& pet, const std::u16string& action, bool loop) {
 }
 
 // 095 RandomAction：站立一段时间后随机播一个 idle 小动作，播完自动回 stand。
+// 注意：**不播饥饿表情**（原 095/maplegd PetView.HUNGRY_FULLNESS 那套
+// 「饱食度 <= 30 时 60% 概率优先播 hungry/cry/angry」按需求去掉了）——
+// 饥饿只由 PetGameInstance::AutoSpeakHungry 每 2 分钟的 hungry + 台词提醒。
 bool RandomIdleAction(GamePet& pet) {
-  // 饿了就优先播饥饿动作。
-  if (pet.fullness <= kHungryEmoteFullness) {
-    std::uniform_int_distribution<int> hungry_chance(0, 99);
-    if (hungry_chance(RandomGameInstance::gen_) < 60) {
-      auto action = PickAction(pet, {u"hungry", u"cry", u"angry"});
-      if (!action.empty()) {
-        EnterAction(pet, action, false);
-        return true;
-      }
-    }
-  }
   static constexpr std::u16string_view kIdleActions[] = {
       u"rest0", u"rest1", u"nap",   u"tedious", u"stretch",
       u"slang", u"chat",  u"angry", u"cry",     u"food",
@@ -1020,6 +1019,26 @@ void PetLogicSystem::RunTimers(bool sync_move) {
       PetGameInstance::AutoSpeakRandom();
       next_auto_speak = Window::dt_now_ + 1800000;
     }
+  }
+
+  // 饥饿提醒：饱食度 < PetGameInstance::kHungrySpeakFullness（30）时每 2 分钟
+  // 冒一句台词（本地气泡 + 广播）。
+  // 只在跑地图时做（sync_move=false 是商城预览台：那边的饱食度/坐标都是预览
+  // 状态，而且 SendActionToServer 需要一个真实地图）。
+  static uint64_t next_hungry_speak = 0;
+  if (sync_move && !PetGameInstance::data_.empty()) {
+    if (next_hungry_speak == 0) {
+      next_hungry_speak = Window::dt_now_ + kHungrySpeakInterval;
+    } else if (Window::dt_now_ >= next_hungry_speak) {
+      // 真出声了才重排 2 分钟；不饿/正忙就 1 秒后再看，免得正好卡在
+      // 一次性动作里错过这一轮、要再等两分钟。
+      next_hungry_speak =
+          Window::dt_now_ + (PetGameInstance::AutoSpeakHungry()
+                                 ? kHungrySpeakInterval
+                                 : kHungrySpeakRetry);
+    }
+  } else if (!sync_move) {
+    next_hungry_speak = 0;  // 离开地图后重新计时
   }
 
 }
