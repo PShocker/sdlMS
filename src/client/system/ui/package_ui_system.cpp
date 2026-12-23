@@ -384,21 +384,8 @@ void PackageUiSystem::RenderItems() {
         static_cast<float>(icon->h),
     };
 
-    // 装备阴影：maplegd ItemSlot 只给 Equip 页的道具画 Item.img/canvas:shadow，
-    // 其他道具的图标自带阴影。
-    if (active_tab_ == (int)ItemEnum::kEquip) {
-      if (auto* shadow = WzResource::LoadTexture(
-              WzResource::ui_->find(u"Item.img/canvas:shadow"));
-          shadow != nullptr) {
-        SDL_FRect shadow_rect{
-            std::floor(cell_x + 3.0f),
-            std::floor(cell_y + 26.0f),
-            static_cast<float>(shadow->w),
-            static_cast<float>(shadow->h),
-        };
-        Window::Render(shadow, nullptr, &shadow_rect);
-      }
-    }
+    // v95 装备的 info/icon 自带 26x6 阴影（iconRaw 才没有），这里不能再补
+    // Item.img/canvas:shadow，否则会和图标自带的阴影叠成两层。
 
     // 当前在场宠物：Cash 页对应格子铺一层 #BBCCDD 底色（maplegd
     // ItemWindow.ACTIVE_PET_FILL），不是 activeIcon2 徽章。

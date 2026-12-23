@@ -175,10 +175,10 @@ class PetGameInstance {
   // （095 客户端同样静默）。气泡只做本地+广播，不带动作。
   static void AutoSpeakEvent(int event);
 
-  // 饥饿提醒：饱食度 < kHungrySpeakFullness 时由 PetLogicSystem 每 2 分钟调一次，
+  // 饥饿提醒：饱食度 < kHungrySpeakFullness 时由 PetLogicSystem 每 60 秒调一次，
   // 播 hungry 表情 + 冒一句提示喂食的台词，并把动作和台词一起广播给同图其他玩家。
-  // 这是**唯一**的饥饿表现（idle 随机小动作里不再播饥饿表情，见
-  // PetLogicSystem::RandomIdleAction）。
+  // 同时 PetLogicSystem::RunStateMachine 在饱食度 < kHungrySpeakFullness 的
+  // 静止状态会先站 1 秒，再循环播 hungry 动画。
   // 台词走 sdlMS.wz 的 pet2/t10（本数据集 PetDialog.img 没有饥饿键）。
   // 返回 true 表示这一轮真的说出来了（调用方据此重排下一次）。
   static constexpr uint8_t kHungrySpeakFullness = 30;

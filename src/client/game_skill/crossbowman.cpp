@@ -302,11 +302,12 @@ void IronArrowCrossbow() {
 
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty()) {
+      const uint64_t first_hit_delay = cm.data[0].delay;
       cat = SkillGameInstance::CreateAttackPayload(
           cm, sf.pos, cast_delay, 0, "320.img/skill/3201004/hit/0", "");
       ClientRequest::SendToHost(cat);
       // 终极攻击在箭矢命中后 60ms 触发（TriggerCrossbowFinalAttack 内 +60）。
-      TriggerCrossbowFinalAttack(cm, cast_delay + cm.data[0].delay);
+      TriggerCrossbowFinalAttack(cm, cast_delay + first_hit_delay);
     } else {
       SkillGameInstance::HandleMisses(cm, sf.pos, cast_delay);
     }

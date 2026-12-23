@@ -59,15 +59,12 @@ constexpr float kSwimJumpFactor = 5.0f;      // SWIM_JUMP_FACTOR
 // 巡游 / 追击方向决策（maplegd MobMovementController._pick_direction）。
 // 方向持续时间以 AI step 计，一步 = AI_INTERVAL_MS：
 //   巡游 (rand % 2000 + 1000) / 90 步 → 990~2970ms
-//   追击 (rand %  400 +  800) / 90 步 → 720~1170ms
+//   追击方向重判按需求缩短到 180~270ms（原 maplegd 为 720~1170ms）
 constexpr int32_t kAiIntervalMs = 90;       // AI_INTERVAL_MS
 constexpr int32_t kDecisionDivisor = 90;    // DECISION_DIVISOR
-// 走地怪走到离 foothold 端点这么远就停住并掉头（EDGE_MARGIN）。
-constexpr float kEdgeMargin = 20.0f;
-// 追击时贴目标这么近就保持当前方向（CHASE_HOLD_DISTANCE），避免在目标脚下横跳。
-constexpr int32_t kChaseHoldDistance = 100;
-// 边界掉头的最小间隔：rx0 == rx1 的退化巡逻范围里不会每帧掉头。
-constexpr uint64_t kEdgeTurnGapMs = 200;
+// 追击时贴目标这么近就保持当前方向（CHASE_HOLD_DISTANCE）。原 100 的
+// 死区在人物上绳子/窄平台时会让怪冲出目标两侧很远再回头；按需求缩小到 20。
+constexpr int32_t kChaseHoldDistance = 20;
 // 被端点/墙挡住时把剩余追击时间压到 3~6 秒（STUCK_CHASE_TIME_MS）。
 constexpr uint64_t kStuckChaseMs = 3000;
 // 跳跃落点探测（maplegd can_jump_toward / JUMP_PROBE_*）。
@@ -259,9 +256,9 @@ float FlyBrake(float speed, float drag, float mass, float seconds) {
   return speed;
 }
 
-// maplegd MobMovementController._set_direction / _steer：direction 是 AI 决策方向，
-// input_x 是当前输入。走到端点时的掉头只改 input_x（_steer），direction 与决策
-// 计时器（mob.think）都保持不动，否则会在边界反复横跳。
+// maplegd MobMovementController 的 direction 是 AI 决策方向，input_x 是当前输入。
+// 撞墙/到端点后不再自动反向 Steer（小空间里会反复掉头）；反向等 RunInput 的
+// 决策计时（think）到点重新选方向。Steer 只给起跳失败时改当前输入。
 void SetDirection(ServerMob& mob, int8_t direction) {
   mob.direction = direction;
   mob.input_x = direction;
@@ -288,8 +285,8 @@ void ShortenChase(ServerMob& mob) {
 }
 
 // maplegd MobMovementController._pick_direction 的决策窗口（ms）：方向持续时间以
-// AI step（90ms）计。巡游 (rand % 2000 + 1000) / 90 步 → 990~2970ms；追击
-// (rand % 400 + 800) / 90 步 → 720~1170ms。
+// AI step（90ms）计。巡游 (rand % 2000 + 1000) / 90 步 → 990~2970ms；追击方向
+// 重判间隔按需求从 720~1170ms 缩短到 360~540ms，再减半到 180~270ms。
 uint64_t WanderDecisionMs() {
   const int32_t r = static_cast<int32_t>(RandomGameInstance::gen_() % 2000u);
   return static_cast<uint64_t>((r + 1000) / kDecisionDivisor) *
@@ -297,8 +294,10 @@ uint64_t WanderDecisionMs() {
 }
 
 uint64_t ChaseDecisionMs() {
-  const int32_t r = static_cast<int32_t>(RandomGameInstance::gen_() % 400u);
-  return static_cast<uint64_t>((r + 800) / kDecisionDivisor) * kAiIntervalMs;
+  // 人物在绳子上/窄平台时目标 x 很窄，过长的追击方向窗口会让怪走出目标两侧
+  // 很远才回头（看着像来回摆）。再减半：2~3 个 AI step = 180~270ms。
+  const int32_t r = static_cast<int32_t>(RandomGameInstance::gen_() % 100u);
+  return static_cast<uint64_t>((r + 200) / kDecisionDivisor) * kAiIntervalMs;
 }
 
 // maplegd MovementController._calc_walk 的平地段（on.force == 0、无斜坡）：
@@ -415,57 +414,6 @@ bool CanJumpToward(const ServerMob& mob, int8_t toward,
     return !above || low_enough;
   }
   return above && low_enough;
-}
-
-// maplegd MobMovementController._stop_at_edge / _stop_short_of_edge：朝移动方向的
-// 下一段 foothold 不是地面（不存在或是墙）时，走到离当前段端点 EDGE_MARGIN 处停住，
-// 再按 _steer() 掉头。返回 true 表示这一帧已经处理完，不再走物理。
-bool StopAtEdge(ServerMob& mob,
-                const std::flat_map<int32_t, GameFoothold>& fhs) {
-  if (mob.fh == 0 || mob.input_x == 0 || mob.move_ability == 6) {
-    // 护送怪（6）的航点就是 foothold 链的端点，不能被 EDGE_MARGIN 拦下。
-    return false;
-  }
-  auto it = fhs.find(mob.fh);
-  if (it == fhs.end()) {
-    return false;
-  }
-  const GameFoothold& on = it->second;
-  if (!on.k.has_value()) {
-    return false;  // 没站在地面上（理论上不该走到这里）
-  }
-  const bool right = mob.input_x > 0;
-  const int32_t beyond = right ? on.next : on.prev;
-  if (beyond != 0 && beyond != on.id) {
-    auto beyond_it = fhs.find(beyond);
-    if (beyond_it != fhs.end() && beyond_it->second.k.has_value()) {
-      return false;  // 下一段还是地面：接着走
-    }
-  }
-  const float seg_l = static_cast<float>(std::min(on.x1, on.x2));
-  const float seg_r = static_cast<float>(std::max(on.x1, on.x2));
-  const float end_x = right ? seg_r : seg_l;
-  const float remain = right ? end_x - mob.pos.x : mob.pos.x - end_x;
-  if (remain >= kEdgeMargin) {
-    return false;
-  }
-  // 跳跃怪：前方有落点就交给起跳分支（RunWalk 走不动时会起跳），不在这里掉头。
-  if (mob.move_ability == 3 && CanJumpToward(mob, mob.input_x, fhs)) {
-    return false;
-  }
-  // 停到离端点 EDGE_MARGIN 处（段比 2×EDGE_MARGIN 还短时夹在段内）。
-  const float stop_x = std::clamp(
-      right ? end_x - kEdgeMargin : end_x + kEdgeMargin, seg_l, seg_r);
-  mob.pos.x = right ? std::min(mob.pos.x, stop_x)
-                    : std::max(mob.pos.x, stop_x);
-  mob.pos.y = on.k.value() * mob.pos.x + on.intercept.value();
-  mob.hspeed = 0.0f;
-  if (mob.direction != 0 && Window::dt_now_ >= mob.edge_turn) {
-    Steer(mob, static_cast<int8_t>(-mob.input_x));
-    mob.edge_turn = Window::dt_now_ + kEdgeTurnGapMs;
-  }
-  ShortenChase(mob);
-  return true;
 }
 
 // foothold 的段长与单位向量；起点统一归一化到左端（v95 要求 m_x1 < m_x2）
@@ -751,9 +699,9 @@ void ServerMobSystem::RunInput(ServerMob& mob) {
       clients.at(mob.target_id).player_t.character != nullptr) {
     const auto& state = *clients.at(mob.target_id).player_t.character->state;
     mob.think = now + ChaseDecisionMs();
-    // 贴到目标 100px 内时保持当前方向（v83 CHASE_HOLD_DISTANCE 死区）：否则每次
-    // 决策都以目标为界重算方向，怪物会在玩家脚下左右横跳。只有被顶到地图左右
-    // 边界才强制反向。
+    // 贴到目标 20px 内时保持当前方向（原 v83 CHASE_HOLD_DISTANCE=100 的
+    // 死区，按需求缩小）：否则每次决策都以目标为界重算方向，怪物会在玩家
+    // 脚下左右横跳。只有被顶到地图左右边界才强制反向。
     if (mob.direction != 0 &&
         std::fabs(state.x - mob.pos.x) <
             static_cast<float>(kChaseHoldDistance)) {
@@ -2480,12 +2428,6 @@ void ServerMobSystem::RunWalk(ServerMob& mob) {
   const float delta_time = static_cast<float>(delta_time_) / 1000.0f;
   const float max_speed = mob.hspeed_max * MobSpeedScale(mob);
 
-  // maplegd _stop_at_edge：走到离 foothold 端点 EDGE_MARGIN(20px) 就停住并掉头，
-  // 而不是撞上去（撞上去会每帧把位置钉回端点，看着就是卡一下再回头）。
-  if (StopAtEdge(mob, g_fhs_)) {
-    return;
-  }
-
   const GameFoothold* on =
       mob.fh != 0 && g_fhs_.contains(mob.fh) ? &g_fhs_.at(mob.fh) : nullptr;
   // maplegd MovementController._calc_walk：走速按推力/摩擦推进，没输入时刹停，
@@ -2509,14 +2451,12 @@ void ServerMobSystem::RunWalk(ServerMob& mob) {
   }
 
   // 走不动（巡逻范围 rx0/rx1 边缘、cantThrough 竖墙等）：
-  // maplegd 的跳跃怪先探测落点（can_jump_toward），前方真有落脚点才起跳，
-  // 否则和走地怪一样停下并掉头。受击 / 一次性动作期间不能起跳：RunWalk 是
-  // 物理层每帧调用的，起跳会把正在播的 hit 动作改写成 jump，下一帧命中队列
-  // 又会重新触发 hit，形成 "hit ↔ jump" 的原地跳死循环。
-  // 掉头只改 input_x（maplegd _steer），不改 direction、不重置决策计时器：
-  // 原来把 think 重置成 0.5s 会让怪物 0.5s 后又掷回被挡住的方向，在边上反复横跳。
+  // 跳跃怪先探测落点（can_jump_toward），前方真有落脚点才起跳；其余情况只停下，
+  // 不再立刻反向掉头，等 RunInput 的 think 到点后重新选方向。
+  // 受击 / 一次性动作期间不能起跳：RunWalk 是物理层每帧调用的，起跳会把正在播的
+  // hit 动作改写成 jump，下一帧命中队列又会重新触发 hit，形成 "hit ↔ jump"
+  // 的原地跳死循环。
   const bool busy = mob.dead || mob.one_shot || mob.action.starts_with(u"hit");
-  const auto now = Window::dt_now_;
   if (mob.move_ability == 3 && !busy &&
       CanJumpToward(mob, mob.input_x, g_fhs_)) {
     RunTryJump(mob);
@@ -2531,10 +2471,6 @@ void ServerMobSystem::RunWalk(ServerMob& mob) {
     // 时间压到 3~6 秒（不清 input_x、不切 stand）。
     ShortenChase(mob);
     return;
-  }
-  if (mob.direction != 0 && now >= mob.edge_turn) {
-    Steer(mob, static_cast<int8_t>(-mob.input_x));
-    mob.edge_turn = now + kEdgeTurnGapMs;
   }
 }
 
@@ -3609,7 +3545,6 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
       mob.input_x = 0;
       mob.input_y = 0;
       mob.direction = 0;
-      mob.edge_turn = 0;
       mob.jump_check_pending = false;
       mob.jump_check_y = 0;
       mob.jump_check_time = 0;

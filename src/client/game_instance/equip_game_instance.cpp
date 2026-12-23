@@ -373,6 +373,16 @@ bool EquipGameInstance::HasRingStyle(const std::u16string& id,
   return CachedRingField(id, field).has_value();
 }
 
+int EquipGameInstance::RingFunctionKind(const std::u16string& id) {
+  if (HasRingStyle(id, u"chatBalloon")) {
+    return 0;
+  }
+  if (HasRingStyle(id, u"nameTag")) {
+    return 1;
+  }
+  return 2;
+}
+
 int32_t EquipGameInstance::LoadRingStyle(const GameCharacter& g,
                                          const char16_t* field, int32_t def) {
   // 095 SetAbilityEquip：按 g_anRingBodyPart 的顺序（4 个戒指槽）逐槽读
@@ -1437,7 +1447,36 @@ int EquipGameInstance::UseDeco(int i, int slot) {
   auto& itm = equips[i];
   auto& sf = CharacterGameInstance::self_;
   auto& de = static_cast<GameDecoItem&>(*itm);
-  auto ev = EquipGameInstance::LoadDecoSlot(de.id, sf, slot);
+  const auto type = LoadEquipType(de.id);
+  int replace_slot = slot;
+  std::vector<int> extra_ring_slots;
+  if (type == u"Ring") {
+    // 点装戒指每个功能只能戴一枚：同功能的旧戒指会被新戒指顶掉、退回背包。
+    // 拖到旧戒指那一格本来就是替换；双击时顶掉已戴的同功能戒指所在格。
+    std::optional<GameDecoItem>* rings[4] = {
+        &sf.ring0_deco, &sf.ring1_deco, &sf.ring2_deco, &sf.ring3_deco};
+    const int function = RingFunctionKind(de.id);
+    for (int s = 0; s < 4; ++s) {
+      if (!rings[s]->has_value() ||
+          RingFunctionKind(rings[s]->value().id) != function ||
+          s == replace_slot) {
+        continue;
+      }
+      if (replace_slot < 0 && extra_ring_slots.empty()) {
+        replace_slot = s;  // 双击：顶掉已戴的同功能戒指。
+      } else {
+        extra_ring_slots.push_back(s);  // 旧状态/换格时多出来的同类一并退。
+      }
+    }
+  }
+  auto ev = EquipGameInstance::LoadDecoSlot(de.id, sf, replace_slot);
+  for (const int s : extra_ring_slots) {
+    std::optional<GameDecoItem>* rings[4] = {
+        &sf.ring0_deco, &sf.ring1_deco, &sf.ring2_deco, &sf.ring3_deco};
+    if (rings[s]->has_value()) {
+      ev.push_back(rings[s]->value());
+    }
+  }
   auto blank_slot = PackageGameInstance::LoadEmptyIndex((int)ItemEnum::kDeco);
   blank_slot.push_back(i);
   std::ranges::sort(blank_slot);
@@ -1446,12 +1485,16 @@ int EquipGameInstance::UseDeco(int i, int slot) {
     NoticeUiSystem::Open();
     return 0;
   }
-  if (!EquipGameInstance::AddEquipDeco(de, sf, slot)) {
+  if (!EquipGameInstance::AddEquipDeco(de, sf, replace_slot)) {
     return 0;
+  }
+  for (const int s : extra_ring_slots) {
+    std::optional<GameDecoItem>* rings[4] = {
+        &sf.ring0_deco, &sf.ring1_deco, &sf.ring2_deco, &sf.ring3_deco};
+    rings[s]->reset();
   }
   // 上衣/套服共用衣服槽：被顶掉的一侧已经随 ev 退回背包，这里把身上的字段清掉，
   // 否则会变成「背包里一件、身上还挂着一件」（点装长袍叠点装上衣/裤子时）。
-  const auto type = LoadEquipType(de.id);
   if (type == u"Coat") {
     sf.longcoat_deco.reset();
   } else if (type == u"Longcoat") {

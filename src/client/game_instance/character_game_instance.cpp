@@ -232,7 +232,7 @@ void CharacterGameInstance::InitDefaultClothes() {
   AddAvatarCache(u"01041000", u"");
   AddAvatarCache(u"01061000", u"");
   // 空手：barehands（islot Wp，攻击类型 39）
-  AddAvatarCache(u"1392000", u"");
+  AddAvatarCache(u"01392000", u"");
 }
 
 // 当前动作帧的脸部锚点（相对人物原点 pos 的偏移）。

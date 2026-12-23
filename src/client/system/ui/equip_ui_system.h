@@ -73,7 +73,6 @@ class EquipUiSystem : public UiComponentHost<EquipUiSystem> {
   static void RenderSlot(const SlotView& slot);
   static void RenderItemIcon(const std::u16string& id, SDL_FPoint lt);
   static void RenderIcon(wz::Node* canvas_node, SDL_FPoint lt);
-  static void RenderShadow(SDL_FPoint lt);
   static void RenderDisableTexture(SDL_FPoint lt);
   static void RenderWearDisabled(SDL_FPoint lt, const char16_t* page);
   static void RenderPetPotionSlot(int kind, SDL_FPoint lt, EquipMouseIndex i);

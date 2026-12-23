@@ -144,14 +144,6 @@ bool RenderPet(GamePet& pet, const GameCharacter& owner) {
   for (auto& e : pet.effect) {
     EffectRenderSystem::Render(pet.pos, e, pet.flip);
   }
-  if (pet.chatballoon.has_value()) {
-    // 095 CChatBalloon::MakeBalloon：尾巴尖端贴在宠物头顶上。
-    SDL_FPoint balloon_base{
-        pet.pos.x,
-        pet.pos.y - origin.y - static_cast<float>(texture->h) / 8.0f,
-    };
-    ChatballoonRenderSystem::Render(pet.chatballoon.value(), balloon_base);
-  }
   // 挂在主人背上（绳子/梯子上）时不显示宠物名签，和 095 的 HangOnBack 一致。
   if (!pet.hang_back) {
     PetRenderSystem::RenderNametag(pet);
@@ -201,6 +193,50 @@ bool PetRenderSystem::Render(uint8_t page, bool hanging) {
     RenderPet(pet, it->second.g_character);
   }
   return true;
+}
+
+void PetRenderSystem::RenderChatballoons() {
+  for (auto& pet : PetGameInstance::data_) {
+    RenderChatballoon(pet);
+  }
+  for (auto&& [client_id, pet] : PetGameInstance::others_) {
+    RenderChatballoon(pet);
+  }
+}
+
+void PetRenderSystem::RenderChatballoon(GamePet& pet) {
+  if (!pet.chatballoon.has_value()) {
+    return;
+  }
+  auto* pet_node = PetGameInstance::LoadPetNode(pet.id);
+  if (pet_node == nullptr) {
+    return;
+  }
+  auto* action_node = pet_node->get_child(pet.action);
+  if (action_node == nullptr) {
+    return;
+  }
+  auto* frame_node = action_node->get_child(std::to_string(pet.ani_index));
+  if (frame_node == nullptr) {
+    return;
+  }
+  if (frame_node->type == wz::Type::UOL) {
+    frame_node = static_cast<wz::Property<wz::WzUOL>*>(frame_node)->get_uol();
+  }
+  if (frame_node == nullptr || frame_node->get_child(u"origin") == nullptr) {
+    return;
+  }
+  auto texture = WzResource::LoadTexture(frame_node);
+  if (texture == nullptr) {
+    return;
+  }
+  auto origin = WzResource::LoadFpoint(frame_node->get_child(u"origin"));
+  // 095 CChatBalloon::MakeBalloon：尾巴尖端贴在宠物头顶上。
+  SDL_FPoint balloon_base{
+      pet.pos.x,
+      pet.pos.y - origin.y - static_cast<float>(texture->h) / 8.0f,
+  };
+  ChatballoonRenderSystem::Render(pet.chatballoon.value(), balloon_base);
 }
 
 void PetRenderSystem::RenderNametag(const GamePet& pet) {

@@ -334,7 +334,9 @@ void Rush() {
       for (auto& attack : cat.payload) {
         attack->attack->knockback_speed = 1.6f;
       }
-      RegisterPageFinalAttack(sf, delay, 1201005);
+      if (!cm.data.empty()) {
+        RegisterPageFinalAttack(sf, delay, 1201005);
+      }
     } else {
       SkillGameInstance::HandleMisses(cm, sf.pos,
                                       SkillGameInstance::LoadSkiTime(sf));

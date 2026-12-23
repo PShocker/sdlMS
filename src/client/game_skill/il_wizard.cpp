@@ -428,8 +428,8 @@ void Slow() {
         std::max(1, SkillInt(u"2201002", ski_lv, u"time", 10));
     auto rect = SkillGameInstance::LoadSkiR(u"2201002");
     // maplegd 的 2201002 带 always-hit marker 128：Slow 不掷命中。这里仍用
-    // RunAttackCheck 取范围内目标，但合并 data/miss 后按距离取最近 mob_count
-    // 只，视为全部命中（与 2101002 的做法一致）。
+    // RunAttackCheck 取范围内目标，合并 data/miss 后按距离取最近 mob_count
+    // 只（现在选怪阶段不再掷命中，miss 通常为空）。
     auto scanned = CharacterLogicSystem::RunAttackCheck(
         sf, rect, std::numeric_limits<int>::max());
     auto picked = SelectNearestTargets(scanned, sf.pos, mob_count);
@@ -524,9 +524,9 @@ void ColdBeam() {
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty() || !cm.miss.empty()) {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
-      if (!cm.data.empty()) {
-        ClientRequest::SendToHost(cat);
-      }
+      // 全 Miss 时 cm.data 会在 CreateAttackPayload 末尾清空，但 cat 里已经有
+      // 逐条 Miss 线，仍要发出去。
+      ClientRequest::SendToHost(cat);
     }
     if (!cm.data.empty() && time_ms > 0) {
       // maplegd：本次攻击击杀的怪不再进入 MobDebuffs.apply；客户端按本次
@@ -574,8 +574,8 @@ void ThunderBolt() {
 
     auto g_r = SkillGameInstance::LoadSkiR(u"2201004");
     // maplegd cast_area：先在 lt/rb 盒内取最近的 mobCount 只（命中与否
-    // 不改变入选名额），再 shuffle，最后逐只掷命中。sdlMS 的 RunAttackCheck
-    // 会分别截断 data/miss，所以这里用完整列表重新取最近 N 只。
+    // 不改变入选名额），再 shuffle；命中掷骰已改到 CreateAttackPayload 逐条
+    // 伤害线处理，这里仍取完整的最近 N 只。
     auto scanned = CharacterLogicSystem::RunAttackCheck(
         sf, g_r, std::numeric_limits<int>::max());
     auto picked = SelectNearestTargets(scanned, sf.pos, mob_count);
@@ -598,9 +598,9 @@ void ThunderBolt() {
     fbs::ClientCharacterAttackT cat;
     if (!cm.data.empty() || !cm.miss.empty()) {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
-      if (!cm.data.empty()) {
-        ClientRequest::SendToHost(cat);
-      }
+      // 全 Miss 时 cm.data 会在 CreateAttackPayload 末尾清空，但 cat 里已经有
+      // 逐条 Miss 线，仍要发出去。
+      ClientRequest::SendToHost(cat);
     }
     if (!cm.data.empty() && stun_ms > 0) {
       // 095：debuff 按目标逐个判定（prop 每只怪独立 roll）；

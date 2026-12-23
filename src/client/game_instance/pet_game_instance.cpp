@@ -1686,14 +1686,14 @@ void PetGameInstance::AutoSpeakEvent(int event) {
   SendActionToServer(u"", dialog);
 }
 
-// 饥饿提醒：饱食度低于阈值时由 PetLogicSystem 每 2 分钟调一次——冒一句台词
+// 饥饿提醒：饱食度低于阈值时由 PetLogicSystem 每 60 秒调一次——冒一句台词
 // 提示主人喂食，并广播给同图其他玩家（SendActionToServer 走服务端中转，
 // 对面 HandleServerPetAction 的空 action 分支只出气泡、不改动作）。
 //
 // 本数据集 PetDialog.img 里没有饥饿台词键（实测 36 只宠物只有 c*_s*/c*_f*、
 // f*_s/f*_f、s1..s4，以及 5000028 的 autoSpeaking/e_*），所以文案走
 // sdlMS.wz 的 pet2/t10，按当前语言取。
-// 返回 true 表示这一轮真的说出来了（调用方据此重排下一次 2 分钟）。
+// 返回 true 表示这一轮真的说出来了（调用方据此重排下一次 60 秒）。
 bool PetGameInstance::AutoSpeakHungry() {
   if (!active_ || data_.empty() || pet_id_.empty()) {
     return false;

@@ -896,25 +896,6 @@ bool SkillGameInstance::IsInfinityActive() {
   });
 }
 
-void SkillGameInstance::AddMissEffect(const CheckMobs::Mobs& mob,
-                                               uint64_t delay) {
-  DamageData data{
-      .num = 0,
-      .type = DamageData::DamageColor::kMiss,
-  };
-  GameEffect effect{};
-  effect.id = u"";
-  effect.time = mob.mob.index;
-  effect.delay = delay;
-  effect.type = GameEffect::EffectType::kDamage;
-  effect.pos = SDL_FPoint{0.0f, -10.0f};
-  effect.z = false;
-  effect.flip = false;
-  effect.data = data;
-  effect.index = 0;
-  EffectGameInstance::data_[7].push_back(std::move(effect));
-}
-
 void SkillGameInstance::ReportMisses(const CheckMobs& cm, SDL_FPoint pos,
                                      uint64_t delay) {
   if (cm.miss.empty()) {
@@ -945,9 +926,6 @@ void SkillGameInstance::HandleMisses(const CheckMobs& cm, SDL_FPoint pos,
     return;
   }
   ReportMisses(cm, pos, delay);
-  for (const auto& miss : cm.miss) {
-    AddMissEffect(miss, delay + miss.delay);
-  }
 }
 
 // 偷窃（4211003，侠盗）：攻击命中时按 WZ prop 掉落金币。
@@ -1322,13 +1300,50 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   if (!current_skill_id_.empty()) {
     ApplySkillElement(current_skill_id_, cm);
   }
+  // maplegd DamageFormulas.roll_attack / roll_magic：命中按每条伤害线独立掷骰，
+  // 不是整次攻击只 roll 一次。选怪阶段现在只按几何选出目标，这里为每条线
+  // 各掷一次；没命中的线照样占一行并输出 Miss。
+  // raw_damage（固定伤害）和 base_damage（Heal）不掷命中；always-hit 技能全中。
+  const bool always_hit_skill =
+      !current_skill_id_.empty() && SkiAlwaysHits(current_skill_id_);
+  std::vector<std::vector<uint8_t>> line_hits(cm.data.size());
+  auto roll_line_hits = [&](size_t m) {
+    auto& mob = cm.data[m];
+    auto& out = line_hits[m];
+    const size_t line_count = std::max<size_t>(1, mob.hits.size());
+    const size_t already_rolled = out.size();
+    if (out.size() < line_count) {
+      out.resize(line_count, 1);
+    }
+    if (always_hit_skill || mob.raw_damage || mob.base_damage > 0.0) {
+      for (size_t n = already_rolled; n < line_count; ++n) {
+        out[n] = 1;
+      }
+      return;
+    }
+    const uint32_t chance = CharacterLogicSystem::AttackHitChance(
+        CharacterGameInstance::self_, mob.mob);
+    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
+    for (size_t n = already_rolled; n < line_count; ++n) {
+      out[n] = hit_roll(RandomGameInstance::gen_) < chance ? 1 : 0;
+    }
+  };
+  for (size_t m = 0; m < cm.data.size(); ++m) {
+    roll_line_hits(m);
+  }
+  auto has_any_hit = [&line_hits]() {
+    return std::ranges::any_of(line_hits, [](const auto& v) {
+      return std::ranges::any_of(v, [](uint8_t hit) { return hit != 0; });
+    });
+  };
+  bool any_hit = has_any_hit();
   // 魔法攻击命中时统一触发 MP Eater（普通攻击的 hits 为空，不触发）。
-  if (JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
-                                          u"210") ||
-      JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
-                                          u"220") ||
-      JobSkillGameInstance::IsSameJobLine(CharacterGameInstance::self_.job,
-                                          u"230")) {
+  if (any_hit && (JobSkillGameInstance::IsSameJobLine(
+                      CharacterGameInstance::self_.job, u"210") ||
+                  JobSkillGameInstance::IsSameJobLine(
+                      CharacterGameInstance::self_.job, u"220") ||
+                  JobSkillGameInstance::IsSameJobLine(
+                      CharacterGameInstance::self_.job, u"230"))) {
     for (auto& mob : cm.data) {
       if (!mob.hits.empty()) {
         TriggerMpEater(cm);
@@ -1337,13 +1352,20 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     }
   }
   // 偷窃（4211003）：有实际命中时按概率掉落金币。
-  for (const auto& mob : cm.data) {
-    if (!mob.hits.empty()) {
-      TriggerPickpocket();
-      // 致命打击（3110000/3210000）：弓/弩攻击按概率追加一次伤害。
-      TriggerMortalBlow(cm);
-      break;
+  if (any_hit) {
+    for (const auto& mob : cm.data) {
+      if (!mob.hits.empty()) {
+        TriggerPickpocket();
+        // 致命打击（3110000/3210000）：弓/弩攻击按概率追加一次伤害。
+        // 它会追加伤害线，追加的线也要各自再 roll 命中。
+        TriggerMortalBlow(cm);
+        break;
+      }
     }
+    for (size_t m = 0; m < cm.data.size(); ++m) {
+      roll_line_hits(m);
+    }
+    any_hit = has_any_hit();
   }
   // 元素属性：蓄力状态下按怪物 elemAttr 缩放伤害百分比。
   ApplyElementToHits(cm);
@@ -1381,11 +1403,31 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
     // 记下「这只怪是我打的」：怪物血条只给自己打到的怪显示，别人打的不显示。
     // 服务端按 attack->delay 结算伤害，HP 状态稍后才回来，所以这里只存时刻，
     // 由 HandleServerState 按这个时刻判断这条掉血是不是自己打出来的。
-    mb.own_hit = Window::dt_now_;
+    if (std::ranges::any_of(line_hits[m],
+                            [](uint8_t hit) { return hit != 0; })) {
+      mb.own_hit = Window::dt_now_;
+    }
     for (int n = 0; n < hits.size(); n++) {
       fbs::CharacterAttackT ct;
       ct.mob_index = mob.mob.index;
       ct.attack = std::make_unique<fbs::AttackT>();
+      if (n >= static_cast<int>(line_hits[m].size()) ||
+          line_hits[m][n] == 0) {
+        // maplegd：没命中的伤害线 damage = 0，同样占一条 line 并飘 Miss。
+        ct.attack->num = 0;
+        ct.attack->type =
+            static_cast<uint8_t>(DamageData::DamageColor::kMiss);
+        ct.attack->delay = delay + n * interval + mob.delay;
+        ct.attack->x = mob.x;
+        ct.attack->y = mob.y;
+        ct.attack->knockback = knockback;
+        ct.left = pos.x < mob.mob.pos.x;
+        ct.effect = effect;
+        ct.sound = sound;
+        attack_payload.payload.push_back(
+            std::make_unique<fbs::CharacterAttackT>(std::move(ct)));
+        continue;
+      }
       if (mob.raw_damage) {
         ct.attack->num = static_cast<uint64_t>(std::max<int64_t>(1, hits[n]));
       } else if (mob.base_damage > 0.0) {
@@ -1475,6 +1517,23 @@ fbs::ClientCharacterAttackT SkillGameInstance::CreateAttackPayload(
   }
   for (const size_t m : crossbow_amazon_mobs) {
     ApplyCrossbowAmazonJudgement(Mobs[m].mob, delay + Mobs[m].delay);
+  }
+  // 一条都没命中的目标不再留在 cm.data：调用方后续的命中效果/后续逻辑
+  // 只对真正命中的目标生效（全 Miss 时 cm.data 为空）；Miss 线已经在上面
+  // 的 attack_payload 里了。
+  {
+    size_t kept = 0;
+    for (size_t m = 0; m < Mobs.size(); ++m) {
+      if (!std::ranges::any_of(line_hits[m],
+                               [](uint8_t hit) { return hit != 0; })) {
+        continue;
+      }
+      if (kept != m) {
+        Mobs[kept] = std::move(Mobs[m]);
+      }
+      ++kept;
+    }
+    Mobs.resize(kept);
   }
   // 1100001 Axe Mastery：装备斧且学会时，攻击有 prop% 概率让被击中的敌人流血
   //（h1：「5%概率使敌人流血，造成总计40%伤害，持续3秒」；数据 prop 20→40、

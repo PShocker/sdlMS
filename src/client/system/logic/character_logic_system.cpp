@@ -235,15 +235,7 @@ CheckReactors CharacterLogicSystem::RunReactorCheck(GameCharacter& g,
 CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
                                                int num) {
   std::vector<CheckMobs::Mobs> v;
-  std::vector<CheckMobs::Mobs> miss_v;
   std::flat_multimap<float, CheckMobs::Mobs> m;
-  std::flat_multimap<float, CheckMobs::Mobs> miss_m;
-  // maplegd SkillData.ALWAYS_HIT_PROCESS = 128（DamageFormulas 的
-  // "hits = hits or always_hits"）：当前正在释放的技能带这个 process 时
-  // 整条命中判定都被绕过，boss 与黑暗也一样必中（1201004 Threaten 就是）。
-  const bool always_hit = !SkillGameInstance::current_skill_id_.empty() &&
-                          SkillGameInstance::SkiAlwaysHits(
-                              SkillGameInstance::current_skill_id_);
   auto& g_pos = pos;
   for (const auto& [k, v] : MobGameInstance::data_) {
     auto& mob = v.mob;
@@ -265,25 +257,6 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
     if (mob.killed) {
       continue;
     }
-    auto* info = MobGameInstance::LoadMobInfo(mob.id);
-    // 1111003 呼喊：回避率下降（客户端命中判定读取，减到 0 为止）。
-    int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
-    if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
-        it != mob.debuffs.end()) {
-      mob_eva =
-          std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
-    }
-    auto chance = CharacterStatGameInstance::CalcHitChance(
-        static_cast<uint32_t>(mob_eva),
-        static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
-    // maplegd DamageFormulas._passes_darkness：黑暗值 n = 命中率下降的百分比。
-    if (auto dark = CharacterGameInstance::self_.debuffs.find(
-            GameDebuff::DebuffType::kDarkness);
-        dark != CharacterGameInstance::self_.debuffs.end()) {
-      const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
-      chance = chance * static_cast<uint32_t>(100 - d) / 100;
-    }
-    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
     auto m_r_opt = MobLogicSystem::LoadRect(mob);
     if (!m_r_opt.has_value()) {
       continue;
@@ -302,32 +275,16 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
           .x = attack_x,
           .y = attack_y,
       };
-      if (!always_hit && hit_roll(RandomGameInstance::gen_) >= chance) {
-        miss_m.emplace(dis, cm);
-      } else {
-        m.emplace(dis, cm);
-      }
-    }
-  }
-  if (num == 1) {
-    const bool hit_closer =
-        !m.empty() &&
-        (miss_m.empty() || m.begin()->first <= miss_m.begin()->first);
-    if (hit_closer) {
-      miss_m.clear();
-    } else {
-      m.clear();
+      // 选怪只按几何和距离；命中率在 CreateAttackPayload 里按每条伤害线
+      // 分别 roll（maplegd DamageFormulas.roll_attack / roll_magic）。
+      m.emplace(dis, cm);
     }
   }
   if (m.size() > num) {
     m.erase(m.begin() + num, m.end());
   }
-  if (miss_m.size() > num) {
-    miss_m.erase(miss_m.begin() + num, miss_m.end());
-  }
   v.append_range(m.values());
-  miss_v.append_range(miss_m.values());
-  return {v, miss_v};
+  return {v, {}};
 }
 
 CheckMobs CharacterLogicSystem::RunAttackCheck(GameCharacter& g_character,
@@ -463,26 +420,6 @@ std::vector<ShotCandidate> CollectShotBox(const SDL_FRect& box, SDL_FPoint at,
   return found;
 }
 
-// 射击的命中率（eva / 等级，再乘黑暗减命中）。
-uint32_t LoadShotHitChance(GameCharacter& g_character, const GameMob& mob) {
-  auto* info = MobGameInstance::LoadMobInfo(mob.id);
-  int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
-  if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
-      it != mob.debuffs.end()) {
-    mob_eva =
-        std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
-  }
-  auto chance = CharacterStatGameInstance::CalcHitChance(
-      static_cast<uint32_t>(mob_eva),
-      static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
-  if (auto dark = g_character.debuffs.find(GameDebuff::DebuffType::kDarkness);
-      dark != g_character.debuffs.end()) {
-    const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
-    chance = chance * static_cast<uint32_t>(100 - d) / 100;
-  }
-  return chance;
-}
-
 // 飞行道具的命中点：maplegd WeaponAttack.get_hit_point(area, body)，取攻击
 // 区域与怪身体矩形重叠区的中心（两者不相交时贴到最近的一条边）。
 SDL_FPoint LoadShotHitPoint(const SDL_FRect& attack_area,
@@ -513,7 +450,8 @@ SDL_FPoint LoadShotHitPoint(const SDL_FRect& attack_area,
   };
 }
 
-// 把选中的怪按命中率掷骰分成命中 / 未命中（maplegd 的命中掷骰在伤害结算里）。
+// 把选中的怪都放进 data：命中率按每条伤害线在 CreateAttackPayload 里掷，
+// 选怪本身不受命中结果影响（maplegd 的命中掷骰在伤害结算里）。
 // block_terrain / group 对应 shoot_skill 的地形遮挡，distance_delay 对应箭矢
 // 1.5ms/px 的飞行时间，damage_falloff 对应 Iron Arrow 的 0.8^i 衰减。
 void BuildShotResult(GameCharacter& g_character,
@@ -554,17 +492,31 @@ void BuildShotResult(GameCharacter& g_character,
                   static_cast<double>(target_order)));
     cm.target_order = target_order;
     ++target_order;
-    std::uniform_int_distribution<uint32_t> hit_roll(0, 99);
-    if (hit_roll(RandomGameInstance::gen_) >=
-        LoadShotHitChance(g_character, mob)) {
-      result->miss.push_back(cm);
-    } else {
-      result->data.push_back(cm);
-    }
+    result->data.push_back(cm);
   }
 }
 
 }  // namespace
+
+uint32_t CharacterLogicSystem::AttackHitChance(GameCharacter& g_character,
+                                               const GameMob& mob) {
+  auto* info = MobGameInstance::LoadMobInfo(mob.id);
+  int32_t mob_eva = LoadMobInfoInt(info, u"eva", 0);
+  if (auto it = mob.debuffs.find(GameDebuff::DebuffType::kAvoidDown);
+      it != mob.debuffs.end()) {
+    mob_eva =
+        std::max<int32_t>(0, mob_eva - static_cast<int32_t>(it->second.val));
+  }
+  auto chance = CharacterStatGameInstance::CalcHitChance(
+      static_cast<uint32_t>(mob_eva),
+      static_cast<uint32_t>(LoadMobInfoInt(info, u"level", 1)));
+  if (auto dark = g_character.debuffs.find(GameDebuff::DebuffType::kDarkness);
+      dark != g_character.debuffs.end()) {
+    const int64_t d = std::clamp<int64_t>(dark->second.val, 0, 100);
+    chance = chance * static_cast<uint32_t>(100 - d) / 100;
+  }
+  return chance;
+}
 
 CheckMobs CharacterLogicSystem::RunBandFirstAttackCheck(
     GameCharacter& g_character, SDL_FPoint origin, int near_x, int far_x) {
@@ -1892,9 +1844,11 @@ bool CharacterLogicSystem::RunAttack(GameCharacter& g_character) {
       auto cat = SkillGameInstance::CreateAttackPayload(cm, g_character.pos,
                                                         delay, 0, effect, "");
       ClientRequest::SendToHost(cat);
-      RegisterFinalAttack(g_character, delay);
-      RegisterPageFinalAttack(g_character, delay);
-      RegisterSpearmanFinalAttack(g_character, delay);
+      if (!cm.data.empty()) {
+        RegisterFinalAttack(g_character, delay);
+        RegisterPageFinalAttack(g_character, delay);
+        RegisterSpearmanFinalAttack(g_character, delay);
+      }
     } else {
       SkillGameInstance::CreateAttackPayload(cm, g_character.pos, delay);
     }

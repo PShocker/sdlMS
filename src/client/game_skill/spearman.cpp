@@ -319,7 +319,9 @@ void Rush() {
       for (auto& attack : cat.payload) {
         attack->attack->knockback_speed = 1.6f;
       }
-      RegisterSpearmanFinalAttack(sf, delay, 1301005);
+      if (!cm.data.empty()) {
+        RegisterSpearmanFinalAttack(sf, delay, 1301005);
+      }
     } else {
       SkillGameInstance::HandleMisses(cm, sf.pos,
                                       SkillGameInstance::LoadSkiTime(sf));

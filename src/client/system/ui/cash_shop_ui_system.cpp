@@ -624,18 +624,6 @@ std::u16string SnapshotRingId(int slot) {
   return u"";
 }
 
-// 戒指分类（= 它占的基准槽）：0 气泡(chatBalloon) / 1 名牌(nameTag) /
-// 2 外观（两个字段都没有）。看字段**是否存在**，不看取值。
-int RingKind(const std::u16string& id) {
-  if (EquipGameInstance::HasRingStyle(id, u"chatBalloon")) {
-    return 0;
-  }
-  if (EquipGameInstance::HasRingStyle(id, u"nameTag")) {
-    return 1;
-  }
-  return 2;
-}
-
 const char16_t* RingKindField(int kind) {
   if (kind == 0) {
     return u"chatBalloon";
@@ -653,7 +641,7 @@ const char16_t* RingKindField(int kind) {
 // 3) 抬手时避开正被另一类试穿戒指占着的槽（同类则直接顶掉，那把旧戒指会从
 //    试穿行里移除）；玩家自己的戒指可以盖，toggle 会记着还原。
 int PickRingTryOnSlot(const std::u16string& id) {
-  const int kind = RingKind(id);
+  const int kind = EquipGameInstance::RingFunctionKind(id);
   const char16_t* field = RingKindField(kind);
   int slot = kind;
   if (field != nullptr) {
@@ -677,7 +665,7 @@ int PickRingTryOnSlot(const std::u16string& id) {
         std::ranges::find(g_preview_items, cur) == g_preview_items.end()) {
       break;  // 就是这枚 / 玩家自己的戒指（可以盖，toggle 会还原）
     }
-    if (RingKind(cur) == kind) {
+    if (EquipGameInstance::RingFunctionKind(cur) == kind) {
       break;  // 同类试穿戒指：顶掉它（toggle 会把它的图标一起去掉）
     }
     ++slot;  // 另一类正在试穿的戒指：让开
@@ -4576,6 +4564,7 @@ void CashShopUiSystem::RenderAvatar() {
       ItemGameInstance::SetActiveEffectItem(active_effect);
     }
     PetRenderSystem::Render(0, true);
+    PetRenderSystem::RenderChatballoons();
     PetGameInstance::data_ = std::move(saved_pets);
     PetGameInstance::others_ = std::move(saved_others);
   }

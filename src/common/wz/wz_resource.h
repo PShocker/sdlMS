@@ -91,10 +91,6 @@ class WzResource {
   // 如 0000002/0000008 link 到 0000001，link 目标可能再 link，限跳 8 层防环）。
   static wz::Node* LoadLinkReactorNode(const std::u16string& id);
   static SDL_Texture* LoadTexture(wz::Node* node);
-  // 同一张画布，但每个像素的 alpha 平方。装备窗的格子阴影在客户端里
-  // 相当于叠了两层 alpha（maplegd ItemSlot.shadow_alpha_twice），
-  // 背包格仍用正常版本。
-  static SDL_Texture* LoadTextureAlphaSquared(wz::Node* node);
   // 这个节点跟完 _inlink / _outlink / UOL 之后，是不是一块真的有像素的画布
   // （宽高都大于 1）。新版资源把「没有图」的槽位压成一块 1x1 的占位画布，
   // 只判「节点存在」会把它们当成有图。商城的空图案商品就靠这个剔掉。
@@ -117,7 +113,6 @@ class WzResource {
 
   static inline WzLanguage language_ = WzLanguage::kChinese;
   static inline std::flat_map<wz::Node*, SDL_Texture*> texture_cache_;
-  static inline std::flat_map<wz::Node*, SDL_Texture*> alpha_squared_cache_;
   static inline std::flat_map<uint32_t, wz::Node*> map_node_cache_;
   static inline std::flat_map<std::u16string, wz::Node*> map_asset_cache_;
 };

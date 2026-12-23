@@ -968,9 +968,9 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
   std::flat_multiset<uint32_t> MobHit;
   auto& v = r.payload;
   // 服务端会把这次攻击（含 MISS）广播回同图所有客户端，施法者自己也在内。
-  // 施法者本地的 CreateAttackPayload 已经用 AddMissEffect 播过 MISS，回显
-  // 再画一次就会叠出两份；自己的 MISS 回显直接跳过（其他客户端仍照常显示）。
-  const bool is_self = r.client_id == ServerMain::local_addr_;
+  // 本地不再预先 AddMissEffect，自己和别人的 MISS 都走这份回显，才能和
+  // 伤害数字一样按 line 的先后用同一个 index 依次向上排（index 取下面的
+  // MobHit.count(mob_index)，MISS 也要参与计数）。
   for (uint32_t i = 0; i < v.size(); i++) {
     auto& ct = v[i];
     if (!Mobs.contains(ct->mob_index)) {
@@ -988,9 +988,6 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
     // miss（num == 0）：远端只飘 MISS，不播命中特效/音效
     //（maplegd Mob._take_remote_hit：damage <= 0 只显示 Miss 后返回）。
     const bool is_miss = ct->attack->num == 0;
-    if (is_miss && is_self) {
-      continue;
-    }
     if (!is_miss && !ct->effect.empty()) {
       std::u16string effect_id{ct->effect.begin(), ct->effect.end()};
       uint32_t effect_index = 0;

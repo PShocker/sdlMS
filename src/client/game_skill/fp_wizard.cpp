@@ -620,8 +620,8 @@ void Slow() {
         std::max(1, SkillInt(u"2101002", ski_lv, u"time", 10));
     auto rect = SkillGameInstance::LoadSkiR(u"2101002");
     // maplegd 的 2101002 带 always-hit marker 128：Slow 不掷命中。
-    // RunAttackCheck 仍会按命中率分成 data / miss，这里合并两边后按距离取
-    // 最近的 mobCount 只，等价于不掷命中的目标集合。
+    // RunAttackCheck 只做几何选怪（命中已延后到逐条伤害线）；这里仍合并
+    // data/miss 后按距离取最近的 mobCount 只（现在 miss 通常为空）。
     auto scanned = CharacterLogicSystem::RunAttackCheck(
         sf, rect, std::numeric_limits<int>::max());
     std::vector<CheckMobs::Mobs> targets = scanned.data;

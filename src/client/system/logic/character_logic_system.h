@@ -204,6 +204,10 @@ class CharacterLogicSystem {
   static CheckMobs RunAttackCheck(GameCharacter& g_character, SDL_FRect g_r,
                                   int num);
   static CheckMobs RunAttackCheck(GameCharacter& g_character, SDL_FRect g_r);
+  // maplegd DamageFormulas.roll_attack 的单行命中率（0~100）：含 eva、等级差、
+  // AvoidDown 与 Darkness。逐条伤害线各 roll 一次（选怪阶段不再先判命中）。
+  static uint32_t AttackHitChance(GameCharacter& g_character,
+                                  const GameMob& mob);
   // maplegd shoot_skill 的 process 119 band-line 选怪：从 near_x 起按 20px
   // 分带，取最近的 count 个，返回命中/未命中目标。block_terrain 对应
   // shoot_skill 的地形遮挡；distance_delay 对应箭矢按距离 1.5ms/px 的延迟；

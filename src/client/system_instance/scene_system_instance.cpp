@@ -229,6 +229,8 @@ bool SceneSystemInstance::RenderGame() {
       CharacterRenderSystem::RenderChatballoon(*c);
     }
   }
+  // 宠物气泡也放这一趟末尾：所有人物都已经画完，不会被人物遮挡。
+  PetRenderSystem::RenderChatballoons();
 
   return true;
 }

@@ -59,16 +59,18 @@ constexpr float kPickRangeYUp = 50.0f;
 constexpr float kPickRangeYDown = 10.0f;
 // 饱食度检查间隔（maplegd ServerPets.HUNGER_MS = 60s；ServerPets.HUNGRY_FULLNESS
 // = 5 在 PetGameInstance::DecayHungerOnce 里处理成"回家"）。
-// 注：maplegd PetView.HUNGRY_FULLNESS = 30 那套「站定时改播 hungry 表情」按需求
-// 去掉了（见 RandomIdleAction），饥饿只靠下面的 2 分钟台词提醒。
+// 饱食度低于 30 且站在地上不动时，RunStateMachine 会先站 1 秒，再把站立动作
+// 换成 hungry（maplegd PetView.HUNGRY_FULLNESS = 30 的 standing hungry）。
 constexpr uint64_t kFullnessInterval = 60000;
 // 饥饿台词提醒：饱食度低于 PetGameInstance::kHungrySpeakFullness（=30，在
 // PetGameInstance::AutoSpeakHungry 里判）时，每 kHungrySpeakInterval 播一次
 // hungry 表情 + 冒一句台词提示主人喂食（本地气泡 + 广播给同图其他玩家）。
-constexpr uint64_t kHungrySpeakInterval = 2 * 60 * 1000;
-// 没出声时（不饿 / 正在播一次性动作）多久后再看一次。用 1 秒而不是重排 2 分钟：
-// 宠物正好在播 idle 小动作时不能插嘴，晚 1 秒补上比再等两分钟合理。
+constexpr uint64_t kHungrySpeakInterval = 60 * 1000;
+// 没出声时（不饿 / 正在播一次性动作）多久后再看一次。用 1 秒而不是重排 1 分钟：
+// 宠物正好在播一次性动作时不能插嘴，晚 1 秒补上比再等一分钟合理。
 constexpr uint64_t kHungrySpeakRetry = 1000;
+// 饿了之后先站满 1 秒，再切到 hungry 动画。
+constexpr uint64_t kHungryStandDelay = 1000;
 // 宠物药剂袋的用药间隔（maplegd PetClient.MP_POUCH_GAP_MS = 200）。
 constexpr uint64_t kPetPotionGap = 200;
 // Auto Move 的搜索框（maplegd SEARCH_HALF_WIDTH / LONG_SEARCH_HALF_WIDTH、
@@ -184,9 +186,8 @@ void EnterAction(GamePet& pet, const std::u16string& action, bool loop) {
 }
 
 // 095 RandomAction：站立一段时间后随机播一个 idle 小动作，播完自动回 stand。
-// 注意：**不播饥饿表情**（原 095/maplegd PetView.HUNGRY_FULLNESS 那套
-// 「饱食度 <= 30 时 60% 概率优先播 hungry/cry/angry」按需求去掉了）——
-// 饥饿只由 PetGameInstance::AutoSpeakHungry 每 2 分钟的 hungry + 台词提醒。
+// 饥饿（fullness < 30）时 RunStateMachine 会在站 1 秒后一直循环 hungry，
+// 不会走到这里；这里只负责吃饱后的随机 idle。
 bool RandomIdleAction(GamePet& pet) {
   static constexpr std::u16string_view kIdleActions[] = {
       u"rest0", u"rest1", u"nap",   u"tedious", u"stretch",
@@ -855,6 +856,8 @@ void PetLogicSystem::RunStateMachine(GamePet& pet,
       return;
     }
     pet.action_end = 0;
+    // 一次性动作播完先回普通站立，重新累计“站满 1 秒”再进 hungry。
+    pet.hungry_stand_until = 0;
     auto action = PickAction(pet, {u"stand0", u"stand1"});
     if (!action.empty()) {
       EnterAction(pet, action, true);
@@ -885,6 +888,33 @@ void PetLogicSystem::RunStateMachine(GamePet& pet,
     }
     return;
   }
+  // 静止状态：饱食度 < 30 时先保持站立 1 秒，再循环播 hungry（取代
+  // stand0/stand1）；等待期间也不进入下面的 sleep / 随机 idle。
+  if (pet.fullness < PetGameInstance::kHungrySpeakFullness) {
+    if (pet.action == u"hungry") {
+      return;  // 已经在循环 hungry，保持。
+    }
+    if (pet.action != u"stand0" && pet.action != u"stand1") {
+      // 刚停下/落地/动作结束：先切回站立，并从现在开始计 1 秒。
+      auto action = PickAction(pet, {u"stand0", u"stand1"});
+      if (!action.empty()) {
+        EnterAction(pet, action, true);
+      }
+      pet.hungry_stand_until = Window::dt_now_ + kHungryStandDelay;
+      return;
+    }
+    if (pet.hungry_stand_until == 0) {
+      pet.hungry_stand_until = Window::dt_now_ + kHungryStandDelay;
+    }
+    if (Window::dt_now_ >= pet.hungry_stand_until) {
+      auto action = PickAction(pet, {u"hungry"});
+      if (!action.empty()) {
+        EnterAction(pet, action, true);
+      }
+    }
+    return;
+  }
+  pet.hungry_stand_until = 0;
   // 站立：stand0/stand1 交替，偶尔播一次 idle 小动作（095 RandomAction）。
   if (pet.action != u"stand0" && pet.action != u"stand1") {
     auto action = PickAction(pet, {u"stand0", u"stand1"});
@@ -1021,7 +1051,7 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     }
   }
 
-  // 饥饿提醒：饱食度 < PetGameInstance::kHungrySpeakFullness（30）时每 2 分钟
+  // 饥饿提醒：饱食度 < PetGameInstance::kHungrySpeakFullness（30）时每 60 秒
   // 冒一句台词（本地气泡 + 广播）。
   // 只在跑地图时做（sync_move=false 是商城预览台：那边的饱食度/坐标都是预览
   // 状态，而且 SendActionToServer 需要一个真实地图）。
@@ -1030,8 +1060,8 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     if (next_hungry_speak == 0) {
       next_hungry_speak = Window::dt_now_ + kHungrySpeakInterval;
     } else if (Window::dt_now_ >= next_hungry_speak) {
-      // 真出声了才重排 2 分钟；不饿/正忙就 1 秒后再看，免得正好卡在
-      // 一次性动作里错过这一轮、要再等两分钟。
+      // 真出声了才重排 60 秒；不饿/正忙就 1 秒后再看，免得正好卡在
+      // 一次性动作里错过这一轮、要再等一分钟。
       next_hungry_speak =
           Window::dt_now_ + (PetGameInstance::AutoSpeakHungry()
                                  ? kHungrySpeakInterval

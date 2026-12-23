@@ -97,6 +97,8 @@ struct GamePet {
   // 5 秒窗口是否已经掷过随机动作。
   uint32_t t_stand = 0;
   bool random_action_done = false;
+  // 饿了之后先站 1 秒再转 hungry：站立等待的截止时刻（0 = 还没计时）。
+  uint64_t hungry_stand_until = 0;
   // 095 CPet::Update 用 GetPos/GetPosPrev 判断主人是否移动过。
   float owner_prev_x = 0.0f;
   float owner_prev_y = 0.0f;

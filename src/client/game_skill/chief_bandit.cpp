@@ -144,12 +144,15 @@ static void Assaulter() {
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
       // 4211001 突击者：冲到目标身后（WZ 描述"并移动到其身后"）。
-      const auto& target = cm.data[0].mob;
-      const float dir = target.pos.x >= sf.pos.x ? 1.0f : -1.0f;
-      sf.pos.x = target.pos.x + dir * 40.0f;
-      sf.pos.y = target.pos.y;
-      CharacterLogicSystem::self_hspeed_ = 0;
-      CharacterLogicSystem::self_vspeed_ = 0;
+      // 全 Miss 时 cm 已在 CreateAttackPayload 里被清空，不能取 [0]。
+      if (!cm.data.empty()) {
+        const auto& target = cm.data[0].mob;
+        const float dir = target.pos.x >= sf.pos.x ? 1.0f : -1.0f;
+        sf.pos.x = target.pos.x + dir * 40.0f;
+        sf.pos.y = target.pos.y;
+        CharacterLogicSystem::self_hspeed_ = 0;
+        CharacterLogicSystem::self_vspeed_ = 0;
+      }
     } else {
       SkillGameInstance::HandleMisses(cm, sf.pos,
                                       SkillGameInstance::LoadSkiTime(sf));

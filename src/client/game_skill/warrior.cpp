@@ -75,9 +75,11 @@ static void PowerStrike() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(cm, sf.pos, delay);
       ClientRequest::SendToHost(cat);
-      RegisterFinalAttack(sf, delay);
-      RegisterPageFinalAttack(sf, delay);
-      RegisterSpearmanFinalAttack(sf, delay);
+      if (!cm.data.empty()) {
+        RegisterFinalAttack(sf, delay);
+        RegisterPageFinalAttack(sf, delay);
+        RegisterSpearmanFinalAttack(sf, delay);
+      }
     } else {
       SkillGameInstance::HandleMisses(cm, sf.pos,
                                       SkillGameInstance::LoadSkiTime(sf));
@@ -155,9 +157,11 @@ static void SlashBlast() {
       auto delay = SkillGameInstance::LoadSkiTime(sf);
       cat = SkillGameInstance::CreateAttackPayload(area, sf.pos, delay);
       ClientRequest::SendToHost(cat);
-      RegisterFinalAttack(sf, delay);
-      RegisterPageFinalAttack(sf, delay);
-      RegisterSpearmanFinalAttack(sf, delay);
+      if (!area.data.empty()) {
+        RegisterFinalAttack(sf, delay);
+        RegisterPageFinalAttack(sf, delay);
+        RegisterSpearmanFinalAttack(sf, delay);
+      }
     } else {
       SkillGameInstance::HandleMisses(area, sf.pos,
                                       SkillGameInstance::LoadSkiTime(sf));

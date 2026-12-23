@@ -130,12 +130,12 @@ class SkillGameInstance {
   // 095 CheckConsumeForActiveSkill：Infinity buff 激活时 MP 消耗为 0。
   static bool IsInfinityActive();
 
-  static void AddMissEffect(const CheckMobs::Mobs& mob, uint64_t delay);
   // 把 miss（num = 0）上报给服务端：怪要因此拉仇恨（maplegd 的 miss 也会
-  // provoke）。本地 MISS 表现仍由 AddMissEffect 负责。
+  // provoke）。服务端回显给同图所有客户端（包括自己），和自己/别人的伤害
+  // 数字一样按包内该怪的 line 顺序依次向上排。
   static void ReportMisses(const CheckMobs& cm, SDL_FPoint pos, uint64_t delay);
-  // 统一处理一次判定里的全部 miss：上报服务端广播，并生成本地 MISS 飘字。
-  // 技能在“没有任何命中”的分支里也必须调用它，否则 miss 不会广播/显示。
+  // 统一处理一次判定里的全部 miss：上报服务端广播（本地 MISS 飘字也由回显
+  // 产生）。技能在“没有任何命中”的分支里也必须调用它，否则 miss 不会广播/显示。
   static void HandleMisses(const CheckMobs& cm, SDL_FPoint pos,
                            uint64_t delay);
   // 按本次攻击包的实际伤害，给命中怪物挂"累计 dot% 伤害"的持续伤害。

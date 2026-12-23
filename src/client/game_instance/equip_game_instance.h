@@ -91,6 +91,9 @@ class EquipGameInstance {
   // 这枚戒指的 info 里有没有这个字段（值可以是 0）。商城试穿按它给戒指分类：
   // 有 chatBalloon 的是气泡戒指、有 nameTag 的是名牌戒指、都没有是外观戒指。
   static bool HasRingStyle(const std::u16string& id, const char16_t* field);
+  // 点装戒指的功能分类（商城试穿和穿戴共用）：0 聊天气泡（chatBalloon）/
+  // 1 名牌（nameTag）/ 2 其它外观。看字段是否存在，不看值。
+  static int RingFunctionKind(const std::u16string& id);
   // 095 SetAbilityEquip 的遍历语义：按戒指槽 0..3 顺序读（每槽点装优先于
   // 普通装备），后扫到的非零值覆盖前面的；都没有时返回 def。
   static int32_t LoadRingStyle(const GameCharacter& g, const char16_t* field,

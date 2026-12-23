@@ -57,8 +57,7 @@ constexpr float kCloseFromRight = 19.0f;
 constexpr float kCloseTop = 6.0f;
 constexpr float kDragHeight = 25.0f;
 constexpr float kSlotSize = 32.0f;
-// Item.img/canvas:shadow（26x6）在 32x32 槽里的位置，Item.img/Cash（13x13）同理。
-constexpr SDL_FPoint kShadowLt{3.0f, 26.0f};
+// Item.img/Cash（13x13）在 32x32 槽里的位置。
 constexpr SDL_FPoint kCashLt{19.0f, 19.0f};
 
 // 美容页（第 3 个 tab）：三张固定样例图 + Beauty Album 按钮。
@@ -267,24 +266,6 @@ void EquipUiSystem::RenderBackgrnd2() {
 }
 
 
-void EquipUiSystem::RenderShadow(SDL_FPoint lt) {
-  // 装备窗的格子阴影在客户端会被叠两层（maplegd ItemSlot.shadow_alpha_twice），
-  // 所以这里用 alpha 平方过的纹理；背包格仍用正常版本。
-  static auto* shadow = WzResource::LoadTextureAlphaSquared(
-      WzResource::ui_->find(u"Item.img/canvas:shadow"));
-  if (shadow == nullptr) {
-    return;
-  }
-  SDL_FRect pos_rect{
-      static_cast<float>(int(lt.x + kShadowLt.x)),
-      static_cast<float>(int(lt.y + kShadowLt.y)),
-      static_cast<float>(shadow->w),
-      static_cast<float>(shadow->h),
-  };
-  Window::Render(shadow, nullptr, &pos_rect);
-}
-
-
 void EquipUiSystem::RenderIcon(wz::Node* canvas_node, SDL_FPoint lt) {
   if (canvas_node == nullptr) {
     return;
@@ -416,11 +397,8 @@ void EquipUiSystem::RenderSlot(const SlotView& slot) {
   }
 
   if (!id.empty()) {
-    // 和 maplegd ItemSlot 一致：只有装备栏（Equip 页）的非现金道具画阴影，
-    // 点装 / 现金道具不画。
-    if (slot.kind == SlotKind::kEquip && !IsCashItem(id)) {
-      RenderShadow(at);
-    }
+    // v95 装备的 info/icon 自带 26x6 阴影（iconRaw 才没有）；这里不再额外
+    // 画 Item.img/canvas:shadow，否则会和图标自带的阴影叠成两层。
     RenderItemIcon(id, at);
   }
 
