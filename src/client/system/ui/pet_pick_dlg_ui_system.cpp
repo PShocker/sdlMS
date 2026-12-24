@@ -38,7 +38,9 @@ constexpr SDL_FPoint kNpcFeet{53.0f, 113.0f};
 constexpr SDL_FPoint kTextLt{110.0f, 24.0f};
 constexpr SDL_FPoint kTextRb{392.0f, 127.0f};
 // 文本相对 textbox_lt 再下移（maplegd TEXT_SHIFT）。
-constexpr float kTextShiftY = 8.0f;
+constexpr float kTextShiftY = 7.0f;
+// UtilDlgEx_Pet 的提示、宠物名、等级和亲密度统一 12 号字。
+constexpr uint8_t kFontSize = 12;
 
 // 按帧的 origin 把精灵的脚放在 [param feet]（屏幕坐标）。
 SDL_FRect FeetRect(SDL_FPoint feet, wz::Node* frame, SDL_Texture* texture) {
@@ -147,7 +149,7 @@ void PetPickDlgUiSystem::Close() {
 }
 
 void PetPickDlgUiSystem::Step(int delta) {
-  if (cands_.empty()) {
+  if (cands_.size() <= 1) {
     return;
   }
   const int count = static_cast<int>(cands_.size());
@@ -176,7 +178,7 @@ void PetPickDlgUiSystem::EventCancel() { Answer(false); }
 
 UIComponents& PetPickDlgUiSystem::GetComponent() {
   components_.clear();
-  auto add_button = [](const char16_t* name, void (*callback)()) {
+  auto add_button = [](const char16_t* name, void (*callback)(), bool enable) {
     const std::u16string path = std::u16string(kRoot) + name;
     auto* node = WzResource::ui_->find(path);
     if (node == nullptr) {
@@ -202,17 +204,16 @@ UIComponents& PetPickDlgUiSystem::GetComponent() {
                           static_cast<float>(texture->w),
                           static_cast<float>(texture->h)},
         .callback = callback,
-        .enable = true,
+        .enable = enable,
         .focused = CursorGameInstance::cursor_ui_ == Render,
     });
   };
-  // maplegd：Prev/Next 只有两只以上候选才出现。
-  if (cands_.size() > 1) {
-    add_button(u"BtPrev", EventPrev);
-    add_button(u"BtNext", EventNext);
-  }
-  add_button(u"BtOK", EventOk);
-  add_button(u"BtCancel", EventCancel);
+  // Prev/Next 始终显示；只有一只宠物时置灰，不能点击。
+  const bool has_multiple = cands_.size() > 1;
+  add_button(u"BtPrev", EventPrev, has_multiple);
+  add_button(u"BtNext", EventNext, has_multiple);
+  add_button(u"BtOK", EventOk, true);
+  add_button(u"BtCancel", EventCancel, true);
   return components_;
 }
 
@@ -264,7 +265,7 @@ void PetPickDlgUiSystem::RenderText() {
   if (w <= 0.0f || h <= 0.0f) {
     return;
   }
-  Freetype::LoadSize(12);
+  Freetype::LoadSize(kFontSize);
   Freetype::LoadColor(0, 0, 0, 255);
   Freetype::DrawRstr(prompt_, x, y, w, h, std::nullopt);
 }
@@ -297,22 +298,21 @@ void PetPickDlgUiSystem::RenderCounters() {
   }
   const auto& c = cands_[index_];
   auto draw_centered = [](const std::u16string& text, SDL_FPoint center,
-                          uint8_t size, uint8_t r, uint8_t g, uint8_t b) {
-    Freetype::LoadSize(size);
+                          uint8_t r, uint8_t g, uint8_t b) {
+    Freetype::LoadSize(kFontSize);
     Freetype::LoadColor(r, g, b, 255);
     const float w = Freetype::LoadW(text);
     Freetype::DrawLine(text, center.x - w / 2.0f, center.y);
   };
-  draw_centered(c.name, {pos_.x + name_center_.x, pos_.y + name_center_.y}, 11,
-                255, 255, 255);
+  draw_centered(c.name, {pos_.x + name_center_.x, pos_.y + name_center_.y}, 255,
+                255, 255);
   const auto level_text = std::to_string(c.level);
   draw_centered(std::u16string(level_text.begin(), level_text.end()),
-                {pos_.x + level_center_.x, pos_.y + level_center_.y}, 12, 0, 0,
-                0);
+                {pos_.x + level_center_.x, pos_.y + level_center_.y}, 0, 0, 0);
   const auto closeness = std::to_string(c.closeness);
   draw_centered(std::u16string(closeness.begin(), closeness.end()),
                 {pos_.x + closeness_center_.x, pos_.y + closeness_center_.y},
-                12, 0, 0, 0);
+                0, 0, 0);
 }
 
 bool PetPickDlgUiSystem::Render() {

@@ -21,11 +21,11 @@ namespace sdlms {
 //     BtPrev/BtNext/BtOK/BtCancel 四颗按钮，位置 = 各自 normal/0 的 -origin；
 //   左栏是说话 NPC 9010000 的 stand 首帧（feet 在 (53,113)，maplegd 的假定值）；
 //   中间是选中宠物的 stand0 首帧（feet 在 (216,214)）；
-//   下面三行文字：名字 11 号白（中心 211,221）、等级与亲密度 12 号黑
+//   下面三行文字统一 12 号：名字白（中心 211,221）、等级与亲密度黑
 //   （中心 182,241 / 275,241）——这些坐标都读 WZ 的 vector:*，缺失才用上面的默认值。
 //
-// Prev/Next 只有 2 只以上候选才出现（maplegd: pets.size() > 1）；OK 交回选中
-// 宠物的道具 id，Cancel / ESC 交回空串。候选只有一只也弹（maplegd 如此）。
+// Prev/Next 始终显示，候选只有一只时按钮置灰（disabled）；OK 交回选中宠物的
+// 道具 id，Cancel / ESC 交回空串。候选只有一只也弹（maplegd 如此）。
 class PetPickDlgUiSystem : public UiComponentHost<PetPickDlgUiSystem> {
  public:
   using PickCallback = std::function<void(const std::u16string& pet_item_id)>;

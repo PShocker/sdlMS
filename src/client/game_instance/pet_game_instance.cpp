@@ -1,7 +1,6 @@
 #include "src/client/game_instance/pet_game_instance.h"
 
 #include "src/client/game/game_item.h"
-#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
@@ -1124,17 +1123,12 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
   const auto old_closeness = state->closeness;
   const int32_t delta = success ? tameness : -1;
   state->closeness = std::clamp<int32_t>(state->closeness + delta, 0, 30000);
-  const auto old_level = state->level;
   state->level = static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
   // 095 CPet::OnValidateStat：亲密度变化时屏幕提示（String[394]）。
   const int gained =
       static_cast<int>(state->closeness) - static_cast<int>(old_closeness);
   if (gained > 0) {
     GainLogGameInstance::Add(u"", gained, GainEnum::kCloseness);
-  }
-  if (state->level > old_level) {
-    // 095 showOwnPetLevelUp：宠物升级提示（复用升级音效）。
-    AudioGameInstance::PlayNow(u"Game.img/LevelUp");
   }
   if (pet != nullptr) {
     pet->fullness = state->fullness;
@@ -1634,7 +1628,6 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
         if (auto* state = ActivePet(); state != nullptr) {
           const auto old_closeness = state->closeness;
           state->closeness = std::min<int32_t>(30000, state->closeness + inc);
-          const auto old_level = state->level;
           state->level =
               static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
           const int gained =
@@ -1642,10 +1635,6 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
               static_cast<int>(old_closeness);
           if (gained > 0) {
             GainLogGameInstance::Add(u"", gained, GainEnum::kCloseness);
-          }
-          if (state->level > old_level) {
-            // 095 showOwnPetLevelUp：宠物升级提示（复用升级音效）。
-            AudioGameInstance::PlayNow(u"Game.img/LevelUp");
           }
           if (auto* self_pet = FindPet(0); self_pet != nullptr) {
             self_pet->closeness = state->closeness;

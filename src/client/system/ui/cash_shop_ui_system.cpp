@@ -82,6 +82,12 @@ constexpr SDL_FPoint kStageOffset = {6.0f, 1.0f};
 bool g_cash_shop_visible = false;
 bool g_cash_shop_fading = false;
 
+// 商城里打开的通用提示框是模态的：它显示期间，下层商城不再做任何 hover
+// 判定（tooltip、按钮/卡片高亮等都不能出现），人物输入也暂停。
+bool IsNoticeOpen() {
+  return std::ranges::contains(System::render_systems_, &NoticeUiSystem::Render);
+}
+
 SDL_FPoint g_return_pos = {0, 0};
 
 bool g_on_ladder = false;
@@ -4299,8 +4305,8 @@ bool CashShopUiSystem::Run() {
   bool up = input.contains("up");
   bool down = input.contains("down");
   bool jump = input.contains("jump");
-  // Check Out 是模态弹窗：只屏蔽人物的键盘输入，速度/加速度/物理照常。
-  if (g_checkout_open) {
+  // Check Out / NoticeUi 是模态弹窗：只屏蔽人物的键盘输入，速度/加速度/物理照常。
+  if (g_checkout_open || IsNoticeOpen()) {
     CharacterLogicSystem::character_action_input_.clear();
     left = false;
     right = false;
@@ -4578,7 +4584,9 @@ void CashShopUiSystem::RenderAvatar() {
 
 bool CashShopUiSystem::Render() {
   // 弹窗打开时，下层商城的 hover 全部失效（tooltip / 按钮高亮 / 卡片高亮）。
-  g_hover_blocked = g_checkout_open;
+  // NoticeUi 是模态的，同样要挡住它下面的所有 hover。
+  const bool notice_open = IsNoticeOpen();
+  g_hover_blocked = g_checkout_open || notice_open;
   RenderBackgrnd();
   RenderPanel(u"preview/backgrnd");
   RenderPanel(u"cashLocker/backgrnd");
@@ -4595,9 +4603,10 @@ bool CashShopUiSystem::Render() {
   RenderComboList(0);
   RenderComboList(1);
   // 弹窗自己的按钮需要 hover，恢复命中检测。
-  g_hover_blocked = false;
+  // NoticeUi 在最上层时 Checkout 也不能 hover。
+  g_hover_blocked = notice_open;
   RenderCheckout();
-  g_hover_blocked = g_checkout_open;
+  g_hover_blocked = g_checkout_open || notice_open;
   return true;
 }
 

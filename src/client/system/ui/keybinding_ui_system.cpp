@@ -775,6 +775,13 @@ bool KeybindingUiSystem::Event(SDL_Event* event) {
       // 双击半径会把“快速连点相邻按钮”判成双击（clicks=2），第二次点击
       // 会被这里吃掉，表现就是点预设切换没反应。
       if (backgrnd_key.has_value()) {
+        const bool has_binding =
+            KeyboardGameInstance::data_.contains(*backgrnd_key);
+        // 空键位 + 空手：单双击 / 右键都不应触发解绑音效或清空手、重置键盘
+        // 之类的逻辑，直接吞掉这次点击。
+        if (!has_binding && !CursorGameInstance::cursor_hand_.has_value()) {
+          return false;
+        }
         // 双击解绑还要求手里拿的正是这个键的绑定：快速把 A 键的绑定拖到
         // 相邻的 B 键时，第二次点击同样会被 SDL 判成双击，这时要放下换位，
         // 不能把 B 键原来的绑定当解绑清掉。

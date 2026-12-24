@@ -14,9 +14,9 @@ namespace sdlms {
 // 宠物命名牌 05170000 的名字输入框与确认流程，照 maplegd
 // PetClient._use_name_tag（SP 1115/1116/1120/1118）：
 //   1. 宠物已经有自定义名字时先问是否更改（NoticeDialog）；
-//   2. 名字输入框用 maplegd NamePromptDialog 的版面（PopupWindow Notice1
-//      t/c/s，宽 266，高 = 提示行数*18 + 97，提示在 (18,21)，输入框在
-//      (21,h-63) 222x18，Basic BtOK2/BtCancel2 贴右下角）；
+//   2. 名字输入框沿用 maplegd NamePromptDialog 的流程，底板用
+//      UI/PopupWindow.img/Notice2（宽 266，高 119，提示在 (20,20)，自带输入框
+//      在 (21,h-75) 222x20，Basic BtOK2/BtCancel2 贴右下角）；
 //   3. 校验不通过弹 SP 1118 提示；
 //   4. 校验通过后再确认一次名字（SP 1120），确认后才改名并扣命名牌。
 class PetNameDlgUiSystem : public UiComponentHost<PetNameDlgUiSystem> {
@@ -48,7 +48,7 @@ class PetNameDlgUiSystem : public UiComponentHost<PetNameDlgUiSystem> {
   static inline std::vector<std::u16string> prompt_lines_;
   static inline std::u16string pending_name_;
   static inline bool flow_active_ = false;
-  static inline float win_h_ = 115.0f;
+  static inline float win_h_ = 119.0f;
   static inline TextInput input_{};
   static inline SDL_FPoint pos_;
 
