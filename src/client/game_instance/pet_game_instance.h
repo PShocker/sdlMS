@@ -143,8 +143,24 @@ class PetGameInstance {
   static bool RenameActive(const std::u16string& name);
   // 5180000 生命之水 → 复活变娃娃的宠物（模板 info/life 重新计时）。
   static void UseLifeWater(std::polymorphic<GameItem>& itm);
-  // 519xxxx 宠物技能道具 → 给当前宠物加能力标志。
+  // 519xxxx 宠物技能道具 → 先弹选宠框（maplegd PetPickDialog），选中的宠物加能力标志。
   static void UsePetSkillItem(std::polymorphic<GameItem>& itm);
+  // 选宠框的一条候选（maplegd Pets.get_skill_candidates 的一个 Cash 格子）。
+  struct PetSkillCandidate {
+    uint32_t key = 0;         // pets_ 的复合键
+    std::u16string item_id;   // 8 位宠物道具 id
+    std::u16string kind_id;   // 7 位宠物种类 id（选宠框取 stand0 帧用）
+    std::u16string name;      // 自定义名字，没改过则模板名
+    uint8_t level = 1;
+    int32_t closeness = 0;
+  };
+  // 能接受宠物技能道具 [param flag] 的宠物（maplegd Pets.get_skill_candidates：
+  // 有记录、不是娃娃、模板没有 noScroll、can_take_skill 通过），按 pets_ 键序。
+  static std::vector<PetSkillCandidate> LoadPetSkillCandidates(uint32_t flag);
+  // 把技能道具 [param skill_item_id] 用在指定宠物上（选宠框确认后调用）：
+  // 成功则加能力位、扣道具、提示并同步服务器；失败返回 false 并提示。
+  static bool ApplyPetSkillItem(const std::u16string& pet_item_id,
+                                const std::u16string& skill_item_id);
 
   // 095 CPet::OnValidateStat：更新当前宠物的饱食度。
   static void SetFullness(uint8_t fullness);
@@ -213,6 +229,13 @@ class PetGameInstance {
 
   // 095 CPetTemplate::Load 的 info/life（天；0 = 永久）。
   static int32_t LoadPetLifeDays(const std::u16string& id);
+  // 095 CItemInfo::IsNoRevive：模板 info/noRevive（如 5000011 枫叶蜗牛）。
+  // 这类宠物到期变娃娃后**不能用生命之水复活**（maplegd water_of_life_script.gd
+  // 直接把它排除在候选之外；095 SendActivatePetRequest 也是单独一条拒绝提示）。
+  static bool LoadPetNoRevive(const std::u16string& id);
+  // 生命之水（5180000）**道具自己**的 info/life（天，本地数据实测 30）。
+  // maplegd water_of_life_script.gd:43 用的是水的 life，不是宠物模板的 life。
+  static int32_t LoadLifeWaterDays(const std::u16string& id);
   // 095 CPetTemplate::Load 的 info/hungry（每次饥饿检查掉多少饱食度，最少 1）。
   static int32_t LoadPetHunger(const std::u16string& id);
   // maplegd ServerPets.tick：掉一次饱食度；掉到回家阈值（5）以下时回满到
@@ -232,6 +255,8 @@ class PetGameInstance {
   static PetSaveData* ActivePet();
 
  private:
+  // 按模板补齐宠物记录里缺的字段（maplegd make_pet / get_template_skills）。
+  static PetSaveData& EnsurePetState(uint32_t id, const std::u16string& item_id);
   // 把在场宠物的名字/等级/饱食度同步回 pets_。
   static void SyncActiveState();
   // 095 CPet::DoAction 的冒泡部分：台词气泡 + 广播给同地图其他玩家。

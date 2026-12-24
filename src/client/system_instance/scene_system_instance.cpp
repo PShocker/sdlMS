@@ -71,6 +71,7 @@
 #include "src/client/system/ui/minimap_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/party_hp_ui_system.h"
+#include "src/client/system/ui/pet_pick_dlg_ui_system.h"
 #include "src/client/system/ui/popup_tip_ui_system.h"
 #include "src/client/system/ui/player_shop_ui_system.h"
 #include "src/client/system/ui/miniroom_balloon_ui_system.h"
@@ -276,6 +277,10 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   // 那样既不会通知对方，押着的物品也没有回滚点。
   if (TradeUiSystem::IsOpen()) {
     TradeUiSystem::CancelAndClose();
+  }
+  // 切图时关掉宠物技能道具的选宠框（下面会整表重建 render/event_systems_）。
+  if (PetPickDlgUiSystem::IsOpen()) {
+    PetPickDlgUiSystem::Close();
   }
   SceneSystemInstance::map_id_ = map_id;
   // 进入游戏后重新开始心跳，避免沿用上一次登录的超时时间。

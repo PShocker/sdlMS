@@ -1,4 +1,5 @@
 #include "src/client/game_instance/audio_game_instance.h"
+#include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/ship_ride_game_instance.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
@@ -7,6 +8,7 @@
 #include "src/common/script/script.h"
 #include "src/common/wz/wz_resource.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -79,6 +81,27 @@ void ShowScript(const std::u16string& npc_id, const std::u16string& text,
 std::u16string Num(uint64_t v) {
   const auto s = std::to_string(v);
   return {s.begin(), s.end()};
+}
+
+// 从背包里扣 count 个（跨分页），与 npc_misc.cpp 的 TakeItemCount 同一写法。
+// 调用前用 PackageGameInstance::LoadItemNum 校验过数量。
+void TakeItemCount(const char16_t* id, uint32_t count) {
+  const std::u16string key(id);
+  uint32_t left = count;
+  for (auto& tab : PackageGameInstance::data_) {
+    for (auto it = tab.begin(); it != tab.end(); ++it) {
+      if ((*it)->id != key) {
+        continue;
+      }
+      const uint32_t have = ItemGameInstance::LoadItemNum(*it);
+      const uint32_t take = std::min(have, left);
+      ItemGameInstance::DecItemNum(*it, static_cast<int>(take));
+      left -= take;
+      if (left == 0) {
+        return;
+      }
+    }
+  }
 }
 
 // 目标地图是否存在（防止进入空场景）。
@@ -202,6 +225,8 @@ void GoOutWaitingRoom(std::any) {
 //   04031038 B3(40 级) → 010003106
 //   04031037 B2(30 级) → 010003103
 //   04031036 B1(20 级) → 010003100
+// 参考 Maple.GD 0000418.gd：票要被闸机收走（take_item）才放行，
+// 所以确认通过时先扣票再传送；目标地图不存在时只提示、不扣票。
 // 没票就提示先去找 417 买票。
 void TicketGate(std::any) {
   const std::u16string npc_id = u"0000418";
@@ -226,7 +251,14 @@ void TicketGate(std::any) {
             WzResource::LoadMSString(
                 u"transport/t17", u" 施工工地#k的车票。\n闸门打开了，请通过。"),
         NpcDlgUiSystem::NpcDlgButton::kOk,
-        [map = gate.map] { WarpOrNotice(map, u"0000418"); });
+        [item = gate.item, map = gate.map] {
+          if (!MapExists(map)) {
+            WarpOrNotice(map, u"0000418");  // 会提示「这条航线还没有开放」
+            return;
+          }
+          TakeItemCount(item, 1);
+          WarpOrNotice(map, u"0000418");
+        });
     return;
   }
   ShowScript(npc_id,

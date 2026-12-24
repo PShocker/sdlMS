@@ -1280,14 +1280,19 @@ bool CharacterRenderSystem::Render(GameCharacter& g_character) {
   if (g_character.morph.empty()) {
     RenderEffectFront(g_character);
     RenderChair(g_character, true);
-    RenderAfterimage(g_character);
     RenderTomb(g_character);
-    // 残影画在人物本体之前（身后）；095 MOTIONBLURINFO 给复制层的 z 是
-    // 源层 z - 10，同样落在人物各层之下。
     if (scene_character) {
       RenderEffectItemSpectrumGhosts(false, g_character.id);
     }
     RenderCharacter(g_character);
+    // 095 的层序：影分身(-2) < 本体 underCharacter(-1) < 本体 underFace(0，武器也
+    // 在这层) < 脸(1) < overFace(2) < overCharacter(3) < **残影(5)**。
+    // 见 Avatar\CAvatar\Init_462330.c 的 CreateLayer z 阶梯，以及
+    // User\CUser\Init_900610.c 里 m_pLayerAfterimage 的 z=5（之后没有 put_z 改过）。
+    // 所以残影画在人物与武器之上，不是身后。
+    // （曾引用的「z = 源层 z - 10」是 Other\MOTIONBLURINFO\Update_447EF0.c 里
+    //  CAnimationDisplayer 特效模糊那套，和人物攻击残影不是同一机制。）
+    RenderAfterimage(g_character);
     RenderChair(g_character, false);
     RenderEffectBack(g_character);
   } else {

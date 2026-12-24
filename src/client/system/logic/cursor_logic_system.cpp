@@ -42,6 +42,7 @@
 #include "src/client/system/ui/beauty_ui_system.h"
 #include "src/client/system/ui/maple_chat_ui_system.h"
 #include "src/client/system/ui/pet_name_dlg_ui_system.h"
+#include "src/client/system/ui/pet_pick_dlg_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
@@ -583,6 +584,12 @@ void CursorLogicSystem::RunCursorUi() {
       // 宠物命名牌的输入框：模态，下层不接受输入/hover。
       CursorGameInstance::modal_overlay_ = fn;
       if (PetNameDlgUiSystem::CursorIn()) {
+        CursorGameInstance::cursor_ui_ = fn;
+      }
+    } else if (fn == PetPickDlgUiSystem::Render) {
+      // 宠物技能道具的选宠框：同样模态。
+      CursorGameInstance::modal_overlay_ = fn;
+      if (PetPickDlgUiSystem::CursorIn()) {
         CursorGameInstance::cursor_ui_ = fn;
       }
     } else if (fn == ReviveUiSystem::Render) {

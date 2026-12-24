@@ -62,6 +62,21 @@ void ShowScript(
   NpcDlgUiSystem::Open();
 }
 
+// 文本里 "#L<n>#" 的个数（最后一个选项的下标）。
+// 键鼠都能选到的前提：max_select_ 必须等于它，否则键盘上下键会被
+// npc_dlg_ui_system.cpp 的 select_ = min(select_, max_select_) 夹在第 0 项。
+int8_t CountSelectItems(const std::u16string& text) {
+  int8_t last = -1;
+  // 与 npc_dlg_ui_system.cpp 任务 ask 页同一套写法：命中后跳过 "#Lx" 三个字符。
+  for (size_t i = 0; i + 1 < text.size(); ++i) {
+    if (text[i] == u'#' && text[i + 1] == u'L') {
+      ++last;
+      i += 3;
+    }
+  }
+  return last < 0 ? 0 : last;
+}
+
 // 选项页（kSelect + cb_）。
 void ShowSelect(const std::u16string& npc_id, const std::u16string& text,
                 std::function<void()> cb) {
@@ -71,7 +86,7 @@ void ShowSelect(const std::u16string& npc_id, const std::u16string& text,
   NpcDlgUiSystem::index_ = 0;
   NpcDlgUiSystem::max_index_ = 0;
   NpcDlgUiSystem::select_ = 0;
-  NpcDlgUiSystem::max_select_ = 0;
+  NpcDlgUiSystem::max_select_ = CountSelectItems(text);
   NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kDefault;
   NpcDlgUiSystem::on_yes_ = nullptr;
   NpcDlgUiSystem::on_no_ = nullptr;
@@ -1697,6 +1712,11 @@ void CaseySell(int which, int index) {
       u"04080000", u"04080001", u"04080002",
       u"04080003", u"04080004", u"04080005",
   };
+  // 参考 Maple.GD 0000228.gd：用选项下标前先确认在套件表范围内。
+  if (which == 0 &&
+      (index < 0 || index >= static_cast<int>(std::size(kOmokSets)))) {
+    return;
+  }
   const char16_t* item = which == 0 ? kOmokSets[index] : u"04080100";
   const std::u16string quest =
       which == 0
@@ -1845,7 +1865,105 @@ void CloyTransfer() {
       });
 }
 
+// Cloy 的「宠物命令」问答（菜单 3~10）：词表直接取 tooltip 那一份数据
+// （PetGameInstance::LoadPetCommandLines），NPC 文案与 tooltip 永远不会漂移。
+// 每组只保留开头一句（CloyAnswer/t3..t10），词表由数据生成。
+// 用「每组一个取文案的函数」而不是把 key 塞进表结构，是为了让
+// .temp/verify_keys.py、check_remaining.py、check_dup_keys.py 仍能扫到
+// 「LoadMSString(键, 兜底)」的形态（不要在这里写出真实调用样子，会被当成键名）。
+std::u16string CloyIntroT3() {
+  return WzResource::LoadMSString(u"CloyAnswer/t3",
+                                  u"#t5000000# 和 #t5000004# 的常用命令：");
+}
+std::u16string CloyIntroT4() {
+  return WzResource::LoadMSString(u"CloyAnswer/t4",
+                                  u"#t5000001# 的命令和其它宠物一样：");
+}
+std::u16string CloyIntroT5() {
+  return WzResource::LoadMSString(
+      u"CloyAnswer/t5",
+      u"#t5000002# 和 #t5000005# 的命令：\n"
+      u"不同宠物只是动作和叫声不同，命令是一样的。");
+}
+std::u16string CloyIntroT6() {
+  return WzResource::LoadMSString(u"CloyAnswer/t6", u"#t5000003# 的命令：");
+}
+std::u16string CloyIntroT7() {
+  return WzResource::LoadMSString(
+      u"CloyAnswer/t7",
+      u"#t5000007# 的命令：\n宠物等级越高，能学会的动作越多。");
+}
+std::u16string CloyIntroT8() {
+  return WzResource::LoadMSString(
+      u"CloyAnswer/t8", u"#t5000008# 的命令：\n喂食和玩耍都能提升亲密度。");
+}
+std::u16string CloyIntroT9() {
+  return WzResource::LoadMSString(
+      u"CloyAnswer/t9",
+      u"#t5000006# 的命令：\n如果它不听话，先看看亲密度是不是太低了。");
+}
+std::u16string CloyIntroT10() {
+  return WzResource::LoadMSString(
+      u"CloyAnswer/t10",
+      u"#t5000009# 和 #t5000010# 的命令：\n"
+      u"这两只宠物比较特别，动作也更丰富。");
+}
+
+struct CloyCommandGroup {
+  std::u16string (*intro)();
+  const char16_t* pets[3];  // 宠物道具 id，nullptr 结尾
+};
+
+const CloyCommandGroup kCloyCommandGroups[] = {
+    {CloyIntroT3, {u"05000000", u"05000004", nullptr}},
+    {CloyIntroT4, {u"05000001", nullptr}},
+    {CloyIntroT5, {u"05000002", u"05000005", nullptr}},
+    {CloyIntroT6, {u"05000003", nullptr}},
+    {CloyIntroT7, {u"05000007", nullptr}},
+    {CloyIntroT8, {u"05000008", nullptr}},
+    {CloyIntroT9, {u"05000006", nullptr}},
+    {CloyIntroT10, {u"05000009", u"05000010", nullptr}},
+};
+
+// 同组几只宠物的命令常常完全相同（如 5000000/5000004），重复的行只列一次。
+std::u16string BuildCloyCommandAnswer(const CloyCommandGroup& group) {
+  std::u16string text = group.intro();
+  // 和 tooltip 共用同一句用法（现在只有 ! 开头才是指令，否则会发到聊天里）。
+  text += u"\n" +
+          WzResource::LoadMSString(
+              u"petCommand/usage",
+              u"在聊天框里以 ! 开头再输入这些词，才能指挥宠物。");
+  std::vector<std::u16string> shown;
+  for (size_t i = 0; group.pets[i] != nullptr; ++i) {
+    for (const auto& line :
+         PetGameInstance::LoadPetCommandLines(group.pets[i])) {
+      if (std::ranges::find(shown, line) != shown.end()) {
+        continue;
+      }
+      shown.push_back(line);
+      text += u"\n" + line;
+    }
+  }
+  return text;
+}
+
 void CloyAnswer(int sel) {
+  if (sel == 11) {
+    ShowScript(u"0000219",
+               WzResource::LoadMSString(
+                   u"CloyAnswer/t11",
+                   u"能力转移就是把一只宠物的能力转到另一只身上。\n"
+                   u"需要一张 #t04160000#，价格 250,000 金币。"),
+               NpcDlgUiSystem::NpcDlgButton::kOk, CloyTransfer);
+    return;
+  }
+  if (sel >= 3 && sel <= 10) {
+    ShowScript(u"0000219",
+               BuildCloyCommandAnswer(kCloyCommandGroups[sel - 3]),
+               NpcDlgUiSystem::NpcDlgButton::kOk, CloyMenu);
+    return;
+  }
+  // 0~2：宠物介绍 / 怎么养 / 会不会死，文案固定。
   static const std::u16string kAnswers[] = {
       WzResource::LoadMSString(
           u"CloyAnswer/t0",
@@ -1859,49 +1977,7 @@ void CloyAnswer(int sel) {
           u"CloyAnswer/t2",
           u"宠物不会真的死亡。\n体力耗尽时它只会回到玩偶状态，休息一会儿就能"
           u"重新召唤。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t3",
-          u"#t5000000# 和 #t5000004# 的常用命令：\n"
-          u"#bsit#k 坐下、#bstand#k 起立、#bno#k 不行、#bbad#k 坏、#bgood#k "
-          u"好、"
-          u"#blove#k 亲昵、#btalk#k 说话、#bsleep#k 睡觉、#bawake#k 醒来。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t4",
-          u"#t5000001# 的命令和普通宠物一样：\n"
-          u"#bsit#k、#bstand#k、#bno#k、#bbad#k、#bgood#k、#blove#k、#btalk#k、"
-          u"#bsleep#k、#bawake#k。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t5",
-          u"#t5000002# 和 #t5000005# 支持上面这些基础命令。\n"
-          u"不同宠物只是动作和叫声不同，命令是一样的。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t6",
-          u"#t5000003# 也一样：\n"
-          u"#bsit#k、#bstand#k、#bno#k、#bbad#k、#bgood#k、#blove#k、#btalk#k、"
-          u"#bsleep#k、#bawake#k。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t7",
-          u"#t5000007# 支持基础命令。\n宠物等级越高，能学会的动作越多。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t8",
-          u"#t5000008# 支持基础命令。\n喂食和玩耍都能提升亲密度。"),
-      WzResource::LoadMSString(
-          u"CloyAnswer/t9",
-          u"#t5000006# "
-          u"支持基础命令。\n如果它不听话，先看看亲密度是不是太低了。"),
-      WzResource::LoadMSString(u"CloyAnswer/t10",
-                               u"#t5000009# 和 #t5000010# 支持基础命令。\n"
-                               u"这两只宠物比较特别，动作也更丰富。"),
   };
-  if (sel == 11) {
-    ShowScript(u"0000219",
-               WzResource::LoadMSString(
-                   u"CloyAnswer/t11",
-                   u"能力转移就是把一只宠物的能力转到另一只身上。\n"
-                   u"需要一张 #t04160000#，价格 250,000 金币。"),
-               NpcDlgUiSystem::NpcDlgButton::kOk, CloyTransfer);
-    return;
-  }
   if (sel < 0 || sel >= static_cast<int>(std::size(kAnswers))) {
     CloyMenu();
     return;

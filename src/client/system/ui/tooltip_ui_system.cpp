@@ -161,8 +161,10 @@ static PetTooltipInfo BuildPetTooltipInfo(const GameItem& item, bool sale) {
 
   result.title = item_name;
   if (has_record && !record->name.empty() && record->name != item_name) {
-    // maplegd PET_NAME_LINE = "%s (%s)"；中文界面用全角括号。
-    result.title = record->name + u"（" + item_name + u"）";
+    // maplegd PET_NAME_LINE = "%s (%s)"；中文用全角括号，英文用半角。
+    result.title =
+        record->name + WzResource::LoadMSString(u"petName/openParen", u"（") +
+        item_name + WzResource::LoadMSString(u"petName/closeParen", u"）");
   }
 
   int trade_block = 0;
@@ -184,16 +186,26 @@ static PetTooltipInfo BuildPetTooltipInfo(const GameItem& item, bool sale) {
     const auto days = PetGameInstance::LoadPetLifeDays(item.id);
     const auto days_text = std::to_string(days);
     result.rows.push_back(
-        {u"魔力持续时间：" + std::u16string{days_text.begin(), days_text.end()} +
-             u" 天",
+        {WzResource::LoadMSString(u"petLife/durationPrefix",
+                                  u"魔力持续时间：") +
+             std::u16string{days_text.begin(), days_text.end()} +
+             WzResource::LoadMSString(u"petLife/durationSuffix", u" 天"),
          false});
   } else if (record == nullptr || record->expire == 0) {
-    result.rows.push_back({u"这只神奇的宠物永远不会消失！", false});
+    result.rows.push_back(
+        {WzResource::LoadMSString(u"petLife/never",
+                                  u"这只神奇的宠物永远不会消失！"),
+         false});
   } else if (PetGameInstance::IsPetDead(*record)) {
-    result.rows.push_back({u"生命之水已经耗尽了。", false});
+    result.rows.push_back(
+        {WzResource::LoadMSString(u"petLife/dried", u"生命之水已经耗尽了。"),
+         false});
   } else {
     result.rows.push_back(
-        {u"生命之水耗尽时间：" + FormatUtcDateTime(record->expire) + u" UTC",
+        {WzResource::LoadMSString(u"petLife/expirePrefix",
+                                  u"生命之水耗尽时间：") +
+             FormatUtcDateTime(record->expire) +
+             WzResource::LoadMSString(u"petLife/utcSuffix", u" UTC"),
          false});
   }
 
@@ -209,14 +221,16 @@ static PetTooltipInfo BuildPetTooltipInfo(const GameItem& item, bool sale) {
 
   const uint32_t defaults =
       PetGameInstance::LoadTemplateDefaultSkills(item.id);
-  std::u16string skill_text = u"技能：金币磁铁";
+  const auto sep = WzResource::LoadMSString(u"petListSep", u"、");
+  std::u16string skill_text =
+      WzResource::LoadMSString(u"petSkill/linePrefix", u"技能：金币磁铁");
   for (const uint32_t flag : kPetSkillNameOrder) {
     if ((defaults & flag) == 0) {
       continue;
     }
     auto name = PetGameInstance::LoadPetSkillName(flag);
     if (!name.empty()) {
-      skill_text += u"、" + name;
+      skill_text += sep + name;
     }
   }
   if (!desc.empty()) {
@@ -233,23 +247,43 @@ static PetTooltipInfo BuildPetTooltipInfo(const GameItem& item, bool sale) {
       const bool in_template = (defaults & flag) != 0;
       const bool in_record = (record->skill & flag) != 0;
       if (in_record && !in_template) {
-        desc += u"\n#Z" + name + u"（已学习）#l";
+        desc += u"\n#Z" + name +
+                WzResource::LoadMSString(u"petSkill/learnedSuffix",
+                                         u"（已学习）") +
+                u"#l";
       } else if (in_template && !in_record) {
-        desc += u"\n#Z" + name + u"（该宠物未登记此技能）#l";
+        desc += u"\n#Z" + name +
+                WzResource::LoadMSString(u"petSkill/unregisteredSuffix",
+                                         u"（该宠物未登记此技能）") +
+                u"#l";
       }
     }
   }
 
   const auto command_lines = PetGameInstance::LoadPetCommandLines(item.id);
   if (!command_lines.empty()) {
-    desc += u"\n[可用命令]";
+    desc += u"\n" +
+            WzResource::LoadMSString(u"petCommand/header", u"[可用命令]");
+    // 参考实现（095/CW）只列词表，从没说这些词要在哪里输入；这里补一句，
+    // 否则玩家看到「等级 1 以上：坐下、便便」也不知道怎么用。
+    // 别名汉化成中文常用词后，裸词会误吞聊天，所以规定只有 ! 开头才是指令。
+    desc += u"\n" +
+            WzResource::LoadMSString(
+                u"petCommand/usage",
+                u"在聊天框里以 ! 开头再输入这些词，才能指挥宠物。");
     for (const auto& line : command_lines) {
       desc += u"\n" + line;
     }
-    desc +=
-        u"\n提示：宠物达到15级后，你可以控制它说的话。其他玩家看不到你的宠物说的话。";
+    // 工程按要求去掉了 /pet 的 15 级门槛，且气泡会广播给同地图玩家，
+    // 所以这里不再写参考实现（095）那句「15 级才能控制、别人看不到」。
+    desc += u"\n" +
+            WzResource::LoadMSString(
+                u"petCommand/hint",
+                u"提示：用 /Pet 可以让宠物复述你说的话，同地图的其他玩家也能看到。");
   }
-  desc += u"\n#Z例) /Pet [想说的话]#l";
+  desc += u"\n" +
+          WzResource::LoadMSString(u"petCommand/example",
+                                   u"#Z例) /Pet [想说的话]#l");
   result.description = std::move(desc);
 
   if (!result.rows.empty()) {
