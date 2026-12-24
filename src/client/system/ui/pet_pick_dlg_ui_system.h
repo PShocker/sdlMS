@@ -59,6 +59,9 @@ class PetPickDlgUiSystem : public UiComponentHost<PetPickDlgUiSystem> {
   static void RestoreKeyboard();
   // 读 UtilDlgEx_Pet 下的一个 Vec2D 属性，缺失时用 [param fallback]。
   static SDL_FPoint LayoutVec(const char16_t* key, SDL_FPoint fallback);
+  // 把 6 个布局向量一次读出来（Open 里调一次）。WZ 里的坐标不会变，渲染路径
+  // 不再每帧查 WZ。
+  static void LoadLayout();
 
   static inline std::vector<PetGameInstance::PetSkillCandidate> cands_;
   static inline PickCallback on_pick_;
@@ -67,6 +70,13 @@ class PetPickDlgUiSystem : public UiComponentHost<PetPickDlgUiSystem> {
   static inline float win_w_ = 419.0f;
   static inline float win_h_ = 297.0f;
   static inline SDL_FPoint pos_{};
+  // Open() 里由 LoadLayout() 填好（默认值只是兜底，渲染时一定已经打开过框）。
+  static inline SDL_FPoint text_lt_{};
+  static inline SDL_FPoint text_rb_{};
+  static inline SDL_FPoint pet_feet_{};
+  static inline SDL_FPoint name_center_{};
+  static inline SDL_FPoint level_center_{};
+  static inline SDL_FPoint closeness_center_{};
 };
 
 }  // namespace sdlms

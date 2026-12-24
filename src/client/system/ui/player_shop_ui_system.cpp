@@ -218,10 +218,8 @@ void PlayerShopUiSystem::Close() {
   mode_ = Mode::kIdle;
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
-  if (std::ranges::find(System::event_systems_, &KeyboardInputSystem::Event) ==
-      System::event_systems_.end()) {
-    System::event_systems_.push_back(KeyboardInputSystem::Event);
-  }
+  // 插回原位（push_back 会把它挤到队尾，后面的系统就收不到事件了）。
+  KeyboardInputSystem::Restore();
 }
 
 void PlayerShopUiSystem::Toggle() {
@@ -972,11 +970,8 @@ bool PlayerShopUiSystem::Event(SDL_Event* event) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
       if (event->button.button == SDL_BUTTON_LEFT) {
         // 点击输入框外恢复键盘（聊天或上架弹窗）。
-        if (input_cr &&
-            std::ranges::find(System::event_systems_,
-                              &KeyboardInputSystem::Event) ==
-                System::event_systems_.end()) {
-          System::event_systems_.push_back(KeyboardInputSystem::Event);
+        if (input_cr) {
+          KeyboardInputSystem::Restore();
         }
         if (sell_edit_active_) {
           // 点击 ToSell 输入框聚焦。

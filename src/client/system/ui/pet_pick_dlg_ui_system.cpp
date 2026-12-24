@@ -14,7 +14,6 @@
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
 #include <wz/Node.h>
-#include <wz/Property.h>
 
 #include <algorithm>
 #include <optional>
@@ -41,16 +40,6 @@ constexpr SDL_FPoint kTextRb{392.0f, 127.0f};
 // 文本相对 textbox_lt 再下移（maplegd TEXT_SHIFT）。
 constexpr float kTextShiftY = 8.0f;
 
-// 取被 UOL 指向的实际帧节点（NPC 的 stand/0 可能是 UOL）。
-wz::Node* ResolveUol(wz::Node* node) {
-  for (int depth = 0; node != nullptr && node->type == wz::Type::UOL &&
-                      depth < 8;
-       ++depth) {
-    node = static_cast<wz::Property<wz::WzUOL>*>(node)->get_uol();
-  }
-  return node;
-}
-
 // 按帧的 origin 把精灵的脚放在 [param feet]（屏幕坐标）。
 SDL_FRect FeetRect(SDL_FPoint feet, wz::Node* frame, SDL_Texture* texture) {
   SDL_FPoint origin{0.0f, 0.0f};
@@ -73,6 +62,16 @@ SDL_FPoint PetPickDlgUiSystem::LayoutVec(const char16_t* key,
     return fallback;
   }
   return WzResource::LoadFpoint(node);
+}
+
+void PetPickDlgUiSystem::LoadLayout() {
+  // 素材里的坐标是固定的，开框时读一次就够；渲染路径不再每帧查 WZ。
+  text_lt_ = LayoutVec(u"textbox_lt", kTextLt);
+  text_rb_ = LayoutVec(u"textbox_rb", kTextRb);
+  pet_feet_ = LayoutVec(u"vector:pet", kPetFeet);
+  name_center_ = LayoutVec(u"vector:name", kNameCenter);
+  level_center_ = LayoutVec(u"vector:level", kLevelCenter);
+  closeness_center_ = LayoutVec(u"vector:closeness", kClosenessCenter);
 }
 
 bool PetPickDlgUiSystem::IsOpen() {
@@ -120,6 +119,7 @@ bool PetPickDlgUiSystem::Open(
   auto& camera = CameraGameInstance::camera_;
   pos_.x = static_cast<float>((camera.w - win_w_) / 2);
   pos_.y = static_cast<float>((camera.h - win_h_) / 2);
+  LoadLayout();
 
   System::render_systems_.insert(it, Render);
   System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -131,10 +131,9 @@ bool PetPickDlgUiSystem::Open(
 }
 
 void PetPickDlgUiSystem::RestoreKeyboard() {
-  if (std::ranges::find(System::event_systems_, &KeyboardInputSystem::Event) ==
-      System::event_systems_.end()) {
-    System::event_systems_.push_back(&KeyboardInputSystem::Event);
-  }
+  // 插回原位，不能 push_back（KeyboardInputSystem::Event 对所有事件都返回
+  // false，挪到队尾会让排在它后面的系统收不到事件）。
+  KeyboardInputSystem::Restore();
 }
 
 void PetPickDlgUiSystem::Close() {
@@ -223,8 +222,13 @@ void PetPickDlgUiSystem::EventUI(SDL_Event* event) {
 }
 
 void PetPickDlgUiSystem::RenderBackgrnd() {
-  static auto* bg = WzResource::LoadTexture(
-      WzResource::ui_->find(std::u16string(kRoot) + u"backgrnd"));
+  // 只缓存**成功**加载的结果：一次失败不会让窗口永久空白（WzResource 自己
+  // 按节点缓存贴图，失败重试很便宜）。
+  static SDL_Texture* bg = nullptr;
+  if (bg == nullptr) {
+    bg = WzResource::LoadTexture(WzResource::ui_->find(std::u16string(kRoot) +
+                                                      u"backgrnd"));
+  }
   if (bg == nullptr) {
     return;
   }
@@ -234,11 +238,16 @@ void PetPickDlgUiSystem::RenderBackgrnd() {
 }
 
 void PetPickDlgUiSystem::RenderSpeaker() {
-  auto* npc = NpcGameInstance::LoadLinkNpcNode(kSpeakerNpc);
-  auto* action = npc == nullptr ? nullptr : npc->get_child(u"stand");
-  auto* frame = ResolveUol(action == nullptr ? nullptr
-                                             : action->get_child(u"0"));
-  auto* texture = WzResource::LoadTexture(frame);
+  // 说话 NPC 的 stand 首帧整局游戏都不变，解析一次即可（帧节点为空时每帧重试，
+  // 免得 NPC 数据晚到时永久画不出来）。
+  static wz::Node* frame = nullptr;
+  static SDL_Texture* texture = nullptr;
+  if (frame == nullptr) {
+    auto* npc = NpcGameInstance::LoadLinkNpcNode(kSpeakerNpc);
+    // find 自己会解 UOL（095 的 stand/0 可能是指针），不用再手动跟。
+    frame = npc == nullptr ? nullptr : npc->find(u"stand/0");
+    texture = frame == nullptr ? nullptr : WzResource::LoadTexture(frame);
+  }
   if (frame == nullptr || texture == nullptr) {
     return;
   }
@@ -248,12 +257,10 @@ void PetPickDlgUiSystem::RenderSpeaker() {
 }
 
 void PetPickDlgUiSystem::RenderText() {
-  const auto lt = LayoutVec(u"textbox_lt", kTextLt);
-  const auto rb = LayoutVec(u"textbox_rb", kTextRb);
-  const float x = pos_.x + lt.x;
-  const float y = pos_.y + lt.y + kTextShiftY;
-  const float w = rb.x - lt.x;
-  const float h = rb.y - lt.y - kTextShiftY;
+  const float x = pos_.x + text_lt_.x;
+  const float y = pos_.y + text_lt_.y + kTextShiftY;
+  const float w = text_rb_.x - text_lt_.x;
+  const float h = text_rb_.y - text_lt_.y - kTextShiftY;
   if (w <= 0.0f || h <= 0.0f) {
     return;
   }
@@ -267,15 +274,20 @@ void PetPickDlgUiSystem::RenderPet() {
     return;
   }
   const auto& c = cands_[index_];
-  auto* node = WzResource::item_->find(u"Pet/" + c.kind_id + u".img/stand0/0");
-  auto* frame = ResolveUol(node);
-  auto* texture = WzResource::LoadTexture(frame);
+  // 按种类缓存：翻页时同一个 kind 只查一次 WZ（find 自己解 UOL）。
+  static std::u16string kind;
+  static wz::Node* frame = nullptr;
+  static SDL_Texture* texture = nullptr;
+  if (kind != c.kind_id || frame == nullptr) {
+    kind = c.kind_id;
+    frame = WzResource::item_->find(u"Pet/" + kind + u".img/stand0/0");
+    texture = frame == nullptr ? nullptr : WzResource::LoadTexture(frame);
+  }
   if (frame == nullptr || texture == nullptr) {
     return;
   }
-  const auto feet = LayoutVec(u"vector:pet", kPetFeet);
-  SDL_FRect dst =
-      FeetRect({pos_.x + feet.x, pos_.y + feet.y}, frame, texture);
+  SDL_FRect dst = FeetRect({pos_.x + pet_feet_.x, pos_.y + pet_feet_.y}, frame,
+                           texture);
   Window::Render(texture, nullptr, &dst);
 }
 
@@ -291,18 +303,15 @@ void PetPickDlgUiSystem::RenderCounters() {
     const float w = Freetype::LoadW(text);
     Freetype::DrawLine(text, center.x - w / 2.0f, center.y);
   };
-  draw_centered(c.name, {pos_.x + LayoutVec(u"vector:name", kNameCenter).x,
-                         pos_.y + LayoutVec(u"vector:name", kNameCenter).y},
-                11, 255, 255, 255);
+  draw_centered(c.name, {pos_.x + name_center_.x, pos_.y + name_center_.y}, 11,
+                255, 255, 255);
   const auto level_text = std::to_string(c.level);
   draw_centered(std::u16string(level_text.begin(), level_text.end()),
-                {pos_.x + LayoutVec(u"vector:level", kLevelCenter).x,
-                 pos_.y + LayoutVec(u"vector:level", kLevelCenter).y},
-                12, 0, 0, 0);
+                {pos_.x + level_center_.x, pos_.y + level_center_.y}, 12, 0, 0,
+                0);
   const auto closeness = std::to_string(c.closeness);
   draw_centered(std::u16string(closeness.begin(), closeness.end()),
-                {pos_.x + LayoutVec(u"vector:closeness", kClosenessCenter).x,
-                 pos_.y + LayoutVec(u"vector:closeness", kClosenessCenter).y},
+                {pos_.x + closeness_center_.x, pos_.y + closeness_center_.y},
                 12, 0, 0, 0);
 }
 

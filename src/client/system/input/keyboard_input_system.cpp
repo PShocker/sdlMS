@@ -2,9 +2,12 @@
 
 #include "src/client/game_instance/keyboard_game_instance.h"
 #include "src/client/system/input/input_system.h"
+#include "src/client/system/logic/cursor_logic_system.h"
+#include "src/client/system/system.h"
 
 #include <SDL3/SDL_events.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <flat_map>
 #include <string>
@@ -48,6 +51,22 @@ bool KeyboardInputSystem::Event(SDL_Event* event) {
 
 void KeyboardInputSystem::Reset() {
   InputSystem::Reset();
+}
+
+void KeyboardInputSystem::Restore() {
+  if (std::ranges::find(System::event_systems_, &Event) !=
+      System::event_systems_.end()) {
+    return;
+  }
+  // 场景基础表（SceneSystemInstance::Enter）里键盘处理器紧跟 CursorLogicSystem，
+  // 插回那个位置；没有那一项的场景（登录/商城/选人等）就放队尾。
+  auto it =
+      std::ranges::find(System::event_systems_, &CursorLogicSystem::Event);
+  if (it == System::event_systems_.end()) {
+    System::event_systems_.push_back(&Event);
+    return;
+  }
+  System::event_systems_.insert(it + 1, &Event);
 }
 
 }  // namespace sdlms

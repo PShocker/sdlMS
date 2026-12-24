@@ -146,8 +146,9 @@ class PetGameInstance {
   // 519xxxx 宠物技能道具 → 先弹选宠框（maplegd PetPickDialog），选中的宠物加能力标志。
   static void UsePetSkillItem(std::polymorphic<GameItem>& itm);
   // 选宠框的一条候选（maplegd Pets.get_skill_candidates 的一个 Cash 格子）。
+  // pets_ 的键就是 item_id（运行期只有序号 0 的记录，见 PetStateKey），所以这里
+  // 不带复合键：`ApplyPetSkillItem` 也是按 item_id 找记录的。
   struct PetSkillCandidate {
-    uint32_t key = 0;         // pets_ 的复合键
     std::u16string item_id;   // 8 位宠物道具 id
     std::u16string kind_id;   // 7 位宠物种类 id（选宠框取 stand0 帧用）
     std::u16string name;      // 自定义名字，没改过则模板名
@@ -155,10 +156,12 @@ class PetGameInstance {
     int32_t closeness = 0;
   };
   // 能接受宠物技能道具 [param flag] 的宠物（maplegd Pets.get_skill_candidates：
-  // 有记录、不是娃娃、模板没有 noScroll、can_take_skill 通过），按 pets_ 键序。
+  // 不是娃娃、模板没有 noScroll、can_take_skill 通过），按**现金页格子顺序**；
+  // 同一道具 id 只列一次。**只读**：没记录的宠物按模板值列出，不在这里建档。
   static std::vector<PetSkillCandidate> LoadPetSkillCandidates(uint32_t flag);
   // 把技能道具 [param skill_item_id] 用在指定宠物上（选宠框确认后调用）：
-  // 成功则加能力位、扣道具、提示并同步服务器；失败返回 false 并提示。
+  // 成功则（必要时先建档）加能力位、扣道具、提示并同步服务器；失败返回 false
+  // 并提示，且不改动宠物记录。
   static bool ApplyPetSkillItem(const std::u16string& pet_item_id,
                                 const std::u16string& skill_item_id);
 

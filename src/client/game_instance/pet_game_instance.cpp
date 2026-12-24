@@ -116,6 +116,14 @@ int32_t InfoInt(wz::Node* info, const char16_t* key) {
   return static_cast<wz::Property<int32_t>*>(node)->get();
 }
 
+// 宠物技能道具用不了的通用提示（SP 2515 / pet2/t5）。
+void NoticeNoPet() {
+  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+  NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
+      u"pet2/t5", u"You do not have a pet that can use this skill.");
+  NoticeUiSystem::Open();
+}
+
 }  // namespace
 
 bool PetGameInstance::IsPetItem(const std::u16string& id) {
@@ -2006,7 +2014,9 @@ void PetGameInstance::UseLifeWater(std::polymorphic<GameItem>& itm) {
 }
 
 // maplegd Pets.get_skill_candidates：现金页里能接受技能 [param flag] 的宠物。
-// 有记录（pets_）、不是娃娃、模板没有 noScroll、CanTakeSkill 通过才算。
+// 不是娃娃、模板没有 noScroll、CanTakeSkill 通过就算；**不要求已有记录**
+//（买了还没召唤过的宠物也要能出框，按模板值显示）。
+// 只读：这里不建档，建档在 ApplyPetSkillItem。
 std::vector<PetGameInstance::PetSkillCandidate>
 PetGameInstance::LoadPetSkillCandidates(uint32_t flag) {
   std::vector<PetSkillCandidate> cands;
@@ -2014,7 +2024,7 @@ PetGameInstance::LoadPetSkillCandidates(uint32_t flag) {
     return cands;
   }
   // maplegd Pets.get_skill_candidates：扫现金页的宠物格子，按格子顺序列出能
-  // 接受该技能的宠物（有记录、不是娃娃、模板没有 noScroll、can_take_skill）。
+  // 接受该技能的宠物（不是娃娃、模板没有 noScroll、can_take_skill）。
   // 同一道具 id 有两件时只算一次（运行期 pets_ / pet_id_ 只认序号 0 那一只）。
   const auto& cash =
       PackageGameInstance::data_[static_cast<size_t>(ItemEnum::kCash)];
@@ -2034,23 +2044,26 @@ PetGameInstance::LoadPetSkillCandidates(uint32_t flag) {
       continue;
     }
     seen.push_back(id);
-    // maplegd inventory.gd:234：宠物道具进背包就建档（make_pet）。sdlMS 的
-    // 记录是召唤时才建的，这里给「买了还没召唤过」的宠物补上，否则它不会
-    // 出现在候选里。
-    auto& state = EnsurePetState(id, item->id);
-    if (!CanTakeSkill(item->id, state.skill, flag)) {
+    // 只读扫描：没有记录的宠物（买了还没召唤过）按模板值列出，**不**在这里
+    // 建档 —— 否则双击道具看一眼框再按 Cancel，存档就已经被改掉了（没召唤
+    // 过的宠物开始计寿命、被算进生命之水的候选、tooltip 变成"无法交易"）。
+    // 建档留到 ApplyPetSkillItem（玩家真的 OK 那一刻）。
+    const auto* state = LoadPetRecord(item->id);
+    const uint32_t skill =
+        state != nullptr ? state->skill : LoadTemplateSkill(item->id);
+    if (!CanTakeSkill(item->id, skill, flag)) {
       continue;
     }
     PetSkillCandidate c;
-    c.key = id;  // pets_ 的键（序号 0 折叠进低位的道具 id）
     c.item_id = item->id;
     c.kind_id = LoadPetImageKey(item->id);
-    c.name = state.name.empty() ? LoadPetName(item->id) : state.name;
+    c.name = state != nullptr && !state->name.empty() ? state->name
+                                                     : LoadPetName(item->id);
     if (c.name.empty()) {
       c.name = item->id;
     }
-    c.level = state.level;
-    c.closeness = state.closeness;
+    c.level = state != nullptr && state->level != 0 ? state->level : 1;
+    c.closeness = state != nullptr ? state->closeness : 0;
     cands.push_back(std::move(c));
   }
   return cands;
@@ -2058,6 +2071,8 @@ PetGameInstance::LoadPetSkillCandidates(uint32_t flag) {
 
 // 选宠框确认后：把技能道具用在选中的宠物上（maplegd pet_client._use_skill_item
 // 的 answered 回调 → Pets.Action.SKILL）。在场的就是它时同步活体宠物。
+// 候选扫描是只读的，所以「买了还没召唤过」的宠物在这里才第一次落档
+//（maplegd 是进背包时就 make_pet）；拒绝时不能先把记录建出来。
 bool PetGameInstance::ApplyPetSkillItem(const std::u16string& pet_item_id,
                                         const std::u16string& skill_item_id) {
   auto notice = [](const std::u16string& text) {
@@ -2076,24 +2091,25 @@ bool PetGameInstance::ApplyPetSkillItem(const std::u16string& pet_item_id,
   } catch (...) {
     return false;
   }
-  auto it = pets_.find(id);
-  if (it == pets_.end()) {
-    return false;
-  }
-  if (!CanTakeSkill(pet_item_id, it->second.skill, flag)) {
+  // 先按当前状态（没记录就按模板位）校验，通过了才建档 —— 记录一旦建出来
+  // 就会落盘、开始计寿命。注意 record 在建档后即失效，只用它取 skill。
+  const auto* record = LoadPetRecord(pet_item_id);
+  const uint32_t current =
+      record != nullptr ? record->skill : LoadTemplateSkill(pet_item_id);
+  if (!CanTakeSkill(pet_item_id, current, flag)) {
     notice(WzResource::LoadMSString(
         u"pet2/t8", u"You do not have a pet that can use this skill."));
     return false;
   }
-  it->second.skill |= flag;
+  auto& state = EnsurePetState(id, pet_item_id);
+  state.skill |= flag;
   if (active_ && pet_id_ == pet_item_id) {
     if (auto* pet = FindPet(0); pet != nullptr) {
-      pet->skill = it->second.skill;
+      pet->skill = state.skill;
     }
   }
   ItemGameInstance::DecItemById(skill_item_id);
-  auto name = it->second.name.empty() ? LoadPetName(pet_item_id)
-                                      : it->second.name;
+  auto name = state.name.empty() ? LoadPetName(pet_item_id) : state.name;
   notice(name + WzResource::LoadMSString(u"pet2/t9", u"'s skill has been added."));
   SendToServer();
   return true;
@@ -2109,25 +2125,29 @@ bool PetGameInstance::ApplyPetSkillItem(const std::u16string& pet_item_id,
 void PetGameInstance::UsePetSkillItem(std::polymorphic<GameItem>& itm) {
   const uint32_t flag = LoadSkillItemFlag(itm->id);
   if (flag == 0) {
+    // 不是宠物技能道具（info 里没有 pickupItem/longRange/dropSweep/consumeHP/
+    // consumeMP 这 5 个键之一）。0519 目前只有 4 件、都能命中，这里是防御性
+    // 分支：别当成「没有可用宠物」去提示。
     return;
   }
   auto cands = LoadPetSkillCandidates(flag);
   if (cands.empty()) {
-    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
-        u"pet2/t5", u"You do not have a pet that can use this skill.");
-    NoticeUiSystem::Open();
+    NoticeNoPet();
     return;
   }
   const std::u16string skill_item_id = itm->id;
-  PetPickDlgUiSystem::Open(
-      skill_item_id, std::move(cands),
-      [skill_item_id](const std::u16string& pet_item_id) {
-        if (pet_item_id.empty()) {
-          return;  // Cancel / ESC
-        }
-        ApplyPetSkillItem(pet_item_id, skill_item_id);
-      });
+  if (!PetPickDlgUiSystem::Open(
+          skill_item_id, std::move(cands),
+          [skill_item_id](const std::u16string& pet_item_id) {
+            if (pet_item_id.empty()) {
+              return;  // Cancel / ESC
+            }
+            ApplyPetSkillItem(pet_item_id, skill_item_id);
+          })) {
+    // 框没能打开（已经开着一个 / 当前场景没有渲染表）：不要静默失败 —— 道具
+    // 还在玩家手上，给一句和「没有可用宠物」同款的提示。
+    NoticeNoPet();
+  }
 }
 
 }  // namespace sdlms

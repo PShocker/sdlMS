@@ -135,10 +135,8 @@ void MinigameCardUiSystem::Open() {
 
 void MinigameCardUiSystem::Close() {
   chat_input_.Close();
-  if (std::ranges::find(System::event_systems_, &KeyboardInputSystem::Event) ==
-      System::event_systems_.end()) {
-    System::event_systems_.push_back(KeyboardInputSystem::Event);
-  }
+  // 插回原位（push_back 会把它挤到队尾，后面的系统就收不到事件了）。
+  KeyboardInputSystem::Restore();
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
 }
@@ -853,11 +851,9 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
           }
         }
 
-        if (cr &&
-            std::ranges::find(System::event_systems_,
-                              &KeyboardInputSystem::Event) ==
-                System::event_systems_.end()) {
-          System::event_systems_.push_back(KeyboardInputSystem::Event);
+        if (cr) {
+          // 插回原位（push_back 会把它挤到队尾，后面的系统就收不到事件了）。
+          KeyboardInputSystem::Restore();
         }
         if (CursorIn()) {
           r = false;
@@ -941,11 +937,7 @@ bool MinigameCardUiSystem::Event(SDL_Event* event) {
           chat_input_.text.clear();
           chat_input_.cur = 0;
           chat_input_.composition.clear();
-          if (std::ranges::find(System::event_systems_,
-                                &KeyboardInputSystem::Event) ==
-              System::event_systems_.end()) {
-            System::event_systems_.push_back(KeyboardInputSystem::Event);
-          }
+          KeyboardInputSystem::Restore();
         } else {
           EventButtonLeave();
         }

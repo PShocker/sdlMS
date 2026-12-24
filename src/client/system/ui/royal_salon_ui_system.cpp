@@ -504,11 +504,8 @@ bool IsOpenInternal() {
 
 void RestoreKeyboard() {
   state.search.Close();
-  if (std::ranges::find(System::event_systems_,
-                        &KeyboardInputSystem::Event) ==
-      System::event_systems_.end()) {
-    System::event_systems_.push_back(&KeyboardInputSystem::Event);
-  }
+  // 插回原位（push_back 会把它挤到队尾，后面的系统就收不到事件了）。
+  KeyboardInputSystem::Restore();
 }
 
 void CloseWindow() {
