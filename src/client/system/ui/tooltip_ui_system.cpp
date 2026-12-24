@@ -345,9 +345,12 @@ float TooltipUiSystem::LoadEquipBottomH(GameEquipItem& equip) {
     // 已经包含底部边框和间距，这里只补这 4px，避免 desc 下多空出一行。
     desc_h = Freetype::LoadRh(desc, desc_width, 1.3, std::nullopt) + 4.0f;
   }
-  // 底部高度只按每个 inc 属性一行算；Type/Remaining Enhancements 以及
-  // tooltip 顶部固定区的空间由基础高度 180 覆盖（多算一行会多出一条空白）。
-  return h * (equip_inc.size() + 1) + desc_h;
+  // RenderEquipBottomInc 每画一行 y 前进 h + 1，旧公式按 h 算每条属性，
+  // 属性越多就少算越多（1002999 有 10 条属性，少 10px 被底框压住）。
+  // 基础 180 + 一行字高已经覆盖 Type 和 Remaining Enhancements 两行；
+  // 这里只补每条属性多出来的 1px 行距，不能给所有装备硬加一整行 14px。
+  return h * (equip_inc.size() + 1) +
+         static_cast<float>(equip_inc.size()) + desc_h;
 }
 
 void TooltipUiSystem::RenderEquipBottomInc(std::u16string label,
@@ -609,7 +612,10 @@ void TooltipUiSystem::RenderEquipJob(const std::u16string& id, float x,
 void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   // backgrnd
   auto w = LoadEquipWidth(deco.id);
-  const auto h = 160 + LoadDecoBottomH(deco);
+  // RenderBackgrnd 的 Skill/Frame 九宫格底框占 11px；原基准 160 少算 4px，
+  // 带 desc 的点券装备最后一行会顶到底框。补到 164 后：无 desc 184px，
+  // 有 desc 时总高 182 + LoadRh(desc)。
+  const auto h = 164 + LoadDecoBottomH(deco);
   auto p = FitHoverTooltip(x, y, w, h);
   x = p.x;
   y = p.y;
