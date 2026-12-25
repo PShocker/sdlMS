@@ -156,7 +156,15 @@ static PetTooltipInfo BuildPetTooltipInfo(const GameItem& item, bool sale) {
   }
   result.is_pet = true;
   const auto item_name = ItemGameInstance::LoadItemText(item.id, u"name");
-  const auto* record = PetGameInstance::LoadPetRecord(item.id);
+  // 宠物状态挂在道具自己身上（GameCashItem::pet，maplegd 的库存条目第三元）：
+  // 同 id 的两件宠物各看各的状态，商城售卖列表里的临时对象没有状态。
+  const PetSaveData* record = nullptr;
+  if (item.type == ItemEnum::kCash) {
+    const auto& cash = static_cast<const GameCashItem&>(item);
+    if (cash.pet.has_value()) {
+      record = &cash.pet.value();
+    }
+  }
   const bool has_record = !sale && record != nullptr;
 
   result.title = item_name;

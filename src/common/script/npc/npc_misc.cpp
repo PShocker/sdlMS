@@ -322,11 +322,10 @@ void TrainerFrod(std::any) {
           return;
         }
         TakeItemCount(u"04031035", 1);
-        const auto id = static_cast<uint32_t>(std::stoi(
-            std::string{PetGameInstance::pet_id_.begin(),
-                        PetGameInstance::pet_id_.end()}));
-        auto& state = PetGameInstance::pets_[id];
-        state.closeness = std::min(30000, state.closeness + 8);
+        // 在场那只的记录按 (道具 id, 实例号) 取：同 id 的另一只不能被加亲密度。
+        if (auto* state = PetGameInstance::ActivePet(); state != nullptr) {
+          state->closeness = std::min(30000, state->closeness + 8);
+        }
         ShowScript(u"0000223", WzResource::LoadMSString(
                                    u"TrainerFrod/t3",
                                    u"怎么样？是不是感觉和宠物更亲近了？\n"

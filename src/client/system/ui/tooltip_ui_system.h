@@ -39,6 +39,7 @@ class TooltipUiSystem {
  public:
   static void RenderDeco(GameDecoItem& deco, float x, float y);
   static void RenderEquip(GameEquipItem& equip, float x, float y);
+  // 宠物记录按道具自己的实例号（GameCashItem::serial）取，调用方不用另外传。
   static void RenderItem(GameItem& item, float x, float y, bool sale = false);
   static void RenderInstall(GameInstallItem& ins, float x, float y);
   static void RenderSkill(const std::u16string& id, uint8_t level, float x,

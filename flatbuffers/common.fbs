@@ -176,11 +176,49 @@ table Deco{
     expire:uint64;
 }
 
+// 宠物状态（095 CPet）：照 maplegd 挂在**库存条目**上
+//（`tabs[CASH][slot] = [item_id, count, state]`，state 就是这张表）。
+// 它有两个用处：① 网络包里的宠物状态（ClientCharacterPet.pet，这时
+// item_id / active 有意义）；② 存档里挂在道具条目上的状态（Item.pet /
+// CashLockerSave.pet，这时 item_id 由条目自己带、active 不看 —— 在场是哪一只
+// 由 CharacterSave.pet_slot 记）。所以宠物状态永远跟着道具走。
+table PetSave{
+    item_id:uint32;
+    name:[uint16];
+    level:uint8;
+    fullness:uint8;
+    // 亲密度（095 CPet：宠物食品 spec/incTameness 与命令增加；上限
+    // 30000，等级按 HeavenMS ExpTable.pet 阈值表随亲密度成长，上限 30 级）
+    closeness:int32;
+    active:bool;
+    // 宠物装备道具 id（如 05010000）；0 = 没有穿戴。装备外观随
+    // 宠物消息同步（不走角色帧），远端渲染宠物时用它画装备层。
+    equip_id:uint32;
+    // 宠物技能位（maplegd pets.gd Pets.SKILL_*；来源是宠物模板 info 的默认位
+    // 与 Item.wz/Cash/0519.img 宠物技能道具的 info）：
+    //   0x1 Item Pouch        0x2 Expanded Auto Move   0x4 Auto Move
+    //   0x8 Ignore Item       0x10 Compulsory Meso Magnet & Item Pouch
+    //   0x20 Auto HP Potion   0x40 Auto MP Potion      0x80 Auto Buff
+    //   0x100 Auto Feed       0x200 Fatten Up          0x400 Pet Shop Skill
+    skill:uint32;
+    // 宠物寿命到期时刻（Unix 毫秒；0 = 永久）。建档时按模板 info/life（天）
+    // 算出来；到期后宠物变回娃娃（095 iconD/descD），召唤会被拒绝，要用
+    // 生命之水（05180000）复活。
+    expire:uint64;
+    // 宠物自己的流水号（maplegd ServerPets.make_pet 的 state["serial"]）：
+    // 选宠框回传它来认"哪一只"（同 id 两件宠物只有这个号不一样）。它**不是**
+    // 存储键 —— 状态挂在道具上，本来就跟着道具走。
+    serial:uint32;
+}
+
 table Item{
     item_id:uint32;
     item_num:uint32;
     // 到期时间（毫秒时间戳，0 = 永不过期）；理由同 Equip.expire。
     expire:uint64;
+    // 宠物道具的**宠物状态**（见 PetSave）：挂在道具自己身上，道具换格子/
+    // 进出仓库时整份跟着走，所以不需要任何"身份键"。空 = 还没建档。
+    pet:PetSave;
 }
 
 union ItemUnion {
@@ -334,37 +372,6 @@ table QuestAlarmSave{
     id:string;
 }
 
-// 宠物（095 CPet）：item_id 是宠物道具 id（05000000~），
-// name 是宠物名字（UTF-16），fullness 是饱食度 0~100。
-table PetSave{
-    item_id:uint32;
-    name:[uint16];
-    level:uint8;
-    fullness:uint8;
-    // 亲密度（095 CPet：宠物食品 spec/incTameness 与命令增加；上限
-    // 30000，等级按 HeavenMS ExpTable.pet 阈值表随亲密度成长，上限 30 级）
-    closeness:int32;
-    active:bool;
-    // 宠物装备道具 id（如 05010000）；0 = 没有穿戴。装备外观随
-    // 宠物消息同步（不走角色帧），远端渲染宠物时用它画装备层。
-    equip_id:uint32;
-    // 宠物技能位（maplegd pets.gd Pets.SKILL_*；来源是宠物模板 info 的默认位
-    // 与 Item.wz/Cash/0519.img 宠物技能道具的 info）：
-    //   0x1 Item Pouch        0x2 Expanded Auto Move   0x4 Auto Move
-    //   0x8 Ignore Item       0x10 Compulsory Meso Magnet & Item Pouch
-    //   0x20 Auto HP Potion   0x40 Auto MP Potion      0x80 Auto Buff
-    //   0x100 Auto Feed       0x200 Fatten Up          0x400 Pet Shop Skill
-    skill:uint32;
-    // 宠物寿命到期时刻（Unix 毫秒；0 = 永久）。第一次召唤时按模板
-    // info/life（天）算出来；到期后宠物变回娃娃（095 iconD/descD），
-    // 召唤会被拒绝，要用生命之水（05180000）复活。
-    expire:uint64;
-    // 同一宠物道具 id 的第几只（0 = 第一只）。现金栏里可以同时持有两件同 id
-    // 的宠物道具（每件都是独立的 095 CPet），只用 item_id 做键会把第二只的
-    // 名字/等级/饱食度/亲密度/寿命覆盖掉，所以存档里补一个序号。
-    ordinal:uint8;
-}
-
 table CharacterSave{
     character:Character;
     ap:APSave;
@@ -384,8 +391,10 @@ table CharacterSave{
     quest_alarm:[QuestAlarmSave];
     key:[KeyConfigSave];
     craft:[CraftSave];
-    // 拥有的全部宠物状态（095：每个宠物道具都有独立的等级/饱食度/名字）
-    pets:[PetSave];
+    // 在场宠物所在的**现金栏格子号 + 1**（0 = 没有宠物在场），照 maplegd
+    // ServerCharacter.pet_slot：宠物状态本身挂在道具条目上（Item.pet），这里只
+    // 记"哪一格的那只在外面"。格子号 + 1 是因为 0 要留给"没有"。
+    pet_slot:uint8;
     // 拥有房屋的城镇：0 = 没有，1 = 弓箭手村（房屋地图 088000000）。
     house_town:uint32;
     // 当前激活的效果道具 id（501xxxx），存档恢复用（原先只存在于生成的
@@ -415,7 +424,12 @@ table CashLockerSave{
     item_id:uint32;
     expire:uint64;
     count:uint32;
+    // 暂存区条目的稳定键（UI 选中/搬运用）。
     serial:uint64;
+    // 宠物道具的宠物状态（同 Item.pet）：暂存区是**账号共享**的，宠物状态
+    // 随条目整份带走，换个角色取出来还是同一只宠物（maplegd locker record 的
+    // data 也是这么存的）。
+    pet:PetSave;
 }
 
 table PlayerSave{
@@ -439,9 +453,10 @@ table OptionSave{
 table GameSave{
     username:string;
     data:PlayerSave;
-    // 存档格式版本（当前 = 1）。字段布局已经改过（PlayerSave.storage 曾经是
-    // ItemUnion、CharacterSave 还有单宠物字段），旧档能过 flatbuffers 校验但
-    // 读出来是串味的（金币/房屋/宠物全错），读档时按版本号直接拒收。
+    // 存档格式版本（当前 = 3）。字段布局已经改过（PlayerSave.storage 曾经是
+    // ItemUnion、CharacterSave 还有单宠物字段、宠物状态从 CharacterSave.pets
+    // 挪到了道具条目上 Item.pet），旧档能过 flatbuffers 校验但读出来是串味的
+    // （金币/房屋/宠物全错），读档时按版本号直接拒收。
     version:uint32;
 }
 

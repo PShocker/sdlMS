@@ -134,11 +134,7 @@ void PetNameDlgUiSystem::Open(const std::u16string& item_id) {
   item_id_ = item_id;
 
   // maplegd：宠物已经有自定义名字时，先问一句要不要改（SP 1115）。
-  std::u16string kind_id;
-  {
-    const auto text = std::format("{:08d}", state->item_id);
-    kind_id.assign(text.begin(), text.end());
-  }
+  const std::u16string& kind_id = PetGameInstance::pet_id_;
   if (!state->name.empty() &&
       state->name != PetGameInstance::LoadPetName(kind_id)) {
     NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;

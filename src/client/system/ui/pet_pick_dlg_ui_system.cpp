@@ -160,11 +160,12 @@ void PetPickDlgUiSystem::Step(int delta) {
 void PetPickDlgUiSystem::Answer(bool picked) {
   // 回调通常接着开提示窗/扣道具，这里先关窗再调用（同 NpcDlgUiSystem 的做法）。
   auto callback = std::move(on_pick_);
-  const std::u16string pet_item_id =
-      picked && index_ < cands_.size() ? cands_[index_].item_id : u"";
+  const bool valid = picked && index_ < cands_.size();
+  const std::u16string pet_item_id = valid ? cands_[index_].item_id : u"";
+  const uint32_t pet_serial = valid ? cands_[index_].serial : 0;
   Close();
   if (callback) {
-    callback(pet_item_id);
+    callback(pet_item_id, pet_serial);
   }
 }
 

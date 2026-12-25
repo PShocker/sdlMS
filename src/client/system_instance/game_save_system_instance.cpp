@@ -68,7 +68,7 @@ const std::string& SaveDir() {
 
 // 存档格式版本。字段布局改过（PlayerSave.storage 曾经是 ItemUnion、CharacterSave
 // 还有单宠物字段），旧档能过 flatbuffers 的校验但读出来是串味的，必须按版本拒收。
-constexpr uint32_t kSaveVersion = 1;
+constexpr uint32_t kSaveVersion = 3;
 
 // 空格子占位物（和 StorageGameInstance::EnsureSlots 用的同一个哨兵）。
 std::polymorphic<GameItem> EmptySaveItem() {
@@ -152,6 +152,20 @@ std::polymorphic<GameItem> LoadSaveItem(const fbs::ItemUnionUnion& data,
       auto item =
           ItemGameInstance::LoadItem(FormatItemId(itm->item_id), itm->item_num);
       item->expire = expire;
+      // 宠物状态（Item.pet）：和道具一起落盘、一起读回，道具换格子/进出仓库
+      // 状态都跟着它走。
+      if (item->type == ItemEnum::kCash && itm->pet != nullptr) {
+        PetSaveData pet;
+        pet.name = {itm->pet->name.begin(), itm->pet->name.end()};
+        pet.level = itm->pet->level;
+        pet.fullness = itm->pet->fullness;
+        pet.closeness = itm->pet->closeness;
+        pet.equip_id = itm->pet->equip_id;
+        pet.skill = itm->pet->skill;
+        pet.expire = itm->pet->expire;
+        pet.serial = itm->pet->serial;
+        static_cast<GameCashItem&>(*item).pet = std::move(pet);
+      }
       return item;
     }
     default: {
@@ -209,6 +223,22 @@ fbs::ItemUnionUnion SaveItemUnion(std::polymorphic<GameItem>& item) {
       it.item_id = item_id;
       it.item_num =
           static_cast<uint32_t>(std::max(1, ItemGameInstance::LoadItemNum(item)));
+      auto& cash = static_cast<GameCashItem&>(*item);
+      if (cash.pet.has_value()) {
+        const auto& pet = cash.pet.value();
+        fbs::PetSaveT pet_t;
+        pet_t.item_id = item_id;
+        pet_t.name = {pet.name.begin(), pet.name.end()};
+        pet_t.level = pet.level;
+        pet_t.fullness = pet.fullness;
+        pet_t.closeness = pet.closeness;
+        pet_t.active = false;
+        pet_t.equip_id = pet.equip_id;
+        pet_t.skill = pet.skill;
+        pet_t.expire = pet.expire;
+        pet_t.serial = pet.serial;
+        it.pet = std::make_unique<fbs::PetSaveT>(pet_t);
+      }
       out.Set(it);
       break;
     }
@@ -331,26 +361,9 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
     cs.character.effect_item_id = cs.effect_item_id;
     cs.pet_potion_hp = c->pet_potion_hp;
     cs.pet_potion_mp = c->pet_potion_mp;
-
-    // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 /
-    // 是否激活。同一道具 id 可以有多只，序号记在 ordinal 里。
-    for (const auto& p : c->pets) {
-      if (p == nullptr) {
-        continue;
-      }
-      PetSaveData state;
-      state.item_id = p->item_id;
-      state.ordinal = p->ordinal;
-      state.name = {p->name.begin(), p->name.end()};
-      state.level = p->level;
-      state.fullness = p->fullness;
-      state.closeness = p->closeness;
-      state.active = p->active;
-      state.equip_id = p->equip_id;
-      state.skill = p->skill;
-      state.expire = p->expire;
-      cs.pets.push_back(std::move(state));
-    }
+    // 在场宠物：只记"现金栏哪一格"（maplegd ServerCharacter.pet_slot；存档里
+    // 存成 格子号+1，0 = 没有）。宠物状态在道具条目上，随背包一起读回。
+    cs.pet_slot = c->pet_slot == 0 ? -1 : static_cast<int32_t>(c->pet_slot) - 1;
 
     // 打造进度
     for (const auto& cr : c->craft) {
@@ -463,6 +476,19 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
     item.expire = slot->expire;
     item.count = static_cast<int>(slot->count);
     item.serial = slot->serial;
+    if (slot->pet != nullptr) {
+      // 宠物状态（随暂存区条目整份走，换角色取出来还是同一只宠物）。
+      PetSaveData pet;
+      pet.name = {slot->pet->name.begin(), slot->pet->name.end()};
+      pet.level = slot->pet->level;
+      pet.fullness = slot->pet->fullness;
+      pet.closeness = slot->pet->closeness;
+      pet.equip_id = slot->pet->equip_id;
+      pet.skill = slot->pet->skill;
+      pet.expire = slot->pet->expire;
+      pet.serial = slot->pet->serial;
+      item.pet = std::move(pet);
+    }
     save_.cash_locker.push_back(std::move(item));
   }
 
@@ -684,25 +710,11 @@ bool GameSaveSystemInstance::SaveGame() {
     cst.hp = character_s.hp;
     cst.mp = character_s.mp;
     cst.exp = character_s.exp;
-
-    // 宠物（095 CPet）：每只宠物各自的道具 id / 名字 / 等级 / 饱食度 / 是否激活
-    for (const auto& state : character_s.pets) {
-      if (state.item_id == 0) {
-        continue;
-      }
-      fbs::PetSaveT pet;
-      pet.item_id = state.item_id;
-      pet.ordinal = state.ordinal;
-      pet.name = {state.name.begin(), state.name.end()};
-      pet.level = state.level;
-      pet.fullness = state.fullness;
-      pet.closeness = state.closeness;
-      pet.active = state.active;
-      pet.equip_id = state.equip_id;
-      pet.skill = state.skill;
-      pet.expire = state.expire;
-      cst.pets.push_back(std::make_unique<fbs::PetSaveT>(pet));
-    }
+    // 在场宠物在哪一格（maplegd ServerCharacter.pet_slot）：存成 格子号+1，
+    // 0 = 没有宠物在场。宠物状态本身随背包里的道具条目（Item.pet）落盘。
+    cst.pet_slot = character_s.pet_slot < 0
+                       ? 0
+                       : static_cast<uint8_t>(character_s.pet_slot + 1);
 
     for (auto& quest : character_s.quests) {
       fbs::QuestSaveT qt;
@@ -800,6 +812,23 @@ bool GameSaveSystemInstance::SaveGame() {
     lsi.expire = locker_item.expire;
     lsi.count = static_cast<uint32_t>(std::max(1, locker_item.count));
     lsi.serial = locker_item.serial;
+    if (locker_item.pet.has_value()) {
+      // 宠物状态（随暂存区条目走：暂存区是账号共享的，换个角色取出来还是
+      // 同一只宠物）。
+      const auto& pet = locker_item.pet.value();
+      fbs::PetSaveT pet_t;
+      pet_t.item_id = lsi.item_id;
+      pet_t.name = {pet.name.begin(), pet.name.end()};
+      pet_t.level = pet.level;
+      pet_t.fullness = pet.fullness;
+      pet_t.closeness = pet.closeness;
+      pet_t.active = false;
+      pet_t.equip_id = pet.equip_id;
+      pet_t.skill = pet.skill;
+      pet_t.expire = pet.expire;
+      pet_t.serial = pet.serial;
+      lsi.pet = std::make_unique<fbs::PetSaveT>(pet_t);
+    }
     pst.cash_locker.push_back(std::make_unique<fbs::CashLockerSaveT>(lsi));
   }
   // Effects Settings 的 5 个开关位存进 options（key: effectOptions）。

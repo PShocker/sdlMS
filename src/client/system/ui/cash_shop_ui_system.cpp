@@ -3222,6 +3222,13 @@ bool AddPurchasedItem(const CashLockerItem& locker_item) {
     cash.id = locker_item.id;
     cash.expire = locker_item.expire;
     cash.num = static_cast<uint32_t>(std::max(1, locker_item.count));
+    // 宠物状态跟着道具走（maplegd locker record 的 data）：暂存区带来的状态
+    // 原样落在道具上，换个角色取出来还是同一只宠物。新买的（暂存区里还没有
+    // 状态）在这里建档，同 maplegd 的 make_record → make_pet。
+    cash.pet = locker_item.pet;
+    if (!cash.pet.has_value() && PetGameInstance::IsPetItem(cash.id)) {
+      cash.pet = PetGameInstance::MakePetState(cash.id);
+    }
     std::polymorphic<GameItem> item(cash);
     return PackageGameInstance::AddNewItem(item).has_value();
   } else {
@@ -3317,14 +3324,26 @@ bool MoveInventoryItemToLocker(int slot) {
         WzResource::LoadMSString(u"cash/t18", u"Your locker is full."));
     return false;
   }
+  // maplegd server_cash_shop.gd:357：在手的宠物道具不能存进暂存区（存进去
+  // 那只宠物就"不在场"了，得先收回）。
+  if (g_item_inven_tab == 0 && PetGameInstance::active_ &&
+      PetGameInstance::pet_slot_ == slot) {
+    return false;
+  }
   // 装备类（Deco 页）不堆叠，数量恒为 1；只有现金道具才读 num。
   const int count =
       (g_item_inven_tab == 1)
           ? 1
           : static_cast<int>(static_cast<GameCashItem&>(*items[slot]).num);
-  g_locker_items.push_back(CashLockerItem{items[slot]->id, items[slot]->expire,
-                                          std::max(1, count),
-                                          g_locker_next_serial++});
+  CashLockerItem record{items[slot]->id, items[slot]->expire,
+                        std::max(1, count), g_locker_next_serial++};
+  // 宠物状态随条目整份带走（maplegd locker record 的 data）：暂存区是账号
+  // 共享的，换个角色取出来还是同一只宠物（名字/等级/饱食度/亲密度/技能/
+  // 到期时间都在这个状态里，不是挂在角色存档上的）。
+  if (g_item_inven_tab == 0 && PetGameInstance::IsPetItem(items[slot]->id)) {
+    record.pet = static_cast<GameCashItem&>(*items[slot]).pet;
+  }
+  g_locker_items.push_back(std::move(record));
   items[slot]->id.clear();
   items[slot]->expire = 0;
   g_item_inven_sel.erase(slot);

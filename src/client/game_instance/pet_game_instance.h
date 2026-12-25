@@ -6,6 +6,7 @@
 #include <wz/Node.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <flat_map>
 #include <string>
@@ -16,17 +17,20 @@ namespace sdlms {
 // 宠物数据与运行时列表。
 //
 // 095 里 CPet 由 CPetTemplate + 角色身上的宠物状态创建：宠物道具放在现金栏，
-// 使用后激活（双击道具），名字/等级/饱食度存在角色数据里。这里对应地保存
-// pets_（每只宠物各自的状态）+ pet_id_/active_（当前在场的那只），进图时重建。
+// 使用后激活（双击道具）。照 maplegd：**宠物状态挂在宠物道具自己身上**
+//（GameCashItem::pet，等价于 maplegd 库存条目的第三元 entry[2]），所以没有
+// pets_ 这种外部映射表、也没有任何"身份键"；在场的那只记它所在的**现金栏
+// 格子号**（ServerCharacter.pet_slot），进图/换图时按它重建。
 class PetGameInstance {
  public:
   static inline std::vector<GamePet> data_;
 
-  // 拥有的宠物状态，key = 宠物道具 id 的数值（如 5000000，对应 05000000）；
-  // 没激活的宠物也保留名字/等级/饱食度，切换宠物不会丢。
-  static inline std::flat_map<uint32_t, PetSaveData> pets_;
-  // 当前激活的宠物道具 id（8 位字符串），空 = 没有宠物在场。
+  // 当前激活（在场）的宠物道具 id（8 位字符串），空 = 没有宠物在场。
   static inline std::u16string pet_id_;
+  // 在场宠物所在的现金栏格子号（maplegd ServerCharacter.pet_slot）。
+  // 现金页交换/移动动到这一格时，OnCashSlotsSwapped 会把它跟着换掉
+  //（maplegd server_field.gd:696-697 同款）。
+  static inline int32_t pet_slot_ = -1;
   static inline bool active_ = false;
 
   // 其他玩家的宠物（服务器同步）：key = client_id。
@@ -88,8 +92,26 @@ class PetGameInstance {
   // consumeHP/consumeMP/autoBuff/smartPet/giantPet/shop。只给 tooltip 的
   // "Skill:" 行用，不和宠物记录里的 skill 混在一起。
   static uint32_t LoadTemplateDefaultSkills(const std::u16string& pet_id);
-  // 宠物道具 id 对应的存档记录（没有记录/不是宠物返回 nullptr）。
-  static const PetSaveData* LoadPetRecord(const std::u16string& pet_id);
+  // 现金栏里 [itm] 这一格（按地址认格子）的格子号；不在现金栏里返回 -1。
+  // 照 maplegd：双击哪一格就用 slot 激活哪一格的宠物。
+  static int32_t PetSlotOfItem(const std::polymorphic<GameItem>& itm);
+  // 现金栏第 [slot] 格那一件宠物道具（没有/不是宠物返回 nullptr）。
+  static GameCashItem* PetItemAtSlot(size_t slot);
+  // 现金栏第 [slot] 格宠物道具的宠物状态（没有/不是宠物/还没建档返回 nullptr）。
+  static const PetSaveData* LoadPetSlotRecord(size_t slot);
+  // 现金栏里宠物流水号 [param serial] 那一只的状态（maplegd _add_skill 的
+  // 找法：扫现金页比 state["serial"]）。找不到返回 nullptr。
+  static PetSaveData* LoadPetRecordBySerial(uint32_t serial);
+  // 在场宠物那一件道具还在不在现金栏里（格子还在、还是那件宠物道具）。
+  static bool ActivePetItemPresent();
+  // 现金页交换/移动之后调（maplegd server_field.gd:696-697）：在场宠物的道具
+  // 被挪走时，pet_slot_ 跟着换到新格子。
+  static void OnCashSlotsSwapped(size_t a, size_t b);
+  // 给宠物道具建档（maplegd ServerPets.make_pet）：名字/等级/饱食度/默认技能位
+  // /寿命 expire/流水号。已经建过档就原样返回。
+  static PetSaveData& EnsurePetState(size_t slot, const std::u16string& item_id);
+  // 单独造一份宠物状态（买进背包时用，maplegd make_record → make_pet）。
+  static PetSaveData MakePetState(const std::u16string& item_id);
   // 技能位名字（maplegd Pets.SKILL_NAMES）；未知位返回空串。
   static std::u16string LoadPetSkillName(uint32_t flag);
   // 宠物 tooltip 的 "Lv. n+: word, word" 命令行（maplegd
@@ -101,11 +123,11 @@ class PetGameInstance {
   // Item.wz/Cash/<前4位>.img/<id>/info 的 pickupItem/longRange/dropSweep/
   // consumeHP/consumeMP；不是技能道具返回 0。
   static uint32_t LoadSkillItemFlag(const std::u16string& item_id);
-  // 宠物能不能吃这个技能（maplegd Pets.can_take_skill）：没有该位、
-  // 模板 info/noScroll=0、不在娃娃状态；Auto Move 依赖 Item Pouch，
-  // Expanded Auto Move 依赖 Auto Move。
-  static bool CanTakeSkill(const std::u16string& pet_id, uint32_t skill,
-                           uint32_t flag);
+  // 宠物能不能吃这个技能（maplegd Pets.can_take_skill(pet_item_id, pet, flag)）：
+  // 已有该位、flag 为 0、娃娃状态、模板 info/noScroll 都会拒绝；Auto Move 依赖
+  // Item Pouch，Expanded Auto Move 依赖 Auto Move。直接吃宠物状态。
+  static bool CanTakeSkill(const std::u16string& pet_id,
+                           const PetSaveData& state, uint32_t flag);
   // 当前激活宠物的技能位（没有宠物时 0）。
   static uint32_t ActivePetSkill();
   // 095 consumeHP/consumeMP：主人 HP/MP 低时用宠物药剂槽里的药。
@@ -123,16 +145,19 @@ class PetGameInstance {
   // 消耗栏里该道具的总数量（药剂槽显示用）。
   static int CountConsumeItem(const std::u16string& item_id);
   // 收到 ServerCharacterPet（或其他玩家离场）。
-  static void HandleRemote(uint64_t client_id, const PetSaveData& state);
+  static void HandleRemote(uint64_t client_id, uint32_t item_id,
+                           const PetSaveData& state);
   static void RemoveRemote(uint64_t client_id);
 
-  // 从存档恢复宠物状态并按需生成宠物。
+  // 从存档恢复：宠物状态本身在道具上（Load 前由存档系统放进背包），这里只
+  // 恢复"哪一格的那只在外面"（cs.pet_slot）并重建宠物实体。
   static void Load(const CharacterSaveData& cs);
-  // 把当前宠物状态写回存档结构。
+  // 把"在场宠物在哪一格"写回存档结构（宠物状态已经在道具上，由道具存档带）。
   static void Save(CharacterSaveData& cs);
 
-  // 使用宠物道具：切换该宠物的激活状态（095：宠物道具激活后才会跟着主人）。
-  static void Toggle(const std::u16string& item_id);
+  // 使用宠物道具：照 maplegd ServerPets._toggle(slot) 切换那一格的宠物
+  //（095：宠物道具激活后才会跟着主人）。
+  static void Toggle(const std::u16string& item_id, uint32_t slot);
 
   // maplegd pets.gd：
   // 5170000 命名牌 → 弹出输入框（PetNameDlgUiSystem）改名当前激活宠物。
@@ -141,28 +166,31 @@ class PetGameInstance {
   static bool IsValidPetName(const std::u16string& name);
   // 改当前激活宠物的名字（存档 + 广播）；名字不合法或没有宠物时返回 false。
   static bool RenameActive(const std::u16string& name);
-  // 5180000 生命之水 → 复活变娃娃的宠物（模板 info/life 重新计时）。
+  // 5180000 生命之水 → 复活变娃娃的宠物（maplegd water_of_life_script.gd：按
+  // 格子号挑一只，改它的宠物状态的 expire）。
   static void UseLifeWater(std::polymorphic<GameItem>& itm);
   // 519xxxx 宠物技能道具 → 先弹选宠框（maplegd PetPickDialog），选中的宠物加能力标志。
   static void UsePetSkillItem(std::polymorphic<GameItem>& itm);
   // 选宠框的一条候选（maplegd Pets.get_skill_candidates 的一个 Cash 格子）。
-  // pets_ 的键就是 item_id（运行期只有序号 0 的记录，见 PetStateKey），所以这里
-  // 不带复合键：`ApplyPetSkillItem` 也是按 item_id 找记录的。
+  // 同一道具 id 有两件时是两只独立的宠物，用宠物自己的流水号（state["serial"]）
+  // 区分 —— 照 maplegd _add_skill 的做法。
   struct PetSkillCandidate {
     std::u16string item_id;   // 8 位宠物道具 id
+    uint32_t serial = 0;      // 宠物自己的流水号（PetSaveData::serial）
     std::u16string kind_id;   // 7 位宠物种类 id（选宠框取 stand0 帧用）
     std::u16string name;      // 自定义名字，没改过则模板名
     uint8_t level = 1;
     int32_t closeness = 0;
   };
   // 能接受宠物技能道具 [param flag] 的宠物（maplegd Pets.get_skill_candidates：
-  // 不是娃娃、模板没有 noScroll、can_take_skill 通过），按**现金页格子顺序**；
-  // 同一道具 id 只列一次。**只读**：没记录的宠物按模板值列出，不在这里建档。
+  // 有宠物状态、不是娃娃、模板没有 noScroll、can_take_skill 通过），按**现金页
+  // 格子顺序**。**只读**：不给还没建档的宠物建档。
   static std::vector<PetSkillCandidate> LoadPetSkillCandidates(uint32_t flag);
-  // 把技能道具 [param skill_item_id] 用在指定宠物上（选宠框确认后调用）：
-  // 成功则（必要时先建档）加能力位、扣道具、提示并同步服务器；失败返回 false
-  // 并提示，且不改动宠物记录。
+  // 把技能道具 [param skill_item_id] 用在流水号 [param pet_serial] 的那只宠物上
+  //（选宠框确认后调用，maplegd _add_skill）：成功则加能力位、扣道具、提示并同步
+  // 服务器；失败返回 false 并提示，且不改动宠物状态。
   static bool ApplyPetSkillItem(const std::u16string& pet_item_id,
+                                uint32_t pet_serial,
                                 const std::u16string& skill_item_id);
 
   // 095 CPet::OnValidateStat：更新当前宠物的饱食度。
@@ -254,13 +282,12 @@ class PetGameInstance {
   static bool ValidateExpire();
 
   static GamePet* FindPet(int32_t index);
-  // 当前激活宠物的存档状态；没有激活宠物时返回 nullptr。
+  // 当前激活宠物的状态（= 现金栏 pet_slot_ 那一格的宠物道具上的状态）；
+  // 没有激活宠物时返回 nullptr。
   static PetSaveData* ActivePet();
 
  private:
-  // 按模板补齐宠物记录里缺的字段（maplegd make_pet / get_template_skills）。
-  static PetSaveData& EnsurePetState(uint32_t id, const std::u16string& item_id);
-  // 把在场宠物的名字/等级/饱食度同步回 pets_。
+  // 把在场宠物的名字/等级/饱食度写回它那件道具上的宠物状态。
   static void SyncActiveState();
   // 095 CPet::DoAction 的冒泡部分：台词气泡 + 广播给同地图其他玩家。
   static void MakeChatBalloon(GamePet& pet, const std::u16string& dialog,

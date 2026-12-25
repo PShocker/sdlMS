@@ -1047,7 +1047,13 @@ void ItemGameInstance::UseItem(std::polymorphic<GameItem>& itm) {
   auto item_type = ItemGameInstance::LoadItemType(itm->id);
   // 095：宠物道具的激活/收回没有使用冷却，连续点击可以立即切换。
   if (item_type == u"Pet") {
-    PetGameInstance::Toggle(itm->id);
+    // 照 maplegd ServerPets._toggle(slot)：按**现金栏格子号**激活那一格的宠物
+    //（宠物状态挂在道具上，所以"在哪一格"就是它的定位方式）。
+    const int32_t slot = PetGameInstance::PetSlotOfItem(itm);
+    if (slot < 0) {
+      return;  // 不在现金栏里（不该发生）
+    }
+    PetGameInstance::Toggle(itm->id, static_cast<uint32_t>(slot));
     return;
   }
 

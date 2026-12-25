@@ -25,14 +25,17 @@ namespace sdlms {
 //   （中心 182,241 / 275,241）——这些坐标都读 WZ 的 vector:*，缺失才用上面的默认值。
 //
 // Prev/Next 始终显示，候选只有一只时按钮置灰（disabled）；OK 交回选中宠物的
-// 道具 id，Cancel / ESC 交回空串。候选只有一只也弹（maplegd 如此）。
+// 道具 id 和**宠物自己的流水号**（PetSaveData::serial，同 id 两件宠物靠它区分
+// —— 照 maplegd _add_skill 用 state["serial"] 认哪一只），Cancel / ESC 交回
+// 空串和 0。候选只有一只也弹（maplegd 如此）。
 class PetPickDlgUiSystem : public UiComponentHost<PetPickDlgUiSystem> {
  public:
-  using PickCallback = std::function<void(const std::u16string& pet_item_id)>;
+  using PickCallback = std::function<void(const std::u16string& pet_item_id,
+                                          uint32_t pet_serial)>;
 
   static UIComponents& GetComponent();
   // 打开选宠框。skill_item_id 用来取道具名拼提示文本；on_pick 在 OK 时收到
-  // 选中宠物的 8 位道具 id，在 Cancel / ESC 时收到空串。
+  // 选中宠物的 8 位道具 id + 宠物流水号，在 Cancel / ESC 时收到空串和 0。
   static bool Open(const std::u16string& skill_item_id,
                    std::vector<PetGameInstance::PetSkillCandidate> cands,
                    PickCallback on_pick);

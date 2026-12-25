@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <flat_map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,33 +49,8 @@ struct QuestAlarmSave {
   std::string id;
 };
 
-// 宠物存档（095 CPet）：item_id 是宠物道具 id（8 位，如 5000000），
-// name 是宠物名字，fullness 是饱食度 0~100。
-// 角色可以拥有多只宠物，用 pets 列表保存，active 只有一只是 true。
-struct PetSaveData {
-  uint32_t item_id = 0;
-  // 同一个宠物道具 id 的第几只（0 = 第一只）。现金栏里可以同时持有两件同 id
-  // 的宠物道具，每件其实是独立的 095 CPet，只用 item_id 做键会互相覆盖。
-  uint8_t ordinal = 0;
-  std::u16string name;
-  uint8_t level = 1;
-  uint8_t fullness = 100;
-  // 亲密度（095 CPet m_nCloseness）：上限 30000，等级随亲密度成长。
-  int32_t closeness = 0;
-  bool active = false;
-  // 宠物装备道具 id（如 05010000）；0 = 没有穿戴。穿戴时随宠物消息
-  // 同步给其他玩家（远端据此画宠物装备层并计算能力位）。
-  uint32_t equip_id = 0;
-  // 宠物技能位（maplegd Pets.SKILL_*）：模板 info 给默认位，宠物技能道具
-  // （Item.wz/Cash/0519.img）叠加。0x1 Item Pouch / 0x2 Expanded Auto Move /
-  // 0x4 Auto Move / 0x8 Ignore Item / 0x10 Compulsory Meso Magnet & Item Pouch /
-  // 0x20 Auto HP Potion / 0x40 Auto MP Potion / 0x80 Auto Buff /
-  // 0x100 Auto Feed / 0x200 Fatten Up / 0x400 Pet Shop Skill。
-  uint32_t skill = 0;
-  // 宠物寿命到期时刻（Unix 毫秒；0 = 永久）。第一次召唤时按模板 info/life
-  // （天）算出来；到期变回娃娃，召唤被拒，靠生命之水（05180000）复活。
-  uint64_t expire = 0;
-};
+// 宠物状态 PetSaveData 定义在 game_item.h：它挂在宠物道具自己身上
+//（GameCashItem::pet），存档时跟着 PackageSave 的道具条目一起走。
 
 struct CharacterSaveData {
   GameCharacter character;
@@ -83,7 +59,9 @@ struct CharacterSaveData {
   SpSave sp;
   std::vector<uint32_t> remain_sp;
   std::vector<PackageSaveData> package;
-  std::vector<PetSaveData> pets;
+  // 在场宠物所在的现金栏格子号（-1 = 没有宠物在场）。照 maplegd
+  // ServerCharacter.pet_slot：宠物状态在道具上，这里只记"哪一格的那只在外面"。
+  int32_t pet_slot = -1;
   uint64_t meso;
   uint32_t map_id;
   uint32_t return_map_id;
@@ -117,12 +95,15 @@ struct CharacterSaveData {
 
 // Cash Shop 现金仓库（Cash Locker）的一条记录：账号级数据，所有角色共用。
 // id 为 8 位道具 id；expire 是 Unix 毫秒（0 = 永久）；serial 是选中/搬运时
-// 使用的稳定键。
+// 使用的稳定键；pet 是宠物道具的宠物状态（同 GameCashItem::pet）—— 暂存区是
+// 账号共享的，状态随条目整份带走，换个角色取出来还是同一只宠物
+//（maplegd 的 locker record 也是把 data 一起存）。
 struct CashLockerItem {
   std::u16string id;
   uint64_t expire = 0;
   int count = 1;
   uint64_t serial = 0;
+  std::optional<PetSaveData> pet;
 };
 
 struct GameSaveData {

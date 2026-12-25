@@ -764,15 +764,15 @@ void ServerCharacterInstance::HandleServerPet(uint64_t client_id,
     return;
   }
   PetSaveData state;
-  state.item_id = r.pet->item_id;
   state.name = {r.pet->name.begin(), r.pet->name.end()};
   state.level = r.pet->level;
   state.fullness = r.pet->fullness;
   state.closeness = r.pet->closeness;
-  state.active = r.pet->active;
   state.equip_id = r.pet->equip_id;
   state.skill = r.pet->skill;
-  PetGameInstance::HandleRemote(r.client_id, state);
+  state.expire = r.pet->expire;
+  state.serial = r.pet->serial;
+  PetGameInstance::HandleRemote(r.client_id, r.pet->item_id, state);
 }
 
 void ServerCharacterInstance::HandleCharacterPetMove(

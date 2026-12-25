@@ -281,6 +281,8 @@ bool PackageUiSystem::RenderItemsInfo() {
     auto& deco = static_cast<GameDecoItem&>(*items[index]);
     TooltipUiSystem::RenderDeco(deco, show_pos.x, show_pos.y);
   } else {
+    // 宠物记录按道具自己的实例号取（同 id 的第二件有它自己的名字/寿命/技能），
+    // tooltip 直接读道具上的 serial，这里不用另外传。
     TooltipUiSystem::RenderItem(*items[index], show_pos.x, show_pos.y);
   }
   return true;
@@ -351,13 +353,11 @@ void PackageUiSystem::RenderItems() {
     auto icon = info == nullptr ? nullptr
                                 : WzResource::LoadTexture(info->get_child(u"icon"));
     // 变娃娃的宠物（寿命到期）在背包里用死亡图标 info/iconD（095 CPetTemplate）。
+    // 记录按这一格道具的实例号取（同 id 的第二件有它自己的记录）。
     if (info != nullptr && active_tab_ == (int)ItemEnum::kCash &&
         PetGameInstance::IsPetItem(item->id)) {
-      const auto pet_id = static_cast<uint32_t>(
-          std::stoi(std::string{item->id.begin(), item->id.end()}));
-      if (auto it = PetGameInstance::pets_.find(pet_id);
-          it != PetGameInstance::pets_.end() &&
-          PetGameInstance::IsPetDead(it->second)) {
+      const auto* rec = PetGameInstance::LoadPetSlotRecord(i);
+      if (rec != nullptr && PetGameInstance::IsPetDead(*rec)) {
         if (auto* dead = info->get_child(u"iconD"); dead != nullptr) {
           if (auto dead_icon = WzResource::LoadTexture(dead);
               dead_icon != nullptr) {
@@ -388,9 +388,11 @@ void PackageUiSystem::RenderItems() {
     // Item.img/canvas:shadow，否则会和图标自带的阴影叠成两层。
 
     // 当前在场宠物：Cash 页对应格子铺一层 #BBCCDD 底色（maplegd
-    // ItemWindow.ACTIVE_PET_FILL），不是 activeIcon2 徽章。
+    // ItemWindow.ACTIVE_PET_FILL），不是 activeIcon2 徽章。同 id 的两只靠
+    // 格子号区分，只有真正在场那一格铺底色。
     if (active_tab_ == (int)ItemEnum::kCash && PetGameInstance::active_ &&
-        PetGameInstance::pet_id_ == item->id) {
+        PetGameInstance::pet_id_ == item->id &&
+        PetGameInstance::pet_slot_ == static_cast<int32_t>(i)) {
       SDL_SetRenderDrawColor(Window::renderer_, 0xBB, 0xCC, 0xDD, 255);
       SDL_FRect fill_rect{std::floor(cell_x), std::floor(cell_y),
                           static_cast<float>(slot_size),
@@ -848,6 +850,12 @@ bool PackageUiSystem::EventClickItem(SDL_Event* event) {
           if (hand.sub_val != index.value()) {
             if (!MergeStacks(cash.at(index.value()), cash.at(hand.sub_val))) {
               std::swap(cash.at(hand.sub_val), cash.at(index.value()));
+              // maplegd server_field.gd:696-697：在场宠物的道具真的换位了，它所在的
+              // 格子号才跟着换（宠物状态在道具上，已经跟着道具走了）。
+              // 注意只能在**换位成功**这条分支里调：MergeStacks 返回 true 时
+              // 两格都没动（同 id 的两件宠物 slotMax 1，合并是空操作），这时
+              // 挪 pet_slot_ 会让在场宠物变成同 id 的另一件道具的状态。
+              PetGameInstance::OnCashSlotsSwapped(hand.sub_val, index.value());
             }
           } else {
             ItemGameInstance::UseItem(cash.at(index.value()));
