@@ -1726,7 +1726,9 @@ std::vector<CashCommodity> LoadCommodityImg() {
       c.scope = c.sn / 100000 % 1000;
       c.id = PadItemId(c.item_id);
       c.count = std::max(1, ReadIntChild(node, u"Count", 1));
-      c.price = ReadIntChild(node, u"Price", 0);
+      // 商城售价统一 0：Commodity.img 的 Price 一并不用（数据里 130300xxx 那 16 条
+      // 天气道具原本带 300 / 3000 NX），结账本来也不扣款，价格只用于显示。
+      c.price = 0;
       c.period = ReadIntChild(node, u"Period", 0);
       c.priority = ReadIntChild(node, u"Priority", 0);
       c.class_tag = ReadIntChild(node, u"Class", -1);
@@ -1913,6 +1915,13 @@ void LoadCommodities() {
   // 外加 05120097..05120099 三条连图标和名字都没有的占位。maplegd 的
   // CashShopData.get_sub_entries 就是按 scope 码 + Priority 取这一页，照抄。
   ApplyCommodityScopeTab(u"Atmospheric Effect");
+  // 全商城售价统一硬编码 0（免费）：上面两条进货入口（扫 WZ / Commodity.img）
+  // 各写各的字段，这里再兜一次，保证不会有任何一件漏出非 0 价格 —— 卡片价格
+  // 按钮、购物车行、Check Out 合计都读这个 price。以后要恢复真价格，删掉这段
+  // 并把两处 price 赋值改成读 Price 即可。
+  for (auto& c : g_commodities) {
+    c.price = 0;
+  }
   g_commodity_icons.assign(g_commodities.size(), nullptr);
   g_commodity_icon_loaded.assign(g_commodities.size(), false);
   g_commodity_name_loaded.assign(g_commodities.size(), false);
