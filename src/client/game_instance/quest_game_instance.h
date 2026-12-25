@@ -45,7 +45,10 @@ class QuestGameInstance {
 
   static void UpdateCheckMob(const std::u16string& mob_id, int num);
   static void UpdateCheckItem();
-  static void UpdateCheckItem(const std::u16string& quest_id);
+  // notice=false：只重建 quest.item 的记录，不弹屏幕进度提示
+  // （接任务、读档时用）。
+  static void UpdateCheckItem(const std::u16string& quest_id,
+                              bool notice = true);
   static void UpdateAcceptQuestTip(const std::u16string& quest_id);
   // maplegd ServerQuests.wants_item：是否有进行中的任务当前阶段还需要
   // item_id，且背包持有数还不够（quest info 标记的任务道具只在这种情况下

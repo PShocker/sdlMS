@@ -1112,6 +1112,32 @@ std::u16string LoadQuestGreeting(const std::u16string& npc_id) {
   return u"……";
 }
 
+// 没任务、没脚本（或 info/script 里没有脚本名）的 NPC：095 点开时会读
+// String.wz/Npc.img/<id>/d0 的本地默认台词，弹一个只有 OK 的对话框。
+// 没有 d0 的 NPC 不弹空框，返回 false。
+bool ShowNpcDefaultTalk(const std::u16string& npc_id) {
+  auto text = NpcGameInstance::LoadNpcText(npc_id, u"d0");
+  if (text.empty()) {
+    return false;
+  }
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+  NpcDlgUiSystem::index_ = 0;
+  NpcDlgUiSystem::max_index_ = 0;
+  NpcDlgUiSystem::select_ = 0;
+  NpcDlgUiSystem::max_select_ = 0;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kOk;
+  NpcDlgUiSystem::on_ok_ = nullptr;
+  NpcDlgUiSystem::on_yes_ = nullptr;
+  NpcDlgUiSystem::on_no_ = nullptr;
+  NpcDlgUiSystem::cb_ = nullptr;
+  NpcDlgUiSystem::npc_id_ = npc_id;
+  NpcDlgUiSystem::text_ = std::move(text);
+  NpcDlgUiSystem::time_ = Window::dt_now_;
+  NpcDlgUiSystem::Close();
+  NpcDlgUiSystem::Open();
+  return true;
+}
+
 }  // namespace
 
 bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
@@ -1177,6 +1203,10 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
                              ? node->find(u"info/script/0/script")
                              : nullptr;
       if (script_node == nullptr) {
+        // info/script 下面没有脚本名：当成没脚本的 NPC，显示默认台词 d0。
+        if (ShowNpcDefaultTalk(npc_id)) {
+          r = true;
+        }
         break;
       }
       auto script_str =
@@ -1274,7 +1304,12 @@ bool CursorLogicSystem::EventClickNpc(GameNpc npc) {
       r = true;
       break;
     }
+    case NpcGameInstance::NpcType::kNone:
     default: {
+      // 没任务没脚本的 NPC 也会说一句 String.wz 的 d0（本地默认台词）。
+      if (ShowNpcDefaultTalk(npc_id)) {
+        r = true;
+      }
       break;
     }
   }

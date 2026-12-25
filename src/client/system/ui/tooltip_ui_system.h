@@ -45,6 +45,10 @@ class TooltipUiSystem {
   static void RenderSkill(const std::u16string& id, uint8_t level, float x,
                           float y);
   static void RenderWorldMapInfo(uint32_t id, float x, float y);
+  // 小地图 hover 提示：NPC 名字 / 传送门目标地图名共用同一种框
+  // （高 29、按文字长度定宽、文字居中于 y=10），框在光标右下 20px 处
+  // 并按屏幕夹住。
+  static void RenderMinimapName(float x, float y, const std::u16string& name);
   static void RenderInput(const GameInput& input, float x, float y);
   static void RenderStr(const std::u16string& str, float x, float y);
   static bool Event(SDL_Event* event);

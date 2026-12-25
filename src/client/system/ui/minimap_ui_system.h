@@ -20,6 +20,8 @@ class MinimapUiSystem : public UiComponentHost<MinimapUiSystem> {
   static void RenderNameText();
   static void RenderStreetText();
   static void RenderCanvasLife();
+  // 小地图上悬停 NPC / 传送门时，在光标旁显示名字提示（maplegd MinimapToolTip）。
+  static void RenderHoverTooltip();
   static void RenderPortal();
   static void RenderMark();
   static void RenderCanvas();

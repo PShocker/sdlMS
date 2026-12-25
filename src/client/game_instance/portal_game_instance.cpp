@@ -46,6 +46,11 @@ std::flat_multimap<std::u16string, GamePortal> PortalGameInstance::Load(
           sc != nullptr && sc->type == wz::Type::String) {
         g_portal.script = static_cast<wz::Property<std::u16string>*>(sc)->get();
       }
+      if (auto* hide = portal_node->get_child(u"hideTooltip");
+          hide != nullptr && hide->type == wz::Type::Int) {
+        g_portal.hide_tooltip =
+            static_cast<wz::Property<int32_t>*>(hide)->get() != 0;
+      }
       auto x =
           static_cast<wz::Property<int>*>(portal_node->get_child(u"x"))->get();
       auto y =

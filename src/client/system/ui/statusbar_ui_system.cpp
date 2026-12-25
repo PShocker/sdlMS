@@ -512,6 +512,8 @@ UIComponents& StatusbarUiSystem::GetComponent() {
       WzResource::ui_->find(u"StatusBar.img/button:QuickSlotD");
   static auto chat_log_min =
       WzResource::ui_->find(u"StatusBar.img/button:ChatLogMin");
+  static auto chat_log_max =
+      WzResource::ui_->find(u"StatusBar.img/button:ChatLogMax");
 
   std::array buttons_node = {
       cash_shop,     //
@@ -525,7 +527,10 @@ UIComponents& StatusbarUiSystem::GetComponent() {
       key,           //
       // 快捷栏显示时是 QuickSlot（点了收起），收起时换成 QuickSlotD（点了展开）。
       QuickSlotUiSystem::shown_ ? quick_slot : quick_slot_d,  //
-      chat_log_min,  //
+      // 聊天记录窗收起时换成 ChatLogMax（＋，点了展开），展开时是 ChatLogMin
+      // （－，点了收起）——和 maplegd 的 CHAT_COLLAPSED / CHAT_EXPANDED 一致。
+      // chat_type_ 有值就是展开态（RenderChat 也按它画白条）。
+      chat_type_.has_value() ? chat_log_min : chat_log_max,  //
   };
   const static std::array buttons_rect = {
       SDL_FRect{578, 38, 73, 34},  // CashShop
@@ -1043,6 +1048,7 @@ void StatusbarUiSystem::EventChatSend() {
   //   /skill 1101004 20   学习/设置技能等级
   //   /item 2000000 100   给自己发可堆叠物品（测试交易数量输入）
   //   /give 2000000       给自己发道具（装备给 1 件，其它给一个满堆）
+  //   /meso 999           给自己加 999 金币（封顶 INT32_MAX）
   if (chat_.text.starts_with(u"/item ")) {
     auto arg = chat_.text.substr(6);
     std::u16string id;
@@ -1236,6 +1242,46 @@ void StatusbarUiSystem::EventChatSend() {
           id,
           static_cast<uint32_t>(std::max(1, ItemGameInstance::LoadSlotMax(id)))));
     }
+    Reset();
+    return;
+  }
+
+  // /meso <金币数>：给自己加后面的这个数目的金币（封顶 INT32_MAX）。
+  if (chat_.text.starts_with(u"/meso ")) {
+    std::u16string arg = chat_.text.substr(6);
+    while (!arg.empty() && (arg.front() == u' ' || arg.front() == u'\u3000')) {
+      arg.erase(arg.begin());
+    }
+    while (!arg.empty() && (arg.back() == u' ' || arg.back() == u'\u3000')) {
+      arg.pop_back();
+    }
+    bool digits = !arg.empty();
+    for (char16_t c : arg) {
+      if (c < u'0' || c > u'9') {
+        digits = false;
+        break;
+      }
+    }
+    if (!digits) {
+      PushSystemChat(WzResource::LoadMSString(
+          u"statusbar/t7", u"- 用法：/meso <金币数>（纯数字）"));
+      Reset();
+      return;
+    }
+    uint64_t amount = 0;
+    for (char16_t c : arg) {
+      const uint64_t digit = c - u'0';
+      if (amount > (kMesoMax - digit) / 10) {
+        amount = kMesoMax;  // 超过上限就按上限给
+        break;
+      }
+      amount = amount * 10 + digit;
+    }
+    PackageGameInstance::AddMeso(static_cast<uint32_t>(amount));
+    const auto amount_text = std::to_string(amount);
+    PushSystemChat(WzResource::LoadMSString(u"statusbar/t6", u"- 已获得 ") +
+                   std::u16string{amount_text.begin(), amount_text.end()} +
+                   u" 金币");
     Reset();
     return;
   }

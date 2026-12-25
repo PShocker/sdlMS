@@ -11,6 +11,7 @@
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system/ui/worldmap_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -481,6 +482,84 @@ void MinimapUiSystem::RenderCanvasLife() {
   SDL_SetRenderClipRect(Window::renderer_, NULL);
 }
 
+namespace {
+
+// maplegd MinimapWindow._get_portal_target：这个小地图传送门提示要显示的
+// 目标地图名；返回空就不显示（无目标 / hideTooltip / market 前缀 / 特例）。
+std::u16string MinimapPortalTooltip(uint32_t map_id, const GamePortal& portal) {
+  if (portal.tm == 999999999 || portal.hide_tooltip) {
+    return u"";
+  }
+  if (portal.pn.starts_with(u"market")) {
+    return u"";
+  }
+  if ((map_id == 130000200 && portal.pn == u"st00") ||
+      (map_id == 80002000 && portal.pn == u"out00")) {
+    return u"";
+  }
+  return MinimapUiSystem::LoadMapName(static_cast<uint32_t>(portal.tm))
+      .map_name;
+}
+
+}  // namespace
+
+void MinimapUiSystem::RenderHoverTooltip() {
+  if (disable_ || CursorGameInstance::cursor_ui_ != Render) {
+    return;
+  }
+  if (LoadCanvasTexture() == nullptr) {
+    return;
+  }
+  const auto canvas_o = LoadCanvasO();
+  const auto viewport = LoadCanvasViewport();
+  const SDL_FRect view_rect{
+      pos_.x + canvas_o.x, pos_.y + canvas_o.y, viewport.w, viewport.h};
+  const SDL_FPoint mouse = Window::mouse_pos_;
+  if (!SDL_PointInRectFloat(&mouse, &view_rect)) {
+    return;
+  }
+  // 鼠标在 canvas 图里的坐标（屏幕 → 画布，加上 viewport 的滚动）。
+  const SDL_FPoint at{mouse.x - view_rect.x + viewport.x,
+                      mouse.y - view_rect.y + viewport.y};
+  // NPC：maplegd 的 NPC_HOVER = (-7,-11,9,12)。sdlMS 的 marker 点带
+  // LoadCanvasPoint(..., 4, 2) 的偏移，换算后是相对点的 (-11,-13)。
+  for (const auto& npcs : NpcGameInstance::data_) {
+    for (const auto& npc : npcs) {
+      const auto p = LoadCanvasPoint(npc.pos, 4, 2);
+      const SDL_FRect box{p.x - 11.0f, p.y - 13.0f, 9.0f, 12.0f};
+      if (!SDL_PointInRectFloat(&at, &box)) {
+        continue;
+      }
+      const auto name = NpcGameInstance::LoadNpcText(npc.id, u"name");
+      if (name.empty()) {
+        continue;
+      }
+      // NPC 只显示一行名字，不带 func 职能；框和传送门完全一样。
+      TooltipUiSystem::RenderMinimapName(mouse.x, mouse.y, name);
+      return;
+    }
+  }
+  // 传送门：只对画在地图上的 pt 2 生效；PORTAL_HOVER = (-8,-12,12,12)
+  // 加 (4,2) 偏移后是相对点的 (-12,-14)。
+  for (const auto& portal : PortalGameInstance::data_ | std::views::values) {
+    if (portal.pt != 2) {
+      continue;
+    }
+    const auto p = LoadCanvasPoint(portal.pos, 4, 2);
+    const SDL_FRect box{p.x - 12.0f, p.y - 14.0f, 12.0f, 12.0f};
+    if (!SDL_PointInRectFloat(&at, &box)) {
+      continue;
+    }
+    const auto target =
+        MinimapPortalTooltip(SceneSystemInstance::map_id_, portal);
+    if (target.empty()) {
+      continue;
+    }
+    TooltipUiSystem::RenderMinimapName(mouse.x, mouse.y, target);
+    return;
+  }
+}
+
 void MinimapUiSystem::RenderMark() {
   auto info_node = MapInfoGameInstance::Load(SceneSystemInstance::map_id_);
   auto* mark = info_node != nullptr ? info_node->get_child(u"mapMark")
@@ -617,6 +696,7 @@ bool MinimapUiSystem::Render() {
     RenderMini();
   }
   RenderUI();
+  RenderHoverTooltip();
   return true;
 }
 

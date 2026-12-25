@@ -13,6 +13,7 @@
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
+#include "src/client/system/ui/quest_progress_notice_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/common/script/script.h"
@@ -308,6 +309,7 @@ void QuestGameInstance::RepairCraftProfessionSkills() {
 }
 
 void QuestGameInstance::Load(CharacterSaveData& cs) {
+  QuestProgressNoticeUiSystem::Clear();
   progress_quests_.clear();
   complete_quests_.clear();
   decline_quests_.clear();
@@ -341,7 +343,7 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
         AcceptQuest(q, false);
         // 读档后重新计算任务目标，恢复 mob_bool / item_bool。
         UpdateCheckMob(u"", 0);
-        UpdateCheckItem(q.quest_id);
+        UpdateCheckItem(q.quest_id, false);
         break;
       }
       case QuestEnum::kComplete: {
@@ -543,7 +545,7 @@ bool QuestGameInstance::AcceptQuest(const std::u16string& id) {
     return false;
   }
   UpdateCheckMob(u"", 0);
-  UpdateCheckItem(q.quest_id);
+  UpdateCheckItem(q.quest_id, false);
   UpdateAcceptQuestTip(q.quest_id);
   return true;
 }
@@ -586,7 +588,8 @@ void QuestGameInstance::ForfeitQuest(GameQuest& q) {
   QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
 }
 
-void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id) {
+void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id,
+                                        bool notice) {
   auto& quest = progress_quests_.at(quest_id);
   bool pop_tip = false;
 
@@ -604,6 +607,14 @@ void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id) {
       }
     } else if (back_num < (int32_t)v.count && num >= v.count) {
       pop_tip = true;
+    }
+    // 道具数变了、原来还不够、现在到没到都弹一条（maplegd
+    // show_item_progress）：接任务/读档那次传 notice=false，不算背包变化。
+    const int before = std::max(0, back_num);
+    if (notice && v.count > 0 && num != before &&
+        before < static_cast<int>(v.count)) {
+      QuestProgressNoticeUiSystem::ShowItem(
+          quest.quest_id, k, num, static_cast<int>(v.count));
     }
     quest.item[k] = {.id = v.id, .count = num};
   }
@@ -738,8 +749,17 @@ void QuestGameInstance::UpdateCheckMob(const std::u16string& mob_id, int num) {
     bool pop_tip = false;
     if (quest.check_mob.contains(mob_id)) {
       if (quest.mob[mob_id].count < quest.check_mob[mob_id].count) {
+        const uint32_t before = quest.mob[mob_id].count;
         quest.mob[mob_id].count += num;
         pop_tip = true;
+        // 打到了就弹屏幕中间的 "蜗牛 1 / 10" 进度提示（maplegd
+        // _show_mob_progress）。读档/接任务时的 UpdateCheckMob("", 0)
+        // num 是 0，计数没变，不弹。
+        if (num > 0 && quest.mob[mob_id].count != before) {
+          QuestProgressNoticeUiSystem::ShowMob(
+              k, mob_id, static_cast<int>(quest.mob[mob_id].count),
+              static_cast<int>(quest.check_mob[mob_id].count));
+        }
       }
     }
     quest.mob_bool = true;

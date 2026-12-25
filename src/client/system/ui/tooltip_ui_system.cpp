@@ -20,8 +20,10 @@
 #include <wz/Property.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <ctime>
+#include <flat_map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -1292,6 +1294,153 @@ static SDL_FPoint FitHoverTooltip(float x, float y, float w, float h) {
   return {x, y};
 }
 
+namespace {
+
+// maplegd ItemToolTip.add_frame2：UIToolTip.img/Item/Frame2 的九宫格。
+// 四角 13x13；框比两个角还小时（NPC 一行只有 24 高），角按外沿裁一半共用，
+// 免得两个半透明角叠在一起。
+void RenderMinimapFrame(float x, float y, float w, float h) {
+  static auto* node = WzResource::ui_->find(u"UIToolTip.img/Item/Frame2");
+  if (node == nullptr) {
+    return;
+  }
+  static const char16_t* kNames[9] = {u"nw", u"n", u"ne", u"w", u"c",
+                                      u"e",  u"sw", u"s", u"se"};
+  static std::array<SDL_Texture*, 9> textures{};
+  static bool loaded = false;
+  if (!loaded) {
+    loaded = true;
+    for (int i = 0; i < 9; ++i) {
+      textures[static_cast<size_t>(i)] =
+          WzResource::LoadTexture(node->get_child(kNames[i]));
+    }
+  }
+  if (textures[0] == nullptr) {
+    return;
+  }
+  const float corner = static_cast<float>(textures[0]->w);
+  const float top = std::min(corner, std::ceil(h / 2.0f));
+  const float bottom = std::min(corner, h - top);
+  const float left = std::min(corner, std::ceil(w / 2.0f));
+  const float right = std::min(corner, w - left);
+  const float xs[3] = {0.0f, left, w - right};
+  const float ys[3] = {0.0f, top, h - bottom};
+  const float ws[3] = {left, w - left - right, right};
+  const float hs[3] = {top, h - top - bottom, bottom};
+  for (int i = 0; i < 9; ++i) {
+    auto* texture = textures[static_cast<size_t>(i)];
+    if (texture == nullptr) {
+      continue;
+    }
+    const int col = i % 3;
+    const int row = i / 3;
+    const float dw = ws[col];
+    const float dh = hs[row];
+    if (dw <= 0.0f || dh <= 0.0f) {
+      continue;
+    }
+    SDL_FRect dst{x + xs[col], y + ys[row], dw, dh};
+    SDL_FRect src{0.0f, 0.0f, static_cast<float>(texture->w),
+                  static_cast<float>(texture->h)};
+    bool cut = false;
+    if (col != 1 && dw < src.w) {
+      src.w = dw;
+      if (col == 2) {
+        src.x = static_cast<float>(texture->w) - dw;
+      }
+      cut = true;
+    }
+    if (row != 1 && dh < src.h) {
+      src.h = dh;
+      if (row == 2) {
+        src.y = static_cast<float>(texture->h) - dh;
+      }
+      cut = true;
+    }
+    Window::Render(texture, cut ? &src : nullptr, &dst);
+  }
+}
+
+}  // namespace
+
+void TooltipUiSystem::RenderMinimapName(float x, float y,
+                                        const std::u16string& name) {
+  Freetype::LoadSize(12);
+  Freetype::LoadBold(false);
+  const float text_w = Freetype::LoadW(name);
+  // NPC 名字和传送门共用同一种框：按文字长度定宽，左右各留 10。
+  const float box_w = text_w + 20.0f;
+  const float box_h = 29.0f;
+  const SDL_FPoint p = FitHoverTooltip(x + 20.0f, y + 20.0f, box_w, box_h);
+  RenderMinimapFrame(p.x, p.y, box_w, box_h);
+  Freetype::LoadColor(255, 255, 255, 255);
+  // title 居中在 y=10 的格子里（字面顶部）。
+  Freetype::DrawLine(name, p.x + std::floor((box_w - text_w) / 2.0f),
+                     p.y + 10.0f - 3.0f);
+}
+
+namespace {
+
+// 键位窗口悬停提示：ui / action 的名字对齐 sdlMS.wz 里的中文键帽图标，
+// face 是表情名。不把内部英文 id（whisper、toAll ...）直接显示给玩家。
+std::u16string LocalizedInputName(const GameInput& input) {
+  static const std::flat_map<std::string, const char16_t*> kNames = {
+      {"ui:menu", u"菜单"},
+      {"ui:shortCut", u"界面"},
+      {"ui:cashShop", u"商城"},
+      {"ui:chat+", u"对话板"},
+      {"ui:whisper", u"悄悄话"},
+      {"ui:toAll", u"对所有人"},
+      {"ui:toParty", u"对组员"},
+      {"ui:toBuddy", u"对好友"},
+      {"ui:keyBind", u"键盘设定"},
+      {"ui:equip", u"装备窗"},
+      {"ui:package", u"道具"},
+      {"ui:party", u"组队"},
+      {"ui:buddy", u"好友"},
+      {"ui:mapleChat", u"聊天"},
+      {"ui:quickSlot", u"快捷键"},
+      {"ui:quest", u"任务"},
+      {"ui:worldMap", u"大地图"},
+      {"ui:characterStat", u"能力值"},
+      {"ui:skill", u"技能"},
+      {"ui:craft", u"锻造"},
+      {"ui:mailBox", u"邮件"},
+      {"ui:miniMap", u"小地图"},
+      {"ui:changeChannel", u"频道"},
+      {"ui:screenShot", u"截图"},
+      {"ui:picMode", u"截图模式"},
+      {"ui:mute", u"静音"},
+      {"ui:keyset1", u"快捷键1"},
+      {"ui:keyset2", u"快捷键2"},
+      {"ui:keyset3", u"快捷键3"},
+      {"ui:ok", u"确认"},
+      {"action:pick", u"拾取"},
+      {"action:sit", u"坐下"},
+      {"action:attack", u"攻击"},
+      {"action:jump", u"跳跃"},
+      {"action:up", u"向上移动"},
+      {"action:down", u"向下移动"},
+      {"action:left", u"向左移动"},
+      {"action:right", u"向右移动"},
+      {"action:harvest", u"NPC对话"},
+      {"face:hit", u"受伤"},
+      {"face:smile", u"微笑"},
+      {"face:troubled", u"烦恼"},
+      {"face:cry", u"哭泣"},
+      {"face:angry", u"生气"},
+      {"face:bewildered", u"困惑"},
+      {"face:stunned", u"眩晕"},
+  };
+  const auto it = kNames.find(input.type + ":" + input.val);
+  if (it != kNames.end()) {
+    return it->second;
+  }
+  return {input.val.begin(), input.val.end()};
+}
+
+}  // namespace
+
 // 按绑定内容渲染悬浮提示: 技能显示技能, 物品显示物品, ui/face/action 显示名称
 void TooltipUiSystem::RenderInput(const GameInput& input, float x, float y) {
   if (input.type == "skill") {
@@ -1308,7 +1457,7 @@ void TooltipUiSystem::RenderInput(const GameInput& input, float x, float y) {
     RenderItem(item, p.x, p.y);
   } else if (input.type == "ui" || input.type == "face" ||
              input.type == "action") {
-    std::u16string text{input.val.begin(), input.val.end()};
+    std::u16string text = LocalizedInputName(input);
     if (!text.empty()) {
       auto [w, h] = LoadStrWh(text);
       auto p = FitHoverTooltip(x, y, w, h);

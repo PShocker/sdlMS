@@ -76,6 +76,7 @@
 #include "src/client/system/ui/player_shop_ui_system.h"
 #include "src/client/system/ui/miniroom_balloon_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
+#include "src/client/system/ui/quest_progress_notice_ui_system.h"
 #include "src/client/system/ui/quick_slot_ui_system.h"
 #include "src/client/system/ui/screen_notice_ui_system.h"
 #include "src/client/system/ui/statusbar_ui_system.h"
@@ -391,6 +392,9 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       MiniRoomBalloonUiSystem::Render,
       TooltipGameInstance::Render,
       CursorRenderSystem::Render,
+      // 屏幕上方的任务进度提示（maplegd QuestProgressNotices）：黄字
+      // "蜗牛 1 / 10"，最多 5 条，3 秒淡出。
+      QuestProgressNoticeUiSystem::Render,
       // 浮动公告画在最上层：小游戏房间窗口也遮不住它（095 的 FloatNotice 是顶层 layer）。
       ScreenNoticeUiSystem::Render,
   };

@@ -19,6 +19,7 @@
 #include "src/client/system/ui/component/tab.h"
 #include "src/client/system/ui/equip_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system/ui/component/scroll.h"
 #include "src/client/system/ui/shop_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
@@ -641,7 +642,6 @@ void PackageUiSystem::Reset() {
   pick_index_ = 0;
   drag_.reset();
   pos_ = {0, 0};
-  coupon_tab_ = 4;
   last_action_ms_ = 0;
   mouse_index_.reset();
   active_tab_ = 0;
@@ -981,10 +981,150 @@ void PackageUiSystem::EventButtonCoin() {
   NoticeUiSystem::Open();
 }
 
-void PackageUiSystem::BeginSlotCoupon() {
-  coupon_tab_ = 0;
-  ContinueSlotCoupon();
+namespace {
+
+// ---- Selective 5-slot Coupon（5680001）的对话 ------------------------------
+// 照 maplegd server/script_item_script.gd::_expand_tab 对齐：先弹页签选择
+// 菜单（最后一项是“再考虑一下”），再 Yes/No 确认，成功后 +5 格并说新格数。
+// 选退出或 No 都不消耗券。说话 NPC 用 maplegd 的脚本道具默认 NPC 9010000。
+constexpr char16_t kSlotCouponNpc[] = u"9010000";
+constexpr int kSlotCouponStep = 5;
+constexpr int kSlotCouponMax = 150;
+// 可扩充的页签：Equip / Use / Set-up / Etc（Cash/Deco 不参与）。
+constexpr std::array<int, 4> kSlotCouponTabs = {0, 1, 2, 3};
+
+std::u16string SlotCouponTabName(int tab) {
+  switch (tab) {
+    case 0:
+      return WzResource::LoadMSString(u"tabName/Equip", u"Equip");
+    case 1:
+      return WzResource::LoadMSString(u"tabName/Use", u"Use");
+    case 2:
+      return WzResource::LoadMSString(u"tabName/Set-up", u"Set-up");
+    default:
+      return WzResource::LoadMSString(u"tabName/Etc", u"Etc");
+  }
 }
+
+std::u16string SlotCouponNum(int value) {
+  const auto s = std::to_string(value);
+  return {s.begin(), s.end()};
+}
+
+// 弹下一张 NPC 对话前先清掉上一张的按钮/回调，避免沿用别处的 on_ok_ 等。
+void ResetSlotCouponDialog() {
+  NpcDlgUiSystem::Close();
+  NpcDlgUiSystem::npc_id_ = kSlotCouponNpc;
+  NpcDlgUiSystem::index_ = 0;
+  NpcDlgUiSystem::max_index_ = 0;
+  NpcDlgUiSystem::select_ = 0;
+  NpcDlgUiSystem::max_select_ = 0;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kDefault;
+  NpcDlgUiSystem::on_ok_ = nullptr;
+  NpcDlgUiSystem::on_yes_ = nullptr;
+  NpcDlgUiSystem::on_no_ = nullptr;
+  NpcDlgUiSystem::cb_ = nullptr;
+  NpcDlgUiSystem::time_ = Window::dt_now_;
+  // 对话文字的 #e 会改全局粗体开关；这张对话不用粗体，NPC 名字也跟着
+  // 保持正常字重（只作用在券的对话上，不改别的 NPC 对话）。
+  Freetype::LoadBold(false);
+}
+
+// 一句提示，只有 OK（结果页）。
+void ShowSlotCouponSay(const std::u16string& text) {
+  ResetSlotCouponDialog();
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kOk;
+  NpcDlgUiSystem::text_ = text;
+  NpcDlgUiSystem::Open();
+}
+
+void ShowSlotCouponSelect();
+void ShowSlotCouponConfirm(int tab);
+
+// 页签菜单按 NEXT 后的回调：0..3 = 对应页签，4 = 再考虑一下（不消耗）。
+void SlotCouponPicked() {
+  const int picked = NpcDlgUiSystem::LoadSelect();
+  if (picked < 0 || picked >= static_cast<int>(kSlotCouponTabs.size())) {
+    NpcDlgUiSystem::Close();
+    return;
+  }
+  ShowSlotCouponConfirm(kSlotCouponTabs[static_cast<size_t>(picked)]);
+}
+
+void ShowSlotCouponSelect() {
+  std::u16string text = WzResource::LoadMSString(
+      u"slotCoupon/t0",
+      u"栏位扩充券可以把#e#b5个栏位#k#n加到你想扩充的页签上。\n"
+      u"要扩充哪个页签？\n\n");
+  for (size_t i = 0; i < kSlotCouponTabs.size(); ++i) {
+    text += u"#b#L";
+    text += static_cast<char16_t>(u'0' + static_cast<int>(i));
+    text += u"#";
+    text += SlotCouponTabName(kSlotCouponTabs[i]);
+    text += WzResource::LoadMSString(u"slotCoupon/t1", u" 栏位！#l\n");
+  }
+  text += u"\n#k#L";
+  text += static_cast<char16_t>(
+      u'0' + static_cast<int>(kSlotCouponTabs.size()));
+  text += u"#";
+  text += WzResource::LoadMSString(u"slotCoupon/t2",
+                                  u"我再考虑一下。#l");
+
+  ResetSlotCouponDialog();
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kSelect;
+  NpcDlgUiSystem::max_select_ =
+      static_cast<int8_t>(kSlotCouponTabs.size());  // 0..3 页签，4 退出
+  NpcDlgUiSystem::cb_ = [] { SlotCouponPicked(); };
+  NpcDlgUiSystem::text_ = std::move(text);
+  NpcDlgUiSystem::Open();
+}
+
+void ShowSlotCouponConfirm(int tab) {
+  ResetSlotCouponDialog();
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
+  NpcDlgUiSystem::text_ =
+      WzResource::LoadMSString(u"slotCoupon/t3a",
+                               u"使用自选栏位扩充券可以把 ") +
+      SlotCouponTabName(tab) +
+      WzResource::LoadMSString(
+          u"slotCoupon/t3b",
+          u" 背包扩充 5 格。准备好拥有更多空间了吗？");
+  NpcDlgUiSystem::on_yes_ = [tab] {
+    if (PackageGameInstance::GetSlotCount(tab) >= kSlotCouponMax) {
+      ShowSlotCouponSay(WzResource::LoadMSString(
+          u"slotCoupon/t4", u"该页签已经无法继续扩充了。"));
+      return;
+    }
+    // 券已经不在背包里（例如对话框开着时被别处用掉）：和 maplegd 一样
+    // 直接结束，不扩格也不扣东西。
+    if (PackageGameInstance::LoadItemNum(u"05680001") == 0) {
+      NpcDlgUiSystem::Close();
+      return;
+    }
+    if (!PackageGameInstance::ExpandSlotCount(tab, kSlotCouponStep)) {
+      ShowSlotCouponSay(WzResource::LoadMSString(
+          u"slotCoupon/t4", u"该页签已经无法继续扩充了。"));
+      return;
+    }
+    ItemGameInstance::DecItemById(u"05680001");
+    ShowSlotCouponSay(
+        WzResource::LoadMSString(u"slotCoupon/t5a", u"你的 ") +
+        SlotCouponTabName(tab) +
+        WzResource::LoadMSString(
+            u"slotCoupon/t5b", u" 背包已扩充到 ") +
+        SlotCouponNum(PackageGameInstance::GetSlotCount(tab)) +
+        WzResource::LoadMSString(u"slotCoupon/t5c", u" 格。"));
+  };
+  // No：结束对话，不消耗券（maplegd 的 ask_yes_no 返回 NO 后直接 return）。
+  NpcDlgUiSystem::on_no_ = [] { NpcDlgUiSystem::Close(); };
+  NpcDlgUiSystem::Open();
+}
+
+}  // namespace
+
+void PackageUiSystem::BeginSlotCoupon() { ShowSlotCouponSelect(); }
 
 bool PackageUiSystem::CanInventoryAction() {
   return Window::dt_now_ - last_action_ms_ >= 500;
@@ -993,47 +1133,6 @@ bool PackageUiSystem::CanInventoryAction() {
 void PackageUiSystem::MarkInventoryAction() {
   last_action_ms_ = Window::dt_now_;
 }
-
-void PackageUiSystem::ContinueSlotCoupon() {
-  // 背包分页名读 sdlMS.wz（tabName/<分页>），首次使用时读取。
-  static const std::u16string kTabNames[] = {
-      WzResource::LoadMSString(u"tabName/Equip", u"Equip"),
-      WzResource::LoadMSString(u"tabName/Use", u"Use"),
-      WzResource::LoadMSString(u"tabName/Set-up", u"Set-up"),
-      WzResource::LoadMSString(u"tabName/Etc", u"Etc")};
-  if (coupon_tab_ >= 4) {
-    coupon_tab_ = 4;
-    return;
-  }
-  const uint8_t tab = coupon_tab_;
-  NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kConfirm;
-  NoticeUiSystem::notice_text_ =
-      WzResource::LoadMSString(u"package2/t1", u"Expand your ") +
-      kTabNames[tab] +
-      WzResource::LoadMSString(u"package2/t2", u" inventory by 5 slots?");
-  NoticeUiSystem::on_confirm_ = [tab] {
-    if (PackageGameInstance::ExpandSlotCount(tab, 5)) {
-      ItemGameInstance::DecItemById(u"05680001");
-      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
-          u"package2/t3", u"Inventory expanded by 5 slots.");
-      NoticeUiSystem::Open();
-    } else {
-      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
-          u"package2/t4", u"This inventory is already at maximum.");
-      NoticeUiSystem::Open();
-    }
-    coupon_tab_ = 4;
-  };
-  // No = 问下一个页签；四个都不要就不消耗券。
-  NoticeUiSystem::on_cancel_ = [] {
-    ++coupon_tab_;
-    PackageUiSystem::ContinueSlotCoupon();
-  };
-  NoticeUiSystem::Open();
-}
-
 
 void PackageUiSystem::EventButtonGather() { ArrangeCurrentTab(false); }
 

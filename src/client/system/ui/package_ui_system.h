@@ -68,7 +68,6 @@ class PackageUiSystem : public UiComponentHost<PackageUiSystem> {
   static void RenderNumber(uint32_t num, int x, int y);
 
   static inline SDL_FPoint pos_;
-  static inline uint8_t coupon_tab_ = 4;
   static inline uint64_t last_action_ms_ = 0;
   static inline std::optional<uint32_t> mouse_index_;
   static inline uint8_t active_tab_;
@@ -77,10 +76,9 @@ class PackageUiSystem : public UiComponentHost<PackageUiSystem> {
   static void Close();
   // 登录界面选择角色后清空上一角色残留的界面状态。
   static void Reset();
-  // Selective 5-slot Coupon（5680001）：依次询问 Equip/Use/Set-up/Etc，
-  // 选 Yes 的页 +5 格并消耗一张券。
+  // Selective 5-slot Coupon（5680001）：照 maplegd 的流程弹页签菜单 →
+  // Yes/No 确认 → +5 格并说新格数（选退出/No 不消耗）。
   static void BeginSlotCoupon();
-  static void ContinueSlotCoupon();
   // maplegd 请求闸门：移动/丢弃请求间隔 500ms（使用走物品冷却，不在这里）。
   static bool CanInventoryAction();
   static void MarkInventoryAction();
