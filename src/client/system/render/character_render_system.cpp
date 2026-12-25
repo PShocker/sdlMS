@@ -362,7 +362,10 @@ void DrawEffectItemLayer(GameCharacter& g, uint32_t item_id) {
   const float scale = g.scale;
   // 站立时脚底 + (4,-53)；随后跟随头部 brow 的位移。
   SDL_FPoint base{g.pos.x + 4.0f * scale, g.pos.y - 53.0f * scale};
-  const bool mirrored = g.flip != 1;  // 素材朝左，朝右时镜像
+  // g.flip == 1 才是朝右（角色素材本身朝左画，朝右时才镜像）。
+  // 之前这里写成了 != 1：朝左时把 brow 的横向位移也取反了，
+  // 挥剑这类头部横向偏移大的动作里，特效会被甩到角色另一侧。
+  const bool mirrored = g.flip == 1;
   if (auto brow = CharacterGameInstance::LoadFaceOrigin(g); brow.has_value()) {
     if (auto stand = StandBrow(g); stand.has_value()) {
       float dx = (brow->x - stand->x) * scale;

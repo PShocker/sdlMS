@@ -56,19 +56,26 @@ constexpr char16_t kButtonOk[] = u"button:OK";
 constexpr char16_t kButtonCancel[] = u"button:Cancel";
 constexpr char16_t kButtonClose[] = u"button:Close";
 
-// maplegd ScreenResolution.RESOLUTIONS 的 10 个分辨率（顺序一致）。
+// maplegd ScreenResolution.RESOLUTIONS 的 10 个分辨率，外加一个 1600x900
+// （原版没有这一档）。下标会存进存档，所以新增档位只能追加在末尾。
 struct Resolution {
   int32_t w;
   int32_t h;
 };
-constexpr std::array<Resolution, 10> kResolutions = {{
+constexpr std::array<Resolution, 11> kResolutions = {{
     {800, 600},   {1024, 768},  {1280, 720},  {1366, 768},  {1920, 1080},
     {1920, 1200}, {2560, 1440}, {2560, 1600}, {2732, 1536}, {3840, 2160},
+    // 1600x900 只能追加在末尾：存档里的 resolution 是这个数组的下标，插到
+    // 中间会让旧存档的 1920x1080 等档位错位。下拉列表里再按尺寸排回去
+    // （见 ResolutionRows）。
+    {1600, 900},
 }};
 
 // 最小分辨率 1366x768（下标 3）：比它小的档位（800x600 / 1024x768 / 1280x720）
 // 不再出现在分辨率下拉框里，旧存档存到小档位时也按 1366x768 处理。
 constexpr int32_t kMinResolutionIndex = 3;
+constexpr int32_t kMaxResolutionIndex =
+    static_cast<int32_t>(kResolutions.size()) - 1;
 
 bool IsVolumeName(const std::u16string& name) {
   return name == u"volMV" || name == u"volBG" || name == u"volSE" ||
@@ -145,19 +152,34 @@ std::u16string UnescapeNewlines(std::u16string text) {
   return out;
 }
 
-// 单行文字裁到 width：Combo 的选中项/下拉行 12px 时会超出 221 宽的列表框，
-// 用 SDL 的裁剪矩形截掉，和 maplegd 的 clip_contents 一致。
-void DrawClippedLine(const std::u16string& text, float x, float y, float width) {
-  if (text.empty() || width <= 0.0f) {
+// 单行文字裁到 clip_area：Combo 的选中项/下拉行 12px 时会超出 221 宽的列表框，
+// 用 SDL 的裁剪矩形截掉，和 maplegd 的 clip_contents 一致。竖直方向由调用方
+// 传整行/整个框的裁剪区（文字居中后行框会伸到行外，不能拿文字 y 当裁剪顶）。
+void DrawClippedLine(const std::u16string& text, float x, float y,
+                     const SDL_FRect& clip_area) {
+  if (text.empty() || clip_area.w <= 0.0f || clip_area.h <= 0.0f) {
     return;
   }
-  SDL_Rect clip{static_cast<int>(std::floor(x)),
-                static_cast<int>(std::floor(y)),
-                static_cast<int>(std::ceil(width)),
-                static_cast<int>(std::ceil(Freetype::LoadLh()))};
+  SDL_Rect clip{static_cast<int>(std::floor(clip_area.x)),
+                static_cast<int>(std::floor(clip_area.y)),
+                static_cast<int>(std::ceil(clip_area.w)),
+                static_cast<int>(std::ceil(clip_area.h))};
   SDL_SetRenderClipRect(Window::renderer_, &clip);
   Freetype::DrawLine(text, x, y);
   SDL_SetRenderClipRect(Window::renderer_, nullptr);
+}
+
+// 当前字号（调用前先 LoadSize）的文字在 rect 里垂直居中后，DrawLine 要传的
+// 行框顶部 y。DrawLine 的基线在 y + LoadLh()，光用行高居中会偏低（行框里
+// 下方的 descender 留白比 SimSun 字面的留白多），所以改成用 ascender /
+// descender 的字面框去对 rect 中心。
+float CenteredLineTop(const SDL_FRect& rect) {
+  const float line_h = Freetype::LoadLh();
+  const float ascent = Freetype::LoadAscent();
+  const float descent = Freetype::LoadDescent();
+  const float baseline = rect.y + (rect.h + ascent - descent) / 2.0f;
+  // 取整，避免文字落在半像素上发虚。
+  return std::round(baseline - line_h);
 }
 
 }  // namespace
@@ -369,7 +391,7 @@ int32_t OptionUiSystem::ClampValue(uint8_t tab, const std::u16string& name,
     return clamp_to(2, 64);
   }
   if (name == u"resolution") {
-    return clamp_to(kMinResolutionIndex, 9);
+    return clamp_to(kMinResolutionIndex, kMaxResolutionIndex);
   }
   if (name == u"fullscreen") {
     return 0;  // 全屏选项已移除：客户端只做窗口化
@@ -642,9 +664,13 @@ int32_t MigrateLegacy(uint8_t tab, const std::u16string& name, int32_t value) {
   if (name == u"resolution") {
     // 旧版只有两项：0=1366x768、1=1920x1080；更旧的 10 档下标里的小档位
     // 现在统一抬到最小分辨率 1366x768。
-    return value == 0 ? 3
-                      : (value == 1 ? 4
-                                    : std::clamp(value, kMinResolutionIndex, 9));
+    if (value == 0) {
+      return 3;
+    }
+    if (value == 1) {
+      return 4;
+    }
+    return std::clamp(value, kMinResolutionIndex, kMaxResolutionIndex);
   }
   return value;
 }
@@ -770,8 +796,9 @@ void OptionUiSystem::Apply() {
   const auto sound = static_cast<uint8_t>(TabEnum::kSound);
 
   // 分辨率 + V-Sync（maplegd apply_display）：全屏选项已移除，固定窗口化。
-  const int32_t resolution_index =
-      std::clamp(AppliedValue(graphic, u"resolution"), kMinResolutionIndex, 9);
+  const int32_t resolution_index = std::clamp(
+      AppliedValue(graphic, u"resolution"), kMinResolutionIndex,
+      kMaxResolutionIndex);
   const auto& resolution = kResolutions[static_cast<size_t>(resolution_index)];
   Window::SetFullscreen(false);
   if (Window::logic_w_ != resolution.w || Window::logic_h_ != resolution.h) {
@@ -824,7 +851,8 @@ bool OptionUiSystem::FitsDisplay(int w, int h) {
 std::vector<OptionUiSystem::ResRow> OptionUiSystem::ResolutionRows() {
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
   const int32_t current_res = std::clamp(
-      AppliedValue(graphic, u"resolution"), kMinResolutionIndex, 9);
+      AppliedValue(graphic, u"resolution"), kMinResolutionIndex,
+      kMaxResolutionIndex);
   std::vector<ResRow> rows;
   // 只列窗口化档位：全屏档位已移除；小于 1366x768 的档位也不提供。
   for (int i = kMinResolutionIndex;
@@ -836,6 +864,13 @@ std::vector<OptionUiSystem::ResRow> OptionUiSystem::ResolutionRows() {
       rows.push_back(ResRow{.index = i});
     }
   }
+  // 1600x900 在 kResolutions 里是追加在末尾的（存档下标不能变），下拉列表
+  // 显示时按尺寸排到 1366x768 和 1920x1080 之间。
+  std::ranges::sort(rows, [](const ResRow& a, const ResRow& b) {
+    const auto& ra = kResolutions[static_cast<size_t>(a.index)];
+    const auto& rb = kResolutions[static_cast<size_t>(b.index)];
+    return ra.w != rb.w ? ra.w < rb.w : ra.h < rb.h;
+  });
   return rows;
 }
 
@@ -848,8 +883,8 @@ std::u16string OptionUiSystem::ResolutionLabel(int index) {
 std::u16string OptionUiSystem::SelectedResolutionText() {
   const auto rows = ResolutionRows();
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
-  const int32_t res =
-      std::clamp(Value(graphic, u"resolution"), kMinResolutionIndex, 9);
+  const int32_t res = std::clamp(Value(graphic, u"resolution"),
+                                 kMinResolutionIndex, kMaxResolutionIndex);
   for (const auto& row : rows) {
     if (row.index == res) {
       return ResolutionLabel(row.index);
@@ -1080,10 +1115,15 @@ void OptionUiSystem::DrawCombo(const Element& element, bool open) {
   if (!label.empty()) {
     Freetype::LoadSize(12);
     Freetype::LoadColor(0, 0, 0, 255);
-    DrawClippedLine(
-        label, rect.x + static_cast<float>(element.text_left),
-        rect.y + static_cast<float>(element.text_top),
-        std::max(0.0f, rect.w - static_cast<float>(element.text_left) - 18.0f));
+    const float text_x =
+        rect.x + static_cast<float>(element.text_left);
+    SDL_FRect text_clip{
+        text_x, rect.y,
+        std::max(0.0f, rect.w - static_cast<float>(element.text_left) - 18.0f),
+        rect.h};
+    // 选中项垂直居中（不再用 WZ 的 textTop —— 12px SimSun 的行框比
+    // 原版字体高，按 textTop 画会贴到框底）。
+    DrawClippedLine(label, text_x, CenteredLineTop(rect), text_clip);
     Freetype::LoadColor(255, 255, 255, 255);
   }
 }
@@ -1197,8 +1237,9 @@ void OptionUiSystem::RenderComboList() {
     }
     Freetype::LoadColor(highlighted ? 255 : 0, highlighted ? 255 : 0,
                         highlighted ? 255 : 0, 255);
-    DrawClippedLine(labels[static_cast<size_t>(i)], row.x + 6.0f,
-                    row.y + 2.0f, row.w - 8.0f);
+    SDL_FRect row_clip{row.x + 6.0f, row.y, row.w - 8.0f, row.h};
+    DrawClippedLine(labels[static_cast<size_t>(i)], row_clip.x,
+                    CenteredLineTop(row), row_clip);
   }
   Freetype::LoadColor(255, 255, 255, 255);
 }
@@ -2139,10 +2180,12 @@ void OptionUiSystem::AskSave() {
 
 void OptionUiSystem::Confirm() {
   const auto graphic = static_cast<uint8_t>(TabEnum::kGraphic);
-  const int32_t pending_res =
-      std::clamp(Value(graphic, u"resolution"), kMinResolutionIndex, 9);
-  const int32_t applied_res =
-      std::clamp(AppliedValue(graphic, u"resolution"), kMinResolutionIndex, 9);
+  const int32_t pending_res = std::clamp(Value(graphic, u"resolution"),
+                                         kMinResolutionIndex,
+                                         kMaxResolutionIndex);
+  const int32_t applied_res = std::clamp(
+      AppliedValue(graphic, u"resolution"), kMinResolutionIndex,
+      kMaxResolutionIndex);
   // 全屏选项已移除，只需要比较分辨率本身。
   const bool resolution_changed = pending_res != applied_res;
 

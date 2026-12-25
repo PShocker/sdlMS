@@ -97,6 +97,15 @@ float Freetype::LoadLh() {
   return face_->size->metrics.height >> 6;
 }
 
+float Freetype::LoadAscent() {
+  return static_cast<float>(face_->size->metrics.ascender >> 6);
+}
+
+float Freetype::LoadDescent() {
+  // FreeType 的 descender 是负数（基线下方的距离），这里返回正的距离。
+  return static_cast<float>(-(face_->size->metrics.descender >> 6));
+}
+
 float Freetype::LoadCh(const std::u16string& str, float w, float h) {
   return DrawCstr(str, 0, 0, w, h, true).height;
 }

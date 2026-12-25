@@ -476,9 +476,12 @@ CheckoutLayout LoadCheckoutLayout() {
   const float h = kCheckoutTopH +
                   static_cast<float>(l.rows - 1) * kCheckoutRowH +
                   kCheckoutBotH;
+  // 按当前逻辑分辨率居中（和商城里其它弹窗一致）。不能写死 1366x768：
+  // 高分辨率下商城本身已经居中，Check Out 还按 1366x768 算会跑到左上角。
   // 取整，避免按钮/文字落在半个像素上发虚。
-  l.x = std::floor((1366.0f - kCheckoutW) / 2.0f);
-  l.y = std::floor((768.0f - h) / 2.0f);
+  const auto& camera = CameraGameInstance::camera_;
+  l.x = std::floor((camera.w - kCheckoutW) / 2.0f);
+  l.y = std::floor((camera.h - h) / 2.0f);
   return l;
 }
 // 这批格子一页 6 个，左右箭头一次只挪一格（列表滚动，而不是整页替换）。
@@ -2478,10 +2481,11 @@ void RenderCheckout() {
     }
   }
 
-  // 背景遮罩
+  // 背景遮罩：盖住整个逻辑屏幕（不能写死 1366x768，高分辨率下会只盖左上角）。
+  const auto& camera = CameraGameInstance::camera_;
   SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
   SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 90);
-  SDL_FRect full{0.0f, 0.0f, 1366.0f, 768.0f};
+  SDL_FRect full{0.0f, 0.0f, camera.w, camera.h};
   Window::FillRect(&full);
 
   DrawUiAt(u"checkOut/backgrnd_t", bx, layout.y);

@@ -64,6 +64,11 @@ class Freetype {
   static void LoadColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
   static float LoadW(const std::u16string& str);
   static float LoadLh();
+  // 当前字号的 ascender / descender（像素，descender 为正的距离）。
+  // DrawLine 的 y 是行框顶部（基线在 y + LoadLh()），配合这两个值可以算出
+  // 字体字面框的中心，把文字在给定矩形里垂直居中。
+  static float LoadAscent();
+  static float LoadDescent();
 
   static void LoadBold(bool r);
 
