@@ -9,6 +9,7 @@
 #include "src/client/system/ui/component/check_box.h"
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/equip_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
@@ -218,6 +219,7 @@ void EffectSettingsUiSystem::EventDragMove(SDL_Event* event) {
   auto& camera = CameraGameInstance::camera_;
   pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, camera.w - kWidth));
   pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, camera.h - kHeight));
+  WindowPositionMemory::Save(&Render, pos_);
 }
 
 
@@ -264,10 +266,15 @@ UIComponents& EffectSettingsUiSystem::GetComponent() {
 
 void EffectSettingsUiSystem::Open() {
   options_ = CharacterGameInstance::self_.effect_options & 0x1F;
-  // 放在装备窗左边（maplegd：placed left of it）。
-  pos_.x = EquipUiSystem::pos_.x - kWidth - 4;
-  pos_.y = EquipUiSystem::pos_.y;
   auto& camera = CameraGameInstance::camera_;
+  if (auto last = WindowPositionMemory::Load(&Render, kWidth, kHeight)) {
+    pos_ = *last;
+  } else {
+    // 第一次打开放在装备窗左边（maplegd：placed left of it）；拖过之后
+    // 再打开回到上次的位置。
+    pos_.x = EquipUiSystem::pos_.x - kWidth - 4;
+    pos_.y = EquipUiSystem::pos_.y;
+  }
   pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, camera.w - kWidth));
   pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, camera.h - kHeight));
   EventTop();

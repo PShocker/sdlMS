@@ -8,12 +8,14 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/ui/option_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
 
 #include <wz/Node.h>
 #include <wz/Property.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -136,7 +138,34 @@ bool EffectLogicSystem::RunDamage(GameEffect& g_effect) {
         g_effect.pos->y + mob.pos.y,
     };
     g_effect.z = true;
+    g_effect.time = 0;  // 接下来 time 当伤害数字已显示的毫秒数
   }
+  g_effect.time +=
+      static_cast<uint32_t>(std::max<int32_t>(0, Window::delta_time_));
+
+  // Options → Damage Skin Effects（graphic/damage 0~5）。套用规则同 maplegd
+  // DamageNumber.setup：角色自己的回复（kBlue）与人物 Miss 不套用。
+  const auto& damage = std::any_cast<const DamageData&>(g_effect.data);
+  int effect = 0;
+  if (damage.type != DamageData::DamageColor::kBlue) {
+    effect = OptionUiSystem::AppliedValue(
+        static_cast<uint8_t>(OptionUiSystem::TabEnum::kGraphic), u"damage");
+  }
+  effect = std::clamp(effect, 0, 5);
+  const bool miss = damage.num == 0;
+  const bool dealt =
+      damage.type == DamageData::DamageColor::kRed ||
+      damage.type == DamageData::DamageColor::kCrit ||
+      damage.type == DamageData::DamageColor::kFinalAttack ||
+      damage.type == DamageData::DamageColor::kMiss;
+  if (miss && !dealt) {
+    effect = 0;
+  }
+  // 火山 / 刀刃（含 Mini）是 600ms 的独立动作；其余仍用原来的数值动画。
+  if (effect % 3 != 0 && !miss) {
+    return g_effect.time >= 600;
+  }
+
   int32_t a = g_effect.alpha - Window::delta_time_ / 3.5f;
   if (a <= 0) {
     r = true;

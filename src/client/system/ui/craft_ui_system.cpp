@@ -19,6 +19,7 @@
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
@@ -1411,8 +1412,12 @@ void CraftUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
     System::render_systems_.insert(it, Render);
     // 工具提示始终绘制在最后，避免被后打开的 UI 遮挡。
     System::render_systems_.push_back(RenderInfo);
@@ -1469,6 +1474,7 @@ void CraftUiSystem::EventDragMove(SDL_Event* event) {
     auto [w, h] = LoadWh();
     pos_.x = std::clamp(pos_.x, 0.0f, camera.w - w);
     pos_.y = std::clamp(pos_.y, 0.0f, camera.h - h);
+    WindowPositionMemory::Save(&Render, pos_);
   }
 }
 

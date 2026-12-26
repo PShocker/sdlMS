@@ -10,6 +10,7 @@
 #include "src/client/system/ui/chat_log_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -1887,6 +1888,7 @@ void OptionUiSystem::EventDragMove(SDL_Event* event) {
   auto& camera = CameraGameInstance::camera_;
   pos_.x = std::clamp(event->motion.x + drag_->x, 0.0f, camera.w - kPanelW);
   pos_.y = std::clamp(event->motion.y + drag_->y, 0.0f, camera.h - kPanelH);
+  WindowPositionMemory::Save(&Render, pos_);
 }
 
 bool OptionUiSystem::EventUI(SDL_Event* event) {
@@ -2278,8 +2280,12 @@ void OptionUiSystem::Open() {
   }
   SnapshotValues() = Values();
   SnapshotApplied() = AppliedValues();
-  pos_.x = std::round((CameraGameInstance::camera_.w - kPanelW) / 2);
-  pos_.y = std::round((CameraGameInstance::camera_.h - kPanelH) / 2);
+  if (auto last = WindowPositionMemory::Load(&Render, kPanelW, kPanelH)) {
+    pos_ = *last;
+  } else {
+    pos_.x = std::round((CameraGameInstance::camera_.w - kPanelW) / 2);
+    pos_.y = std::round((CameraGameInstance::camera_.h - kPanelH) / 2);
+  }
   active_tab_ = 0;
   focus_key_.clear();
   edit_text_.clear();

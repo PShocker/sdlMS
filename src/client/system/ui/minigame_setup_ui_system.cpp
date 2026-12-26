@@ -7,6 +7,7 @@
 #include "src/client/system/input/keyboard_input_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/freetype/freetype.h"
@@ -98,8 +99,12 @@ void MinigameSetupUiSystem::Open(int game_type) {
   }
   auto& camera = CameraGameInstance::camera_;
   auto [w, h] = LoadWh();
-  pos_.x = static_cast<float>((camera.w - w) / 2);
-  pos_.y = static_cast<float>((camera.h - h) / 2);
+  if (auto last = WindowPositionMemory::Load(&Render, w, h)) {
+    pos_ = *last;
+  } else {
+    pos_.x = static_cast<float>((camera.w - w) / 2);
+    pos_.y = static_cast<float>((camera.h - h) / 2);
+  }
 
   use_password_ = false;
 
@@ -405,6 +410,7 @@ bool MinigameSetupUiSystem::Event(SDL_Event* event) {
         pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
         pos_.x = std::clamp(pos_.x, 0.0f, camera.w - w);
         pos_.y = std::clamp(pos_.y, 0.0f, camera.h - h);
+        WindowPositionMemory::Save(&Render, pos_);
         const auto& layout = GetLayout(game_type_);
         name_input_.r = SDL_Rect{
             static_cast<int>(pos_.x + layout.name_field.x + 3),

@@ -361,9 +361,10 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
   // 读档末尾补发旧存档漏掉的副职业技能（制作入门任务）。
   RepairCraftProfessionSkills();
 
-  // 任务提醒：列表顺序按存档保存（vector），只保留仍在进行中的任务，
-  // 并恢复 AUTO / X 关闭状态（maplegd QuestAlarm_*）。
-  QuestAlarmUiSystem::Clear();
+  // 任务提醒：列表顺序按存档保存（vector），只保留仍在进行中的任务，并恢复
+  // AUTO / X 关闭状态（maplegd QuestAlarm_*）。读档后默认打开并保留展开标记，
+  // 即使列表为空也如此（空列表按收起的样子绘制，有任务时就直接展开）。
+  QuestAlarmUiSystem::Reset();
   for (const auto& qa : cs.quest_alarms) {
     std::u16string id{qa.id.begin(), qa.id.end()};
     if (id.empty() || QuestAlarmUiSystem::quests_.size() >= 5 ||

@@ -210,7 +210,8 @@ bool QuestAlarmUiSystem::AddQuest(const std::u16string& id, bool automatic) {
     at = std::min<size_t>(at, kMaxQuests - 1);
     quests_.insert(quests_.begin() + static_cast<std::ptrdiff_t>(at), id);
   }
-  max_ = false;
+  // Adding a quest expands the helper (maplegd: collapsed = false).
+  max_ = true;
   visible_ = true;
   closed_ = false;
   return true;

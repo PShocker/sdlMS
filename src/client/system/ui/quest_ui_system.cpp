@@ -24,6 +24,7 @@
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/quest_alarm_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -1631,8 +1632,12 @@ void QuestUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     const auto& camera = CameraGameInstance::camera_;
     const auto wh = LoadWh();
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
     if (!was_open) {
       System::render_systems_.insert(it, Render);
     }
@@ -1983,6 +1988,7 @@ void QuestUiSystem::EventDragMove(SDL_Event* event) {
     const auto [w, h] = LoadWh();
     pos_.x = std::clamp(pos_.x, 0.0f, camera.w - w);
     pos_.y = std::clamp(pos_.y, 0.0f, camera.h - h);
+    WindowPositionMemory::Save(&Render, pos_);
   }
 }
 

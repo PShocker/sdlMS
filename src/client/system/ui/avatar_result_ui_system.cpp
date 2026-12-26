@@ -7,6 +7,7 @@
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/render/npc_render_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system/system.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -265,8 +266,12 @@ void AvatarResultUiSystem::Open(const GameCharacter& before,
 
   auto wh = LoadWh();
   const auto& camera = CameraGameInstance::camera_;
-  pos_.x = std::floor((camera.w - wh.x) / 2);
-  pos_.y = std::floor((camera.h - wh.y) / 2);
+  if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+    pos_ = *last;
+  } else {
+    pos_.x = std::floor((camera.w - wh.x) / 2);
+    pos_.y = std::floor((camera.h - wh.y) / 2);
+  }
 
   dragging_ = false;
 
@@ -319,6 +324,7 @@ bool AvatarResultUiSystem::Event(SDL_Event* event) {
         auto wh = LoadWh();
         pos_.x = std::clamp(pos_.x, 0.0f, camera.w - wh.x);
         pos_.y = std::clamp(pos_.y, 0.0f, camera.h - wh.y);
+        WindowPositionMemory::Save(&Render, pos_);
       }
       break;
     }

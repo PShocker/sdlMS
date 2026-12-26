@@ -15,6 +15,7 @@
 
 #include <array>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -241,6 +242,29 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
   };
   auto& camera = CameraGameInstance::camera_;
   auto d_data = std::any_cast<DamageData>(g_effect.data);
+  const bool critical = d_data.type == DamageData::DamageColor::kCrit;
+  // Options → Damage Skin Effects（graphic/damage 0~5）。套用规则同 maplegd
+  // DamageNumber.setup：角色自己的回复（kBlue）与人物 Miss 不套用。
+  const bool damage_miss = d_data.num == 0;
+  const bool damage_dealt =
+      d_data.type == DamageData::DamageColor::kRed ||
+      d_data.type == DamageData::DamageColor::kCrit ||
+      d_data.type == DamageData::DamageColor::kFinalAttack ||
+      d_data.type == DamageData::DamageColor::kMiss;
+  int damage_effect = 0;
+  if (d_data.type != DamageData::DamageColor::kBlue) {
+    damage_effect = std::clamp(
+        OptionUiSystem::AppliedValue(
+            static_cast<uint8_t>(OptionUiSystem::TabEnum::kGraphic),
+            u"damage"),
+        0, 5);
+  }
+  if (damage_miss && !damage_dealt) {
+    damage_effect = 0;
+  }
+  const int damage_motion =
+      damage_effect % 3;  // 0 Basic / 1 Cascading / 2 Blade
+  const bool damage_mini = damage_effect >= 3 && !damage_miss;
   if (d_data.type == DamageData::DamageColor::kMiss ||
       d_data.type == DamageData::DamageColor::kMissViolet) {
     // 玩家打怪 miss 用红色（NoRed0），人物被回避用紫色（NoViolet0），
@@ -272,10 +296,14 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
     if (origin_node != nullptr) {
       origin = WzResource::LoadFpoint(origin_node);
     }
+    // Blade Effects 里 Miss 原地不动（maplegd DamageNumber）；其它选项
+    // 的 Miss 仍用原来的淡出上飘。
+    const int miss_rise =
+        damage_motion == 2 ? 0 : (255 - g_effect.alpha) / 5;
     SDL_FRect pos_rect = {
         .x = pos.x - origin.x,
         .y = pos.y - origin.y - g_effect.index * texture->h - 32 -
-             (255 - g_effect.alpha) / 5,
+             miss_rise,
         .w = static_cast<float>(texture->w),
         .h = static_cast<float>(texture->h),
     };
@@ -289,7 +317,6 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
     return;
   }
   auto num_str = std::to_string(d_data.num);
-  uint32_t w = 0;
   wz::Node* node = red;  // 兜底：未识别的颜色按红色处理，避免野指针
   switch (d_data.type) {
     case DamageData::DamageColor::kRed: {
@@ -320,27 +347,137 @@ void EffectRenderSystem::RenderDamage(SDL_FPoint pos, GameEffect& g_effect) {
   if (node == nullptr) {
     return;
   }
-  for (auto n : num_str) {
-    auto texture_node = node->get_child(std::string{n});
+
+  // 数字布局照 maplegd DamageNumber._layout：底边对齐、交替抬高、按
+  // 3/5 的 (宽 - origin.x) 重叠，整串以击中点为中心。
+  struct Digit {
+    SDL_Texture* texture;
+    SDL_FPoint origin;
+  };
+  std::vector<Digit> digits;
+  int tallest = 0;
+  for (size_t i = 0; i < num_str.size(); ++i) {
+    const auto n = num_str[i];
+    // 首位用大号那套（NoRed1 / NoBlue1 / NoViolet1 / NoCri1），其余 *0。
+    wz::Node* digit_set = node;
+    if (i == 0) {
+      const char16_t* first_path = u"BasicEff.img/NoRed1";
+      if (critical) {
+        first_path = u"BasicEff.img/NoCri1";
+      } else if (node == blue) {
+        first_path = u"BasicEff.img/NoBlue1";
+      } else if (node == viole) {
+        first_path = u"BasicEff.img/NoViolet1";
+      }
+      if (auto* set = WzResource::effect_->find(first_path); set != nullptr) {
+        digit_set = set;
+      }
+    }
+    auto texture_node = digit_set->get_child(std::string{n});
     auto texture = WzResource::LoadTexture(texture_node);
     auto origin = WzResource::LoadFpoint(texture_node->get_child(u"origin"));
-    auto x = pos.x - origin.x + w;
-    auto y = pos.y - origin.y - g_effect.index * texture->h - 32 -
-             (255 - g_effect.alpha) / 5;
-    SDL_FRect pos_rect = {
-        .x = x,
-        .y = y,
-        .w = static_cast<float>(texture->w),
-        .h = static_cast<float>(texture->h),
+    digits.push_back({texture, origin});
+    tallest = std::max(tallest, static_cast<int>(texture->h));
+  }
+
+  std::vector<int> lefts(digits.size());
+  int right = 0;
+  int overlap = 0;
+  for (size_t i = 0; i < digits.size(); ++i) {
+    lefts[i] = right - overlap;
+    right = lefts[i] + digits[i].texture->w;
+    // maplegd _get_overlap：3/5 × (宽 − 原点 x)，整数除法。
+    overlap = 3 * (digits[i].texture->w -
+                   static_cast<int>(digits[i].origin.x)) /
+              5;
+  }
+  const float start_x = pos.x + static_cast<float>(std::lround(
+                                    -static_cast<double>(right) / 2.0));
+  const float start_y = pos.y - 57.0f -
+                        static_cast<float>(g_effect.index) * 30.0f;
+  const float origin_x = pos.x - start_x;
+
+  // ---- Damage Skin Effects（Options → graphic/damage 0~5）：1 Cascading
+  // Numbers / 2 Blade Effects，3~5 是它们的 Mini（再整体 ×0.75）。
+  // 0 Basic Numbers 不改原来的淡出上飘动画，只套用 Mini 的 0.75 倍缩放。
+  float offset_x = 0.0f;
+  float offset_y = -static_cast<float>((255 - g_effect.alpha) / 5);
+  float size_scale = damage_mini ? 0.75f : 1.0f;
+  int alpha = g_effect.alpha;
+  if (damage_motion != 0 && !damage_miss) {
+    const float elapsed = static_cast<float>(g_effect.time);
+    const float t = elapsed / 1000.0f;
+    alpha = static_cast<int>(std::lround(
+        std::clamp((600.0f - elapsed) / 200.0f, 0.0f, 1.0f) * 255.0f));
+    if (damage_motion == 1) {
+      // maplegd Volcano：dx = 166.67 t² · side，dy = −26 |dx|^0.3。
+      uint32_t h = static_cast<uint32_t>(d_data.num) ^
+                   static_cast<uint32_t>(g_effect.index) * 0x9E3779B9u ^
+                   0x9E3779B9u;
+      h ^= h >> 16;
+      const float side = (h & 1u) == 0 ? 1.0f : -1.0f;
+      offset_x = 166.67f * t * t * side;
+      offset_y = -26.0f * std::pow(std::abs(offset_x), 0.3f);
+      // 0~0.15s 从 2.0 倍缩到 1.0，之后每 0.03s 缩 0.02。
+      const float steps = t / 0.03f;
+      if (t < 0.15f) {
+        size_scale = 2.0f - steps * 0.2f;
+      } else {
+        size_scale = 1.0f - 0.02f * (steps - 5.0f);
+      }
+    } else {
+      // maplegd Blade：原地，0.12s 内从 1.4 倍缩到 1。
+      size_scale = std::clamp(1.4f - 3.3333f * t, 1.0f, 1.4f);
+    }
+    if (damage_mini) {
+      size_scale *= 0.75f;
+    }
+  }
+
+  // 缩放绕整串的顶边中点进行（maplegd DamageNumber._origin）。
+  const float node_x =
+      std::round(start_x + origin_x * (1.0f - size_scale) + offset_x);
+  const float node_y = std::round(start_y + offset_y);
+  auto draw_piece = [&](SDL_Texture* texture, float dx, float dy) {
+    SDL_FRect pos_rect{
+        .x = node_x + dx * size_scale,
+        .y = node_y + dy * size_scale,
+        .w = static_cast<float>(texture->w) * size_scale,
+        .h = static_cast<float>(texture->h) * size_scale,
     };
     if (SDL_HasRectIntersectionFloat(&pos_rect, &camera)) {
       pos_rect.x -= camera.x;
       pos_rect.y -= camera.y;
-      SDL_SetTextureAlphaMod(texture, g_effect.alpha);
+      SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(alpha));
       Window::Render(texture, nullptr, &pos_rect);
       SDL_SetTextureAlphaMod(texture, 255);
     }
-    w += texture->w - 3;
+  };
+
+  // 暴击底图 NoCri1/effect：相对整串起点 (-31, -12)，画在数字后面。
+  if (critical) {
+    if (auto* crit_effect =
+            WzResource::effect_->find(u"BasicEff.img/NoCri1/effect");
+        crit_effect != nullptr) {
+      if (auto* texture = WzResource::LoadTexture(crit_effect);
+          texture != nullptr) {
+        draw_piece(texture, -31.0f, -12.0f);
+      }
+    }
+  }
+
+  for (size_t i = 0; i < digits.size(); ++i) {
+    const auto& digit = digits[i];
+    // 交替的基线：偶数位抬 4、奇数位抬 1，再各随机多抬 0/1 px。
+    uint32_t h = static_cast<uint32_t>(d_data.num) ^
+                 static_cast<uint32_t>(g_effect.index) * 2654435761u ^
+                 static_cast<uint32_t>(i) * 2246822519u;
+    h ^= h >> 16;
+    const int base_raise = (i % 2 == 0) ? 4 : 1;
+    const int top = tallest - base_raise - static_cast<int>(h & 1u) -
+                    digit.texture->h;
+    draw_piece(digit.texture, static_cast<float>(lefts[i]),
+               static_cast<float>(top));
   }
 }
 

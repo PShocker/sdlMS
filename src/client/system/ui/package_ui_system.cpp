@@ -24,6 +24,7 @@
 #include "src/client/system/ui/shop_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -605,10 +606,15 @@ void PackageUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    // 窗口位置不落盘：每次打开都居中（sdlMS 的小地图占着左上角，不能照搬
+    // 窗口位置只在本次运行内记住（不落盘）：拖过之后再打开回到上次的
+    // 位置；第一次打开居中（sdlMS 的小地图占着左上角，不能照搬
     // maplegd 的 (30,30)）。
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
     pos_.x = std::clamp(pos_.x, 0.0f, std::max(0.0f, camera.w - wh.x));
     pos_.y = std::clamp(pos_.y, 0.0f, std::max(0.0f, camera.h - wh.y));
 
@@ -942,6 +948,7 @@ void PackageUiSystem::EventDragMove(SDL_Event* event) {
     pos_.y = SnapToEdge(pos_.y, camera.h - h);
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
+    WindowPositionMemory::Save(&Render, pos_);
   }
   return;
 }

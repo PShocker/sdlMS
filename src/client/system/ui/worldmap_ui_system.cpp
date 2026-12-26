@@ -9,6 +9,7 @@
 #include "src/client/system/ui/minimap_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/wz/wz_resource.h"
@@ -384,8 +385,12 @@ void WorldmapUiSystem::Open() {
 
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
 
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
@@ -542,6 +547,7 @@ void WorldmapUiSystem::EventDragMove(SDL_Event* event) {
     auto [w, h] = LoadWh();
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
+    WindowPositionMemory::Save(&Render, pos_);
   }
   return;
 }

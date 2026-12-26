@@ -18,6 +18,7 @@
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/tooltip_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/request/client_request.h"
@@ -680,8 +681,12 @@ void CharacterInfoUiSystem::Open() {
     item_info_ = std::nullopt;
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
     CharacterLogicSystem::ResetUiPreview(character_);
     CharacterLogicSystem::RunStandAction(character_);
     character_.flip = 0;
@@ -731,6 +736,7 @@ void CharacterInfoUiSystem::EventDragMove(SDL_Event* event) {
     auto [w, h] = LoadWh();
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
+    WindowPositionMemory::Save(&Render, pos_);
   }
   return;
 }

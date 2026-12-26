@@ -9,6 +9,7 @@
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
@@ -715,9 +716,14 @@ void CharacterStatUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    // 窗口位置不落盘：每次打开都在屏幕正中。
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    // 窗口位置只在本次运行内记住（不落盘）：拖过位置再打开，回到上次的位置；
+    // 第一次打开才放在屏幕正中。
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
     tool_tip_ = -1;
 
     System::render_systems_.insert(it, Render);
@@ -950,6 +956,7 @@ void CharacterStatUiSystem::EventDragMove(SDL_Event* event) {
     pos_.y = SnapToEdge(pos_.y, camera.h - wh.y);
     pos_.x = std::clamp(pos_.x, (float)0, camera.w - wh.x);
     pos_.y = std::clamp(pos_.y, (float)0, camera.h - wh.y);
+    WindowPositionMemory::Save(&Render, pos_);
   }
   return;
 }

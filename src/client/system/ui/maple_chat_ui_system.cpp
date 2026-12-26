@@ -9,6 +9,7 @@
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/scroll.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/request/client_request.h"
@@ -177,8 +178,12 @@ void MapleChatUiSystem::Open() {
   }
   auto& camera = CameraGameInstance::camera_;
   auto [w, h] = LoadWh();
-  pos_.x = static_cast<float>((camera.w - w) / 2);
-  pos_.y = static_cast<float>((camera.h - h) / 2);
+  if (auto last = WindowPositionMemory::Load(&Render, w, h)) {
+    pos_ = *last;
+  } else {
+    pos_.x = static_cast<float>((camera.w - w) / 2);
+    pos_.y = static_cast<float>((camera.h - h) / 2);
+  }
 
   chat_input_ = TextInput{
       .max_size = 70,
@@ -946,6 +951,7 @@ bool MapleChatUiSystem::Event(SDL_Event* event) {
         auto [w, h] = LoadWh();
         pos_.x = std::clamp(pos_.x, 0.0f, camera.w - w);
         pos_.y = std::clamp(pos_.y, 0.0f, camera.h - h);
+        WindowPositionMemory::Save(&Render, pos_);
         SyncInputRects();
       }
       if (vscroll_drag >= 0) {

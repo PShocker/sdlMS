@@ -75,7 +75,8 @@ class QuestAlarmUiSystem : public UiComponentHost<QuestAlarmUiSystem> {
   // The X was pressed (saved; a restored character starts hidden).
   static inline bool closed_ = false;
   // Expanded (maplegd `collapsed` inverted; the collapsed state is saved as a
-  // window option in maplegd, here only for the session).
+  // window option in maplegd, here only for the session). The flag is not
+  // tied to the list: an empty helper still draws the compact background.
   static inline bool max_ = true;
   static inline SDL_FPoint pos_ = {300, 0};
   // Set while a character's save is being restored: record changes must not
