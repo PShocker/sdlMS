@@ -116,17 +116,7 @@ table ClientCharacterState {
 
 table ClientCharacterMv {
     map_id:uint32;
-    payload:Movement;
-}
-
-table ClientCharacterFlip {
-    map_id:uint32;
-    payload:Flip;
-}
-
-table ClientCharacterAction {
-    map_id:uint32;
-    payload:Action;
+    payload:MovePath;
 }
 
 table ClientCharacterDie {

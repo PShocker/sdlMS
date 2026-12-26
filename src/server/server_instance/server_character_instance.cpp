@@ -51,10 +51,24 @@ void ServerCharacterInstance::HandleMv(uint64_t client_id,
   }
   auto& client = ServerClientInstance::clients_.at(client_id);
   auto& character = client.player_t.character;
+  if (character == nullptr || character->state == nullptr ||
+      m.payload == nullptr || m.payload->elements.empty() ||
+      m.payload->elements.back() == nullptr) {
+    return;
+  }
+  const auto& last = *m.payload->elements.back();
 
-  character->state->x = m.payload->x2;
-  character->state->y = m.payload->y2;
-  character->state->page = m.payload->page;
+  character->state->x = last.x2;
+  character->state->y = last.y2;
+  character->state->page = last.page;
+  // 095 CMovePath：移动段也携带角色动作/朝向，最新段到达时同步服务端
+  // 记录，后进图的玩家拿到的快照不会停留在旧动作。
+  if (!last.action.empty()) {
+    character->state->action = last.action;
+    character->state->action_index = last.action_index;
+    character->state->action_animate = last.action_animate;
+    character->state->flip = last.flip;
+  }
 
   const auto client_map_id = m.map_id;
   if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
@@ -63,64 +77,6 @@ void ServerCharacterInstance::HandleMv(uint64_t client_id,
   auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
   clients.erase(client_id);
   fbs::ServerCharacterMvT t;
-  t.client_id = client_id;
-  t.payload = std::move(m.payload);
-  // 广播给其他所有客户端
-  for (const auto c : clients) {
-    ServerResponse::SendToClient(c, t);
-  }
-}
-
-void ServerCharacterInstance::HandleFlip(uint64_t client_id,
-                                         fbs::ClientCharacterFlipT& m) {
-  if (!ServerClientInstance::clients_.contains(client_id)) {
-    return;
-  }
-  auto& client = ServerClientInstance::clients_.at(client_id);
-  auto& character = client.player_t.character;
-  if (m.payload == nullptr) {
-    return;
-  }
-
-  character->state->flip = m.payload->flip;
-
-  const auto client_map_id = m.map_id;
-  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
-    return;
-  }
-  auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
-  clients.erase(client_id);
-  fbs::ServerCharacterFlipT t;
-  t.client_id = client_id;
-  t.payload = std::move(m.payload);
-  // 广播给其他所有客户端
-  for (const auto c : clients) {
-    ServerResponse::SendToClient(c, t);
-  }
-}
-
-void ServerCharacterInstance::HandleAction(
-    uint64_t client_id, fbs::ClientCharacterActionT& m) {
-  if (!ServerClientInstance::clients_.contains(client_id)) {
-    return;
-  }
-  auto& client = ServerClientInstance::clients_.at(client_id);
-  auto& character = client.player_t.character;
-
-  if (m.payload != nullptr) {
-    character->state->action = std::string{m.payload->action.begin(),
-                                            m.payload->action.end()};
-    character->state->action_index = m.payload->action_index;
-    character->state->action_animate = m.payload->action_animate;
-  }
-
-  const auto client_map_id = m.map_id;
-  if (!ServerSceneInstance::scenes_.contains(client_map_id)) {
-    return;
-  }
-  auto clients = ServerSceneInstance::scenes_[client_map_id].clients;
-  clients.erase(client_id);
-  fbs::ServerCharacterActionT t;
   t.client_id = client_id;
   t.payload = std::move(m.payload);
   // 广播给其他所有客户端
@@ -193,41 +149,128 @@ void ServerCharacterInstance::HandleFc(uint64_t client_id,
 
 void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
                                              fbs::ServerCharacterMvT& m) {
-  if (!CharacterGameInstance::others_.contains(m.client_id)) {
+  if (!CharacterGameInstance::others_.contains(m.client_id) ||
+      m.payload == nullptr) {
     return;
   }
-  auto& mvs = CharacterGameInstance::others_[m.client_id].mvs;
-  mvs.push_back(*m.payload);
+  auto& other = CharacterGameInstance::others_[m.client_id];
+  const uint64_t seq = m.payload->seq;
+  if (seq != 0 && seq <= other.last_move_seq) {
+    return;
+  }
+  if (seq != 0) {
+    other.last_move_seq = seq;
+  }
+
+  if (m.payload->snapshot) {
+    if (m.payload->elements.empty() ||
+        m.payload->elements.back() == nullptr) {
+      return;
+    }
+    const auto& snap = *m.payload->elements.back();
+    const std::u16string snap_action{snap.action.begin(), snap.action.end()};
+    float predicted_x = other.g_character.pos.x;
+    float predicted_y = other.g_character.pos.y;
+    std::u16string predicted_action = other.g_character.action;
+    bool predicted_flip = other.g_character.flip;
+    bool predicted_animate = other.g_character.action_animate;
+    if (!other.mvs.empty()) {
+      const auto& last = other.mvs.back();
+      predicted_x = last.x2;
+      predicted_y = last.y2;
+      if (!last.action.empty()) {
+        predicted_action.assign(last.action.begin(), last.action.end());
+        predicted_flip = last.flip;
+        predicted_animate = last.action_animate;
+      }
+    }
+    const float dx = predicted_x - snap.x2;
+    const float dy = predicted_y - snap.y2;
+    const bool state_diff =
+        !snap.action.empty() &&
+        (predicted_action != snap_action || predicted_flip != snap.flip ||
+         predicted_animate != snap.action_animate);
+    constexpr float kSnapshotPositionEpsilonSq = 0.25f;
+    if (dx * dx + dy * dy <= kSnapshotPositionEpsilonSq && !state_diff) {
+      // 正常插值队列已经收敛到快照状态，不打断平滑回放。
+      return;
+    }
+
+    // 关键帧和预测状态不一致：丢弃旧队列，从当前显示位置在 80ms 内
+    // 追到快照终点，再在末尾应用快照动作；不硬跳。
+    constexpr uint32_t kSnapshotCatchUpMs = 80;
+    auto& c = other.g_character;
+    other.mvs.clear();
+    other.move_elapsed_ms = 0.0;
+    other.move_wait_ms = 0.0;
+    other.move_started = false;
+    const float cdx = c.pos.x - snap.x2;
+    const float cdy = c.pos.y - snap.y2;
+    if (cdx * cdx + cdy * cdy > 0.01f) {
+      fbs::MovementT catch_up;
+      catch_up.x1 = c.pos.x;
+      catch_up.y1 = c.pos.y;
+      catch_up.x2 = snap.x2;
+      catch_up.y2 = snap.y2;
+      catch_up.time = kSnapshotCatchUpMs;
+      catch_up.page = snap.page;
+      const std::string action{c.action.begin(), c.action.end()};
+      catch_up.action = action;
+      catch_up.action_index = c.action_index;
+      catch_up.action_animate = c.action_animate;
+      catch_up.flip = c.flip;
+      catch_up.vx = snap.vx;
+      catch_up.vy = snap.vy;
+      other.mvs.push_back(std::move(catch_up));
+    }
+    fbs::MovementT tail;
+    tail.x1 = snap.x2;
+    tail.y1 = snap.y2;
+    tail.x2 = snap.x2;
+    tail.y2 = snap.y2;
+    tail.time = 0;
+    tail.page = snap.page;
+    tail.action = snap.action;
+    tail.action_index = snap.action_index;
+    tail.action_animate = snap.action_animate;
+    tail.flip = snap.flip;
+    tail.vx = snap.vx;
+    tail.vy = snap.vy;
+    other.mvs.push_back(std::move(tail));
+    return;
+  }
+
+  auto& mvs = other.mvs;
+  for (const auto& element : m.payload->elements) {
+    if (element != nullptr) {
+      mvs.push_back(*element);
+    }
+  }
 }
 
-void ServerCharacterInstance::HandleServerFlip(uint64_t client_id,
-                                               fbs::ServerCharacterFlipT& m) {
-  if (!CharacterGameInstance::others_.contains(m.client_id)) {
+void ServerCharacterInstance::ApplyServerMoveState(
+    CharacterOtherData& other, const fbs::MovementT& movement) {
+  if (movement.action.empty()) {
     return;
   }
-  auto& c = CharacterGameInstance::others_[m.client_id].g_character;
-  if (m.payload == nullptr) {
+  auto& c = other.g_character;
+  const std::u16string action{movement.action.begin(), movement.action.end()};
+  c.flip = movement.flip;
+  if (c.action == action) {
+    // 同一动作的纯状态元素（例如梯子上停住时 action_animate 变 false）：
+    // 只跟随动画开关，不要像换动作/Normal 位移段那样每段都重置动作帧。
+    if (c.action_animate != movement.action_animate && movement.time == 0) {
+      c.action_animate = movement.action_animate;
+      c.action_index = movement.action_index;
+      c.action_time = 0;
+    }
     return;
   }
-  c.flip = m.payload->flip;
-}
-
-void ServerCharacterInstance::HandleServerAction(
-    uint64_t client_id, fbs::ServerCharacterActionT& m) {
-  if (!CharacterGameInstance::others_.contains(m.client_id)) {
-    return;
-  }
-  auto& c = CharacterGameInstance::others_[m.client_id].g_character;
-  if (m.payload == nullptr) {
-    return;
-  }
-  const auto& a = m.payload;
-  c.action = std::u16string{a->action.begin(), a->action.end()};
-  c.action_index = a->action_index;
-  c.action_animate = a->action_animate;
+  c.action = action;
+  c.action_index = movement.action_index;
+  c.action_animate = movement.action_animate;
   c.action_time = 0;
-  auto action = CharacterLogicSystem::LoadActionType(c);
-  switch (action) {
+  switch (CharacterLogicSystem::LoadActionType(c)) {
     case CharacterLogicSystem::ActionEnum::kJump:
     case CharacterLogicSystem::ActionEnum::kStand: {
       c.skill = std::nullopt;

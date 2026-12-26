@@ -98,20 +98,6 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       ServerCharacterInstance::HandleMv(client_id, r);
       break;
     }
-    case fbs::NetPayload_ClientCharacterFlip: {
-      auto payload = packet->payload_as_ClientCharacterFlip();
-      fbs::ClientCharacterFlipT r;
-      payload->UnPackTo(&r);
-      ServerCharacterInstance::HandleFlip(client_id, r);
-      break;
-    }
-    case fbs::NetPayload_ClientCharacterAction: {
-      auto payload = packet->payload_as_ClientCharacterAction();
-      fbs::ClientCharacterActionT r;
-      payload->UnPackTo(&r);
-      ServerCharacterInstance::HandleAction(client_id, r);
-      break;
-    }
     case fbs::NetPayload_ClientCharacterDie: {
       auto payload = packet->payload_as_ClientCharacterDie();
       fbs::ClientCharacterDieT r;
@@ -380,11 +366,8 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       auto payload = packet->payload_as_ServerCharacterIn();
       fbs::ServerCharacterInT r;
       payload->UnPackTo(&r);
-      // 用户加入，需要把action设置默认jump
-      if (r.player != nullptr && r.player->character != nullptr &&
-          r.player->character->state != nullptr) {
-        r.player->character->state->action = "jump";
-      }
+      // 入场状态以服务端保存的 player_t 为准；不要在这里硬改成 jump，
+      // 否则已经在站立的角色会被远端当成一直在跳。
       ServerCharacterInstance::HandleServerPlayert(r.player);
       break;
     }
@@ -393,20 +376,6 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCharacterMvT r;
       payload->UnPackTo(&r);
       ServerCharacterInstance::HandleServerMv(client_id, r);
-      break;
-    }
-    case fbs::NetPayload_ServerCharacterFlip: {
-      auto payload = packet->payload_as_ServerCharacterFlip();
-      fbs::ServerCharacterFlipT r;
-      payload->UnPackTo(&r);
-      ServerCharacterInstance::HandleServerFlip(client_id, r);
-      break;
-    }
-    case fbs::NetPayload_ServerCharacterAction: {
-      auto payload = packet->payload_as_ServerCharacterAction();
-      fbs::ServerCharacterActionT r;
-      payload->UnPackTo(&r);
-      ServerCharacterInstance::HandleServerAction(client_id, r);
       break;
     }
     case fbs::NetPayload_ServerCharacterDie: {

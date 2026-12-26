@@ -27,93 +27,87 @@ enum NetPayload : uint8_t {
   NetPayload_ClientHeartbeat = 1,
   NetPayload_ClientScene = 2,
   NetPayload_ClientCharacterMv = 3,
-  NetPayload_ClientCharacterFlip = 4,
-  NetPayload_ClientCharacterAction = 5,
-  NetPayload_ClientCharacterDie = 6,
-  NetPayload_ClientCharacterFc = 7,
-  NetPayload_ClientCharacterAttack = 8,
-  NetPayload_ClientCharacterSkill = 9,
-  NetPayload_ClientCharacterBall = 10,
-  NetPayload_ClientCharacterState = 11,
-  NetPayload_ClientMobAttack = 12,
-  NetPayload_ClientCharacterChat = 13,
-  NetPayload_ClientCharacterDrop = 14,
-  NetPayload_ClientCharacter = 15,
-  NetPayload_ClientCharacterPick = 16,
-  NetPayload_ClientCharacterInfo = 17,
-  NetPayload_ClientCharacterTrade = 18,
-  NetPayload_ClientCharacterParty = 19,
-  NetPayload_ClientReactor = 20,
-  NetPayload_ClientCharacterLvUp = 21,
-  NetPayload_ClientCreateMob = 22,
-  NetPayload_ClientTrapAttack = 23,
-  NetPayload_ClientDropFade = 24,
-  NetPayload_ClientRSkill = 25,
-  NetPayload_ClientCreateDrop = 26,
-  NetPayload_ClientMobDebuff = 27,
-  NetPayload_ServerHeartbeat = 28,
-  NetPayload_ServerScene = 29,
-  NetPayload_ServerCharacterIn = 30,
-  NetPayload_ServerCharacterOut = 31,
-  NetPayload_ServerCharacterMv = 32,
-  NetPayload_ServerCharacterFlip = 33,
-  NetPayload_ServerCharacterAction = 34,
-  NetPayload_ServerCharacterDie = 35,
-  NetPayload_ServerCharacterFc = 36,
-  NetPayload_ServerCharacterAttack = 37,
-  NetPayload_ServerCharacterSkill = 38,
-  NetPayload_ServerCharacterBall = 39,
-  NetPayload_ServerCharacterChat = 40,
-  NetPayload_ServerCharacterDrop = 41,
-  NetPayload_ServerCharacter = 42,
-  NetPayload_ServerMobMv = 43,
-  NetPayload_ServerMobFlip = 44,
-  NetPayload_ServerMobAction = 45,
-  NetPayload_ServerMobState = 46,
-  NetPayload_ServerMobEvent = 47,
-  NetPayload_ServerMobAttack = 48,
-  NetPayload_ServerCharacterPick = 49,
-  NetPayload_ServerCharacterInfo = 50,
-  NetPayload_ServerCharacterTrade = 51,
-  NetPayload_ServerCharacterParty = 52,
-  NetPayload_ServerCharacterState = 53,
-  NetPayload_ServerDropFade = 54,
-  NetPayload_ServerReactor = 55,
-  NetPayload_ServerReactorDrop = 56,
-  NetPayload_ServerCharacterLvUp = 57,
-  NetPayload_ServerCreateMob = 58,
-  NetPayload_ServerTrapAttack = 59,
-  NetPayload_ServerRSkill = 60,
-  NetPayload_ServerCreateDrop = 61,
-  NetPayload_ServerMobDebuff = 62,
-  NetPayload_ClientCharacterPet = 63,
-  NetPayload_ServerCharacterPet = 64,
-  NetPayload_ClientCharacterPetAction = 65,
-  NetPayload_ServerCharacterPetAction = 66,
-  NetPayload_ClientCharacterPetMove = 67,
-  NetPayload_ServerCharacterPetMove = 68,
-  NetPayload_ClientCharacterMinigame = 69,
-  NetPayload_ServerCharacterMinigame = 70,
-  NetPayload_ClientCharacterShop = 71,
-  NetPayload_ServerCharacterShop = 72,
-  NetPayload_ClientCharacterMessenger = 73,
-  NetPayload_ServerCharacterMessenger = 74,
-  NetPayload_ClientCharacterWeather = 75,
-  NetPayload_ServerCharacterWeather = 76,
-  NetPayload_ServerCharacterPartyHp = 77,
-  NetPayload_ClientQuit = 78,
+  NetPayload_ClientCharacterDie = 4,
+  NetPayload_ClientCharacterFc = 5,
+  NetPayload_ClientCharacterAttack = 6,
+  NetPayload_ClientCharacterSkill = 7,
+  NetPayload_ClientCharacterBall = 8,
+  NetPayload_ClientCharacterState = 9,
+  NetPayload_ClientMobAttack = 10,
+  NetPayload_ClientCharacterChat = 11,
+  NetPayload_ClientCharacterDrop = 12,
+  NetPayload_ClientCharacter = 13,
+  NetPayload_ClientCharacterPick = 14,
+  NetPayload_ClientCharacterInfo = 15,
+  NetPayload_ClientCharacterTrade = 16,
+  NetPayload_ClientCharacterParty = 17,
+  NetPayload_ClientReactor = 18,
+  NetPayload_ClientCharacterLvUp = 19,
+  NetPayload_ClientCreateMob = 20,
+  NetPayload_ClientTrapAttack = 21,
+  NetPayload_ClientDropFade = 22,
+  NetPayload_ClientRSkill = 23,
+  NetPayload_ClientCreateDrop = 24,
+  NetPayload_ClientMobDebuff = 25,
+  NetPayload_ServerHeartbeat = 26,
+  NetPayload_ServerScene = 27,
+  NetPayload_ServerCharacterIn = 28,
+  NetPayload_ServerCharacterOut = 29,
+  NetPayload_ServerCharacterMv = 30,
+  NetPayload_ServerCharacterDie = 31,
+  NetPayload_ServerCharacterFc = 32,
+  NetPayload_ServerCharacterAttack = 33,
+  NetPayload_ServerCharacterSkill = 34,
+  NetPayload_ServerCharacterBall = 35,
+  NetPayload_ServerCharacterChat = 36,
+  NetPayload_ServerCharacterDrop = 37,
+  NetPayload_ServerCharacter = 38,
+  NetPayload_ServerMobMv = 39,
+  NetPayload_ServerMobFlip = 40,
+  NetPayload_ServerMobAction = 41,
+  NetPayload_ServerMobState = 42,
+  NetPayload_ServerMobEvent = 43,
+  NetPayload_ServerMobAttack = 44,
+  NetPayload_ServerCharacterPick = 45,
+  NetPayload_ServerCharacterInfo = 46,
+  NetPayload_ServerCharacterTrade = 47,
+  NetPayload_ServerCharacterParty = 48,
+  NetPayload_ServerCharacterState = 49,
+  NetPayload_ServerDropFade = 50,
+  NetPayload_ServerReactor = 51,
+  NetPayload_ServerReactorDrop = 52,
+  NetPayload_ServerCharacterLvUp = 53,
+  NetPayload_ServerCreateMob = 54,
+  NetPayload_ServerTrapAttack = 55,
+  NetPayload_ServerRSkill = 56,
+  NetPayload_ServerCreateDrop = 57,
+  NetPayload_ServerMobDebuff = 58,
+  NetPayload_ClientCharacterPet = 59,
+  NetPayload_ServerCharacterPet = 60,
+  NetPayload_ClientCharacterPetAction = 61,
+  NetPayload_ServerCharacterPetAction = 62,
+  NetPayload_ClientCharacterPetMove = 63,
+  NetPayload_ServerCharacterPetMove = 64,
+  NetPayload_ClientCharacterMinigame = 65,
+  NetPayload_ServerCharacterMinigame = 66,
+  NetPayload_ClientCharacterShop = 67,
+  NetPayload_ServerCharacterShop = 68,
+  NetPayload_ClientCharacterMessenger = 69,
+  NetPayload_ServerCharacterMessenger = 70,
+  NetPayload_ClientCharacterWeather = 71,
+  NetPayload_ServerCharacterWeather = 72,
+  NetPayload_ServerCharacterPartyHp = 73,
+  NetPayload_ClientQuit = 74,
   NetPayload_MIN = NetPayload_NONE,
   NetPayload_MAX = NetPayload_ClientQuit
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[79] {
+inline const NetPayload (&EnumValuesNetPayload())[75] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
     NetPayload_ClientScene,
     NetPayload_ClientCharacterMv,
-    NetPayload_ClientCharacterFlip,
-    NetPayload_ClientCharacterAction,
     NetPayload_ClientCharacterDie,
     NetPayload_ClientCharacterFc,
     NetPayload_ClientCharacterAttack,
@@ -141,8 +135,6 @@ inline const NetPayload (&EnumValuesNetPayload())[79] {
     NetPayload_ServerCharacterIn,
     NetPayload_ServerCharacterOut,
     NetPayload_ServerCharacterMv,
-    NetPayload_ServerCharacterFlip,
-    NetPayload_ServerCharacterAction,
     NetPayload_ServerCharacterDie,
     NetPayload_ServerCharacterFc,
     NetPayload_ServerCharacterAttack,
@@ -192,13 +184,11 @@ inline const NetPayload (&EnumValuesNetPayload())[79] {
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[80] = {
+  static const char * const names[76] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
     "ClientCharacterMv",
-    "ClientCharacterFlip",
-    "ClientCharacterAction",
     "ClientCharacterDie",
     "ClientCharacterFc",
     "ClientCharacterAttack",
@@ -226,8 +216,6 @@ inline const char * const *EnumNamesNetPayload() {
     "ServerCharacterIn",
     "ServerCharacterOut",
     "ServerCharacterMv",
-    "ServerCharacterFlip",
-    "ServerCharacterAction",
     "ServerCharacterDie",
     "ServerCharacterFc",
     "ServerCharacterAttack",
@@ -297,14 +285,6 @@ template<> struct NetPayloadTraits<fbs::ClientScene> {
 
 template<> struct NetPayloadTraits<fbs::ClientCharacterMv> {
   static const NetPayload enum_value = NetPayload_ClientCharacterMv;
-};
-
-template<> struct NetPayloadTraits<fbs::ClientCharacterFlip> {
-  static const NetPayload enum_value = NetPayload_ClientCharacterFlip;
-};
-
-template<> struct NetPayloadTraits<fbs::ClientCharacterAction> {
-  static const NetPayload enum_value = NetPayload_ClientCharacterAction;
 };
 
 template<> struct NetPayloadTraits<fbs::ClientCharacterDie> {
@@ -413,14 +393,6 @@ template<> struct NetPayloadTraits<fbs::ServerCharacterOut> {
 
 template<> struct NetPayloadTraits<fbs::ServerCharacterMv> {
   static const NetPayload enum_value = NetPayload_ServerCharacterMv;
-};
-
-template<> struct NetPayloadTraits<fbs::ServerCharacterFlip> {
-  static const NetPayload enum_value = NetPayload_ServerCharacterFlip;
-};
-
-template<> struct NetPayloadTraits<fbs::ServerCharacterAction> {
-  static const NetPayload enum_value = NetPayload_ServerCharacterAction;
 };
 
 template<> struct NetPayloadTraits<fbs::ServerCharacterDie> {
@@ -615,14 +587,6 @@ template<> struct NetPayloadUnionTraits<fbs::ClientCharacterMvT> {
   static const NetPayload enum_value = NetPayload_ClientCharacterMv;
 };
 
-template<> struct NetPayloadUnionTraits<fbs::ClientCharacterFlipT> {
-  static const NetPayload enum_value = NetPayload_ClientCharacterFlip;
-};
-
-template<> struct NetPayloadUnionTraits<fbs::ClientCharacterActionT> {
-  static const NetPayload enum_value = NetPayload_ClientCharacterAction;
-};
-
 template<> struct NetPayloadUnionTraits<fbs::ClientCharacterDieT> {
   static const NetPayload enum_value = NetPayload_ClientCharacterDie;
 };
@@ -729,14 +693,6 @@ template<> struct NetPayloadUnionTraits<fbs::ServerCharacterOutT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ServerCharacterMvT> {
   static const NetPayload enum_value = NetPayload_ServerCharacterMv;
-};
-
-template<> struct NetPayloadUnionTraits<fbs::ServerCharacterFlipT> {
-  static const NetPayload enum_value = NetPayload_ServerCharacterFlip;
-};
-
-template<> struct NetPayloadUnionTraits<fbs::ServerCharacterActionT> {
-  static const NetPayload enum_value = NetPayload_ServerCharacterAction;
 };
 
 template<> struct NetPayloadUnionTraits<fbs::ServerCharacterDieT> {
@@ -969,22 +925,6 @@ struct NetPayloadUnion {
     return type == NetPayload_ClientCharacterMv ?
       reinterpret_cast<const fbs::ClientCharacterMvT *>(value) : nullptr;
   }
-  fbs::ClientCharacterFlipT *AsClientCharacterFlip() {
-    return type == NetPayload_ClientCharacterFlip ?
-      reinterpret_cast<fbs::ClientCharacterFlipT *>(value) : nullptr;
-  }
-  const fbs::ClientCharacterFlipT *AsClientCharacterFlip() const {
-    return type == NetPayload_ClientCharacterFlip ?
-      reinterpret_cast<const fbs::ClientCharacterFlipT *>(value) : nullptr;
-  }
-  fbs::ClientCharacterActionT *AsClientCharacterAction() {
-    return type == NetPayload_ClientCharacterAction ?
-      reinterpret_cast<fbs::ClientCharacterActionT *>(value) : nullptr;
-  }
-  const fbs::ClientCharacterActionT *AsClientCharacterAction() const {
-    return type == NetPayload_ClientCharacterAction ?
-      reinterpret_cast<const fbs::ClientCharacterActionT *>(value) : nullptr;
-  }
   fbs::ClientCharacterDieT *AsClientCharacterDie() {
     return type == NetPayload_ClientCharacterDie ?
       reinterpret_cast<fbs::ClientCharacterDieT *>(value) : nullptr;
@@ -1200,22 +1140,6 @@ struct NetPayloadUnion {
   const fbs::ServerCharacterMvT *AsServerCharacterMv() const {
     return type == NetPayload_ServerCharacterMv ?
       reinterpret_cast<const fbs::ServerCharacterMvT *>(value) : nullptr;
-  }
-  fbs::ServerCharacterFlipT *AsServerCharacterFlip() {
-    return type == NetPayload_ServerCharacterFlip ?
-      reinterpret_cast<fbs::ServerCharacterFlipT *>(value) : nullptr;
-  }
-  const fbs::ServerCharacterFlipT *AsServerCharacterFlip() const {
-    return type == NetPayload_ServerCharacterFlip ?
-      reinterpret_cast<const fbs::ServerCharacterFlipT *>(value) : nullptr;
-  }
-  fbs::ServerCharacterActionT *AsServerCharacterAction() {
-    return type == NetPayload_ServerCharacterAction ?
-      reinterpret_cast<fbs::ServerCharacterActionT *>(value) : nullptr;
-  }
-  const fbs::ServerCharacterActionT *AsServerCharacterAction() const {
-    return type == NetPayload_ServerCharacterAction ?
-      reinterpret_cast<const fbs::ServerCharacterActionT *>(value) : nullptr;
   }
   fbs::ServerCharacterDieT *AsServerCharacterDie() {
     return type == NetPayload_ServerCharacterDie ?
@@ -1604,12 +1528,6 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ClientCharacterMv *payload_as_ClientCharacterMv() const {
     return payload_type() == fbs::NetPayload_ClientCharacterMv ? static_cast<const fbs::ClientCharacterMv *>(payload()) : nullptr;
   }
-  const fbs::ClientCharacterFlip *payload_as_ClientCharacterFlip() const {
-    return payload_type() == fbs::NetPayload_ClientCharacterFlip ? static_cast<const fbs::ClientCharacterFlip *>(payload()) : nullptr;
-  }
-  const fbs::ClientCharacterAction *payload_as_ClientCharacterAction() const {
-    return payload_type() == fbs::NetPayload_ClientCharacterAction ? static_cast<const fbs::ClientCharacterAction *>(payload()) : nullptr;
-  }
   const fbs::ClientCharacterDie *payload_as_ClientCharacterDie() const {
     return payload_type() == fbs::NetPayload_ClientCharacterDie ? static_cast<const fbs::ClientCharacterDie *>(payload()) : nullptr;
   }
@@ -1690,12 +1608,6 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const fbs::ServerCharacterMv *payload_as_ServerCharacterMv() const {
     return payload_type() == fbs::NetPayload_ServerCharacterMv ? static_cast<const fbs::ServerCharacterMv *>(payload()) : nullptr;
-  }
-  const fbs::ServerCharacterFlip *payload_as_ServerCharacterFlip() const {
-    return payload_type() == fbs::NetPayload_ServerCharacterFlip ? static_cast<const fbs::ServerCharacterFlip *>(payload()) : nullptr;
-  }
-  const fbs::ServerCharacterAction *payload_as_ServerCharacterAction() const {
-    return payload_type() == fbs::NetPayload_ServerCharacterAction ? static_cast<const fbs::ServerCharacterAction *>(payload()) : nullptr;
   }
   const fbs::ServerCharacterDie *payload_as_ServerCharacterDie() const {
     return payload_type() == fbs::NetPayload_ServerCharacterDie ? static_cast<const fbs::ServerCharacterDie *>(payload()) : nullptr;
@@ -1839,12 +1751,6 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   fbs::ClientCharacterMv *mutable_payload_as_ClientCharacterMv() {
     return payload_type() == fbs::NetPayload_ClientCharacterMv ? static_cast<fbs::ClientCharacterMv *>(mutable_payload()) : nullptr;
   }
-  fbs::ClientCharacterFlip *mutable_payload_as_ClientCharacterFlip() {
-    return payload_type() == fbs::NetPayload_ClientCharacterFlip ? static_cast<fbs::ClientCharacterFlip *>(mutable_payload()) : nullptr;
-  }
-  fbs::ClientCharacterAction *mutable_payload_as_ClientCharacterAction() {
-    return payload_type() == fbs::NetPayload_ClientCharacterAction ? static_cast<fbs::ClientCharacterAction *>(mutable_payload()) : nullptr;
-  }
   fbs::ClientCharacterDie *mutable_payload_as_ClientCharacterDie() {
     return payload_type() == fbs::NetPayload_ClientCharacterDie ? static_cast<fbs::ClientCharacterDie *>(mutable_payload()) : nullptr;
   }
@@ -1925,12 +1831,6 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   fbs::ServerCharacterMv *mutable_payload_as_ServerCharacterMv() {
     return payload_type() == fbs::NetPayload_ServerCharacterMv ? static_cast<fbs::ServerCharacterMv *>(mutable_payload()) : nullptr;
-  }
-  fbs::ServerCharacterFlip *mutable_payload_as_ServerCharacterFlip() {
-    return payload_type() == fbs::NetPayload_ServerCharacterFlip ? static_cast<fbs::ServerCharacterFlip *>(mutable_payload()) : nullptr;
-  }
-  fbs::ServerCharacterAction *mutable_payload_as_ServerCharacterAction() {
-    return payload_type() == fbs::NetPayload_ServerCharacterAction ? static_cast<fbs::ServerCharacterAction *>(mutable_payload()) : nullptr;
   }
   fbs::ServerCharacterDie *mutable_payload_as_ServerCharacterDie() {
     return payload_type() == fbs::NetPayload_ServerCharacterDie ? static_cast<fbs::ServerCharacterDie *>(mutable_payload()) : nullptr;
@@ -2102,22 +2002,6 @@ template<> inline const fbs::ClientCharacterMv *NetPacket::payload_as<fbs::Clien
 
 template<> inline fbs::ClientCharacterMv *NetPacket::mutable_payload_as<fbs::ClientCharacterMv>() {
   return mutable_payload_as_ClientCharacterMv();
-}
-
-template<> inline const fbs::ClientCharacterFlip *NetPacket::payload_as<fbs::ClientCharacterFlip>() const {
-  return payload_as_ClientCharacterFlip();
-}
-
-template<> inline fbs::ClientCharacterFlip *NetPacket::mutable_payload_as<fbs::ClientCharacterFlip>() {
-  return mutable_payload_as_ClientCharacterFlip();
-}
-
-template<> inline const fbs::ClientCharacterAction *NetPacket::payload_as<fbs::ClientCharacterAction>() const {
-  return payload_as_ClientCharacterAction();
-}
-
-template<> inline fbs::ClientCharacterAction *NetPacket::mutable_payload_as<fbs::ClientCharacterAction>() {
-  return mutable_payload_as_ClientCharacterAction();
 }
 
 template<> inline const fbs::ClientCharacterDie *NetPacket::payload_as<fbs::ClientCharacterDie>() const {
@@ -2334,22 +2218,6 @@ template<> inline const fbs::ServerCharacterMv *NetPacket::payload_as<fbs::Serve
 
 template<> inline fbs::ServerCharacterMv *NetPacket::mutable_payload_as<fbs::ServerCharacterMv>() {
   return mutable_payload_as_ServerCharacterMv();
-}
-
-template<> inline const fbs::ServerCharacterFlip *NetPacket::payload_as<fbs::ServerCharacterFlip>() const {
-  return payload_as_ServerCharacterFlip();
-}
-
-template<> inline fbs::ServerCharacterFlip *NetPacket::mutable_payload_as<fbs::ServerCharacterFlip>() {
-  return mutable_payload_as_ServerCharacterFlip();
-}
-
-template<> inline const fbs::ServerCharacterAction *NetPacket::payload_as<fbs::ServerCharacterAction>() const {
-  return payload_as_ServerCharacterAction();
-}
-
-template<> inline fbs::ServerCharacterAction *NetPacket::mutable_payload_as<fbs::ServerCharacterAction>() {
-  return mutable_payload_as_ServerCharacterAction();
 }
 
 template<> inline const fbs::ServerCharacterDie *NetPacket::payload_as<fbs::ServerCharacterDie>() const {
@@ -2784,14 +2652,6 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ClientCharacterMv *>(obj);
       return verifier.VerifyTable(ptr);
     }
-    case NetPayload_ClientCharacterFlip: {
-      auto ptr = reinterpret_cast<const fbs::ClientCharacterFlip *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case NetPayload_ClientCharacterAction: {
-      auto ptr = reinterpret_cast<const fbs::ClientCharacterAction *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
     case NetPayload_ClientCharacterDie: {
       auto ptr = reinterpret_cast<const fbs::ClientCharacterDie *>(obj);
       return verifier.VerifyTable(ptr);
@@ -2898,14 +2758,6 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
     }
     case NetPayload_ServerCharacterMv: {
       auto ptr = reinterpret_cast<const fbs::ServerCharacterMv *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case NetPayload_ServerCharacterFlip: {
-      auto ptr = reinterpret_cast<const fbs::ServerCharacterFlip *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case NetPayload_ServerCharacterAction: {
-      auto ptr = reinterpret_cast<const fbs::ServerCharacterAction *>(obj);
       return verifier.VerifyTable(ptr);
     }
     case NetPayload_ServerCharacterDie: {
@@ -3116,14 +2968,6 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ClientCharacterMv *>(obj);
       return ptr->UnPack(resolver);
     }
-    case NetPayload_ClientCharacterFlip: {
-      auto ptr = reinterpret_cast<const fbs::ClientCharacterFlip *>(obj);
-      return ptr->UnPack(resolver);
-    }
-    case NetPayload_ClientCharacterAction: {
-      auto ptr = reinterpret_cast<const fbs::ClientCharacterAction *>(obj);
-      return ptr->UnPack(resolver);
-    }
     case NetPayload_ClientCharacterDie: {
       auto ptr = reinterpret_cast<const fbs::ClientCharacterDie *>(obj);
       return ptr->UnPack(resolver);
@@ -3230,14 +3074,6 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
     }
     case NetPayload_ServerCharacterMv: {
       auto ptr = reinterpret_cast<const fbs::ServerCharacterMv *>(obj);
-      return ptr->UnPack(resolver);
-    }
-    case NetPayload_ServerCharacterFlip: {
-      auto ptr = reinterpret_cast<const fbs::ServerCharacterFlip *>(obj);
-      return ptr->UnPack(resolver);
-    }
-    case NetPayload_ServerCharacterAction: {
-      auto ptr = reinterpret_cast<const fbs::ServerCharacterAction *>(obj);
       return ptr->UnPack(resolver);
     }
     case NetPayload_ServerCharacterDie: {
@@ -3435,14 +3271,6 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ClientCharacterMvT *>(value);
       return CreateClientCharacterMv(_fbb, ptr, _rehasher).Union();
     }
-    case NetPayload_ClientCharacterFlip: {
-      auto ptr = reinterpret_cast<const fbs::ClientCharacterFlipT *>(value);
-      return CreateClientCharacterFlip(_fbb, ptr, _rehasher).Union();
-    }
-    case NetPayload_ClientCharacterAction: {
-      auto ptr = reinterpret_cast<const fbs::ClientCharacterActionT *>(value);
-      return CreateClientCharacterAction(_fbb, ptr, _rehasher).Union();
-    }
     case NetPayload_ClientCharacterDie: {
       auto ptr = reinterpret_cast<const fbs::ClientCharacterDieT *>(value);
       return CreateClientCharacterDie(_fbb, ptr, _rehasher).Union();
@@ -3550,14 +3378,6 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
     case NetPayload_ServerCharacterMv: {
       auto ptr = reinterpret_cast<const fbs::ServerCharacterMvT *>(value);
       return CreateServerCharacterMv(_fbb, ptr, _rehasher).Union();
-    }
-    case NetPayload_ServerCharacterFlip: {
-      auto ptr = reinterpret_cast<const fbs::ServerCharacterFlipT *>(value);
-      return CreateServerCharacterFlip(_fbb, ptr, _rehasher).Union();
-    }
-    case NetPayload_ServerCharacterAction: {
-      auto ptr = reinterpret_cast<const fbs::ServerCharacterActionT *>(value);
-      return CreateServerCharacterAction(_fbb, ptr, _rehasher).Union();
     }
     case NetPayload_ServerCharacterDie: {
       auto ptr = reinterpret_cast<const fbs::ServerCharacterDieT *>(value);
@@ -3753,14 +3573,6 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
       value = new fbs::ClientCharacterMvT(*reinterpret_cast<fbs::ClientCharacterMvT *>(u.value));
       break;
     }
-    case NetPayload_ClientCharacterFlip: {
-      value = new fbs::ClientCharacterFlipT(*reinterpret_cast<fbs::ClientCharacterFlipT *>(u.value));
-      break;
-    }
-    case NetPayload_ClientCharacterAction: {
-      value = new fbs::ClientCharacterActionT(*reinterpret_cast<fbs::ClientCharacterActionT *>(u.value));
-      break;
-    }
     case NetPayload_ClientCharacterDie: {
       value = new fbs::ClientCharacterDieT(*reinterpret_cast<fbs::ClientCharacterDieT *>(u.value));
       break;
@@ -3867,14 +3679,6 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ServerCharacterMv: {
       value = new fbs::ServerCharacterMvT(*reinterpret_cast<fbs::ServerCharacterMvT *>(u.value));
-      break;
-    }
-    case NetPayload_ServerCharacterFlip: {
-      value = new fbs::ServerCharacterFlipT(*reinterpret_cast<fbs::ServerCharacterFlipT *>(u.value));
-      break;
-    }
-    case NetPayload_ServerCharacterAction: {
-      value = new fbs::ServerCharacterActionT(*reinterpret_cast<fbs::ServerCharacterActionT *>(u.value));
       break;
     }
     case NetPayload_ServerCharacterDie: {
@@ -4075,16 +3879,6 @@ inline void NetPayloadUnion::Reset() {
       delete ptr;
       break;
     }
-    case NetPayload_ClientCharacterFlip: {
-      auto ptr = reinterpret_cast<fbs::ClientCharacterFlipT *>(value);
-      delete ptr;
-      break;
-    }
-    case NetPayload_ClientCharacterAction: {
-      auto ptr = reinterpret_cast<fbs::ClientCharacterActionT *>(value);
-      delete ptr;
-      break;
-    }
     case NetPayload_ClientCharacterDie: {
       auto ptr = reinterpret_cast<fbs::ClientCharacterDieT *>(value);
       delete ptr;
@@ -4217,16 +4011,6 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ServerCharacterMv: {
       auto ptr = reinterpret_cast<fbs::ServerCharacterMvT *>(value);
-      delete ptr;
-      break;
-    }
-    case NetPayload_ServerCharacterFlip: {
-      auto ptr = reinterpret_cast<fbs::ServerCharacterFlipT *>(value);
-      delete ptr;
-      break;
-    }
-    case NetPayload_ServerCharacterAction: {
-      auto ptr = reinterpret_cast<fbs::ServerCharacterActionT *>(value);
       delete ptr;
       break;
     }

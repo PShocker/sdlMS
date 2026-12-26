@@ -61,6 +61,28 @@ table Movement{
 
     time:uint32;
     page:uint8;
+
+    // 095 CMovePath 风格：每个移动段携带该段结束时的角色状态。远端在
+    // 这一段播完的边界切到这里的动作/朝向，不再依赖独立 Action/Flip 包
+    // 与位移段之间的到达顺序。action 为空表示发送端不带状态（宠物等）。
+    action:string;
+    action_index:uint32;
+    action_animate:bool;
+    flip:bool;
+
+    // 095 CMovePath 风格的端点速度（px/s）：本段结束时角色的速度。
+    // 远端用上一段终点速度作为本段起点速度，做 Hermite 插值。
+    vx:float;
+    vy:float;
+}
+
+// 一条消息里的连续移动路径元素（095 CMovePath）。
+table MovePath {
+    // 发送端单调递增；接收端用来丢弃晚到的旧包。snapshot=true 表示这是一次
+    // 低频权威状态快照，只在远端和它不一致时才重建回放。
+    seq:uint64;
+    snapshot:bool;
+    elements:[Movement];
 }
 
 table Flip{

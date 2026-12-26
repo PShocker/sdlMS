@@ -284,6 +284,9 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
     PetPickDlgUiSystem::Close();
   }
   SceneSystemInstance::map_id_ = map_id;
+  // 同一张图、同一个角色重新登录时 map_id/id 都不变，不能只靠比较它们来
+  // 重置移动/动作同步缓存；每次真正进入场景都强制下一代。
+  CharacterLogicSystem::ResetNetworkSyncState();
   // 进入游戏后重新开始心跳，避免沿用上一次登录的超时时间。
   ServerHeartbeatInstance::host_heartbeat = 0;
   ServerHeartbeatInstance::client_started = true;

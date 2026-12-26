@@ -221,17 +221,7 @@ table ServerCharacterTrade {
 
 table ServerCharacterMv {
     client_id:uint64;
-    payload:Movement;
-}
-
-table ServerCharacterFlip {
-    client_id:uint64;
-    payload:Flip;
-}
-
-table ServerCharacterAction {
-    client_id:uint64;
-    payload:Action;
+    payload:MovePath;
 }
 
 table ServerCharacterDie {

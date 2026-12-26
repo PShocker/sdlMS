@@ -11,6 +11,8 @@
 
 namespace sdlms {
 
+struct CharacterOtherData;
+
 class ServerCharacterInstance {
  private:
   static void HandleSaveState(const fbs::StateT& v, fbs::CharacterT& c);
@@ -38,16 +40,12 @@ class ServerCharacterInstance {
   static void HandleAttack(uint64_t client_id, fbs::ClientCharacterAttackT& r);
 
   static void HandleMv(uint64_t client_id, fbs::ClientCharacterMvT& m);
-  static void HandleFlip(uint64_t client_id, fbs::ClientCharacterFlipT& m);
-  static void HandleAction(uint64_t client_id, fbs::ClientCharacterActionT& m);
   static void HandleDie(uint64_t client_id, fbs::ClientCharacterDieT& m);
   static void HandleFc(uint64_t client_id, fbs::ClientCharacterFcT& m);
 
   static void HandleServerMv(uint64_t client_id, fbs::ServerCharacterMvT& m);
-  static void HandleServerFlip(uint64_t client_id,
-                               fbs::ServerCharacterFlipT& m);
-  static void HandleServerAction(uint64_t client_id,
-                                 fbs::ServerCharacterActionT& m);
+  static void ApplyServerMoveState(CharacterOtherData& other,
+                                   const fbs::MovementT& movement);
   static void HandleServerDie(uint64_t client_id, fbs::ServerCharacterDieT& m);
   static void HandleServerFc(uint64_t client_id, fbs::ServerCharacterFcT& m);
 

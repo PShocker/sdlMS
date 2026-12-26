@@ -9,6 +9,7 @@
 #include <flat_map>
 #include <map>
 #include <flat_set>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,19 @@ struct CharacterOtherData {
   GameCharacter g_character;
   std::vector<fbs::MovementT> mvs;
   fbs::PlayerT player_t;
+  // 远端移动回放时钟：按实际帧时长累计，跨分段结转剩余时间。不能按
+  // “本帧足够走完整段就丢弃多出来的毫秒”的算法，否则 34ms 的分段在
+  // 60Hz 下会被拖成 3 帧（50ms），看起来一快一慢。
+  double move_elapsed_ms = 0.0;
+  // 起播前等待攒缓冲的时长；网络断流时等够阈值也先播已有的段。
+  double move_wait_ms = 0.0;
+  bool move_started = false;
+  // 当前显示点的速度（px/s），作为下一段的 Hermite 起点速度；
+  // 一段播完后更新为该段 Movement.vx/vy。
+  float move_vx = 0.0f;
+  float move_vy = 0.0f;
+  // 最近一次接受的 MovePath 序号；更旧的包直接丢弃。
+  uint64_t last_move_seq = 0;
 };
 
 struct CharacterBoneData {

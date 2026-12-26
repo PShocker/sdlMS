@@ -123,9 +123,9 @@ class CharacterLogicSystem {
   static void RunOthersMv();
   static void RunOthers();
   static void RunNetworkSync();
-  static void RunNetworkSyncAction();
+  // 每帧调用：累计未发送位移的耗时，按约 33ms 节流；内部处理换图、换角色
+  // 和死亡时的发送基线重置。
   static void RunNetworkSyncPos();
-  static void RunNetworkSyncFlip();
   static void RunNetworkSyncFace();
   static void RunNetworkSyncSelf();
   static void RunNetworkSyncHp();
@@ -135,6 +135,10 @@ class CharacterLogicSystem {
   static void RunAnimateChair(GameCharacter& g_character);
 
  public:
+  // 进入新场景后调用：重建移动起点，并重新同步脸部状态。
+  // 同一张地图、同一个角色重新登录也必须走这里，所以不能只比较 map_id/id。
+  static void ResetNetworkSyncState();
+
   // 脸部 idle/blink 动画（095 立绘也会眨眼）。
   static void RunFaceAnimate(GameCharacter& g_character);
   // 让外部（如商城的试穿小人）也能推进脸部表情动画。

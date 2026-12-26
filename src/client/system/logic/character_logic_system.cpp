@@ -92,6 +92,9 @@ int32_t LoadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
 }
 
 uint64_t teleport_lock_until_ = 0;
+// 每次真正进入场景时递增。角色/网络同步用的函数级静态缓存据此丢掉上一张图、
+// 上一角色或上一次登录留下的“已发送”状态（同一张图重新登录也要重置）。
+uint64_t network_sync_generation_ = 0;
 
 }  // namespace
 
@@ -2157,68 +2160,236 @@ void CharacterLogicSystem::RunNetworkSyncState() {
   ccs_.payload.clear();
 }
 
-void CharacterLogicSystem::RunNetworkSyncAction() {
-  const auto& sf = CharacterGameInstance::self_;
-  auto map_id = SceneSystemInstance::map_id_;
-
-  static std::u16string action;
-  static bool action_animate;
-  if (action != sf.action || action_animate != sf.action_animate) {
-    fbs::ActionT a;
-    a.action = {sf.action.begin(), sf.action.end()};
-    a.action_animate = sf.action_animate;
-    a.action_index = sf.action_index;
-
-    fbs::ClientCharacterActionT cct;
-    cct.map_id = map_id;
-    cct.payload = std::make_unique<fbs::ActionT>(a);
-
-    ClientRequest::SendToHost(cct);
-    action = sf.action;
-    action_animate = sf.action_animate;
-  }
-}
 const static int32_t MIN_SEND_INTERVAL_MS = 33;
 
 void CharacterLogicSystem::RunNetworkSyncPos() {
   const auto& sf = CharacterGameInstance::self_;
-  auto map_id = SceneSystemInstance::map_id_;
-  static SDL_FPoint pos;
-  if ((sf.pos.x != pos.x || sf.pos.y != pos.y) && sf.action != u"dead") {
-    fbs::MovementT mv;
-    mv.x1 = pos.x;
-    mv.y1 = pos.y;
-    mv.x2 = sf.pos.x;
-    mv.y2 = sf.pos.y;
-    mv.page = sf.page;
-    mv.time = std::min(Window::delta_time_, MIN_SEND_INTERVAL_MS);
-    pos = sf.pos;
+  const auto map_id = SceneSystemInstance::map_id_;
+
+  // 095 CMovePath 风格：动作/朝向随移动路径元素一起同步。移动段累计到
+  // 33ms 发一段；动作或朝向变化时，先把变化前已累计的位移按旧状态发出去，
+  // 再发一个 time=0 的状态元素作为精确的动作边界，之后的新位移自然带新状态。
+  static bool initialized = false;
+  static uint32_t last_map_id = 0;
+  static uint64_t last_character_id = 0;
+  static SDL_FPoint sent_pos{};
+  static int32_t pending_ms = 0;
+  static uint64_t last_seen_ms = 0;
+  static uint64_t seen_generation = 0;
+  static std::u16string last_action;
+  static uint32_t last_action_index = 0;
+  static bool last_action_animate = false;
+  static bool last_flip = false;
+  static float last_vx = 0.0f;
+  static float last_vy = 0.0f;
+  static std::vector<fbs::MovementT> outbox;
+  static uint64_t outbox_first_ms = 0;
+  static uint64_t path_seq = 0;
+  static uint64_t last_keyframe_ms = 0;
+  constexpr size_t kMaxMovePathElements = 2;
+  constexpr uint64_t kMovePathFlushMs = 50;
+  // 周期权威快照的间隔。调大后减少常态流量，但丢包/卡顿后的兜底纠偏
+  // 最晚也要等这么久；卡顿恢复时若已到期仍会立即补发快照。
+  constexpr uint64_t kKeyframeIntervalMs = 1000;
+
+  auto flush_path = [&](bool snapshot = false) {
+    if (outbox.empty()) {
+      return;
+    }
+    fbs::MovePathT path;
+    path.elements.reserve(outbox.size());
+    for (auto& element : outbox) {
+      path.elements.push_back(
+          std::make_unique<fbs::MovementT>(std::move(element)));
+    }
+    outbox.clear();
+    outbox_first_ms = 0;
     fbs::ClientCharacterMvT mvt;
     mvt.map_id = map_id;
-    mvt.payload = std::make_unique<fbs::MovementT>(mv);
+    path.seq = ++path_seq;
+    path.snapshot = snapshot;
+    mvt.payload = std::make_unique<fbs::MovePathT>(std::move(path));
     ClientRequest::SendToHost(mvt);
-  }
-}
+  };
+  auto append_movement = [&](float x1, float y1, float x2, float y2,
+                             uint32_t time_ms, const std::u16string& action,
+                             uint32_t action_index, bool action_animate,
+                             bool flip, float vx, float vy, uint8_t page) {
+    fbs::MovementT mv;
+    mv.x1 = x1;
+    mv.y1 = y1;
+    mv.x2 = x2;
+    mv.y2 = y2;
+    mv.page = page;
+    mv.time = time_ms;
+    mv.action = std::string{action.begin(), action.end()};
+    mv.action_index = action_index;
+    mv.action_animate = action_animate;
+    mv.flip = flip;
+    mv.vx = vx;
+    mv.vy = vy;
+    if (outbox.empty()) {
+      outbox_first_ms = Window::dt_now_;
+    }
+    outbox.push_back(std::move(mv));
+  };
 
-void CharacterLogicSystem::RunNetworkSyncFlip() {
-  const auto& sf = CharacterGameInstance::self_;
-  auto map_id = SceneSystemInstance::map_id_;
-  static bool flip;
-  if (flip != sf.flip) {
-    fbs::FlipT f;
-    f.flip = sf.flip;
-    fbs::ClientCharacterFlipT fpt;
-    fpt.map_id = map_id;
-    fpt.payload = std::make_unique<fbs::FlipT>(f);
-    ClientRequest::SendToHost(fpt);
-    flip = sf.flip;
+  const uint64_t now = Window::dt_now_;
+  if (last_seen_ms == now) {
+    return;
   }
+  const int32_t frame_ms = static_cast<int32_t>(
+      std::min<uint64_t>(now - last_seen_ms, 100));
+  last_seen_ms = now;
+  auto maybe_send_keyframe = [&]() {
+    if (now - last_keyframe_ms < kKeyframeIntervalMs) {
+      return;
+    }
+    last_keyframe_ms = now;
+    // 先按正常顺序把尚未发送的位移和 outbox 冲掉，快照永远排在其后。
+    if (sf.pos.x != sent_pos.x || sf.pos.y != sent_pos.y) {
+      if (pending_ms == 0) {
+        pending_ms = frame_ms;
+      }
+      append_movement(sent_pos.x, sent_pos.y, sf.pos.x, sf.pos.y,
+                      static_cast<uint32_t>(pending_ms), sf.action,
+                      sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
+                      self_vspeed_, sf.page);
+      sent_pos = sf.pos;
+      pending_ms = 0;
+    }
+    if (!outbox.empty()) {
+      flush_path(false);
+    }
+    // 单个零时长元素就是当前权威状态；接收端只在发现不一致时才用
+    // 80ms 追帧纠偏，一致就忽略，不会打断正常插值。
+    append_movement(sf.pos.x, sf.pos.y, sf.pos.x, sf.pos.y, 0, sf.action,
+                    sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
+                    self_vspeed_, sf.page);
+    flush_path(true);
+    last_action = sf.action;
+    last_action_index = sf.action_index;
+    last_action_animate = sf.action_animate;
+    last_flip = sf.flip;
+    last_vx = self_hspeed_;
+    last_vy = self_vspeed_;
+  };
+
+  // sent_pos 只能在换图、换角色或重新登录时重置；否则换图/复活后的第一包
+  // 会把上一张图、上一个角色或死亡前的位置当作 x1。
+  if (!initialized || seen_generation != network_sync_generation_ ||
+      last_map_id != map_id || last_character_id != sf.id) {
+    initialized = true;
+    seen_generation = network_sync_generation_;
+    last_map_id = map_id;
+    last_character_id = sf.id;
+    sent_pos = sf.pos;
+    pending_ms = 0;
+    last_action = sf.action;
+    last_action_index = sf.action_index;
+    last_action_animate = sf.action_animate;
+    last_flip = sf.flip;
+    last_vx = self_hspeed_;
+    last_vy = self_vspeed_;
+    outbox.clear();
+    outbox_first_ms = 0;
+    last_keyframe_ms = now;
+    return;
+  }
+
+  if (sf.action == u"dead") {
+    // 死亡期间不发移动包；但基线要跟到当前位置，复活后的第一段不能从
+    // 死亡前的位置插值过来。
+    sent_pos = sf.pos;
+    pending_ms = 0;
+    last_action = sf.action;
+    last_action_index = sf.action_index;
+    last_action_animate = sf.action_animate;
+    last_flip = sf.flip;
+    last_vx = 0.0f;
+    last_vy = 0.0f;
+    outbox.clear();
+    outbox_first_ms = 0;
+    return;
+  }
+
+  const bool state_changed =
+      sf.action != last_action || sf.action_animate != last_action_animate ||
+      sf.flip != last_flip;
+  if (state_changed) {
+    pending_ms += frame_ms;
+    if (sf.pos.x != sent_pos.x || sf.pos.y != sent_pos.y) {
+      // 这段位移发生在旧状态期间，先按旧状态冲出去。
+      append_movement(sent_pos.x, sent_pos.y, sf.pos.x, sf.pos.y,
+                      static_cast<uint32_t>(pending_ms), last_action,
+                      last_action_index, last_action_animate, last_flip,
+                      last_vx, last_vy, sf.page);
+    }
+    // 零时长状态元素：远端在队列里到此元素时精确切换动作/朝向。
+    append_movement(sf.pos.x, sf.pos.y, sf.pos.x, sf.pos.y, 0, sf.action,
+                    sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
+                    self_vspeed_, sf.page);
+    // 动作边界不等待批量窗口：旧状态位移和零时长状态元素同一包立即发出。
+    flush_path();
+    sent_pos = sf.pos;
+    pending_ms = 0;
+    last_action = sf.action;
+    last_action_index = sf.action_index;
+    last_action_animate = sf.action_animate;
+    last_flip = sf.flip;
+    last_vx = self_hspeed_;
+    last_vy = self_vspeed_;
+    maybe_send_keyframe();
+    return;
+  }
+
+  // 动作帧序号会逐帧变化，但不单独触发状态事件；保留上一帧序号，供
+  // 下一次动作真正变化时给“旧状态位移”封口。
+  last_action_index = sf.action_index;
+  last_vx = self_hspeed_;
+  last_vy = self_vspeed_;
+
+  const bool moved = sf.pos.x != sent_pos.x || sf.pos.y != sent_pos.y;
+  if (!moved) {
+    pending_ms = 0;
+    if (!outbox.empty() &&
+        (outbox.size() >= kMaxMovePathElements ||
+         now - outbox_first_ms >= kMovePathFlushMs)) {
+      flush_path();
+    }
+    maybe_send_keyframe();
+    return;
+  }
+
+  pending_ms += frame_ms;
+  if (pending_ms < MIN_SEND_INTERVAL_MS) {
+    maybe_send_keyframe();
+    return;
+  }
+
+  append_movement(sent_pos.x, sent_pos.y, sf.pos.x, sf.pos.y,
+                  static_cast<uint32_t>(pending_ms), sf.action,
+                  sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
+                  self_vspeed_, sf.page);
+  sent_pos = sf.pos;
+  pending_ms = 0;
+  // 连续移动时通常两个元素装一包；动作边界走上面的立即 flush。
+  if (outbox.size() >= kMaxMovePathElements ||
+      now - outbox_first_ms >= kMovePathFlushMs) {
+    flush_path();
+  }
+  maybe_send_keyframe();
 }
 
 void CharacterLogicSystem::RunNetworkSyncFace() {
   const auto& sf = CharacterGameInstance::self_;
   auto map_id = SceneSystemInstance::map_id_;
   static std::u16string face;
+  static uint64_t seen_generation = 0;
+  if (seen_generation != network_sync_generation_) {
+    seen_generation = network_sync_generation_;
+    face.clear();
+  }
   if (face != sf.face.action) {
     if (sf.face.action != u"blink") {
       fbs::FaceT ft;
@@ -2319,8 +2490,13 @@ void CharacterLogicSystem::QueueFullStateSync() {
   push_item_state(sf.mount_item);
 }
 
+void CharacterLogicSystem::ResetNetworkSyncState() {
+  ++network_sync_generation_;
+}
+
 void CharacterLogicSystem::RunNetworkSync() {
-  RunNetworkSyncAction();
+  // 动作/朝向已经并进 Movement 路径；这里只调度位置状态、角色数据和脸部同步。
+  RunNetworkSyncPos();
   RunNetworkSyncSelf();
   RunNetworkSyncHp();
   RunNetworkSyncMaxHp();
@@ -2331,8 +2507,6 @@ void CharacterLogicSystem::RunNetworkSync() {
     return;
   }
   time = Window::dt_now_;
-  RunNetworkSyncPos();
-  RunNetworkSyncFlip();
   RunNetworkSyncFace();
 }
 
@@ -2686,41 +2860,186 @@ void CharacterLogicSystem::RunStateMachine() {
 }
 
 void CharacterLogicSystem::RunOthersMv() {
+  // 允许约两个 33ms 分段的平滑缓冲；积压超过它（比如对方进图加载期间，
+  // 本客户端还没处理完场景快照，却已经排队了对方整整一段历史）就合并成
+  // 一段从当前位置到最新目标的追帧。
+  constexpr double kMaxMoveBacklogMs = 120.0;
+  constexpr uint32_t kMoveCatchUpMs = 80;
+  constexpr double kMoveBufferMs = 60.0;
+
   for (auto& c : CharacterGameInstance::others_ | std::views::values) {
     auto& mvs = c.mvs;
+
+    auto apply_move_state = [&c](const fbs::MovementT& mv) {
+      ServerCharacterInstance::ApplyServerMoveState(c, mv);
+    };
+    // time=0 是动作/朝向状态元素，不是位移：即使还没攒够缓冲时间、
+    // 或者本帧的移动时间已经用完，也要马上在当前位置应用。
+    auto drain_state_events = [&]() {
+      while (!mvs.empty() && mvs.front().time == 0) {
+        const auto& mv = mvs.front();
+        c.g_character.pos.x = mv.x2;
+        c.g_character.pos.y = mv.y2;
+        c.g_character.page = mv.page;
+        apply_move_state(mv);
+        c.move_elapsed_ms = 0.0;
+        c.move_vx = mv.vx;
+        c.move_vy = mv.vy;
+        mvs.erase(mvs.begin());
+      }
+    };
+
+    if (!mvs.empty()) {
+      double backlog_ms = 0.0;
+      for (size_t i = 0; i < mvs.size(); ++i) {
+        double remain_ms = static_cast<double>(mvs[i].time);
+        if (i == 0) {
+          remain_ms -= c.move_elapsed_ms;
+        }
+        backlog_ms += std::max(remain_ms, 0.0);
+      }
+      if (backlog_ms > kMaxMoveBacklogMs) {
+        auto first_state = mvs.front();
+        const auto latest = mvs.back();
+        auto& pos = c.g_character.pos;
+        mvs.clear();
+        c.move_elapsed_ms = 0.0;
+        if (pos.x != latest.x2 || pos.y != latest.y2) {
+          fbs::MovementT catch_up;
+          catch_up.x1 = pos.x;
+          catch_up.y1 = pos.y;
+          catch_up.x2 = latest.x2;
+          catch_up.y2 = latest.y2;
+          catch_up.time = kMoveCatchUpMs;
+          catch_up.page = latest.page;
+          // 被压缩的区间从 first_state 开始，期间先保持起始状态。
+          catch_up.action = std::move(first_state.action);
+          catch_up.action_index = first_state.action_index;
+          catch_up.action_animate = first_state.action_animate;
+          catch_up.flip = first_state.flip;
+          catch_up.vx = latest.vx;
+          catch_up.vy = latest.vy;
+          mvs.push_back(catch_up);
+        } else {
+          c.g_character.page = latest.page;
+        }
+        // 追帧到达最新位置后，用零时长元素补上最新状态。
+        fbs::MovementT tail;
+        tail.x1 = latest.x2;
+        tail.y1 = latest.y2;
+        tail.x2 = latest.x2;
+        tail.y2 = latest.y2;
+        tail.time = 0;
+        tail.page = latest.page;
+        tail.action = latest.action;
+        tail.action_index = latest.action_index;
+        tail.action_animate = latest.action_animate;
+        tail.flip = latest.flip;
+        tail.vx = latest.vx;
+        tail.vy = latest.vy;
+        mvs.push_back(std::move(tail));
+      }
+    }
+
+    drain_state_events();
+
     if (mvs.empty()) {
+      c.move_elapsed_ms = 0.0;
+      c.move_wait_ms = 0.0;
+      c.move_started = false;
       continue;
     }
-    auto mv = mvs[0];
-    // mv.time comes off the wire; 0 would divide by zero and turn the remote
-    // character position into inf/NaN.
-    auto per = mv.time > 0 ? Window::delta_time_ / static_cast<float>(mv.time)
-                           : 1.0f;
-    if (!std::isfinite(per)) {
-      per = 1.0f;
-    }
-    // 计算当前点在线段上的进度（基于 x 和 y）
-    float dx = mv.x2 - mv.x1;
-    float dy = mv.y2 - mv.y1;
-    float length_sq = dx * dx + dy * dy;
 
-    if (length_sq > 0) {
-      // 投影参数 t：当前点在线段上的位置（0=起点，1=终点）
-      float t = ((c.g_character.pos.x - mv.x1) * dx +
-                 (c.g_character.pos.y - mv.y1) * dy) /
-                length_sq;
-      t = std::clamp(t, 0.0f, 1.0f);
-      per += t;
+    if (!c.move_started) {
+      double buffered_ms = 0.0;
+      for (const auto& queued : mvs) {
+        buffered_ms += static_cast<double>(queued.time);
+      }
+      c.move_wait_ms += static_cast<double>(std::max(Window::delta_time_, 0));
+      if (buffered_ms >= kMoveBufferMs || c.move_wait_ms >= kMoveBufferMs) {
+        c.move_started = true;
+        c.move_wait_ms = 0.0;
+      }
     }
-    per = std::min(per, 1.0f);
 
-    auto per_x = mv.x1 + (mv.x2 - mv.x1) * per;
-    auto per_y = mv.y1 + (mv.y2 - mv.y1) * per;
-    c.g_character.pos.x = per_x;
-    c.g_character.pos.y = per_y;
-    c.g_character.page = mv.page;
-    if (per >= 1.0f) {
-      mvs.erase(mvs.begin());
+    if (c.move_started) {
+      double budget_ms =
+          static_cast<double>(std::max(Window::delta_time_, 0));
+      // 一帧的时间可以跨过多个分段；到分段边界后剩余的毫秒继续走下一段，
+      // 这样 34ms 的分段在 60Hz 下不会因为取整被拖成 50ms。
+      while (budget_ms > 0.0 && !mvs.empty()) {
+        auto& mv = mvs.front();
+        if (mv.time == 0) {
+          c.g_character.pos.x = mv.x2;
+          c.g_character.pos.y = mv.y2;
+          c.g_character.page = mv.page;
+          apply_move_state(mv);
+          c.move_elapsed_ms = 0.0;
+          c.move_vx = mv.vx;
+          c.move_vy = mv.vy;
+          mvs.erase(mvs.begin());
+          continue;
+        }
+        if (c.move_elapsed_ms == 0.0) {
+          // 元素携带的是本段生效的状态；从实际显示位置起步，不用可能
+          // 落后于场景快照的 x1。
+          apply_move_state(mv);
+          mv.x1 = c.g_character.pos.x;
+          mv.y1 = c.g_character.pos.y;
+        }
+        const double duration_ms = static_cast<double>(mv.time);
+        const double remain_ms = duration_ms - c.move_elapsed_ms;
+        if (remain_ms <= 0.0) {
+          c.g_character.pos.x = mv.x2;
+          c.g_character.pos.y = mv.y2;
+          c.g_character.page = mv.page;
+          c.move_elapsed_ms = 0.0;
+          c.move_vx = mv.vx;
+          c.move_vy = mv.vy;
+          mvs.erase(mvs.begin());
+          continue;
+        }
+        if (budget_ms < remain_ms) {
+          c.move_elapsed_ms += budget_ms;
+          // 095 CMovePath 的 Hermite 混合：上一段终点速度作为起点速度，
+          // 本段 vx/vy 作为终点速度。以秒为单位的端点切线长度是 v*时长。
+          const float t = static_cast<float>(c.move_elapsed_ms / duration_ms);
+          const float t2 = t * t;
+          const float t3 = t2 * t;
+          const float h00 = 2.0f * t3 - 3.0f * t2 + 1.0f;
+          const float h10 = t3 - 2.0f * t2 + t;
+          const float h01 = -2.0f * t3 + 3.0f * t2;
+          const float h11 = t3 - t2;
+          const float duration_s = static_cast<float>(duration_ms / 1000.0);
+          c.g_character.pos.x =
+              h00 * mv.x1 + h10 * c.move_vx * duration_s + h01 * mv.x2 +
+              h11 * mv.vx * duration_s;
+          c.g_character.pos.y =
+              h00 * mv.y1 + h10 * c.move_vy * duration_s + h01 * mv.y2 +
+              h11 * mv.vy * duration_s;
+          c.g_character.page = mv.page;
+          budget_ms = 0.0;
+        } else {
+          budget_ms -= remain_ms;
+          c.g_character.pos.x = mv.x2;
+          c.g_character.pos.y = mv.y2;
+          c.g_character.page = mv.page;
+          c.move_elapsed_ms = 0.0;
+          c.move_vx = mv.vx;
+          c.move_vy = mv.vy;
+          mvs.erase(mvs.begin());
+          // 时间刚好用尽时，后面的零时长状态元素仍必须在同一帧应用，
+          // 否则落地那一帧会停在 ground + jump 的姿势。
+          drain_state_events();
+        }
+      }
+      drain_state_events();
+    }
+
+    if (mvs.empty()) {
+      c.move_elapsed_ms = 0.0;
+      c.move_wait_ms = 0.0;
+      c.move_started = false;
     }
   }
 }
