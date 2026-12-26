@@ -12,6 +12,7 @@
 namespace sdlms {
 
 class CharacterStatUiSystem : public UiComponentHost<CharacterStatUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static void RenderBackgrnd();
   static void RenderText();

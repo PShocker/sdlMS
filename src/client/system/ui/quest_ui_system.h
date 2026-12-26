@@ -17,6 +17,7 @@ namespace sdlms {
 // QuestCategory group order/color, quest/chain rows with the state icons, the
 // quest-helper checkboxes and the detail panel on the right.
 class QuestUiSystem : public UiComponentHost<QuestUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static SDL_FPoint LoadWh();
   static void RenderBackgrnd();

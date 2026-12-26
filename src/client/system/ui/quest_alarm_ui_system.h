@@ -20,6 +20,7 @@ namespace sdlms {
 // quests expire after 10 minutes unless clicked. The list is saved with the
 // character (order preserved, AUTO/closed flags in CharacterSaveData).
 class QuestAlarmUiSystem : public UiComponentHost<QuestAlarmUiSystem> {
+  friend class WindowPositionMemory;
  private:
   struct RowRect {
     std::u16string id;

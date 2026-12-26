@@ -15,6 +15,7 @@ namespace sdlms {
 // 背景自带标题栏（蘑菇图标）、房间名输入框、底栏。
 // 窗口是 modal 的：打开期间下层界面不接受输入、按钮不接受 hover。
 class MinigameSetupUiSystem : public UiComponentHost<MinigameSetupUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static SDL_FPoint LoadWh();
 

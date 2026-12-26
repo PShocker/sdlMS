@@ -18,6 +18,7 @@ namespace sdlms {
 //   - PartyHpUiSystem：看血量
 //   - UserListUiSystem  ：管理（邀请/踢人/创建队伍）
 class PartyHpUiSystem {
+  friend class WindowPositionMemory;
  public:
   static bool Render();
   static bool Event(SDL_Event* event);

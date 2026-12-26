@@ -13,6 +13,7 @@
 namespace sdlms {
 
 class KeybindingUiSystem : public UiComponentHost<KeybindingUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static bool RenderInfo();
 

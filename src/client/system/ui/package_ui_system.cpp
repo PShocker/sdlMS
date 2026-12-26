@@ -117,19 +117,6 @@ int ItemCountForDisplay(int tab, std::polymorphic<GameItem>& item) {
   return std::max(1, ItemGameInstance::LoadItemNum(item));
 }
 
-// 拖动时贴边吸附（maplegd WindowPlacement 的 SNAP_DISTANCE：离屏幕边缘
-// 10px 内直接贴上去）。窗口位置不落盘，每次打开都居中。
-float SnapToEdge(float value, float max_value) {
-  constexpr float kSnap = 10.0f;
-  if (std::fabs(value) <= kSnap) {
-    return 0.0f;
-  }
-  if (std::fabs(value - max_value) <= kSnap) {
-    return max_value;
-  }
-  return value;
-}
-
 // maplegd ItemWindow.STAT_CHANGE_PREFIXES：只有这些 Use 页道具支持双击使用，
 // 204 卷轴必须拖到装备上（不能双击消耗）。
 bool IsStatChangeItem(const std::u16string& id) {
@@ -941,13 +928,10 @@ void PackageUiSystem::EventDragEnd() {
 
 void PackageUiSystem::EventDragMove(SDL_Event* event) {
   if (drag_.has_value()) {
-    pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
-    auto& camera = CameraGameInstance::camera_;
-    auto [w, h] = LoadWh();
-    pos_.x = SnapToEdge(pos_.x, camera.w - w);
-    pos_.y = SnapToEdge(pos_.y, camera.h - h);
-    pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
-    pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
+    const auto [w, h] = LoadWh();
+    pos_ = WindowPositionMemory::Drag(
+        &Render, {event->motion.x + drag_->x, event->motion.y + drag_->y}, w,
+        h);
     WindowPositionMemory::Save(&Render, pos_);
   }
   return;

@@ -14,6 +14,7 @@
 namespace sdlms {
 
 class WorldmapUiSystem : public UiComponentHost<WorldmapUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static void RenderBackgrnd();
   static void RenderMap();

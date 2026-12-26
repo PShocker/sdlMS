@@ -10,6 +10,7 @@
 #include "src/client/system/ui/component/scroll.h"
 #include "src/client/system/ui/minimap_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -829,11 +830,10 @@ void UserListUiSystem::EventDragEnd() {
 
 void UserListUiSystem::EventDragMove(SDL_Event* event) {
   if (drag_.has_value()) {
-    pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
-    auto& camera = CameraGameInstance::camera_;
-    auto [w, h] = LoadWh();
-    pos_.x = std::clamp(pos_.x, (float)0, camera.w - w);
-    pos_.y = std::clamp(pos_.y, (float)0, camera.h - h);
+    const auto [w, h] = LoadWh();
+    pos_ = WindowPositionMemory::Drag(
+        &Render, {event->motion.x + drag_->x, event->motion.y + drag_->y}, w,
+        h);
   }
 }
 

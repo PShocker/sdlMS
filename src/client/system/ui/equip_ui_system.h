@@ -39,6 +39,7 @@ enum class EquipMouseIndex {
 };
 
 class EquipUiSystem : public UiComponentHost<EquipUiSystem> {
+  friend class WindowPositionMemory;
  private:
   // 一格在窗口里怎么画：
   //   kEquip    普通装备（装备页）

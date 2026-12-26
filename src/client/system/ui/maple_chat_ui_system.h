@@ -19,6 +19,7 @@ namespace sdlms {
 // 中间聊天记录（VScr4 滚动），底部输入框 + ENTER/举报按钮，
 // 最小化时新消息用 newchat 气泡闪烁提示（095 StartBlink）。
 class MapleChatUiSystem : public UiComponentHost<MapleChatUiSystem> {
+  friend class WindowPositionMemory;
  public:
   struct Member {
     fbs::PlayerT player;

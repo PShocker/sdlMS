@@ -11,6 +11,7 @@
 namespace sdlms {
 
 class SkillUiSystem : public UiComponentHost<SkillUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static void RenderBackgrnd();
   static void RenderSkillEntry();

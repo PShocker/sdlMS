@@ -14,6 +14,7 @@
 namespace sdlms {
 
 class MinimapUiSystem : public UiComponentHost<MinimapUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static void RenderMaxBackgrnd();
   static void RenderMinBackgrnd();

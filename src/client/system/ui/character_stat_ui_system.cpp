@@ -283,26 +283,6 @@ void RenderJobImage() {
 }
 
 // ===========================================================================
-// 拖动贴边吸附（maplegd WindowPlacement 的 SNAP_DISTANCE）
-// ---------------------------------------------------------------------------
-// 窗口位置不落盘：每次打开都居中，拖动时只在离屏幕边缘 10px 内贴一下。
-// 「详细」展开状态留在内存里（本次会话内开关有效），不写文件。
-// ===========================================================================
-constexpr float kSnapDistance = 10.0f;
-
-// 拖动时贴边吸附（maplegd WindowPlacement._snap_to_line 的屏幕边那一半，
-// 和背包窗 SnapToEdge 同一条规则）。
-float SnapToEdge(float value, float max_value) {
-  if (std::fabs(value) <= kSnapDistance) {
-    return 0.0f;
-  }
-  if (std::fabs(value - max_value) <= kSnapDistance) {
-    return max_value;
-  }
-  return value;
-}
-
-// ===========================================================================
 // 悬停提示（maplegd StatWindow.TOOL_TIPS + UiToolTip）
 // ---------------------------------------------------------------------------
 // 主属性的标签（{stat}Label_lt → {stat}Label_rb，不含 rb）和 Detail 的每一行
@@ -948,14 +928,10 @@ void CharacterStatUiSystem::EventDragEnd() {
 
 void CharacterStatUiSystem::EventDragMove(SDL_Event* event) {
   if (drag_.has_value()) {
-    pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
-    auto& camera = CameraGameInstance::camera_;
-    auto wh = LoadWh();
-    // 贴边吸附（maplegd WindowPlacement 的屏幕边吸附），再夹进屏幕。
-    pos_.x = SnapToEdge(pos_.x, camera.w - wh.x);
-    pos_.y = SnapToEdge(pos_.y, camera.h - wh.y);
-    pos_.x = std::clamp(pos_.x, (float)0, camera.w - wh.x);
-    pos_.y = std::clamp(pos_.y, (float)0, camera.h - wh.y);
+    const auto [w, h] = LoadWh();
+    pos_ = WindowPositionMemory::Drag(
+        &Render, {event->motion.x + drag_->x, event->motion.y + drag_->y}, w,
+        h);
     WindowPositionMemory::Save(&Render, pos_);
   }
   return;

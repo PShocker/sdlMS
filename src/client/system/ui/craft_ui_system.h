@@ -15,6 +15,7 @@
 namespace sdlms {
 
 class CraftUiSystem : public UiComponentHost<CraftUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static void RenderBackgrnd();
   static void RenderLevel();

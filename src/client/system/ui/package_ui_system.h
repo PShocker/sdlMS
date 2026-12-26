@@ -16,6 +16,7 @@
 namespace sdlms {
 
 class PackageUiSystem : public UiComponentHost<PackageUiSystem> {
+  friend class WindowPositionMemory;
  private:
   static void RenderBackgrnd();
   static void RenderTab();

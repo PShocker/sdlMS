@@ -405,11 +405,10 @@ bool MinigameSetupUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_MOTION: {
       if (drag_.has_value()) {
-        auto& camera = CameraGameInstance::camera_;
-        auto [w, h] = LoadWh();
-        pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
-        pos_.x = std::clamp(pos_.x, 0.0f, camera.w - w);
-        pos_.y = std::clamp(pos_.y, 0.0f, camera.h - h);
+        const auto [w, h] = LoadWh();
+        pos_ = WindowPositionMemory::Drag(
+            &Render, {event->motion.x + drag_->x, event->motion.y + drag_->y}, w,
+            h);
         WindowPositionMemory::Save(&Render, pos_);
         const auto& layout = GetLayout(game_type_);
         name_input_.r = SDL_Rect{

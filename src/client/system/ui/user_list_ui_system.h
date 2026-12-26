@@ -14,6 +14,7 @@ namespace sdlms {
 // 「MAPLE SOCIAL」标题、Buddy / Party / Blacklist 三个页签，每页自带底部面板和按钮。
 // 版式常量全部照 maplegd（src/ui/user_list_window.gd、src/ui/buddy_tab.gd）。
 class UserListUiSystem {
+  friend class WindowPositionMemory;
  private:
   static void RenderBackgrnd(float x, float y, float w, float h);
 

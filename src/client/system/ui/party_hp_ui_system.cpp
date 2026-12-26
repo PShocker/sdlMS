@@ -9,6 +9,7 @@
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/ui/user_list_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system/system.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
@@ -277,7 +278,10 @@ bool PartyHpUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_MOTION: {
       if (drag_.has_value()) {
-        pos_ = {event->motion.x + drag_->x, event->motion.y + drag_->y};
+        const auto [w, h] = LoadWh();
+        pos_ = WindowPositionMemory::Drag(
+            &Render, {event->motion.x + drag_->x, event->motion.y + drag_->y}, w,
+            h);
         return false;  // 拖拽中的移动事件不往下传
       }
       // 鼠标悬停在面板内时也不让下层 UI 收到移动（避免它们误判 hover）
