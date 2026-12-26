@@ -485,7 +485,7 @@ void SceneSystemInstance::QuitPrepare() {
   if (TradeUiSystem::IsOpen() || !TradeUiSystem::my_offers_.empty()) {
     TradeUiSystem::Close();
   }
-  GameSaveSystemInstance::SaveGame();
+  GameSaveSystemInstance::SaveGame(true);
   // 原来这里发 ClientScene{map_id=0}，服务端只会 CleanClient（把人从场景里
   // 摘掉并广播 ServerCharacterOut），clients_/宠物/交易这些全局状态还留着，
   // 得靠 10 秒心跳超时兜底。改用 ClientQuit 后服务端一次做完：

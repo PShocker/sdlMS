@@ -78,6 +78,7 @@ enum LineColor {
   kSystem = 1,
   kError = 2,
   kNotice = 3,
+  kGray = 4,
 };
 
 std::u16string U16FromNum(uint32_t num) {
@@ -578,6 +579,9 @@ void MapleChatUiSystem::RenderChatLog() {
         break;
       case kNotice:
         Freetype::LoadColor(90, 130, 60, 255);
+        break;
+      case kGray:
+        Freetype::LoadColor(187, 187, 187, 255);
         break;
       default:
         Freetype::LoadColor(30, 30, 30, 255);

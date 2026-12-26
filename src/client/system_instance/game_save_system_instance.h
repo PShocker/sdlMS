@@ -24,7 +24,9 @@ class GameSaveSystemInstance {
   // 空存档盖掉。
   static LoadResult LoadSave(const std::string& login);
 
-  static bool SaveGame();
+  // logging_out mirrors maplegd QuestHelper.save(true): unfinished automatically
+  // added quest-alarm entries are left out of this save.
+  static bool SaveGame(bool logging_out = false);
   // 游戏内的调用点用这个：存盘失败时弹一条提示（不然玩家根本不知道没存上）。
   static bool SaveGameAndNotify();
 };

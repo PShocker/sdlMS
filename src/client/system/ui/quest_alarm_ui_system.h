@@ -92,8 +92,18 @@ class QuestAlarmUiSystem : public UiComponentHost<QuestAlarmUiSystem> {
 
   // A quest record changed (accepted/progressed/completed/forfeited).
   static void OnRecordChanged(const std::u16string& id);
+  // A quest gained progress (a record update or a demanded item count changed).
+  // `may_add` is false for an absent quest when the item count fell: only an
+  // increase may auto-register it (maplegd QuestHelper.on_progress).
+  static void OnProgress(const std::u16string& id, bool may_add);
   static void AcceptQuest(const std::u16string& id);
   static void CompleteQuest(const std::u16string& id);
+  // A quest record reached COMPLETED (maplegd linked_alarm): besides removing
+  // it, auto-register started quests whose complete check names it.
+  static void OnQuestCompleted(const std::u16string& id);
+  // At logout maplegd saves without its unfinished automatically added
+  // entries; they become manual entries if kept.
+  static void PruneUnfinishedAutoForLogout();
 
   static void Open();
   static void Close();

@@ -29,7 +29,7 @@ class MapleChatUiSystem : public UiComponentHost<MapleChatUiSystem> {
 
   struct ChatLine {
     std::u16string text;
-    int color = 0;  // 0=聊天 1=系统 2=错误 3=成功
+    int color = 0;  // 0=聊天 1=系统 2=错误 3=成功 4=灰色
   };
 
   // 095 房间 3 人；本包 MapleChat.img/NameTag 有 0..3 四个名牌，取 4。

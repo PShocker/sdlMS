@@ -559,7 +559,7 @@ void QuestGameInstance::CompleteQuest(GameQuest& q) {
   q.complete_time = QuestRecurringInstance::NowSeconds();
   complete_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
-  QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
+  QuestAlarmUiSystem::OnQuestCompleted(q.quest_id);
   AudioGameInstance::PlayNow(u"Game.img/QuestClear");
 }
 
@@ -593,13 +593,19 @@ void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id,
                                         bool notice) {
   auto& quest = progress_quests_.at(quest_id);
   bool pop_tip = false;
+  bool item_changed = false;
+  bool item_rose = false;
 
   for (auto [k, v] : quest.check_item) {
-    int32_t back_num = -1;
-    if (quest.item.contains(k)) {
-      back_num = quest.item[k].count;
-    }
+    const bool had_previous = quest.item.contains(k);
+    const int32_t back_num = had_previous ? quest.item[k].count : -1;
     auto num = PackageGameInstance::LoadItemNum(k);
+    if (had_previous && num != back_num && v.count > 0) {
+      item_changed = true;
+      if (num > back_num) {
+        item_rose = true;
+      }
+    }
     if (v.count == 0) {
       // count 缺省为 0 表示“使用/消耗该物品”：
       // 持有数量从 >0 变成 0 时才算完成，而不是一开始就满足。
@@ -636,7 +642,11 @@ void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id,
   if (pop_tip && quest.item_bool && quest.mob_bool) {
     PopupTipGameInstance::AddQuestTip(quest.quest_id);
   }
-  QuestAlarmUiSystem::OnRecordChanged(quest.quest_id);
+  // maplegd show_item_progress: only a changed, demanded item is progress;
+  // an absent quest is added only when the count rose.
+  if (item_changed) {
+    QuestAlarmUiSystem::OnProgress(quest.quest_id, item_rose);
+  }
   CheckJobTestReturn();
 }
 
@@ -748,6 +758,7 @@ bool QuestGameInstance::RunJobTestFailScript() {
 void QuestGameInstance::UpdateCheckMob(const std::u16string& mob_id, int num) {
   for (auto&& [k, quest] : progress_quests_) {
     bool pop_tip = false;
+    bool mob_changed = false;
     if (quest.check_mob.contains(mob_id)) {
       if (quest.mob[mob_id].count < quest.check_mob[mob_id].count) {
         const uint32_t before = quest.mob[mob_id].count;
@@ -760,6 +771,7 @@ void QuestGameInstance::UpdateCheckMob(const std::u16string& mob_id, int num) {
           QuestProgressNoticeUiSystem::ShowMob(
               k, mob_id, static_cast<int>(quest.mob[mob_id].count),
               static_cast<int>(quest.check_mob[mob_id].count));
+          mob_changed = true;
         }
       }
     }
@@ -777,7 +789,10 @@ void QuestGameInstance::UpdateCheckMob(const std::u16string& mob_id, int num) {
     if (pop_tip && quest.item_bool && quest.mob_bool) {
       PopupTipGameInstance::AddQuestTip(quest.quest_id);
     }
-    QuestAlarmUiSystem::OnRecordChanged(quest.quest_id);
+    // maplegd only reports progress for the quest whose record changed.
+    if (mob_changed) {
+      QuestAlarmUiSystem::OnProgress(quest.quest_id, true);
+    }
   }
 }
 

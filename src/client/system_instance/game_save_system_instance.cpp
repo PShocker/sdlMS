@@ -496,7 +496,7 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
   return LoadResult::kOk;
 }
 
-bool GameSaveSystemInstance::SaveGame() {
+bool GameSaveSystemInstance::SaveGame(bool logging_out) {
   // 没有可写的账号 = 还没登录，或者这次登录的存档不兼容（原文件保持不动，
   // 这里绝不能拿一份空存档把它覆盖掉）。
   if (save_.username.empty()) {
@@ -517,6 +517,9 @@ bool GameSaveSystemInstance::SaveGame() {
                           [&](const GameCharacter& c) {
                             return c.name == character.name;
                           });
+  if (logging_out && save_self) {
+    QuestAlarmUiSystem::PruneUnfinishedAutoForLogout();
+  }
   // save
   if (save_self) {
     CharacterSaveData cs{};

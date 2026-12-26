@@ -97,7 +97,7 @@ SDL_AppResult AppEvent(void* appstate, SDL_Event* event) {
 }
 
 void AppQuit(void* appstate, SDL_AppResult result) {
-  GameSaveSystemInstance::SaveGame();
+  GameSaveSystemInstance::SaveGame(true);
   // 直接退出游戏（关窗口 / Alt+F4）要先告诉服务端：发 ClientQuit，服务端
   // 立刻移除本角色并向同图广播 ServerCharacterOut。否则进程一结束就只能等
   // 心跳超时（10s），这段时间别人画面里会留着一个不动的角色。

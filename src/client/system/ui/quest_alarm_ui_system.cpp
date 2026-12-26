@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <string>
 
 namespace sdlms {
@@ -40,6 +41,8 @@ constexpr int kLine = 18;
 constexpr int kFirstLine = 20;
 constexpr int kTextX = 5;
 constexpr int kDeleteX = 208;
+constexpr float kNameWidth = 193.0f;
+constexpr float kRequirementRight = 198.0f;
 constexpr uint8_t kFontSize = 12;
 
 std::u16string Str(const char* s) {
@@ -65,18 +68,100 @@ std::u16string CutToWidth(std::u16string text, float width) {
     return text;
   }
   static const std::u16string kDots = u"...";
-  const float dots = Freetype::LoadW(kDots);
-  std::u16string out;
-  float used = dots;
-  for (const char16_t c : text) {
-    const float w = Freetype::LoadW(std::u16string(1, c));
-    if (used + w > width) {
+  // Keep at least one character, like maplegd TextFormat.cut_to_width.
+  while (text.size() > 1 && Freetype::LoadW(text + kDots) > width) {
+    text.pop_back();
+  }
+  return text + kDots;
+}
+
+std::u16string FormatNumericId(int id, int width) {
+  std::string text = std::to_string(id);
+  if (text.size() < static_cast<size_t>(width)) {
+    text.insert(0, static_cast<size_t>(width) - text.size(), '0');
+  }
+  return {text.begin(), text.end()};
+}
+
+int IndexNumber(const std::u16string& key) {
+  int value = 0;
+  bool any = false;
+  for (const char16_t c : key) {
+    if (c < u'0' || c > u'9') {
       break;
     }
-    out.push_back(c);
-    used += w;
+    value = value * 10 + static_cast<int>(c - u'0');
+    any = true;
   }
-  return out + kDots;
+  return any ? value : std::numeric_limits<int>::max();
+}
+
+// The WZ Check entries are indexed "0", "1", ...; maplegd's get_entries sorts
+// by that number. GameQuest::check_item/check_mob are flat_maps, so recover the
+// data order for display (the check values are still read from the live quest).
+template <typename T>
+std::vector<std::u16string> RequirementIdsInDataOrder(
+    const GameQuest& quest, const std::flat_map<std::u16string, T>& checks,
+    const char16_t* group_name, int id_width) {
+  std::vector<std::u16string> result;
+  auto* node = QuestGameInstance::LoadQuestNode(quest.quest_id);
+  auto* check = node == nullptr ? nullptr : node->get_child(u"Check");
+  const std::string step_key = std::to_string(quest.index);
+  const std::u16string step_key16{step_key.begin(), step_key.end()};
+  auto* step = check == nullptr ? nullptr : check->get_child(step_key16);
+  auto* group = step == nullptr ? nullptr : step->get_child(group_name);
+  if (group != nullptr) {
+    std::vector<std::pair<int, std::u16string>> ordered;
+    if (auto* children = group->get_children(); children != nullptr) {
+      for (const auto& [key, values] : *children) {
+        for (auto* entry : values) {
+          if (entry == nullptr) {
+            continue;
+          }
+          auto* id_node = entry->get_child(u"id");
+          if (id_node == nullptr || id_node->type != wz::Type::Int) {
+            continue;
+          }
+          auto id = FormatNumericId(
+              static_cast<wz::Property<int32_t>*>(id_node)->get(), id_width);
+          if (!checks.contains(id)) {
+            continue;
+          }
+          ordered.emplace_back(IndexNumber(key), std::move(id));
+        }
+      }
+    }
+    std::ranges::sort(ordered, [](const auto& a, const auto& b) {
+      return a.first < b.first;
+    });
+    for (auto& [_, id] : ordered) {
+      result.push_back(std::move(id));
+    }
+  }
+  // Never drop a live requirement if the WZ node is missing or malformed.
+  if (result.size() < checks.size()) {
+    for (const auto& [id, _] : checks) {
+      if (std::ranges::find(result, id) == result.end()) {
+        result.push_back(id);
+      }
+    }
+  }
+  return result;
+}
+
+int PositiveRequirementLines(const GameQuest& quest) {
+  int lines = 0;
+  for (const auto& [_, need] : quest.check_item) {
+    if (need.count > 0) {
+      ++lines;
+    }
+  }
+  for (const auto& [_, need] : quest.check_mob) {
+    if (need.count > 0) {
+      ++lines;
+    }
+  }
+  return lines;
 }
 
 const GameQuest* Tracked(const std::u16string& id) {
@@ -96,6 +181,31 @@ int QuestArea(const std::u16string& id) {
   return static_cast<wz::Property<int32_t>*>(area)->get();
 }
 
+bool CompleteCheckReferencesQuest(const GameQuest& quest, int completed_id) {
+  auto* node = QuestGameInstance::LoadQuestNode(quest.quest_id);
+  auto* check = node == nullptr ? nullptr : node->get_child(u"Check");
+  const std::string step_key = std::to_string(quest.index);
+  const std::u16string step_key16{step_key.begin(), step_key.end()};
+  auto* step = check == nullptr ? nullptr : check->get_child(step_key16);
+  auto* references = step == nullptr ? nullptr : step->get_child(u"quest");
+  if (references == nullptr || references->get_children() == nullptr) {
+    return false;
+  }
+  for (const auto& [_, values] : *references->get_children()) {
+    for (auto* entry : values) {
+      if (entry == nullptr) {
+        continue;
+      }
+      auto* id_node = entry->get_child(u"id");
+      if (id_node != nullptr && id_node->type == wz::Type::Int &&
+          static_cast<wz::Property<int32_t>*>(id_node)->get() == completed_id) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 SDL_Texture* Art(const char16_t* path) {
   return WzResource::LoadTexture(WzResource::ui_->find(path));
 }
@@ -113,8 +223,7 @@ int QuestAlarmUiSystem::QuestLines(const std::u16string& id) {
   if (quest == nullptr) {
     return 0;
   }
-  return static_cast<int>(quest->check_item.size() +
-                          quest->check_mob.size());
+  return PositiveRequirementLines(*quest);
 }
 
 int QuestAlarmUiSystem::ContentHeight() {
@@ -130,8 +239,7 @@ int QuestAlarmUiSystem::ContentHeight() {
 
 bool QuestAlarmUiSystem::HasRequirements(const std::u16string& id) {
   const auto* quest = Tracked(id);
-  return quest != nullptr &&
-         (!quest->check_item.empty() || !quest->check_mob.empty());
+  return quest != nullptr && PositiveRequirementLines(*quest) > 0;
 }
 
 bool QuestAlarmUiSystem::IsDone(const std::u16string& id) {
@@ -236,16 +344,28 @@ void QuestAlarmUiSystem::OnRecordChanged(const std::u16string& id) {
     RemoveQuest(id);
     return;
   }
+  OnProgress(id, true);
+}
+
+void QuestAlarmUiSystem::OnProgress(const std::u16string& id, bool may_add) {
+  if (restoring_) {
+    return;
+  }
+  const auto* quest = Tracked(id);
+  if (quest == nullptr || !HasRequirements(id) ||
+      QuestCheckInstance::CheckComplete(id, QuestCheckInstance::kAnyNpc) ==
+          QuestCheckInstance::kCompleteOk) {
+    // maplegd only refreshes here: a completable or requirement-less quest is
+    // not auto-registered.
+    return;
+  }
   if (Contains(id)) {
     if (auto it = added_ms_.find(id); it != added_ms_.end()) {
       it->second = Window::dt_now_;
     }
     return;
   }
-  // maplegd on_record: only started quests that still need something are added.
-  if (HasRequirements(id) &&
-      QuestCheckInstance::CheckComplete(id, QuestCheckInstance::kAnyNpc) !=
-          QuestCheckInstance::kCompleteOk) {
+  if (may_add) {
     AddQuest(id, true);
   }
 }
@@ -256,6 +376,42 @@ void QuestAlarmUiSystem::AcceptQuest(const std::u16string& id) {
 
 void QuestAlarmUiSystem::CompleteQuest(const std::u16string& id) {
   RemoveQuest(id);
+}
+
+void QuestAlarmUiSystem::OnQuestCompleted(const std::u16string& id) {
+  RemoveQuest(id);
+  if (restoring_) {
+    return;
+  }
+  const int completed_id = IndexNumber(id);
+  if (completed_id == 0) {
+    return;
+  }
+  // maplegd ClientQuests.apply_record: completing a quest re-adds the started
+  // quests whose complete check names it (linked_alarm).
+  std::vector<std::u16string> linked;
+  for (const auto& [linked_id, quest] : QuestGameInstance::progress_quests_) {
+    if (CompleteCheckReferencesQuest(quest, completed_id)) {
+      linked.push_back(linked_id);
+    }
+  }
+  for (const auto& linked_id : linked) {
+    AddQuest(linked_id, true);
+  }
+}
+
+void QuestAlarmUiSystem::PruneUnfinishedAutoForLogout() {
+  std::vector<std::u16string> removed;
+  for (const auto& id : quests_) {
+    if (added_ms_.contains(id) && !IsDone(id)) {
+      removed.push_back(id);
+    }
+  }
+  for (const auto& id : removed) {
+    std::erase(quests_, id);
+    added_ms_.erase(id);
+  }
+  row_rects_.clear();
 }
 
 void QuestAlarmUiSystem::Expire() {
@@ -343,14 +499,11 @@ void QuestAlarmUiSystem::RenderQuests() {
     const auto* quest = Tracked(id);
     const float name_y = pos_.y + LineY(index);
 
-    // The quest name (12px bold, cut to 25 characters).
+    // The quest name (12px bold, cut to maplegd's 193 px).
     Freetype::LoadSize(kFontSize);
     Freetype::LoadBold(true);
     Freetype::LoadColor(0, 0, 0, 255);
-    std::u16string name = QuestName(id);
-    if (name.size() > 25) {
-      name = name.substr(0, 25) + u"...";
-    }
+    const std::u16string name = CutToWidth(QuestName(id), kNameWidth);
     Freetype::DrawLine(name, pos_.x + kTextX, name_y);
 
     // BtDelete at (208, y + 6).
@@ -373,7 +526,13 @@ void QuestAlarmUiSystem::RenderQuests() {
     }
     float line_y = name_y + kLine;
     Freetype::LoadBold(false);
-    for (const auto& [item_id, need] : quest->check_item) {
+    for (const auto& item_id :
+         RequirementIdsInDataOrder(*quest, quest->check_item, u"item", 8)) {
+      const auto need_it = quest->check_item.find(item_id);
+      if (need_it == quest->check_item.end() || need_it->second.count == 0) {
+        continue;
+      }
+      const auto& need = need_it->second;
       uint32_t held = 0;
       if (auto it = quest->item.find(item_id); it != quest->item.end()) {
         held = it->second.count;
@@ -384,20 +543,34 @@ void QuestAlarmUiSystem::RenderQuests() {
       } else {
         item_name = EquipGameInstance::LoadEquipName(item_id);
       }
-      const auto count = std::format("{}/{} ", held, need.count);
-      const std::u16string line{count.begin(), count.end()};
-      Freetype::DrawLine(line + item_name, pos_.x + kTextX, line_y);
+      const auto count_text = std::format("{} / {} ", held, need.count);
+      const std::u16string count{count_text.begin(), count_text.end()};
+      const float count_width = Freetype::LoadW(count);
+      Freetype::DrawLine(count, pos_.x + kTextX, line_y);
+      Freetype::DrawLine(
+          CutToWidth(item_name, kRequirementRight - count_width),
+          pos_.x + kTextX + count_width, line_y);
       line_y += kLine;
     }
-    for (const auto& [mob_id, need] : quest->check_mob) {
+    for (const auto& mob_id :
+         RequirementIdsInDataOrder(*quest, quest->check_mob, u"mob", 7)) {
+      const auto need_it = quest->check_mob.find(mob_id);
+      if (need_it == quest->check_mob.end() || need_it->second.count == 0) {
+        continue;
+      }
+      const auto& need = need_it->second;
       uint32_t killed = 0;
       if (auto it = quest->mob.find(mob_id); it != quest->mob.end()) {
         killed = it->second.count;
       }
-      const auto count = std::format("{}/{} ", killed, need.count);
-      const std::u16string line{count.begin(), count.end()};
-      Freetype::DrawLine(line + MobGameInstance::LoadMobName(mob_id),
-                         pos_.x + kTextX, line_y);
+      const auto count_text = std::format("{} / {} ", killed, need.count);
+      const std::u16string count{count_text.begin(), count_text.end()};
+      const float count_width = Freetype::LoadW(count);
+      Freetype::DrawLine(count, pos_.x + kTextX, line_y);
+      Freetype::DrawLine(
+          CutToWidth(MobGameInstance::LoadMobName(mob_id),
+                     kRequirementRight - count_width),
+          pos_.x + kTextX + count_width, line_y);
       line_y += kLine;
     }
     index += lines + 2;
@@ -407,8 +580,9 @@ void QuestAlarmUiSystem::RenderQuests() {
 UIComponents& QuestAlarmUiSystem::GetComponent() {
   components_.clear();
   const SDL_FPoint pos = pos_;
-  const bool shown = max_ && !quests_.empty();
-  if (shown) {
+  // The BtMin/BtMax art follows the opened/expanded state, independently of
+  // whether the list has quests (an empty open helper still draws compact).
+  if (max_) {
     components_.push_back(Button{
         .node = WzResource::ui_->find(u"Basic.img/BtMin"),
         .rect = SDL_FRect{pos.x + 195, pos.y + 4, 12, 12},
@@ -440,16 +614,7 @@ UIComponents& QuestAlarmUiSystem::GetComponent() {
 
 void QuestAlarmUiSystem::EventButtonAuto() { auto_ = !auto_; }
 
-void QuestAlarmUiSystem::EventButtonMax() {
-  if (quests_.empty()) {
-    MapleChatUiSystem::AddChat(
-        WzResource::LoadMSString(u"questalarm2/t0",
-                                 u"There are no quests in the quest helper."),
-        1);
-    return;
-  }
-  max_ = true;
-}
+void QuestAlarmUiSystem::EventButtonMax() { max_ = true; }
 
 void QuestAlarmUiSystem::EventButtonMin() { max_ = false; }
 
@@ -475,7 +640,7 @@ bool QuestAlarmUiSystem::EventUI(SDL_Event* event) {
                   u"questalarm2/t1",
                   u"] It has been excluded from the auto alarm and it will not "
                   u"be automatically registered until you re-log-on."),
-          1);
+          4);  // MapleChatUiSystem::LineColor::kGray (maplegd ChatType.GRAY).
       AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
       return true;
     }

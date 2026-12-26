@@ -40,7 +40,7 @@ bool ServerHeartbeatSystem::RunClientHeartbeat() {
     ServerHeartbeatInstance::client_started = false;
     // 掉线也是一次"离开游戏"：不先存盘的话，从上次存盘到掉线这段时间的进度
     // 全丢（这条路径以前完全不存档）。
-    GameSaveSystemInstance::SaveGame();
+    GameSaveSystemInstance::SaveGame(true);
     FadeSystemInstance::EnterIn([] {
       LoginSystemInstance::Enter();
       LoginNoticeSystemInstance::Enter(
