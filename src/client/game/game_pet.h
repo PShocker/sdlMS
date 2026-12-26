@@ -13,9 +13,9 @@
 
 namespace sdlms {
 
-// 宠物移动轨迹的一段（参考人物的 Movement 包）：从 (x1,y1) 走到 (x2,y2)
-// 用时 time 毫秒，所在页 page。远端宠物按队列逐帧插值播放，避免 300ms
-// 快照那种一跳一跳的轨迹。
+// 宠物移动轨迹的一段（与人物共用 MovePath 元素语义）：从 (x1,y1) 走到
+// (x2,y2) 用时 time 毫秒，所在页 page；action/action_index/flip 是这一段
+// 的角色状态（宠物的 ani_index 放在 action_index），vx/vy 是端点速度。
 struct PetMoveSegment {
   float x1 = 0.0f;
   float y1 = 0.0f;
@@ -23,6 +23,11 @@ struct PetMoveSegment {
   float y2 = 0.0f;
   uint32_t time = 0;
   uint8_t page = 0;
+  bool flip = false;
+  std::u16string action;
+  uint32_t action_index = 0;
+  float vx = 0.0f;
+  float vy = 0.0f;
 };
 
 // 095 CPet：宠物跟在主人身边移动、播放动作动画，并捡取附近的掉落物。
@@ -54,6 +59,24 @@ struct GamePet {
   bool sync_prev_flip = false;
   std::u16string sync_prev_action;
   bool sync_prev_valid = false;
+  // 本地宠物上报移动包的累计/批量状态（和 CharacterLogicSystem::
+  // RunNetworkSyncPos 同一套策略）。
+  int32_t sync_pending_ms = 0;
+  uint64_t sync_last_seen_ms = 0;
+  float sync_prev_vx = 0.0f;
+  float sync_prev_vy = 0.0f;
+  uint32_t sync_prev_action_index = 0;
+  std::vector<PetMoveSegment> sync_outbox;
+  uint64_t sync_outbox_first_ms = 0;
+  uint64_t sync_path_seq = 0;
+  uint64_t sync_last_keyframe_ms = 0;
+  // 远端宠物回放时钟（与 CharacterOtherData 的移动回放一致）。
+  double move_elapsed_ms = 0.0;
+  double move_wait_ms = 0.0;
+  bool move_started = false;
+  float move_vx = 0.0f;
+  float move_vy = 0.0f;
+  uint64_t last_move_seq = 0;
   // 095 CVecCtrlPet：是否处于「追主人」状态。用滞回（80 起 / 40 停）避免
   // 在阈值附近来回切 move/stand 造成抽搐。
   bool following = false;

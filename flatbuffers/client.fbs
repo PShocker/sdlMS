@@ -62,15 +62,12 @@ table ClientCharacterPetAction {
     y:float;
 }
 
-// 宠物移动轨迹同步（参考 ClientCharacterMv）：主人客户端上报宠物一帧内从
-// Movement.x1/y1 到 x2/y2 的位移，time 为这段位移的时长（毫秒）；位置不动
-// 但动作/朝向变化时也发一段 time=0 的轨迹，远端据此切换动作并保持位置。
+// 宠物移动轨迹同步：和人物 ClientCharacterMv 共用 MovePath 协议
+// （批量元素、seq/snapshot、动作状态、vx/vy Hermite、1000ms 权威快照）。
+// 宠物的 ani_index 放在 Movement.action_index；flip 放在 Movement.flip。
 table ClientCharacterPetMove {
     map_id:uint32;
-    payload:Movement;
-    flip:bool;
-    action:string;
-    ani_index:uint32;
+    payload:MovePath;
 }
 
 table ClientCharacterDrop {

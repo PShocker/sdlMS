@@ -478,52 +478,174 @@ float SeparateSpeed(const GameCharacter& owner, const GamePet& pet, float dx) {
   return (gap > 0.0f ? -1.0f : 1.0f) * speed * 0.45f;
 }
 
-// 其他玩家的宠物：按主人客户端上报、服务器转发的移动轨迹段逐帧插值。
-// 和 CharacterLogicSystem::RunOthersMv 同一套算法：每段给出 x1/y1→x2/y2
-// 和时长 time，按本帧 delta_time 推进；time=0 的段是瞬时对齐（进图快照 /
-// 拉回 / 仅动作变化）。远端不再跑本地跟随物理，避免各客户端轨迹分叉。
+// 其他玩家的宠物：按主人客户端上报、服务器转发的 MovePath 逐帧回放。
+// 和 CharacterLogicSystem::RunOthersMv 同一套算法：结转剩余帧时间、
+// 60ms 起播缓冲、120ms 积压追帧、Hermite 端点速度；time=0 是状态元素，
+// 不占时间、立即应用动作/ani_index/flip。
 void PetLogicSystem::RunOthersMv(GamePet& pet) {
+  constexpr double kMaxMoveBacklogMs = 120.0;
+  constexpr uint32_t kMoveCatchUpMs = 80;
+  constexpr double kMoveBufferMs = 60.0;
   auto& mvs = pet.mvs;
+
+  auto apply_move_state = [&pet](const PetMoveSegment& mv) {
+    pet.flip = mv.flip;
+    pet.fall = false;
+    if (mv.action.empty() || pet.action == mv.action) {
+      return;
+    }
+    pet.action = mv.action;
+    pet.ani_index = mv.action_index;
+    pet.ani_time = 0;
+  };
+  auto drain_state_events = [&]() {
+    while (!mvs.empty() && mvs.front().time == 0) {
+      const auto& mv = mvs.front();
+      pet.pos = {mv.x2, mv.y2};
+      pet.page = mv.page;
+      apply_move_state(mv);
+      pet.move_elapsed_ms = 0.0;
+      pet.move_vx = mv.vx;
+      pet.move_vy = mv.vy;
+      mvs.erase(mvs.begin());
+    }
+  };
+
+  if (!mvs.empty()) {
+    double backlog_ms = 0.0;
+    for (size_t i = 0; i < mvs.size(); ++i) {
+      double remain_ms = static_cast<double>(mvs[i].time);
+      if (i == 0) {
+        remain_ms -= pet.move_elapsed_ms;
+      }
+      backlog_ms += std::max(remain_ms, 0.0);
+    }
+    if (backlog_ms > kMaxMoveBacklogMs) {
+      auto first_state = mvs.front();
+      const auto latest = mvs.back();
+      mvs.clear();
+      pet.move_elapsed_ms = 0.0;
+      if (pet.pos.x != latest.x2 || pet.pos.y != latest.y2) {
+        PetMoveSegment catch_up;
+        catch_up.x1 = pet.pos.x;
+        catch_up.y1 = pet.pos.y;
+        catch_up.x2 = latest.x2;
+        catch_up.y2 = latest.y2;
+        catch_up.time = kMoveCatchUpMs;
+        catch_up.page = latest.page;
+        catch_up.action = std::move(first_state.action);
+        catch_up.action_index = first_state.action_index;
+        catch_up.flip = first_state.flip;
+        catch_up.vx = latest.vx;
+        catch_up.vy = latest.vy;
+        mvs.push_back(std::move(catch_up));
+      } else {
+        pet.page = latest.page;
+      }
+      PetMoveSegment tail;
+      tail.x1 = latest.x2;
+      tail.y1 = latest.y2;
+      tail.x2 = latest.x2;
+      tail.y2 = latest.y2;
+      tail.time = 0;
+      tail.page = latest.page;
+      tail.action = latest.action;
+      tail.action_index = latest.action_index;
+      tail.flip = latest.flip;
+      tail.vx = latest.vx;
+      tail.vy = latest.vy;
+      mvs.push_back(std::move(tail));
+    }
+  }
+
+  drain_state_events();
+
   if (mvs.empty()) {
+    pet.move_elapsed_ms = 0.0;
+    pet.move_wait_ms = 0.0;
+    pet.move_started = false;
     return;
   }
-  // 按本帧 delta_time 依次消耗队列里的轨迹段；一帧可以走完多段，避免
-  // 双方帧率不同或网络抖动后远端宠物越落越远。
-  float remaining = static_cast<float>(std::max<int32_t>(Window::delta_time_, 0));
-  while (!mvs.empty()) {
-    const auto mv = mvs.front();
-    if (mv.time == 0) {
-      // 瞬时对齐段：进图快照 / 拉回 / 仅动作变化。
-      pet.pos = {mv.x2, mv.y2};
-      pet.page = mv.page;
-      mvs.erase(mvs.begin());
-      continue;
+
+  if (!pet.move_started) {
+    double buffered_ms = 0.0;
+    for (const auto& queued : mvs) {
+      buffered_ms += static_cast<double>(queued.time);
     }
-    const float dx = mv.x2 - mv.x1;
-    const float dy = mv.y2 - mv.y1;
-    const float length_sq = dx * dx + dy * dy;
-    // 当前位置在这段轨迹上的投影，保证队列追赶时仍沿同一条线走。
-    float t = 0.0f;
-    if (length_sq > 0.0f) {
-      t = ((pet.pos.x - mv.x1) * dx + (pet.pos.y - mv.y1) * dy) / length_sq;
-      t = std::clamp(t, 0.0f, 1.0f);
+    pet.move_wait_ms +=
+        static_cast<double>(std::max(Window::delta_time_, 0));
+    if (buffered_ms >= kMoveBufferMs || pet.move_wait_ms >= kMoveBufferMs) {
+      pet.move_started = true;
+      pet.move_wait_ms = 0.0;
     }
-    const float duration = static_cast<float>(mv.time);
-    const float next = t + remaining / duration;
-    if (next >= 1.0f) {
-      pet.pos = {mv.x2, mv.y2};
-      pet.page = mv.page;
-      mvs.erase(mvs.begin());
-      remaining = std::max(0.0f, remaining - (1.0f - t) * duration);
-      if (remaining <= 0.0f) {
-        break;
+  }
+
+  if (pet.move_started) {
+    double budget_ms =
+        static_cast<double>(std::max(Window::delta_time_, 0));
+    while (budget_ms > 0.0 && !mvs.empty()) {
+      auto& mv = mvs.front();
+      if (mv.time == 0) {
+        pet.pos = {mv.x2, mv.y2};
+        pet.page = mv.page;
+        apply_move_state(mv);
+        pet.move_elapsed_ms = 0.0;
+        pet.move_vx = mv.vx;
+        pet.move_vy = mv.vy;
+        mvs.erase(mvs.begin());
+        continue;
       }
-      continue;
+      if (pet.move_elapsed_ms == 0.0) {
+        apply_move_state(mv);
+        mv.x1 = pet.pos.x;
+        mv.y1 = pet.pos.y;
+      }
+      const double duration_ms = static_cast<double>(mv.time);
+      const double remain_ms = duration_ms - pet.move_elapsed_ms;
+      if (remain_ms <= 0.0) {
+        pet.pos = {mv.x2, mv.y2};
+        pet.page = mv.page;
+        pet.move_elapsed_ms = 0.0;
+        pet.move_vx = mv.vx;
+        pet.move_vy = mv.vy;
+        mvs.erase(mvs.begin());
+        continue;
+      }
+      if (budget_ms < remain_ms) {
+        pet.move_elapsed_ms += budget_ms;
+        const float t =
+            static_cast<float>(pet.move_elapsed_ms / duration_ms);
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        const float h00 = 2.0f * t3 - 3.0f * t2 + 1.0f;
+        const float h10 = t3 - 2.0f * t2 + t;
+        const float h01 = -2.0f * t3 + 3.0f * t2;
+        const float h11 = t3 - t2;
+        const float duration_s = static_cast<float>(duration_ms / 1000.0);
+        pet.pos.x = h00 * mv.x1 + h10 * pet.move_vx * duration_s +
+                    h01 * mv.x2 + h11 * mv.vx * duration_s;
+        pet.pos.y = h00 * mv.y1 + h10 * pet.move_vy * duration_s +
+                    h01 * mv.y2 + h11 * mv.vy * duration_s;
+        pet.page = mv.page;
+        budget_ms = 0.0;
+      } else {
+        budget_ms -= remain_ms;
+        pet.pos = {mv.x2, mv.y2};
+        pet.page = mv.page;
+        pet.move_elapsed_ms = 0.0;
+        pet.move_vx = mv.vx;
+        pet.move_vy = mv.vy;
+        mvs.erase(mvs.begin());
+        drain_state_events();
+      }
     }
-    pet.pos.x = mv.x1 + dx * next;
-    pet.pos.y = mv.y1 + dy * next;
-    pet.page = mv.page;
-    break;
+    drain_state_events();
+  }
+
+  if (mvs.empty()) {
+    pet.move_elapsed_ms = 0.0;
+    pet.move_wait_ms = 0.0;
+    pet.move_started = false;
   }
 }
 
@@ -1073,40 +1195,201 @@ void PetLogicSystem::RunTimers(bool sync_move) {
 
 }
 
-// 本地宠物的移动轨迹同步（参考 CharacterLogicSystem::RunNetworkSyncPos）：
-// 位置每帧变化就发一段 Movement；位置没动但动作/朝向/所在页变了也发一段
-// time=0 的轨迹，远端才能立刻切换动作。商城预览台用合成坐标，Run() 不会
-// 在商城里执行，所以不会把舞台坐标广播出去。
+// 本地宠物的移动轨迹同步：和 CharacterLogicSystem::RunNetworkSyncPos
+// 共用 MovePath 策略——按实际耗时累计 33ms 位移、2 元素/50ms 批量 flush、
+// 动作/朝向/页变化先封口旧状态再发 time=0 状态元素、端点速度 px/s、
+// 每 1000ms 发一次 snapshot=true 的权威快照。商城预览台不会执行到这里。
 void PetLogicSystem::RunNetworkSync() {
+  constexpr int32_t kMinSendMs = 33;
+  constexpr size_t kMaxMovePathElements = 2;
+  constexpr uint64_t kMovePathFlushMs = 50;
+  constexpr uint64_t kKeyframeIntervalMs = 1000;
   for (auto& pet : PetGameInstance::data_) {
-    const bool moved =
-        !pet.sync_prev_valid || pet.pos.x != pet.sync_prev_pos.x ||
-        pet.pos.y != pet.sync_prev_pos.y;
-    const bool changed =
-        !pet.sync_prev_valid || pet.action != pet.sync_prev_action ||
-        pet.flip != pet.sync_prev_flip || pet.page != pet.sync_prev_page;
-    if (!moved && !changed) {
+    const uint64_t now = Window::dt_now_;
+    auto flush_path = [&](bool snapshot = false) {
+      if (pet.sync_outbox.empty()) {
+        return;
+      }
+      ++pet.sync_path_seq;
+      PetGameInstance::SendMovePathToServer(
+          std::move(pet.sync_outbox), pet.sync_path_seq, snapshot);
+      pet.sync_outbox.clear();
+      pet.sync_outbox_first_ms = 0;
+    };
+    auto append_movement = [&](float x1, float y1, float x2, float y2,
+                               uint32_t time_ms, bool flip,
+                               const std::u16string& action,
+                               uint32_t action_index, float vx, float vy,
+                               uint8_t page) {
+      PetMoveSegment seg;
+      seg.x1 = x1;
+      seg.y1 = y1;
+      seg.x2 = x2;
+      seg.y2 = y2;
+      seg.time = time_ms;
+      seg.page = page;
+      seg.flip = flip;
+      seg.action = action;
+      seg.action_index = action_index;
+      seg.vx = vx;
+      seg.vy = vy;
+      if (pet.sync_outbox.empty()) {
+        pet.sync_outbox_first_ms = now;
+      }
+      pet.sync_outbox.push_back(std::move(seg));
+    };
+
+    if (!pet.sync_prev_valid) {
+      pet.sync_prev_valid = true;
+      pet.sync_prev_pos = pet.pos;
+      pet.sync_prev_page = pet.page;
+      pet.sync_prev_flip = pet.flip;
+      pet.sync_prev_action = pet.action;
+      pet.sync_prev_action_index = pet.ani_index;
+      pet.sync_prev_vx = pet.hspeed;
+      pet.sync_prev_vy = pet.vspeed;
+      pet.sync_pending_ms = 0;
+      pet.sync_last_seen_ms = now;
+      pet.sync_outbox.clear();
+      pet.sync_outbox_first_ms = 0;
+      pet.sync_path_seq = 0;
+      // 首帧给远端一个零时长状态元素，用它初始化宠物的精确位置/动作。
+      append_movement(pet.pos.x, pet.pos.y, pet.pos.x, pet.pos.y, 0,
+                      pet.flip, pet.action, pet.ani_index, pet.hspeed,
+                      pet.vspeed, pet.page);
+      flush_path(false);
+      pet.sync_last_keyframe_ms = now;
       continue;
     }
-    uint32_t time = 0;
-    if (moved && pet.sync_prev_valid) {
-      // 和人物一样按帧发 delta；单帧过大（卡顿）时截到 33ms 防止远端瞬移。
-      time = static_cast<uint32_t>(
-          std::clamp<int32_t>(Window::delta_time_, 1, 33));
-      // 跟丢拉回/上绳等大跳变直接瞬时对齐并播 warp，不做横向滑行。
-      if (std::abs(pet.pos.x - pet.sync_prev_pos.x) > kWarpDistX ||
-          std::abs(pet.pos.y - pet.sync_prev_pos.y) > kWarpDistY) {
-        time = 0;
-      }
+
+    if (pet.sync_last_seen_ms == now) {
+      continue;
     }
-    const SDL_FPoint from = pet.sync_prev_valid ? pet.sync_prev_pos : pet.pos;
-    PetGameInstance::SendMoveToServer(from, pet.pos, time, pet.page, pet.flip,
-                                      pet.action, pet.ani_index);
+    const int32_t frame_ms = static_cast<int32_t>(
+        std::min<uint64_t>(now - pet.sync_last_seen_ms, 100));
+    pet.sync_last_seen_ms = now;
+
+    auto maybe_send_keyframe = [&]() {
+      if (now - pet.sync_last_keyframe_ms < kKeyframeIntervalMs) {
+        return;
+      }
+      pet.sync_last_keyframe_ms = now;
+      if (pet.pos.x != pet.sync_prev_pos.x ||
+          pet.pos.y != pet.sync_prev_pos.y) {
+        if (pet.sync_pending_ms == 0) {
+          pet.sync_pending_ms = frame_ms;
+        }
+        append_movement(pet.sync_prev_pos.x, pet.sync_prev_pos.y, pet.pos.x,
+                        pet.pos.y,
+                        static_cast<uint32_t>(pet.sync_pending_ms), pet.flip,
+                        pet.action, pet.ani_index, pet.hspeed, pet.vspeed,
+                        pet.page);
+        pet.sync_prev_pos = pet.pos;
+        pet.sync_pending_ms = 0;
+      }
+      if (!pet.sync_outbox.empty()) {
+        flush_path(false);
+      }
+      append_movement(pet.pos.x, pet.pos.y, pet.pos.x, pet.pos.y, 0,
+                      pet.flip, pet.action, pet.ani_index, pet.hspeed,
+                      pet.vspeed, pet.page);
+      flush_path(true);
+      pet.sync_prev_pos = pet.pos;
+      pet.sync_prev_page = pet.page;
+      pet.sync_prev_flip = pet.flip;
+      pet.sync_prev_action = pet.action;
+      pet.sync_prev_action_index = pet.ani_index;
+      pet.sync_prev_vx = pet.hspeed;
+      pet.sync_prev_vy = pet.vspeed;
+    };
+
+    const float dx = pet.pos.x - pet.sync_prev_pos.x;
+    const float dy = pet.pos.y - pet.sync_prev_pos.y;
+    const bool warp = std::abs(dx) > kWarpDistX || std::abs(dy) > kWarpDistY;
+    if (warp) {
+      // 拉回/上绳等大跳变：先前已经攒下的批次先照常发出，再发一条
+      // snapshot=true 的权威路径；远端按快照纠偏（大跳直接对齐）。
+      if (!pet.sync_outbox.empty()) {
+        flush_path(false);
+      }
+      pet.sync_pending_ms = 0;
+      append_movement(pet.pos.x, pet.pos.y, pet.pos.x, pet.pos.y, 0,
+                      pet.flip, pet.action, pet.ani_index, pet.hspeed,
+                      pet.vspeed, pet.page);
+      flush_path(true);
+      pet.sync_prev_pos = pet.pos;
+      pet.sync_prev_page = pet.page;
+      pet.sync_prev_flip = pet.flip;
+      pet.sync_prev_action = pet.action;
+      pet.sync_prev_action_index = pet.ani_index;
+      pet.sync_prev_vx = pet.hspeed;
+      pet.sync_prev_vy = pet.vspeed;
+      pet.sync_last_keyframe_ms = now;
+      continue;
+    }
+
+    const bool state_changed =
+        pet.action != pet.sync_prev_action || pet.flip != pet.sync_prev_flip ||
+        pet.page != pet.sync_prev_page;
+    if (state_changed) {
+      pet.sync_pending_ms += frame_ms;
+      if (dx != 0.0f || dy != 0.0f) {
+        append_movement(pet.sync_prev_pos.x, pet.sync_prev_pos.y, pet.pos.x,
+                        pet.pos.y,
+                        static_cast<uint32_t>(pet.sync_pending_ms),
+                        pet.sync_prev_flip, pet.sync_prev_action,
+                        pet.sync_prev_action_index, pet.sync_prev_vx,
+                        pet.sync_prev_vy, pet.sync_prev_page);
+      }
+      append_movement(pet.pos.x, pet.pos.y, pet.pos.x, pet.pos.y, 0,
+                      pet.flip, pet.action, pet.ani_index, pet.hspeed,
+                      pet.vspeed, pet.page);
+      flush_path(false);
+      pet.sync_prev_pos = pet.pos;
+      pet.sync_prev_page = pet.page;
+      pet.sync_prev_flip = pet.flip;
+      pet.sync_prev_action = pet.action;
+      pet.sync_prev_action_index = pet.ani_index;
+      pet.sync_prev_vx = pet.hspeed;
+      pet.sync_prev_vy = pet.vspeed;
+      pet.sync_pending_ms = 0;
+      maybe_send_keyframe();
+      continue;
+    }
+
+    pet.sync_prev_action_index = pet.ani_index;
+    pet.sync_prev_vx = pet.hspeed;
+    pet.sync_prev_vy = pet.vspeed;
+
+    const bool moved = dx != 0.0f || dy != 0.0f;
+    if (!moved) {
+      pet.sync_pending_ms = 0;
+      if (!pet.sync_outbox.empty() &&
+          (pet.sync_outbox.size() >= kMaxMovePathElements ||
+           now - pet.sync_outbox_first_ms >= kMovePathFlushMs)) {
+        flush_path(false);
+      }
+      maybe_send_keyframe();
+      continue;
+    }
+
+    pet.sync_pending_ms += frame_ms;
+    if (pet.sync_pending_ms < kMinSendMs) {
+      maybe_send_keyframe();
+      continue;
+    }
+
+    append_movement(pet.sync_prev_pos.x, pet.sync_prev_pos.y, pet.pos.x,
+                    pet.pos.y, static_cast<uint32_t>(pet.sync_pending_ms),
+                    pet.flip, pet.action, pet.ani_index, pet.hspeed,
+                    pet.vspeed, pet.page);
     pet.sync_prev_pos = pet.pos;
-    pet.sync_prev_page = pet.page;
-    pet.sync_prev_flip = pet.flip;
-    pet.sync_prev_action = pet.action;
-    pet.sync_prev_valid = true;
+    pet.sync_pending_ms = 0;
+    if (pet.sync_outbox.size() >= kMaxMovePathElements ||
+        now - pet.sync_outbox_first_ms >= kMovePathFlushMs) {
+      flush_path(false);
+    }
+    maybe_send_keyframe();
   }
 }
 

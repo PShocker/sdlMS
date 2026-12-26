@@ -42,12 +42,9 @@ class PetGameInstance {
   // 095 CPet::DoAction 的 bSend 包：命令/喂食时把动作和气泡台词广播给同地图其他人。
   static void SendActionToServer(const std::u16string& action,
                                  const std::u16string& chat);
-  // 宠物移动轨迹包（参考人物 ClientCharacterMv 的 Movement）：上报宠物一帧内
-  // 从 [from] 到 [to] 的位移、时长和所在页，同时带动作/朝向给远端播放。
-  static void SendMoveToServer(SDL_FPoint from, SDL_FPoint to, uint32_t time,
-                               uint8_t page, bool flip,
-                               const std::u16string& action,
-                               uint32_t ani_index);
+  // 宠物移动路径包：与人物共用 MovePath 批量协议（seq/snapshot + Movement）。
+  static void SendMovePathToServer(std::vector<PetMoveSegment> elements,
+                                   uint64_t seq, bool snapshot);
 
   // 095 CItemInfo::dwPetAbilityFlag：宠物装备 info 里的能力位。
   enum PetAbilityFlag : uint32_t {

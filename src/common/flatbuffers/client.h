@@ -965,10 +965,7 @@ inline ::flatbuffers::Offset<ClientCharacterPetAction> CreateClientCharacterPetA
 struct ClientCharacterPetMoveT : public ::flatbuffers::NativeTable {
   typedef ClientCharacterPetMove TableType;
   uint32_t map_id = 0;
-  std::unique_ptr<fbs::MovementT> payload{};
-  bool flip = false;
-  std::string action{};
-  uint32_t ani_index = 0;
+  std::unique_ptr<fbs::MovePathT> payload{};
   ClientCharacterPetMoveT() = default;
   ClientCharacterPetMoveT(const ClientCharacterPetMoveT &o);
   ClientCharacterPetMoveT(ClientCharacterPetMoveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -980,10 +977,7 @@ struct ClientCharacterPetMove FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
   typedef ClientCharacterPetMoveBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MAP_ID = 4,
-    VT_PAYLOAD = 6,
-    VT_FLIP = 8,
-    VT_ACTION = 10,
-    VT_ANI_INDEX = 12
+    VT_PAYLOAD = 6
   };
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
@@ -991,29 +985,11 @@ struct ClientCharacterPetMove FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
   bool mutate_map_id(uint32_t _map_id = 0) {
     return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
   }
-  const fbs::Movement *payload() const {
-    return GetPointer<const fbs::Movement *>(VT_PAYLOAD);
+  const fbs::MovePath *payload() const {
+    return GetPointer<const fbs::MovePath *>(VT_PAYLOAD);
   }
-  fbs::Movement *mutable_payload() {
-    return GetPointer<fbs::Movement *>(VT_PAYLOAD);
-  }
-  bool flip() const {
-    return GetField<uint8_t>(VT_FLIP, 0) != 0;
-  }
-  bool mutate_flip(bool _flip = 0) {
-    return SetField<uint8_t>(VT_FLIP, static_cast<uint8_t>(_flip), 0);
-  }
-  const ::flatbuffers::String *action() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_ACTION);
-  }
-  ::flatbuffers::String *mutable_action() {
-    return GetPointer<::flatbuffers::String *>(VT_ACTION);
-  }
-  uint32_t ani_index() const {
-    return GetField<uint32_t>(VT_ANI_INDEX, 0);
-  }
-  bool mutate_ani_index(uint32_t _ani_index = 0) {
-    return SetField<uint32_t>(VT_ANI_INDEX, _ani_index, 0);
+  fbs::MovePath *mutable_payload() {
+    return GetPointer<fbs::MovePath *>(VT_PAYLOAD);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1021,10 +997,6 @@ struct ClientCharacterPetMove FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
            VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyTable(payload()) &&
-           VerifyField<uint8_t>(verifier, VT_FLIP, 1) &&
-           VerifyOffset(verifier, VT_ACTION) &&
-           verifier.VerifyString(action()) &&
-           VerifyField<uint32_t>(verifier, VT_ANI_INDEX, 4) &&
            verifier.EndTable();
   }
   ClientCharacterPetMoveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1039,17 +1011,8 @@ struct ClientCharacterPetMoveBuilder {
   void add_map_id(uint32_t map_id) {
     fbb_.AddElement<uint32_t>(ClientCharacterPetMove::VT_MAP_ID, map_id, 0);
   }
-  void add_payload(::flatbuffers::Offset<fbs::Movement> payload) {
+  void add_payload(::flatbuffers::Offset<fbs::MovePath> payload) {
     fbb_.AddOffset(ClientCharacterPetMove::VT_PAYLOAD, payload);
-  }
-  void add_flip(bool flip) {
-    fbb_.AddElement<uint8_t>(ClientCharacterPetMove::VT_FLIP, static_cast<uint8_t>(flip), 0);
-  }
-  void add_action(::flatbuffers::Offset<::flatbuffers::String> action) {
-    fbb_.AddOffset(ClientCharacterPetMove::VT_ACTION, action);
-  }
-  void add_ani_index(uint32_t ani_index) {
-    fbb_.AddElement<uint32_t>(ClientCharacterPetMove::VT_ANI_INDEX, ani_index, 0);
   }
   explicit ClientCharacterPetMoveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -1065,34 +1028,11 @@ struct ClientCharacterPetMoveBuilder {
 inline ::flatbuffers::Offset<ClientCharacterPetMove> CreateClientCharacterPetMove(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t map_id = 0,
-    ::flatbuffers::Offset<fbs::Movement> payload = 0,
-    bool flip = false,
-    ::flatbuffers::Offset<::flatbuffers::String> action = 0,
-    uint32_t ani_index = 0) {
+    ::flatbuffers::Offset<fbs::MovePath> payload = 0) {
   ClientCharacterPetMoveBuilder builder_(_fbb);
-  builder_.add_ani_index(ani_index);
-  builder_.add_action(action);
   builder_.add_payload(payload);
   builder_.add_map_id(map_id);
-  builder_.add_flip(flip);
   return builder_.Finish();
-}
-
-inline ::flatbuffers::Offset<ClientCharacterPetMove> CreateClientCharacterPetMoveDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t map_id = 0,
-    ::flatbuffers::Offset<fbs::Movement> payload = 0,
-    bool flip = false,
-    const char *action = nullptr,
-    uint32_t ani_index = 0) {
-  auto action__ = action ? _fbb.CreateString(action) : 0;
-  return fbs::CreateClientCharacterPetMove(
-      _fbb,
-      map_id,
-      payload,
-      flip,
-      action__,
-      ani_index);
 }
 
 ::flatbuffers::Offset<ClientCharacterPetMove> CreateClientCharacterPetMove(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPetMoveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -3580,18 +3520,12 @@ inline ::flatbuffers::Offset<ClientCharacterPetAction> ClientCharacterPetAction:
 
 inline ClientCharacterPetMoveT::ClientCharacterPetMoveT(const ClientCharacterPetMoveT &o)
       : map_id(o.map_id),
-        payload((o.payload) ? new fbs::MovementT(*o.payload) : nullptr),
-        flip(o.flip),
-        action(o.action),
-        ani_index(o.ani_index) {
+        payload((o.payload) ? new fbs::MovePathT(*o.payload) : nullptr) {
 }
 
 inline ClientCharacterPetMoveT &ClientCharacterPetMoveT::operator=(ClientCharacterPetMoveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(map_id, o.map_id);
   std::swap(payload, o.payload);
-  std::swap(flip, o.flip);
-  std::swap(action, o.action);
-  std::swap(ani_index, o.ani_index);
   return *this;
 }
 
@@ -3605,10 +3539,7 @@ inline void ClientCharacterPetMove::UnPackTo(ClientCharacterPetMoveT *_o, const 
   (void)_o;
   (void)_resolver;
   { auto _e = map_id(); _o->map_id = _e; }
-  { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::MovementT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
-  { auto _e = flip(); _o->flip = _e; }
-  { auto _e = action(); if (_e) _o->action = _e->str(); }
-  { auto _e = ani_index(); _o->ani_index = _e; }
+  { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::MovePathT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterPetMove> CreateClientCharacterPetMove(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPetMoveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3620,17 +3551,11 @@ inline ::flatbuffers::Offset<ClientCharacterPetMove> ClientCharacterPetMove::Pac
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterPetMoveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _map_id = _o->map_id;
-  auto _payload = _o->payload ? fbs::CreateMovement(_fbb, _o->payload.get(), _rehasher) : 0;
-  auto _flip = _o->flip;
-  auto _action = _o->action.empty() ? 0 : _fbb.CreateString(_o->action);
-  auto _ani_index = _o->ani_index;
+  auto _payload = _o->payload ? fbs::CreateMovePath(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateClientCharacterPetMove(
       _fbb,
       _map_id,
-      _payload,
-      _flip,
-      _action,
-      _ani_index);
+      _payload);
 }
 
 inline ClientCharacterDropT::ClientCharacterDropT(const ClientCharacterDropT &o)

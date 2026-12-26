@@ -82,6 +82,7 @@ class ServerCharacterInstance {
     bool flip = false;
     std::string action;
     uint32_t ani_index = 0;
+    uint64_t last_seq = 0;
   };
   static inline std::flat_map<uint64_t, PetMoveState> pet_moves_;
   // client -> 最近一次给它补发初始宠物快照的地图；换图/离开地图时清掉，

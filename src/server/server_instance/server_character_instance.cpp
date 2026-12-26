@@ -663,21 +663,28 @@ namespace {
 bool BuildPetMoveSnapshot(uint64_t owner_id, uint32_t map_id,
                           fbs::ServerCharacterPetMoveT& move) {
   move.client_id = owner_id;
+  fbs::MovePathT path;
+  path.seq = 0;  // 服务端初始快照：接收端直接落到权威位置
+  path.snapshot = true;
+  auto mv = std::make_unique<fbs::MovementT>();
+  mv->time = 0;
+  mv->action_animate = true;
+  mv->vx = 0.0f;
+  mv->vy = 0.0f;
   if (auto it = ServerCharacterInstance::pet_moves_.find(owner_id);
       it != ServerCharacterInstance::pet_moves_.end() &&
       it->second.map_id == map_id) {
     const auto& state = it->second;
-    move.flip = state.flip;
-    move.action = state.action;
-    move.ani_index = state.ani_index;
-    auto mv = std::make_unique<fbs::MovementT>();
     mv->x1 = state.x;
     mv->y1 = state.y;
     mv->x2 = state.x;
     mv->y2 = state.y;
-    mv->time = 0;
     mv->page = state.page;
-    move.payload = std::move(mv);
+    mv->flip = state.flip;
+    mv->action = state.action;
+    mv->action_index = state.ani_index;
+    path.elements.push_back(std::move(mv));
+    move.payload = std::make_unique<fbs::MovePathT>(std::move(path));
     return true;
   }
   auto client_it = ServerClientInstance::clients_.find(owner_id);
@@ -689,24 +696,23 @@ bool BuildPetMoveSnapshot(uint64_t owner_id, uint32_t map_id,
   if (character == nullptr || character->state == nullptr) {
     return false;
   }
-  move.flip = character->state->flip;
+  mv->flip = character->state->flip;
   const auto& action = character->state->action;
   if (action == "ladder" || action == "rope") {
-    move.action = "hang";
+    mv->action = "hang";
   } else {
     // 进图时客户端会把角色动作设成 jump（从传送门落下），不能直接当宠物的
     // 动作；宠物在主人身边默认站立，下一包移动同步会给出真实动作。
-    move.action = "stand0";
+    mv->action = "stand0";
   }
-  move.ani_index = 0;
-  auto mv = std::make_unique<fbs::MovementT>();
+  mv->action_index = 0;
   mv->x1 = character->state->x;
   mv->y1 = character->state->y;
   mv->x2 = character->state->x;
   mv->y2 = character->state->y;
-  mv->time = 0;
   mv->page = character->state->page;
-  move.payload = std::move(mv);
+  path.elements.push_back(std::move(mv));
+  move.payload = std::make_unique<fbs::MovePathT>(std::move(path));
   return true;
 }
 
@@ -833,26 +839,30 @@ void ServerCharacterInstance::HandleCharacterPetMove(
       pet_it->second.item_id == 0) {
     return;
   }
-  if (r.payload == nullptr) {
+  if (r.payload == nullptr || r.payload->elements.empty() ||
+      r.payload->elements.back() == nullptr) {
     return;
   }
-  const auto& mv = *r.payload;
-  PetMoveState state;
+  auto& state = pet_moves_[client_id];
+  const uint64_t seq = r.payload->seq;
+  if (seq != 0 && seq <= state.last_seq) {
+    return;
+  }
+  if (seq != 0) {
+    state.last_seq = seq;
+  }
+  const auto& mv = *r.payload->elements.back();
   state.map_id = r.map_id;
   state.x = mv.x2;
   state.y = mv.y2;
   state.page = mv.page;
-  state.flip = r.flip;
-  state.action = r.action;
-  state.ani_index = r.ani_index;
-  pet_moves_[client_id] = std::move(state);
+  state.flip = mv.flip;
+  state.action = mv.action;
+  state.ani_index = mv.action_index;
   const auto& clients = ServerSceneInstance::scenes_.at(r.map_id).clients;
   fbs::ServerCharacterPetMoveT t;
   t.client_id = client_id;
-  t.payload = std::make_unique<fbs::MovementT>(mv);
-  t.flip = r.flip;
-  t.action = r.action;
-  t.ani_index = r.ani_index;
+  t.payload = std::move(r.payload);
   for (auto c : clients) {
     if (c == client_id) {
       continue;
@@ -873,36 +883,143 @@ void ServerCharacterInstance::HandleServerPetMove(
   if (r.payload == nullptr) {
     return;
   }
-  auto& pet = it->second;
-  // 移动轨迹段入队，由 PetLogicSystem::RunOthersMv 逐帧插值；time=0 的段
-  // （进图快照/拉回/纯动作变化）会在下一帧瞬时对齐。
-  PetMoveSegment segment;
-  segment.x1 = r.payload->x1;
-  segment.y1 = r.payload->y1;
-  segment.x2 = r.payload->x2;
-  segment.y2 = r.payload->y2;
-  segment.time = r.payload->time;
-  segment.page = r.payload->page;
-  if (segment.time == 0) {
-    // 瞬时对齐段（进图快照 / 拉回 / 仅动作变化）：直接落到终点并丢掉未播完
-    // 的旧轨迹，避免旧轨迹先播完再对齐造成二次跳动。
-    pet.mvs.clear();
-    pet.pos = {segment.x2, segment.y2};
-    pet.page = segment.page;
-  } else {
-    pet.mvs.push_back(segment);
+  auto& payload = *r.payload;
+  if (payload.elements.empty() || payload.elements.back() == nullptr) {
+    return;
   }
-  pet.flip = r.flip;
-  pet.fall = false;
-  if (!r.action.empty()) {
-    std::u16string action{r.action.begin(), r.action.end()};
-    // 动作只在变化时切换；同一个动作的帧由远端自己按 WZ 帧时长推进，
-    // 不再被服务端的当前帧重置（maplegd 远端宠物也是本地播动作）。
-    if (pet.action != action) {
-      pet.action = std::move(action);
-      pet.ani_index = r.ani_index;
-      pet.ani_time = 0;
+  auto& pet = it->second;
+  const auto& snapshot = *payload.elements.back();
+  auto apply_state = [&pet](const fbs::MovementT& mv) {
+    pet.flip = mv.flip;
+    pet.fall = false;
+    if (!mv.action.empty()) {
+      std::u16string action{mv.action.begin(), mv.action.end()};
+      if (pet.action != action) {
+        pet.action = std::move(action);
+        pet.ani_index = mv.action_index;
+        pet.ani_time = 0;
+      }
     }
+  };
+
+  // seq=0 是服务端给新进图/刚召唤宠物补的初始快照：直接落到权威位置。
+  if (payload.seq == 0) {
+    if (pet.last_move_seq != 0) {
+      return;
+    }
+    pet.mvs.clear();
+    pet.pos = {snapshot.x2, snapshot.y2};
+    pet.page = snapshot.page;
+    apply_state(snapshot);
+    pet.move_elapsed_ms = 0.0;
+    pet.move_wait_ms = 0.0;
+    pet.move_started = false;
+    pet.move_vx = snapshot.vx;
+    pet.move_vy = snapshot.vy;
+    return;
+  }
+  if (payload.seq <= pet.last_move_seq) {
+    return;
+  }
+  pet.last_move_seq = payload.seq;
+
+  if (payload.snapshot) {
+    float predicted_x = pet.pos.x;
+    float predicted_y = pet.pos.y;
+    std::u16string predicted_action = pet.action;
+    bool predicted_flip = pet.flip;
+    uint8_t predicted_page = pet.page;
+    if (!pet.mvs.empty()) {
+      const auto& last = pet.mvs.back();
+      predicted_x = last.x2;
+      predicted_y = last.y2;
+      if (!last.action.empty()) {
+        predicted_action = last.action;
+        predicted_flip = last.flip;
+      }
+      predicted_page = last.page;
+    }
+    const float pdx = predicted_x - snapshot.x2;
+    const float pdy = predicted_y - snapshot.y2;
+    const std::u16string snap_action{snapshot.action.begin(),
+                                     snapshot.action.end()};
+    const bool state_diff =
+        !snap_action.empty() &&
+        (predicted_action != snap_action || predicted_flip != snapshot.flip ||
+         predicted_page != snapshot.page);
+    constexpr float kSnapshotPositionEpsilonSq = 0.25f;
+    if (pdx * pdx + pdy * pdy <= kSnapshotPositionEpsilonSq && !state_diff) {
+      return;
+    }
+
+    const float dx = pet.pos.x - snapshot.x2;
+    const float dy = pet.pos.y - snapshot.y2;
+    const bool hard_snap =
+        std::abs(dx) > 300.0f || std::abs(dy) > 200.0f;
+    pet.mvs.clear();
+    pet.move_elapsed_ms = 0.0;
+    pet.move_wait_ms = 0.0;
+    pet.move_started = false;
+    if (hard_snap) {
+      pet.pos = {snapshot.x2, snapshot.y2};
+      pet.page = snapshot.page;
+      apply_state(snapshot);
+      pet.move_vx = snapshot.vx;
+      pet.move_vy = snapshot.vy;
+      return;
+    }
+
+    const float cdx = pet.pos.x - snapshot.x2;
+    const float cdy = pet.pos.y - snapshot.y2;
+    if (cdx * cdx + cdy * cdy > 0.01f) {
+      PetMoveSegment catch_up;
+      catch_up.x1 = pet.pos.x;
+      catch_up.y1 = pet.pos.y;
+      catch_up.x2 = snapshot.x2;
+      catch_up.y2 = snapshot.y2;
+      catch_up.time = 80;
+      catch_up.page = snapshot.page;
+      catch_up.action = pet.action;
+      catch_up.action_index = pet.ani_index;
+      catch_up.flip = pet.flip;
+      catch_up.vx = snapshot.vx;
+      catch_up.vy = snapshot.vy;
+      pet.mvs.push_back(std::move(catch_up));
+    }
+    PetMoveSegment tail;
+    tail.x1 = snapshot.x2;
+    tail.y1 = snapshot.y2;
+    tail.x2 = snapshot.x2;
+    tail.y2 = snapshot.y2;
+    tail.time = 0;
+    tail.page = snapshot.page;
+    tail.action = snap_action;
+    tail.action_index = snapshot.action_index;
+    tail.flip = snapshot.flip;
+    tail.vx = snapshot.vx;
+    tail.vy = snapshot.vy;
+    pet.mvs.push_back(std::move(tail));
+    return;
+  }
+
+  for (const auto& element : payload.elements) {
+    if (element == nullptr) {
+      continue;
+    }
+    PetMoveSegment segment;
+    segment.x1 = element->x1;
+    segment.y1 = element->y1;
+    segment.x2 = element->x2;
+    segment.y2 = element->y2;
+    segment.time = element->time;
+    segment.page = element->page;
+    segment.flip = element->flip;
+    segment.action =
+        std::u16string{element->action.begin(), element->action.end()};
+    segment.action_index = element->action_index;
+    segment.vx = element->vx;
+    segment.vy = element->vy;
+    pet.mvs.push_back(std::move(segment));
   }
 }
 void ServerCharacterInstance::HandleCharacterPetAction(

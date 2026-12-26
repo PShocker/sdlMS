@@ -396,28 +396,34 @@ void PetGameInstance::SendActionToServer(const std::u16string& action,
   ClientRequest::SendToHost(packet);
 }
 
-void PetGameInstance::SendMoveToServer(SDL_FPoint from, SDL_FPoint to,
-                                       uint32_t time, uint8_t page, bool flip,
-                                       const std::u16string& action,
-                                       uint32_t ani_index) {
-  if (!active_ || data_.empty()) {
+void PetGameInstance::SendMovePathToServer(
+    std::vector<PetMoveSegment> elements, uint64_t seq, bool snapshot) {
+  if (!active_ || data_.empty() || elements.empty()) {
     return;
   }
-  // 和人物的 ClientCharacterMv 一样用 Movement 表：远端据此按 time 插值
-  // (x1,y1) -> (x2,y2)。time=0 表示瞬时对齐（进图快照/动作变化/拉回）。
-  fbs::MovementT mv;
-  mv.x1 = from.x;
-  mv.y1 = from.y;
-  mv.x2 = to.x;
-  mv.y2 = to.y;
-  mv.time = time;
-  mv.page = page;
+  fbs::MovePathT path;
+  path.seq = seq;
+  path.snapshot = snapshot;
+  path.elements.reserve(elements.size());
+  for (const auto& element : elements) {
+    auto mv = std::make_unique<fbs::MovementT>();
+    mv->x1 = element.x1;
+    mv->y1 = element.y1;
+    mv->x2 = element.x2;
+    mv->y2 = element.y2;
+    mv->time = element.time;
+    mv->page = element.page;
+    mv->action = std::string{element.action.begin(), element.action.end()};
+    mv->action_index = element.action_index;
+    mv->action_animate = true;
+    mv->flip = element.flip;
+    mv->vx = element.vx;
+    mv->vy = element.vy;
+    path.elements.push_back(std::move(mv));
+  }
   fbs::ClientCharacterPetMoveT move;
   move.map_id = SceneSystemInstance::map_id_;
-  move.payload = std::make_unique<fbs::MovementT>(std::move(mv));
-  move.flip = flip;
-  move.action = {action.begin(), action.end()};
-  move.ani_index = ani_index;
+  move.payload = std::make_unique<fbs::MovePathT>(std::move(path));
   ClientRequest::SendToHost(move);
 }
 
