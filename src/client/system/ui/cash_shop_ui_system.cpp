@@ -1918,6 +1918,17 @@ void LoadCommodities() {
   // 外加 05120097..05120099 三条连图标和名字都没有的占位。maplegd 的
   // CashShopData.get_sub_entries 就是按 scope 码 + Priority 取这一页，照抄。
   ApplyCommodityScopeTab(u"Atmospheric Effect");
+  // 按需求下架“组合包”这一整个二级 tab（推荐 / Seasonal -> Packages）。
+  // 只清该 tab 的展示索引，保留 Commodity 数据和其他 tab 的商品；该 tab
+  // 仍显示标题，只是列表为空。
+  for (size_t tab = 0; tab < g_tabs.size(); ++tab) {
+    for (size_t sub = 0; sub < g_tabs[tab].subs.size(); ++sub) {
+      if (g_tabs[tab].name == u"Seasonal" &&
+          g_tabs[tab].subs[sub].name == u"Packages") {
+        g_sub_items[tab][sub].clear();
+      }
+    }
+  }
   // 全商城售价统一硬编码 0（免费）：上面两条进货入口（扫 WZ / Commodity.img）
   // 各写各的字段，这里再兜一次，保证不会有任何一件漏出非 0 价格 —— 卡片价格
   // 按钮、购物车行、Check Out 合计都读这个 price。以后要恢复真价格，删掉这段
