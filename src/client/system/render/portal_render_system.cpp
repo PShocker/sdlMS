@@ -20,6 +20,10 @@
 namespace sdlms {
 
 bool PortalRenderSystem::RenderPortal(GamePortal& g_portal) {
+  // tm=999999999 表示传送门没有目标地图，不显示对应的传送门动画。
+  if (g_portal.tm == 999999999) {
+    return true;
+  }
   if (!(g_portal.pt == 1 || g_portal.pt == 2)) {
     return true;
   }

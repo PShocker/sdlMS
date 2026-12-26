@@ -568,6 +568,18 @@ UIComponents& StatusbarUiSystem::GetComponent() {
   return components_;
 }
 
+bool StatusbarUiSystem::IsMenuOpenerAt(SDL_FPoint point) {
+  auto& components = GetComponent();
+  for (size_t i = 1; i <= 2 && i < components.size(); ++i) {
+    auto* button = std::get_if<Button>(&components[i]);
+    if (button != nullptr && button->enable &&
+        SDL_PointInRectFloat(&point, &button->rect)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 
 void StatusbarUiSystem::RenderChat() {
   auto screen_w = CameraGameInstance::camera_.w;

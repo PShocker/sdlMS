@@ -42,8 +42,6 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   // 往聊天记录里塞一条系统提示（不带发送者）。
   static void PushSystemChat(const std::u16string& text);
 
-  static void EventMotionBtAudio(SDL_Event* event);
-
   static bool EventUI(SDL_Event* event);
   // 目标下拉开着时吃掉按键/点击。
   static inline bool chat_target_menu_ = false;
@@ -79,6 +77,10 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static bool Event(SDL_Event* event);
 
   static bool CursorIn();
+  // maplegd UiSounds：鼠标进入状态栏按钮时播放 BtMouseOver。
+  static void EventMotionBtAudio(SDL_Event* event);
+  // 右下角 Menu / Shortcut 两个打开状态栏子菜单的按钮。
+  static bool IsMenuOpenerAt(SDL_FPoint point);
 };
 
 }  // namespace sdlms

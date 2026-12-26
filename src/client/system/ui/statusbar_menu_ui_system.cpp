@@ -15,6 +15,7 @@
 #include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system/ui/skill_ui_system.h"
+#include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/system_instance/login_system_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
@@ -362,6 +363,10 @@ bool StatusbarMenuUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
+      // 子菜单是独立的模态事件层，但 maplegd 的 UiSounds 仍绑在状态栏的
+      // TextureButton 上：鼠标移到 Menu / Shortcut 等打开按钮上也要
+      // BtMouseOver，不能因为子菜单吞了 motion 就失去悬停音。
+      StatusbarUiSystem::EventMotionBtAudio(event);
       const int hover = ButtonHoverIndex(GetComponent());
       if (hover != hovered_entry_) {
         if (hover != -1) {
@@ -376,7 +381,13 @@ bool StatusbarMenuUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
       if (!CursorIn()) {
-        // maplegd：点到菜单外就关闭；这里同时吞掉这次点击，保持模态。
+        // maplegd 的 StatusSubmenu 把 Menu/Shortcut 打开按钮算在子菜单区域
+        // 内；再点一次由按钮的 pressed 负责 toggle，所以关闭这一次也有
+        // BtMouseClick。其他位置仍按“点外面关闭”并吞掉。
+        SDL_FPoint mouse{event->button.x, event->button.y};
+        if (StatusbarUiSystem::IsMenuOpenerAt(mouse)) {
+          AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
+        }
         Close();
         break;
       }
