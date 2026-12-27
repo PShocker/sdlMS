@@ -3390,7 +3390,7 @@ void ServerMobSystem::RunDie(ServerMob& mob, uint64_t client_id) {
   smt.mob_index = mob.index;
   smt.drop = ServerDropInstance::CreateDts(dts, map_id_);
   for (const auto& dt : smt.drop) {
-    // 095 ownType=1：怪掉落 15 秒内归属者（击杀者）与同队可拾取。
+    // 095 ownType=1：怪掉落 5 秒内归属者（击杀者）与同队可拾取。
     ServerDropInstance::SaveDrop(map_id_, *dt, client_id, true);
   }
 

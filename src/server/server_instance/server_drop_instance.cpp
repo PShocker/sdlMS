@@ -33,8 +33,9 @@ namespace sdlms {
 
 namespace {
 
-// 095 ITEM_EXPIRE 之外的拾取保护：掉落落地 15 秒内归属者独占。
-constexpr uint64_t kDropProtectMs = 15000;
+// 095 ITEM_EXPIRE 之外的拾取保护：掉落落地 5 秒内归属者独占。
+// 玩家主动丢出的物品没有归属保护（owner = 0）。
+constexpr uint64_t kDropProtectMs = 5000;
 
 // 本局内人物丢出来的掉落物 id。重新进图时服务器会把这些掉落物再下发
 // 一次，靠这个集合认出它们，客户端才不会让宠物又去主动捡。
@@ -118,8 +119,8 @@ void ServerDropInstance::HandleClientDrop(uint64_t client_id,
 
   auto dts = CreateDts({*r.payload}, map_id);
   for (const auto& dt : dts) {
-    // 095 ownType=0：玩家丢弃物 15 秒内仅本人可拾取。
-    SaveDrop(map_id, *dt, client_id, false, true);
+    // 玩家主动丢出的物品没有归属保护，落地后任何玩家都可手动拾取。
+    SaveDrop(map_id, *dt, 0, false, true);
   }
   const auto& clients = ServerSceneInstance::scenes_[map_id].clients;
   fbs::ServerCharacterDropT t;
@@ -136,7 +137,7 @@ void ServerDropInstance::HandlePick(uint64_t client_id,
   auto& scene = ServerSceneInstance::scenes_[map_id];
   if (scene.drops.contains(r.random_id)) {
     if (scene.drops[r.random_id].available <= Window::dt_now_) {
-      // 095 TryPickUpDrop：落地 15 秒保护期内只有归属者可拾取
+      // 095 TryPickUpDrop：落地 5 秒保护期内只有归属者可拾取
       //（party_share 的怪掉落含同队）。非归属者按“已被捡走”回失败包。
       const auto& sd = scene.drops[r.random_id];
       // 人物丢出来的物品只能由玩家手动拾取，宠物捡取请求一律拒绝。
@@ -498,7 +499,7 @@ void ServerDropInstance::HandleClientCreateDrop(uint64_t client_id,
   auto dts = CreateDts(dt, map_id);
   for (const auto& dt : dts) {
     // 095 ownType=1：击碎反应堆/击杀怪掉落（客户端发起的延迟掉落），
-    // 15 秒内归属者与同队可拾取。
+    // 5 秒内归属者与同队可拾取。
     SaveDelayDrop(map_id, r.delay, *dt, client_id, true);
   }
 }

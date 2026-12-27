@@ -186,14 +186,26 @@ void CharacterChooseUiSystem::RenderCharacter() {
   };
   for (uint8_t i = 0; i < characters_.size(); i++) {
     auto& character = characters_[i];
-    if (choose_.has_value() && choose_ == i) {
-      RenderCharacterEffect(i);
-      RenderCharacterBoard(i);
-    }
     character.pos.x = character_pos[i].x;
     character.pos.y = character_pos[i].y;
     CharacterLogicSystem::ResetUiPreview(character);
+  }
+  const bool has_selected =
+      choose_.has_value() && choose_.value() < characters_.size();
+  // 层次与 095 一致：选择特效在所有角色后面，属性卷轴在角色及其效果道具
+  // （例如「创始者之微光」）上面，名字在卷轴上面。
+  if (has_selected) {
+    RenderCharacterEffect(choose_.value());
+  }
+  for (auto& character : characters_) {
     CharacterRenderSystem::Render(character);
+  }
+  if (has_selected) {
+    RenderCharacterBoard(choose_.value());
+  }
+  // CharacterRenderSystem::Render 已经画过一次名字；卷轴打开后再补画一遍，
+  // 保证名字位于卷轴上方。
+  for (auto& character : characters_) {
     CharacterRenderSystem::RenderNametag(character);
   }
 }
