@@ -137,7 +137,11 @@ bool ContextMenuUiSystem::Render() {
 void ContextMenuUiSystem::EventButtonInfo() {
   // 信息窗里的 PARTY / TRADE 按钮要用 client_id_ 定位玩家（自己为 0 时按钮不生效）。
   CharacterInfoUiSystem::client_id_ = client_id_;
-  if (client_id_ == ServerMain::local_addr_) {
+  // 右键自己时 EventCharacter 统一用 client_id_ == 0 表示本机角色；联机/换图
+  // 后 local_addr_ 可能已是本机的非零地址，不能只和 local_addr_ 比较，否则
+  // “自己的角色信息”会被当成未知远端角色去发请求（服务端查不到 id 0），
+  // 菜单关掉却打不开信息窗。这里把 0 和 local_addr_ 都视为自己。
+  if (client_id_ == 0 || client_id_ == ServerMain::local_addr_) {
     // self
     CharacterInfoUiSystem::character_ = CharacterGameInstance::self_;
     CharacterInfoUiSystem::Close();

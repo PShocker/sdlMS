@@ -6254,12 +6254,12 @@ inline ::flatbuffers::Offset<Character> Character::Pack(::flatbuffers::FlatBuffe
   auto _fame = _o->fame;
   auto _job = _o->job.empty() ? 0 : _fbb.CreateString(_o->job);
   auto _level = _o->level;
-  auto _state = _o->state ? fbs::CreateLifeState(_fbb, _o->state.get(), _rehasher) : 0;
-  auto _appearance = _o->appearance ? fbs::CreateCharacterAppearance(_fbb, _o->appearance.get(), _rehasher) : 0;
-  auto _face = _o->face ? fbs::CreateFace(_fbb, _o->face.get(), _rehasher) : 0;
-  auto _equips = _o->equips.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Equip>> (_o->equips.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateEquip(*__va->__fbb, __va->__o->equips[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _decos = _o->decos.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Deco>> (_o->decos.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateDeco(*__va->__fbb, __va->__o->decos[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _states = _o->states.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->states.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateState(*__va->__fbb, __va->__o->states[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _state = _o->state ? CreateLifeState(_fbb, _o->state.get(), _rehasher) : 0;
+  auto _appearance = _o->appearance ? CreateCharacterAppearance(_fbb, _o->appearance.get(), _rehasher) : 0;
+  auto _face = _o->face ? CreateFace(_fbb, _o->face.get(), _rehasher) : 0;
+  auto _equips = _o->equips.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Equip>> (_o->equips.size(), [](size_t i, _VectorArgs *__va) { return CreateEquip(*__va->__fbb, __va->__o->equips[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _decos = _o->decos.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Deco>> (_o->decos.size(), [](size_t i, _VectorArgs *__va) { return CreateDeco(*__va->__fbb, __va->__o->decos[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _states = _o->states.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->states.size(), [](size_t i, _VectorArgs *__va) { return CreateState(*__va->__fbb, __va->__o->states[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _id = _o->id;
   auto _attack_speed = _o->attack_speed;
   auto _gender = _o->gender;
@@ -6379,7 +6379,7 @@ inline ::flatbuffers::Offset<MovePath> MovePath::Pack(::flatbuffers::FlatBufferB
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MovePathT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _seq = _o->seq;
   auto _snapshot = _o->snapshot;
-  auto _elements = _o->elements.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Movement>> (_o->elements.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMovement(*__va->__fbb, __va->__o->elements[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _elements = _o->elements.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Movement>> (_o->elements.size(), [](size_t i, _VectorArgs *__va) { return CreateMovement(*__va->__fbb, __va->__o->elements[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateMovePath(
       _fbb,
       _seq,
@@ -6598,7 +6598,7 @@ inline ::flatbuffers::Offset<CharacterBall> CharacterBall::Pack(::flatbuffers::F
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CharacterBallT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _path = _o->path.empty() ? 0 : _fbb.CreateString(_o->path);
-  auto _ball = _o->ball ? fbs::CreateBall(_fbb, _o->ball.get(), _rehasher) : 0;
+  auto _ball = _o->ball ? CreateBall(_fbb, _o->ball.get(), _rehasher) : 0;
   return fbs::CreateCharacterBall(
       _fbb,
       _path,
@@ -6647,7 +6647,7 @@ inline ::flatbuffers::Offset<CharacterAttack> CharacterAttack::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CharacterAttackT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _attack = _o->attack ? fbs::CreateAttack(_fbb, _o->attack.get(), _rehasher) : 0;
+  auto _attack = _o->attack ? CreateAttack(_fbb, _o->attack.get(), _rehasher) : 0;
   auto _effect = _o->effect.empty() ? 0 : _fbb.CreateString(_o->effect);
   auto _sound = _o->sound.empty() ? 0 : _fbb.CreateString(_o->sound);
   auto _left = _o->left;
@@ -6731,7 +6731,7 @@ inline ::flatbuffers::Offset<Player> Player::Pack(::flatbuffers::FlatBufferBuild
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const PlayerT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _character = _o->character ? fbs::CreateCharacter(_fbb, _o->character.get(), _rehasher) : 0;
+  auto _character = _o->character ? CreateCharacter(_fbb, _o->character.get(), _rehasher) : 0;
   return fbs::CreatePlayer(
       _fbb,
       _client_id,
@@ -6783,8 +6783,8 @@ inline ::flatbuffers::Offset<Mob> Mob::Pack(::flatbuffers::FlatBufferBuilder &_f
   auto _mob_index = _o->mob_index;
   auto _mob_id = _o->mob_id;
   auto _mob_hp = _o->mob_hp;
-  auto _state = _o->state ? fbs::CreateLifeState(_fbb, _o->state.get(), _rehasher) : 0;
-  auto _states = _o->states.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->states.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateState(*__va->__fbb, __va->__o->states[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _state = _o->state ? CreateLifeState(_fbb, _o->state.get(), _rehasher) : 0;
+  auto _states = _o->states.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->states.size(), [](size_t i, _VectorArgs *__va) { return CreateState(*__va->__fbb, __va->__o->states[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateMob(
       _fbb,
       _mob_index,
@@ -6921,7 +6921,7 @@ inline ::flatbuffers::Offset<Equip> Equip::Pack(::flatbuffers::FlatBufferBuilder
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const EquipT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _equip_id = _o->equip_id;
-  auto _scroll = _o->scroll.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::EquipScroll>> (_o->scroll.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateEquipScroll(*__va->__fbb, __va->__o->scroll[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _scroll = _o->scroll.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::EquipScroll>> (_o->scroll.size(), [](size_t i, _VectorArgs *__va) { return CreateEquipScroll(*__va->__fbb, __va->__o->scroll[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _expire = _o->expire;
   return fbs::CreateEquip(
       _fbb,
@@ -7053,7 +7053,7 @@ inline ::flatbuffers::Offset<Item> Item::Pack(::flatbuffers::FlatBufferBuilder &
   auto _item_id = _o->item_id;
   auto _item_num = _o->item_num;
   auto _expire = _o->expire;
-  auto _pet = _o->pet ? fbs::CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
+  auto _pet = _o->pet ? CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
   return fbs::CreateItem(
       _fbb,
       _item_id,
@@ -7289,7 +7289,7 @@ inline ::flatbuffers::Offset<RSkill> RSkill::Pack(::flatbuffers::FlatBufferBuild
   auto _start = _o->start;
   auto _end = _o->end;
   auto _val = _o->val;
-  auto _portal = _o->portal ? fbs::CreateRSkillPortal(_fbb, _o->portal.get(), _rehasher) : 0;
+  auto _portal = _o->portal ? CreateRSkillPortal(_fbb, _o->portal.get(), _rehasher) : 0;
   return fbs::CreateRSkill(
       _fbb,
       _client_id,
@@ -7338,7 +7338,7 @@ inline ::flatbuffers::Offset<MobDebuff> MobDebuff::Pack(::flatbuffers::FlatBuffe
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MobDebuffT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _payload = _o->payload ? fbs::CreateState(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateState(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateMobDebuff(
       _fbb,
       _mob_index,
@@ -7420,7 +7420,7 @@ inline ::flatbuffers::Offset<MobDotSet> MobDotSet::Pack(::flatbuffers::FlatBuffe
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MobDotSetT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDot>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMobDot(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDot>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDot(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateMobDotSet(
       _fbb,
       _mob_index,
@@ -7606,7 +7606,7 @@ inline ::flatbuffers::Offset<QuestSave> QuestSave::Pack(::flatbuffers::FlatBuffe
   auto _id = _o->id.empty() ? 0 : _fbb.CreateString(_o->id);
   auto _index = _o->index;
   auto _type = _o->type;
-  auto _mob = _o->mob.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestMobSave>> (_o->mob.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateQuestMobSave(*__va->__fbb, __va->__o->mob[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mob = _o->mob.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestMobSave>> (_o->mob.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestMobSave(*__va->__fbb, __va->__o->mob[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _time = _o->time;
   return fbs::CreateQuestSave(
       _fbb,
@@ -7856,12 +7856,12 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CharacterSaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _character = _o->character ? fbs::CreateCharacter(_fbb, _o->character.get(), _rehasher) : 0;
-  auto _ap = _o->ap ? fbs::CreateAPSave(_fbb, _o->ap.get(), _rehasher) : 0;
-  auto _sp = _o->sp.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::SPSave>> (_o->sp.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateSPSave(*__va->__fbb, __va->__o->sp[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _character = _o->character ? CreateCharacter(_fbb, _o->character.get(), _rehasher) : 0;
+  auto _ap = _o->ap ? CreateAPSave(_fbb, _o->ap.get(), _rehasher) : 0;
+  auto _sp = _o->sp.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::SPSave>> (_o->sp.size(), [](size_t i, _VectorArgs *__va) { return CreateSPSave(*__va->__fbb, __va->__o->sp[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _remain_ap = _o->remain_ap;
   auto _remain_sp = _o->remain_sp.size() ? _fbb.CreateVector(_o->remain_sp) : 0;
-  auto _package = _o->package.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>> (_o->package.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreatePackageSave(*__va->__fbb, __va->__o->package[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _package = _o->package.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>> (_o->package.size(), [](size_t i, _VectorArgs *__va) { return CreatePackageSave(*__va->__fbb, __va->__o->package[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _meso = _o->meso;
   auto _map_id = _o->map_id;
   auto _portal_id = _o->portal_id;
@@ -7869,11 +7869,11 @@ inline ::flatbuffers::Offset<CharacterSave> CharacterSave::Pack(::flatbuffers::F
   auto _hp = _o->hp;
   auto _mp = _o->mp;
   auto _exp = _o->exp;
-  auto _quest = _o->quest.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestSave>> (_o->quest.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateQuestSave(*__va->__fbb, __va->__o->quest[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _quest_ex = _o->quest_ex.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestExSave>> (_o->quest_ex.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateQuestExSave(*__va->__fbb, __va->__o->quest_ex[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _quest_alarm = _o->quest_alarm.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestAlarmSave>> (_o->quest_alarm.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateQuestAlarmSave(*__va->__fbb, __va->__o->quest_alarm[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _key = _o->key.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::KeyConfigSave>> (_o->key.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateKeyConfigSave(*__va->__fbb, __va->__o->key[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _craft = _o->craft.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CraftSave>> (_o->craft.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateCraftSave(*__va->__fbb, __va->__o->craft[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _quest = _o->quest.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestSave>> (_o->quest.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestSave(*__va->__fbb, __va->__o->quest[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _quest_ex = _o->quest_ex.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestExSave>> (_o->quest_ex.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestExSave(*__va->__fbb, __va->__o->quest_ex[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _quest_alarm = _o->quest_alarm.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::QuestAlarmSave>> (_o->quest_alarm.size(), [](size_t i, _VectorArgs *__va) { return CreateQuestAlarmSave(*__va->__fbb, __va->__o->quest_alarm[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _key = _o->key.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::KeyConfigSave>> (_o->key.size(), [](size_t i, _VectorArgs *__va) { return CreateKeyConfigSave(*__va->__fbb, __va->__o->key[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _craft = _o->craft.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CraftSave>> (_o->craft.size(), [](size_t i, _VectorArgs *__va) { return CreateCraftSave(*__va->__fbb, __va->__o->craft[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _pet_slot = _o->pet_slot;
   auto _house_town = _o->house_town;
   auto _effect_item_id = _o->effect_item_id;
@@ -7957,7 +7957,7 @@ inline ::flatbuffers::Offset<CashLockerSave> CashLockerSave::Pack(::flatbuffers:
   auto _expire = _o->expire;
   auto _count = _o->count;
   auto _serial = _o->serial;
-  auto _pet = _o->pet ? fbs::CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
+  auto _pet = _o->pet ? CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
   return fbs::CreateCashLockerSave(
       _fbb,
       _item_id,
@@ -8015,11 +8015,11 @@ inline ::flatbuffers::Offset<PlayerSave> PlayerSave::Pack(::flatbuffers::FlatBuf
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const PlayerSaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _data = _o->data.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSave>> (_o->data.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateCharacterSave(*__va->__fbb, __va->__o->data[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _storage = _o->storage.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>> (_o->storage.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreatePackageSave(*__va->__fbb, __va->__o->storage[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _options = _o->options.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::OptionSave>> (_o->options.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateOptionSave(*__va->__fbb, __va->__o->options[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _data = _o->data.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSave>> (_o->data.size(), [](size_t i, _VectorArgs *__va) { return CreateCharacterSave(*__va->__fbb, __va->__o->data[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _storage = _o->storage.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>> (_o->storage.size(), [](size_t i, _VectorArgs *__va) { return CreatePackageSave(*__va->__fbb, __va->__o->storage[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _options = _o->options.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::OptionSave>> (_o->options.size(), [](size_t i, _VectorArgs *__va) { return CreateOptionSave(*__va->__fbb, __va->__o->options[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _storage_meso = _o->storage_meso;
-  auto _cash_locker = _o->cash_locker.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CashLockerSave>> (_o->cash_locker.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateCashLockerSave(*__va->__fbb, __va->__o->cash_locker[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _cash_locker = _o->cash_locker.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CashLockerSave>> (_o->cash_locker.size(), [](size_t i, _VectorArgs *__va) { return CreateCashLockerSave(*__va->__fbb, __va->__o->cash_locker[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _storage_slots = _o->storage_slots;
   return fbs::CreatePlayerSave(
       _fbb,
@@ -8096,7 +8096,7 @@ inline ::flatbuffers::Offset<GameSave> GameSave::Pack(::flatbuffers::FlatBufferB
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const GameSaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _username = _o->username.empty() ? 0 : _fbb.CreateString(_o->username);
-  auto _data = _o->data ? fbs::CreatePlayerSave(_fbb, _o->data.get(), _rehasher) : 0;
+  auto _data = _o->data ? CreatePlayerSave(_fbb, _o->data.get(), _rehasher) : 0;
   auto _version = _o->version;
   return fbs::CreateGameSave(
       _fbb,

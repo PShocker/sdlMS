@@ -143,7 +143,8 @@ void MinimapUiSystem::RenderMinBackgrnd() {
   // 标题
   static auto title =
       WzResource::LoadTexture(WzResource::ui_->find(u"MiniMap.img/title"));
-  pos_rect = {pos_.x + 6, pos_.y + 10, (float)title->w, (float)title->h};
+  // 中文标题用与背包栏“背包”相同的 12px 宋体；白色标题栏 y=5..18 上下各留 1px。
+  pos_rect = {pos_.x + 6, pos_.y + 6, (float)title->w, (float)title->h};
   Window::Render(title, nullptr, &pos_rect);
 }
 
@@ -204,7 +205,7 @@ void MinimapUiSystem::RenderMaxBackgrnd() {
   // 标题
   static auto title =
       WzResource::LoadTexture(WzResource::ui_->find(u"MiniMap.img/title"));
-  pos_rect = {pos_.x + 6, pos_.y + 10, (float)title->w, (float)title->h};
+  pos_rect = {pos_.x + 6, pos_.y + 6, (float)title->w, (float)title->h};
   Window::Render(title, nullptr, &pos_rect);
 }
 

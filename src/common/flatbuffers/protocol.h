@@ -98,11 +98,13 @@ enum NetPayload : uint8_t {
   NetPayload_ServerCharacterWeather = 72,
   NetPayload_ServerCharacterPartyHp = 73,
   NetPayload_ClientQuit = 74,
+  NetPayload_ClientSceneAck = 75,
+  NetPayload_ServerSceneChunk = 76,
   NetPayload_MIN = NetPayload_NONE,
-  NetPayload_MAX = NetPayload_ClientQuit
+  NetPayload_MAX = NetPayload_ServerSceneChunk
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[75] {
+inline const NetPayload (&EnumValuesNetPayload())[77] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
@@ -178,13 +180,15 @@ inline const NetPayload (&EnumValuesNetPayload())[75] {
     NetPayload_ClientCharacterWeather,
     NetPayload_ServerCharacterWeather,
     NetPayload_ServerCharacterPartyHp,
-    NetPayload_ClientQuit
+    NetPayload_ClientQuit,
+    NetPayload_ClientSceneAck,
+    NetPayload_ServerSceneChunk
   };
   return values;
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[76] = {
+  static const char * const names[78] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
@@ -260,13 +264,15 @@ inline const char * const *EnumNamesNetPayload() {
     "ServerCharacterWeather",
     "ServerCharacterPartyHp",
     "ClientQuit",
+    "ClientSceneAck",
+    "ServerSceneChunk",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameNetPayload(NetPayload e) {
-  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ClientQuit)) return "";
+  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerSceneChunk)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesNetPayload()[index];
 }
@@ -571,6 +577,14 @@ template<> struct NetPayloadTraits<fbs::ClientQuit> {
   static const NetPayload enum_value = NetPayload_ClientQuit;
 };
 
+template<> struct NetPayloadTraits<fbs::ClientSceneAck> {
+  static const NetPayload enum_value = NetPayload_ClientSceneAck;
+};
+
+template<> struct NetPayloadTraits<fbs::ServerSceneChunk> {
+  static const NetPayload enum_value = NetPayload_ServerSceneChunk;
+};
+
 template<typename T> struct NetPayloadUnionTraits {
   static const NetPayload enum_value = NetPayload_NONE;
 };
@@ -869,6 +883,14 @@ template<> struct NetPayloadUnionTraits<fbs::ServerCharacterPartyHpT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ClientQuitT> {
   static const NetPayload enum_value = NetPayload_ClientQuit;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ClientSceneAckT> {
+  static const NetPayload enum_value = NetPayload_ClientSceneAck;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ServerSceneChunkT> {
+  static const NetPayload enum_value = NetPayload_ServerSceneChunk;
 };
 
 struct NetPayloadUnion {
@@ -1493,6 +1515,22 @@ struct NetPayloadUnion {
     return type == NetPayload_ClientQuit ?
       reinterpret_cast<const fbs::ClientQuitT *>(value) : nullptr;
   }
+  fbs::ClientSceneAckT *AsClientSceneAck() {
+    return type == NetPayload_ClientSceneAck ?
+      reinterpret_cast<fbs::ClientSceneAckT *>(value) : nullptr;
+  }
+  const fbs::ClientSceneAckT *AsClientSceneAck() const {
+    return type == NetPayload_ClientSceneAck ?
+      reinterpret_cast<const fbs::ClientSceneAckT *>(value) : nullptr;
+  }
+  fbs::ServerSceneChunkT *AsServerSceneChunk() {
+    return type == NetPayload_ServerSceneChunk ?
+      reinterpret_cast<fbs::ServerSceneChunkT *>(value) : nullptr;
+  }
+  const fbs::ServerSceneChunkT *AsServerSceneChunk() const {
+    return type == NetPayload_ServerSceneChunk ?
+      reinterpret_cast<const fbs::ServerSceneChunkT *>(value) : nullptr;
+  }
 };
 
 template <bool B = false>
@@ -1741,6 +1779,12 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ClientQuit *payload_as_ClientQuit() const {
     return payload_type() == fbs::NetPayload_ClientQuit ? static_cast<const fbs::ClientQuit *>(payload()) : nullptr;
   }
+  const fbs::ClientSceneAck *payload_as_ClientSceneAck() const {
+    return payload_type() == fbs::NetPayload_ClientSceneAck ? static_cast<const fbs::ClientSceneAck *>(payload()) : nullptr;
+  }
+  const fbs::ServerSceneChunk *payload_as_ServerSceneChunk() const {
+    return payload_type() == fbs::NetPayload_ServerSceneChunk ? static_cast<const fbs::ServerSceneChunk *>(payload()) : nullptr;
+  }
   template<typename T> T *mutable_payload_as();
   fbs::ClientHeartbeat *mutable_payload_as_ClientHeartbeat() {
     return payload_type() == fbs::NetPayload_ClientHeartbeat ? static_cast<fbs::ClientHeartbeat *>(mutable_payload()) : nullptr;
@@ -1963,6 +2007,12 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   fbs::ClientQuit *mutable_payload_as_ClientQuit() {
     return payload_type() == fbs::NetPayload_ClientQuit ? static_cast<fbs::ClientQuit *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientSceneAck *mutable_payload_as_ClientSceneAck() {
+    return payload_type() == fbs::NetPayload_ClientSceneAck ? static_cast<fbs::ClientSceneAck *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerSceneChunk *mutable_payload_as_ServerSceneChunk() {
+    return payload_type() == fbs::NetPayload_ServerSceneChunk ? static_cast<fbs::ServerSceneChunk *>(mutable_payload()) : nullptr;
   }
   void *mutable_payload() {
     return GetPointer<void *>(VT_PAYLOAD);
@@ -2572,6 +2622,22 @@ template<> inline fbs::ClientQuit *NetPacket::mutable_payload_as<fbs::ClientQuit
   return mutable_payload_as_ClientQuit();
 }
 
+template<> inline const fbs::ClientSceneAck *NetPacket::payload_as<fbs::ClientSceneAck>() const {
+  return payload_as_ClientSceneAck();
+}
+
+template<> inline fbs::ClientSceneAck *NetPacket::mutable_payload_as<fbs::ClientSceneAck>() {
+  return mutable_payload_as_ClientSceneAck();
+}
+
+template<> inline const fbs::ServerSceneChunk *NetPacket::payload_as<fbs::ServerSceneChunk>() const {
+  return payload_as_ServerSceneChunk();
+}
+
+template<> inline fbs::ServerSceneChunk *NetPacket::mutable_payload_as<fbs::ServerSceneChunk>() {
+  return mutable_payload_as_ServerSceneChunk();
+}
+
 struct NetPacketBuilder {
   typedef NetPacket Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
@@ -2936,6 +3002,14 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ClientQuit *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case NetPayload_ClientSceneAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientSceneAck *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case NetPayload_ServerSceneChunk: {
+      auto ptr = reinterpret_cast<const fbs::ServerSceneChunk *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -3252,6 +3326,14 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ClientQuit *>(obj);
       return ptr->UnPack(resolver);
     }
+    case NetPayload_ClientSceneAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientSceneAck *>(obj);
+      return ptr->UnPack(resolver);
+    }
+    case NetPayload_ServerSceneChunk: {
+      auto ptr = reinterpret_cast<const fbs::ServerSceneChunk *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -3555,6 +3637,14 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ClientQuitT *>(value);
       return CreateClientQuit(_fbb, ptr, _rehasher).Union();
     }
+    case NetPayload_ClientSceneAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientSceneAckT *>(value);
+      return CreateClientSceneAck(_fbb, ptr, _rehasher).Union();
+    }
+    case NetPayload_ServerSceneChunk: {
+      auto ptr = reinterpret_cast<const fbs::ServerSceneChunkT *>(value);
+      return CreateServerSceneChunk(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -3855,6 +3945,14 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ClientQuit: {
       value = new fbs::ClientQuitT(*reinterpret_cast<fbs::ClientQuitT *>(u.value));
+      break;
+    }
+    case NetPayload_ClientSceneAck: {
+      value = new fbs::ClientSceneAckT(*reinterpret_cast<fbs::ClientSceneAckT *>(u.value));
+      break;
+    }
+    case NetPayload_ServerSceneChunk: {
+      value = new fbs::ServerSceneChunkT(*reinterpret_cast<fbs::ServerSceneChunkT *>(u.value));
       break;
     }
     default:
@@ -4231,6 +4329,16 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ClientQuit: {
       auto ptr = reinterpret_cast<fbs::ClientQuitT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ClientSceneAck: {
+      auto ptr = reinterpret_cast<fbs::ClientSceneAckT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ServerSceneChunk: {
+      auto ptr = reinterpret_cast<fbs::ServerSceneChunkT *>(value);
       delete ptr;
       break;
     }

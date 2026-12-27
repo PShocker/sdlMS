@@ -16,6 +16,8 @@ table ServerScene {
     drops:[Drop];
     reactors:[Reactor];
     region_skill:[RSkill];
+    // 对应 ClientScene.request_id；服务端发起的换图通知为 0。
+    request_id:uint64;
 }
 
 table ServerCharacterIn {
@@ -163,6 +165,9 @@ table ServerCharacterChat {
 table ServerCharacterPet {
     client_id:uint64;
     pet:PetSave;
+    // 这条宠物消息所属的地图。客户端换图后到达的旧地图迟到包据此丢弃，
+    // 避免旧位置把新地图里的宠物拉回去。
+    map_id:uint32;
 }
 
 // 其他玩家宠物的动作/气泡（095 CPet::DoAction）。
@@ -173,6 +178,7 @@ table ServerCharacterPetAction {
     chat:[uint16];
     x:float;
     y:float;
+    map_id:uint32;
 }
 
 // 其他玩家宠物的移动轨迹转发（对应 ClientCharacterPetMove，与人物共用
@@ -180,6 +186,7 @@ table ServerCharacterPetAction {
 table ServerCharacterPetMove {
     client_id:uint64;
     payload:MovePath;
+    map_id:uint32;
 }
 
 table ServerCharacterDrop {
@@ -376,4 +383,17 @@ table ServerCharacterWeather {
     item_id:uint32;
     duration:uint32;
     message:[uint16];
+}
+
+// 一个完整的 ServerScene 被序列化后切成若干块，每块都装在这个表的 data 里。
+// 各块走独立 UDP 数据报（<= 一个 MTU），客户端按 transfer_id 重组、校验并回
+// ClientSceneAck。transfer_id 是服务端单调分配的；同一请求重传时保持不变。
+table ServerSceneChunk {
+    request_id:uint64;
+    transfer_id:uint64;
+    map_id:uint32;
+    chunk_index:uint32;
+    chunk_count:uint32;
+    total_size:uint32;
+    data:[uint8];
 }

@@ -1,10 +1,12 @@
 #include "src/server/server_system_instance/server_system_instance.h"
 
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/server/server_instance/server_minigame_instance.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_messenger_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_player_shop_instance.h"
+#include "src/server/server_instance/server_scene_instance.h"
 #include "src/server/server_instance/server_trade_instance.h"
 #include "src/server/server_main.h"
 #include "src/server/server_system/server_drop_system.h"
@@ -24,8 +26,10 @@ void ServerSystemInstance::Enter(bool host) {
   if (host) {
     ServerSystem::server_systems_ = {
         ServerMain::Run,
+        ServerSceneInstance::Run,
         ServerHeartbeatSystem::RunServerHeartbeat,
         ServerHeartbeatSystem::RunClientHeartbeat,
+        SceneSystemInstance::RunNetwork,
         ServerMobSystem::Run,
         ServerCharacterInstance::RunDebuffs,
         ServerPartyQuestSystem::Run,
@@ -41,6 +45,7 @@ void ServerSystemInstance::Enter(bool host) {
   } else {
     ServerSystem::server_systems_ = {
         ServerMain::Run,
+        SceneSystemInstance::RunNetwork,
         ServerHeartbeatSystem::RunClientHeartbeat,
     };
   }

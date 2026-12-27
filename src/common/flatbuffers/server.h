@@ -205,6 +205,10 @@ struct ServerCharacterWeather;
 struct ServerCharacterWeatherBuilder;
 struct ServerCharacterWeatherT;
 
+struct ServerSceneChunk;
+struct ServerSceneChunkBuilder;
+struct ServerSceneChunkT;
+
 enum MobEventUnion : uint8_t {
   MobEventUnion_NONE = 0,
   MobEventUnion_ServerMobMv = 1,
@@ -499,6 +503,7 @@ struct ServerSceneT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<fbs::DropT>> drops{};
   std::vector<std::unique_ptr<fbs::ReactorT>> reactors{};
   std::vector<std::unique_ptr<fbs::RSkillT>> region_skill{};
+  uint64_t request_id = 0;
   ServerSceneT() = default;
   ServerSceneT(const ServerSceneT &o);
   ServerSceneT(ServerSceneT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -517,7 +522,8 @@ struct ServerScene FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_MOBS = 14,
     VT_DROPS = 16,
     VT_REACTORS = 18,
-    VT_REGION_SKILL = 20
+    VT_REGION_SKILL = 20,
+    VT_REQUEST_ID = 22
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -573,6 +579,12 @@ struct ServerScene FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>> *mutable_region_skill() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>> *>(VT_REGION_SKILL);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -595,6 +607,7 @@ struct ServerScene FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_REGION_SKILL) &&
            verifier.VerifyVector(region_skill()) &&
            verifier.VerifyVectorOfTables(region_skill()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ServerSceneT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -633,6 +646,9 @@ struct ServerSceneBuilder {
   void add_region_skill(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>>> region_skill) {
     fbb_.AddOffset(ServerScene::VT_REGION_SKILL, region_skill);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerScene::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ServerSceneBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -654,8 +670,10 @@ inline ::flatbuffers::Offset<ServerScene> CreateServerScene(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Mob>>> mobs = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>>> drops = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Reactor>>> reactors = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>>> region_skill = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::RSkill>>> region_skill = 0,
+    uint64_t request_id = 0) {
   ServerSceneBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_time(time);
   builder_.add_client_id(client_id);
   builder_.add_region_skill(region_skill);
@@ -678,7 +696,8 @@ inline ::flatbuffers::Offset<ServerScene> CreateServerSceneDirect(
     const std::vector<::flatbuffers::Offset<fbs::Mob>> *mobs = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::Drop>> *drops = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::Reactor>> *reactors = nullptr,
-    const std::vector<::flatbuffers::Offset<fbs::RSkill>> *region_skill = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::RSkill>> *region_skill = nullptr,
+    uint64_t request_id = 0) {
   auto players__ = players ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>>(*players) : 0;
   auto mobs__ = mobs ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Mob>>(*mobs) : 0;
   auto drops__ = drops ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>>(*drops) : 0;
@@ -694,7 +713,8 @@ inline ::flatbuffers::Offset<ServerScene> CreateServerSceneDirect(
       mobs__,
       drops__,
       reactors__,
-      region_skill__);
+      region_skill__,
+      request_id);
 }
 
 ::flatbuffers::Offset<ServerScene> CreateServerScene(::flatbuffers::FlatBufferBuilder &_fbb, const ServerSceneT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2463,6 +2483,7 @@ struct ServerCharacterPetT : public ::flatbuffers::NativeTable {
   typedef ServerCharacterPet TableType;
   uint64_t client_id = 0;
   std::unique_ptr<fbs::PetSaveT> pet{};
+  uint32_t map_id = 0;
   ServerCharacterPetT() = default;
   ServerCharacterPetT(const ServerCharacterPetT &o);
   ServerCharacterPetT(ServerCharacterPetT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2474,7 +2495,8 @@ struct ServerCharacterPet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   typedef ServerCharacterPetBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CLIENT_ID = 4,
-    VT_PET = 6
+    VT_PET = 6,
+    VT_MAP_ID = 8
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -2488,12 +2510,19 @@ struct ServerCharacterPet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   fbs::PetSave *mutable_pet() {
     return GetPointer<fbs::PetSave *>(VT_PET);
   }
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
            VerifyOffset(verifier, VT_PET) &&
            verifier.VerifyTable(pet()) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
            verifier.EndTable();
   }
   ServerCharacterPetT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2511,6 +2540,9 @@ struct ServerCharacterPetBuilder {
   void add_pet(::flatbuffers::Offset<fbs::PetSave> pet) {
     fbb_.AddOffset(ServerCharacterPet::VT_PET, pet);
   }
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ServerCharacterPet::VT_MAP_ID, map_id, 0);
+  }
   explicit ServerCharacterPetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2525,9 +2557,11 @@ struct ServerCharacterPetBuilder {
 inline ::flatbuffers::Offset<ServerCharacterPet> CreateServerCharacterPet(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t client_id = 0,
-    ::flatbuffers::Offset<fbs::PetSave> pet = 0) {
+    ::flatbuffers::Offset<fbs::PetSave> pet = 0,
+    uint32_t map_id = 0) {
   ServerCharacterPetBuilder builder_(_fbb);
   builder_.add_client_id(client_id);
+  builder_.add_map_id(map_id);
   builder_.add_pet(pet);
   return builder_.Finish();
 }
@@ -2541,6 +2575,7 @@ struct ServerCharacterPetActionT : public ::flatbuffers::NativeTable {
   std::vector<uint16_t> chat{};
   float x = 0.0f;
   float y = 0.0f;
+  uint32_t map_id = 0;
 };
 
 struct ServerCharacterPetAction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2551,7 +2586,8 @@ struct ServerCharacterPetAction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
     VT_ACTION = 6,
     VT_CHAT = 8,
     VT_X = 10,
-    VT_Y = 12
+    VT_Y = 12,
+    VT_MAP_ID = 14
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -2583,6 +2619,12 @@ struct ServerCharacterPetAction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
   bool mutate_y(float _y = 0.0f) {
     return SetField<float>(VT_Y, _y, 0.0f);
   }
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2593,6 +2635,7 @@ struct ServerCharacterPetAction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
            verifier.VerifyVector(chat()) &&
            VerifyField<float>(verifier, VT_X, 4) &&
            VerifyField<float>(verifier, VT_Y, 4) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
            verifier.EndTable();
   }
   ServerCharacterPetActionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2619,6 +2662,9 @@ struct ServerCharacterPetActionBuilder {
   void add_y(float y) {
     fbb_.AddElement<float>(ServerCharacterPetAction::VT_Y, y, 0.0f);
   }
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ServerCharacterPetAction::VT_MAP_ID, map_id, 0);
+  }
   explicit ServerCharacterPetActionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2636,9 +2682,11 @@ inline ::flatbuffers::Offset<ServerCharacterPetAction> CreateServerCharacterPetA
     ::flatbuffers::Offset<::flatbuffers::String> action = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0,
     float x = 0.0f,
-    float y = 0.0f) {
+    float y = 0.0f,
+    uint32_t map_id = 0) {
   ServerCharacterPetActionBuilder builder_(_fbb);
   builder_.add_client_id(client_id);
+  builder_.add_map_id(map_id);
   builder_.add_y(y);
   builder_.add_x(x);
   builder_.add_chat(chat);
@@ -2652,7 +2700,8 @@ inline ::flatbuffers::Offset<ServerCharacterPetAction> CreateServerCharacterPetA
     const char *action = nullptr,
     const std::vector<uint16_t> *chat = nullptr,
     float x = 0.0f,
-    float y = 0.0f) {
+    float y = 0.0f,
+    uint32_t map_id = 0) {
   auto action__ = action ? _fbb.CreateString(action) : 0;
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   return fbs::CreateServerCharacterPetAction(
@@ -2661,7 +2710,8 @@ inline ::flatbuffers::Offset<ServerCharacterPetAction> CreateServerCharacterPetA
       action__,
       chat__,
       x,
-      y);
+      y,
+      map_id);
 }
 
 ::flatbuffers::Offset<ServerCharacterPetAction> CreateServerCharacterPetAction(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPetActionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2670,6 +2720,7 @@ struct ServerCharacterPetMoveT : public ::flatbuffers::NativeTable {
   typedef ServerCharacterPetMove TableType;
   uint64_t client_id = 0;
   std::unique_ptr<fbs::MovePathT> payload{};
+  uint32_t map_id = 0;
   ServerCharacterPetMoveT() = default;
   ServerCharacterPetMoveT(const ServerCharacterPetMoveT &o);
   ServerCharacterPetMoveT(ServerCharacterPetMoveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2681,7 +2732,8 @@ struct ServerCharacterPetMove FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
   typedef ServerCharacterPetMoveBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CLIENT_ID = 4,
-    VT_PAYLOAD = 6
+    VT_PAYLOAD = 6,
+    VT_MAP_ID = 8
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -2695,12 +2747,19 @@ struct ServerCharacterPetMove FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::T
   fbs::MovePath *mutable_payload() {
     return GetPointer<fbs::MovePath *>(VT_PAYLOAD);
   }
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyTable(payload()) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
            verifier.EndTable();
   }
   ServerCharacterPetMoveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2718,6 +2777,9 @@ struct ServerCharacterPetMoveBuilder {
   void add_payload(::flatbuffers::Offset<fbs::MovePath> payload) {
     fbb_.AddOffset(ServerCharacterPetMove::VT_PAYLOAD, payload);
   }
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ServerCharacterPetMove::VT_MAP_ID, map_id, 0);
+  }
   explicit ServerCharacterPetMoveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2732,9 +2794,11 @@ struct ServerCharacterPetMoveBuilder {
 inline ::flatbuffers::Offset<ServerCharacterPetMove> CreateServerCharacterPetMove(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t client_id = 0,
-    ::flatbuffers::Offset<fbs::MovePath> payload = 0) {
+    ::flatbuffers::Offset<fbs::MovePath> payload = 0,
+    uint32_t map_id = 0) {
   ServerCharacterPetMoveBuilder builder_(_fbb);
   builder_.add_client_id(client_id);
+  builder_.add_map_id(map_id);
   builder_.add_payload(payload);
   return builder_.Finish();
 }
@@ -5156,6 +5220,168 @@ inline ::flatbuffers::Offset<ServerCharacterWeather> CreateServerCharacterWeathe
 
 ::flatbuffers::Offset<ServerCharacterWeather> CreateServerCharacterWeather(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterWeatherT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ServerSceneChunkT : public ::flatbuffers::NativeTable {
+  typedef ServerSceneChunk TableType;
+  uint64_t request_id = 0;
+  uint64_t transfer_id = 0;
+  uint32_t map_id = 0;
+  uint32_t chunk_index = 0;
+  uint32_t chunk_count = 0;
+  uint32_t total_size = 0;
+  std::vector<uint8_t> data{};
+};
+
+struct ServerSceneChunk FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ServerSceneChunkT NativeTableType;
+  typedef ServerSceneChunkBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_REQUEST_ID = 4,
+    VT_TRANSFER_ID = 6,
+    VT_MAP_ID = 8,
+    VT_CHUNK_INDEX = 10,
+    VT_CHUNK_COUNT = 12,
+    VT_TOTAL_SIZE = 14,
+    VT_DATA = 16
+  };
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
+  uint64_t transfer_id() const {
+    return GetField<uint64_t>(VT_TRANSFER_ID, 0);
+  }
+  bool mutate_transfer_id(uint64_t _transfer_id = 0) {
+    return SetField<uint64_t>(VT_TRANSFER_ID, _transfer_id, 0);
+  }
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint32_t chunk_index() const {
+    return GetField<uint32_t>(VT_CHUNK_INDEX, 0);
+  }
+  bool mutate_chunk_index(uint32_t _chunk_index = 0) {
+    return SetField<uint32_t>(VT_CHUNK_INDEX, _chunk_index, 0);
+  }
+  uint32_t chunk_count() const {
+    return GetField<uint32_t>(VT_CHUNK_COUNT, 0);
+  }
+  bool mutate_chunk_count(uint32_t _chunk_count = 0) {
+    return SetField<uint32_t>(VT_CHUNK_COUNT, _chunk_count, 0);
+  }
+  uint32_t total_size() const {
+    return GetField<uint32_t>(VT_TOTAL_SIZE, 0);
+  }
+  bool mutate_total_size(uint32_t _total_size = 0) {
+    return SetField<uint32_t>(VT_TOTAL_SIZE, _total_size, 0);
+  }
+  const ::flatbuffers::Vector<uint8_t> *data() const {
+    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_DATA);
+  }
+  ::flatbuffers::Vector<uint8_t> *mutable_data() {
+    return GetPointer<::flatbuffers::Vector<uint8_t> *>(VT_DATA);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_TRANSFER_ID, 8) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint32_t>(verifier, VT_CHUNK_INDEX, 4) &&
+           VerifyField<uint32_t>(verifier, VT_CHUNK_COUNT, 4) &&
+           VerifyField<uint32_t>(verifier, VT_TOTAL_SIZE, 4) &&
+           VerifyOffset(verifier, VT_DATA) &&
+           verifier.VerifyVector(data()) &&
+           verifier.EndTable();
+  }
+  ServerSceneChunkT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ServerSceneChunkT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ServerSceneChunk> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerSceneChunkT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ServerSceneChunkBuilder {
+  typedef ServerSceneChunk Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerSceneChunk::VT_REQUEST_ID, request_id, 0);
+  }
+  void add_transfer_id(uint64_t transfer_id) {
+    fbb_.AddElement<uint64_t>(ServerSceneChunk::VT_TRANSFER_ID, transfer_id, 0);
+  }
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ServerSceneChunk::VT_MAP_ID, map_id, 0);
+  }
+  void add_chunk_index(uint32_t chunk_index) {
+    fbb_.AddElement<uint32_t>(ServerSceneChunk::VT_CHUNK_INDEX, chunk_index, 0);
+  }
+  void add_chunk_count(uint32_t chunk_count) {
+    fbb_.AddElement<uint32_t>(ServerSceneChunk::VT_CHUNK_COUNT, chunk_count, 0);
+  }
+  void add_total_size(uint32_t total_size) {
+    fbb_.AddElement<uint32_t>(ServerSceneChunk::VT_TOTAL_SIZE, total_size, 0);
+  }
+  void add_data(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> data) {
+    fbb_.AddOffset(ServerSceneChunk::VT_DATA, data);
+  }
+  explicit ServerSceneChunkBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ServerSceneChunk> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ServerSceneChunk>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ServerSceneChunk> CreateServerSceneChunk(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t request_id = 0,
+    uint64_t transfer_id = 0,
+    uint32_t map_id = 0,
+    uint32_t chunk_index = 0,
+    uint32_t chunk_count = 0,
+    uint32_t total_size = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> data = 0) {
+  ServerSceneChunkBuilder builder_(_fbb);
+  builder_.add_transfer_id(transfer_id);
+  builder_.add_request_id(request_id);
+  builder_.add_data(data);
+  builder_.add_total_size(total_size);
+  builder_.add_chunk_count(chunk_count);
+  builder_.add_chunk_index(chunk_index);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<ServerSceneChunk> CreateServerSceneChunkDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t request_id = 0,
+    uint64_t transfer_id = 0,
+    uint32_t map_id = 0,
+    uint32_t chunk_index = 0,
+    uint32_t chunk_count = 0,
+    uint32_t total_size = 0,
+    const std::vector<uint8_t> *data = nullptr) {
+  auto data__ = data ? _fbb.CreateVector<uint8_t>(*data) : 0;
+  return fbs::CreateServerSceneChunk(
+      _fbb,
+      request_id,
+      transfer_id,
+      map_id,
+      chunk_index,
+      chunk_count,
+      total_size,
+      data__);
+}
+
+::flatbuffers::Offset<ServerSceneChunk> CreateServerSceneChunk(::flatbuffers::FlatBufferBuilder &_fbb, const ServerSceneChunkT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 inline ServerHeartbeatT *ServerHeartbeat::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ServerHeartbeatT>(new ServerHeartbeatT());
   UnPackTo(_o.get(), _resolver);
@@ -5183,7 +5409,8 @@ inline ServerSceneT::ServerSceneT(const ServerSceneT &o)
       : client_id(o.client_id),
         time(o.time),
         map_id(o.map_id),
-        fade(o.fade) {
+        fade(o.fade),
+        request_id(o.request_id) {
   players.reserve(o.players.size());
   for (const auto &players_ : o.players) { players.emplace_back((players_) ? new fbs::PlayerT(*players_) : nullptr); }
   mobs.reserve(o.mobs.size());
@@ -5206,6 +5433,7 @@ inline ServerSceneT &ServerSceneT::operator=(ServerSceneT o) FLATBUFFERS_NOEXCEP
   std::swap(drops, o.drops);
   std::swap(reactors, o.reactors);
   std::swap(region_skill, o.region_skill);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -5227,6 +5455,7 @@ inline void ServerScene::UnPackTo(ServerSceneT *_o, const ::flatbuffers::resolve
   { auto _e = drops(); if (_e) { _o->drops.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->drops[_i]) { _e->Get(_i)->UnPackTo(_o->drops[_i].get(), _resolver); } else { _o->drops[_i] = std::unique_ptr<fbs::DropT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->drops.resize(0); } }
   { auto _e = reactors(); if (_e) { _o->reactors.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->reactors[_i]) { _e->Get(_i)->UnPackTo(_o->reactors[_i].get(), _resolver); } else { _o->reactors[_i] = std::unique_ptr<fbs::ReactorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->reactors.resize(0); } }
   { auto _e = region_skill(); if (_e) { _o->region_skill.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->region_skill[_i]) { _e->Get(_i)->UnPackTo(_o->region_skill[_i].get(), _resolver); } else { _o->region_skill[_i] = std::unique_ptr<fbs::RSkillT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->region_skill.resize(0); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerScene> CreateServerScene(::flatbuffers::FlatBufferBuilder &_fbb, const ServerSceneT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -5241,11 +5470,12 @@ inline ::flatbuffers::Offset<ServerScene> ServerScene::Pack(::flatbuffers::FlatB
   auto _time = _o->time;
   auto _map_id = _o->map_id;
   auto _fade = _o->fade;
-  auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _mobs = _o->mobs.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Mob>> (_o->mobs.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMob(*__va->__fbb, __va->__o->mobs[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _drops = _o->drops.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->drops.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateDrop(*__va->__fbb, __va->__o->drops[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _reactors = _o->reactors.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Reactor>> (_o->reactors.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateReactor(*__va->__fbb, __va->__o->reactors[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _region_skill = _o->region_skill.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::RSkill>> (_o->region_skill.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateRSkill(*__va->__fbb, __va->__o->region_skill[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mobs = _o->mobs.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Mob>> (_o->mobs.size(), [](size_t i, _VectorArgs *__va) { return CreateMob(*__va->__fbb, __va->__o->mobs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _drops = _o->drops.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->drops.size(), [](size_t i, _VectorArgs *__va) { return CreateDrop(*__va->__fbb, __va->__o->drops[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _reactors = _o->reactors.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Reactor>> (_o->reactors.size(), [](size_t i, _VectorArgs *__va) { return CreateReactor(*__va->__fbb, __va->__o->reactors[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _region_skill = _o->region_skill.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::RSkill>> (_o->region_skill.size(), [](size_t i, _VectorArgs *__va) { return CreateRSkill(*__va->__fbb, __va->__o->region_skill[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateServerScene(
       _fbb,
       _client_id,
@@ -5256,7 +5486,8 @@ inline ::flatbuffers::Offset<ServerScene> ServerScene::Pack(::flatbuffers::FlatB
       _mobs,
       _drops,
       _reactors,
-      _region_skill);
+      _region_skill,
+      _request_id);
 }
 
 inline ServerCharacterInT::ServerCharacterInT(const ServerCharacterInT &o)
@@ -5288,7 +5519,7 @@ inline ::flatbuffers::Offset<ServerCharacterIn> ServerCharacterIn::Pack(::flatbu
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterInT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _player = _o->player ? fbs::CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
+  auto _player = _o->player ? CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterIn(
       _fbb,
       _player);
@@ -5353,7 +5584,7 @@ inline ::flatbuffers::Offset<ServerMobMv> ServerMobMv::Pack(::flatbuffers::FlatB
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobMvT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _payload = _o->payload ? fbs::CreateMovement(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateMovement(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerMobMv(
       _fbb,
       _mob_index,
@@ -5393,7 +5624,7 @@ inline ::flatbuffers::Offset<ServerMobFlip> ServerMobFlip::Pack(::flatbuffers::F
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobFlipT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _payload = _o->payload ? fbs::CreateFlip(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateFlip(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerMobFlip(
       _fbb,
       _mob_index,
@@ -5433,7 +5664,7 @@ inline ::flatbuffers::Offset<ServerMobAction> ServerMobAction::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobActionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _payload = _o->payload ? fbs::CreateAction(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateAction(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerMobAction(
       _fbb,
       _mob_index,
@@ -5474,7 +5705,7 @@ inline ::flatbuffers::Offset<ServerMobState> ServerMobState::Pack(::flatbuffers:
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobStateT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateState(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateState(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerMobState(
       _fbb,
       _mob_index,
@@ -5551,7 +5782,7 @@ inline ::flatbuffers::Offset<ServerMobDie> ServerMobDie::Pack(::flatbuffers::Fla
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobDieT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
   auto _mob_index = _o->mob_index;
-  auto _exp = _o->exp.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDieExp>> (_o->exp.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMobDieExp(*__va->__fbb, __va->__o->exp[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _exp = _o->exp.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDieExp>> (_o->exp.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDieExp(*__va->__fbb, __va->__o->exp[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerMobDie(
       _fbb,
       _client_id,
@@ -5593,7 +5824,7 @@ inline ::flatbuffers::Offset<ServerMobDrop> ServerMobDrop::Pack(::flatbuffers::F
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobDropT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
-  auto _drop = _o->drop.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->drop.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateDrop(*__va->__fbb, __va->__o->drop[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _drop = _o->drop.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->drop.size(), [](size_t i, _VectorArgs *__va) { return CreateDrop(*__va->__fbb, __va->__o->drop[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerMobDrop(
       _fbb,
       _mob_index,
@@ -5644,7 +5875,7 @@ inline ::flatbuffers::Offset<ServerMobAttackPlayer> ServerMobAttackPlayer::Pack(
   auto _mob_index = _o->mob_index;
   auto _client_id = _o->client_id;
   auto _attack_index = _o->attack_index;
-  auto _payload = _o->payload ? fbs::CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
   auto _flags = _o->flags;
   return fbs::CreateServerMobAttackPlayer(
       _fbb,
@@ -5692,7 +5923,7 @@ inline ::flatbuffers::Offset<ServerMobHitMob> ServerMobHitMob::Pack(::flatbuffer
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobHitMobT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
   auto _from_index = _o->from_index;
-  auto _payload = _o->payload ? fbs::CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerMobHitMob(
       _fbb,
       _mob_index,
@@ -5825,7 +6056,7 @@ inline ::flatbuffers::Offset<ServerCharacterAttack> ServerCharacterAttack::Pack(
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterAttackT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterAttack>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateCharacterAttack(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterAttack>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateCharacterAttack(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _killed_mobs = _o->killed_mobs.size() ? _fbb.CreateVector(_o->killed_mobs) : 0;
   auto _mastery = _o->mastery;
   return fbs::CreateServerCharacterAttack(
@@ -5887,7 +6118,7 @@ inline ::flatbuffers::Offset<ServerCharacterSkill> ServerCharacterSkill::Pack(::
   auto _ski_id = _o->ski_id;
   auto _ski_lv = _o->ski_lv;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSkill>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateCharacterSkill(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSkill>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateCharacterSkill(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _x = _o->x;
   auto _y = _o->y;
   auto _flip = _o->flip;
@@ -5935,7 +6166,7 @@ inline ::flatbuffers::Offset<ServerCharacterBall> ServerCharacterBall::Pack(::fl
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterBallT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateCharacterBall(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateCharacterBall(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterBall(
       _fbb,
       _client_id,
@@ -5975,7 +6206,7 @@ inline ::flatbuffers::Offset<ServerMobAttack> ServerMobAttack::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobAttackT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerMobAttack(
       _fbb,
       _client_id,
@@ -6019,7 +6250,7 @@ inline ::flatbuffers::Offset<ServerCharacterChat> ServerCharacterChat::Pack(::fl
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterChatT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
   auto _name = _o->name.size() ? _fbb.CreateVector(_o->name) : 0;
-  auto _payload = _o->payload ? fbs::CreateCharacterChat(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateCharacterChat(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterChat(
       _fbb,
       _client_id,
@@ -6029,12 +6260,14 @@ inline ::flatbuffers::Offset<ServerCharacterChat> ServerCharacterChat::Pack(::fl
 
 inline ServerCharacterPetT::ServerCharacterPetT(const ServerCharacterPetT &o)
       : client_id(o.client_id),
-        pet((o.pet) ? new fbs::PetSaveT(*o.pet) : nullptr) {
+        pet((o.pet) ? new fbs::PetSaveT(*o.pet) : nullptr),
+        map_id(o.map_id) {
 }
 
 inline ServerCharacterPetT &ServerCharacterPetT::operator=(ServerCharacterPetT o) FLATBUFFERS_NOEXCEPT {
   std::swap(client_id, o.client_id);
   std::swap(pet, o.pet);
+  std::swap(map_id, o.map_id);
   return *this;
 }
 
@@ -6049,6 +6282,7 @@ inline void ServerCharacterPet::UnPackTo(ServerCharacterPetT *_o, const ::flatbu
   (void)_resolver;
   { auto _e = client_id(); _o->client_id = _e; }
   { auto _e = pet(); if (_e) { if(_o->pet) { _e->UnPackTo(_o->pet.get(), _resolver); } else { _o->pet = std::unique_ptr<fbs::PetSaveT>(_e->UnPack(_resolver)); } } else if (_o->pet) { _o->pet.reset(); } }
+  { auto _e = map_id(); _o->map_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterPet> CreateServerCharacterPet(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6060,11 +6294,13 @@ inline ::flatbuffers::Offset<ServerCharacterPet> ServerCharacterPet::Pack(::flat
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterPetT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _pet = _o->pet ? fbs::CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
+  auto _pet = _o->pet ? CreatePetSave(_fbb, _o->pet.get(), _rehasher) : 0;
+  auto _map_id = _o->map_id;
   return fbs::CreateServerCharacterPet(
       _fbb,
       _client_id,
-      _pet);
+      _pet,
+      _map_id);
 }
 
 inline ServerCharacterPetActionT *ServerCharacterPetAction::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -6081,6 +6317,7 @@ inline void ServerCharacterPetAction::UnPackTo(ServerCharacterPetActionT *_o, co
   { auto _e = chat(); if (_e) { _o->chat.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chat[_i] = _e->Get(_i); } } else { _o->chat.resize(0); } }
   { auto _e = x(); _o->x = _e; }
   { auto _e = y(); _o->y = _e; }
+  { auto _e = map_id(); _o->map_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterPetAction> CreateServerCharacterPetAction(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPetActionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6096,23 +6333,27 @@ inline ::flatbuffers::Offset<ServerCharacterPetAction> ServerCharacterPetAction:
   auto _chat = _o->chat.size() ? _fbb.CreateVector(_o->chat) : 0;
   auto _x = _o->x;
   auto _y = _o->y;
+  auto _map_id = _o->map_id;
   return fbs::CreateServerCharacterPetAction(
       _fbb,
       _client_id,
       _action,
       _chat,
       _x,
-      _y);
+      _y,
+      _map_id);
 }
 
 inline ServerCharacterPetMoveT::ServerCharacterPetMoveT(const ServerCharacterPetMoveT &o)
       : client_id(o.client_id),
-        payload((o.payload) ? new fbs::MovePathT(*o.payload) : nullptr) {
+        payload((o.payload) ? new fbs::MovePathT(*o.payload) : nullptr),
+        map_id(o.map_id) {
 }
 
 inline ServerCharacterPetMoveT &ServerCharacterPetMoveT::operator=(ServerCharacterPetMoveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(client_id, o.client_id);
   std::swap(payload, o.payload);
+  std::swap(map_id, o.map_id);
   return *this;
 }
 
@@ -6127,6 +6368,7 @@ inline void ServerCharacterPetMove::UnPackTo(ServerCharacterPetMoveT *_o, const 
   (void)_resolver;
   { auto _e = client_id(); _o->client_id = _e; }
   { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::MovePathT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
+  { auto _e = map_id(); _o->map_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterPetMove> CreateServerCharacterPetMove(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPetMoveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6138,11 +6380,13 @@ inline ::flatbuffers::Offset<ServerCharacterPetMove> ServerCharacterPetMove::Pac
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterPetMoveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateMovePath(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateMovePath(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _map_id = _o->map_id;
   return fbs::CreateServerCharacterPetMove(
       _fbb,
       _client_id,
-      _payload);
+      _payload,
+      _map_id);
 }
 
 inline ServerCharacterDropT::ServerCharacterDropT(const ServerCharacterDropT &o)
@@ -6178,7 +6422,7 @@ inline ::flatbuffers::Offset<ServerCharacterDrop> ServerCharacterDrop::Pack(::fl
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterDropT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateDrop(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateDrop(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterDrop(
       _fbb,
       _client_id,
@@ -6218,7 +6462,7 @@ inline ::flatbuffers::Offset<ServerCharacter> ServerCharacter::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateCharacter(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateCharacter(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacter(
       _fbb,
       _client_id,
@@ -6289,7 +6533,7 @@ inline ::flatbuffers::Offset<ServerCharacterInfo> ServerCharacterInfo::Pack(::fl
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterInfoT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _payload = _o->payload ? fbs::CreateCharacter(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateCharacter(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterInfo(
       _fbb,
       _payload);
@@ -6344,7 +6588,7 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> ServerCharacterTrade::Pack(::
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterTradeT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _step = _o->step;
-  auto _player = _o->player ? fbs::CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
+  auto _player = _o->player ? CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
   auto _payload_type = _o->payload.size() ? _fbb.CreateVector<uint8_t>(_o->payload.size(), [](size_t i, _VectorArgs *__va) { return static_cast<uint8_t>(__va->__o->payload[i].type); }, &_va) : 0;
   auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<void>>(_o->payload.size(), [](size_t i, _VectorArgs *__va) { return __va->__o->payload[i].Pack(*__va->__fbb, __va->__rehasher); }, &_va) : 0;
   auto _meso = _o->meso;
@@ -6396,7 +6640,7 @@ inline ::flatbuffers::Offset<ServerCharacterMv> ServerCharacterMv::Pack(::flatbu
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterMvT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateMovePath(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateMovePath(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterMv(
       _fbb,
       _client_id,
@@ -6436,7 +6680,7 @@ inline ::flatbuffers::Offset<ServerCharacterDie> ServerCharacterDie::Pack(::flat
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterDieT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateDie(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateDie(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterDie(
       _fbb,
       _client_id,
@@ -6476,7 +6720,7 @@ inline ::flatbuffers::Offset<ServerCharacterFc> ServerCharacterFc::Pack(::flatbu
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterFcT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateFace(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateFace(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerCharacterFc(
       _fbb,
       _client_id,
@@ -6533,8 +6777,8 @@ inline ::flatbuffers::Offset<ServerCharacterParty> ServerCharacterParty::Pack(::
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterPartyT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _step = _o->step;
   auto _to_id = _o->to_id;
-  auto _player = _o->player ? fbs::CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
-  auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _player = _o->player ? CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
+  auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _x = _o->x;
   auto _hp = _o->hp.size() ? _fbb.CreateVector(_o->hp) : 0;
   auto _max_hp = _o->max_hp.size() ? _fbb.CreateVector(_o->max_hp) : 0;
@@ -6615,7 +6859,7 @@ inline ::flatbuffers::Offset<ServerCharacterState> ServerCharacterState::Pack(::
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterStateT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateState(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateState(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerCharacterState(
       _fbb,
       _client_id,
@@ -6677,7 +6921,7 @@ inline ::flatbuffers::Offset<ServerReactor> ServerReactor::Pack(::flatbuffers::F
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerReactorT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _payload = _o->payload ? fbs::CreateReactor(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateReactor(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerReactor(
       _fbb,
       _payload);
@@ -6713,7 +6957,7 @@ inline ::flatbuffers::Offset<ServerReactorDrop> ServerReactorDrop::Pack(::flatbu
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerReactorDropT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateDrop(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateDrop(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerReactorDrop(
       _fbb,
       _payload);
@@ -6775,7 +7019,7 @@ inline ::flatbuffers::Offset<ServerCreateMob> ServerCreateMob::Pack(::flatbuffer
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCreateMobT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _mobs = _o->mobs.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Mob>> (_o->mobs.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMob(*__va->__fbb, __va->__o->mobs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mobs = _o->mobs.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Mob>> (_o->mobs.size(), [](size_t i, _VectorArgs *__va) { return CreateMob(*__va->__fbb, __va->__o->mobs[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerCreateMob(
       _fbb,
       _mobs);
@@ -6814,7 +7058,7 @@ inline ::flatbuffers::Offset<ServerTrapAttack> ServerTrapAttack::Pack(::flatbuff
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerTrapAttackT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
-  auto _payload = _o->payload ? fbs::CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _payload = _o->payload ? CreateAttack(_fbb, _o->payload.get(), _rehasher) : 0;
   return fbs::CreateServerTrapAttack(
       _fbb,
       _client_id,
@@ -6851,7 +7095,7 @@ inline ::flatbuffers::Offset<ServerRSkill> ServerRSkill::Pack(::flatbuffers::Fla
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerRSkillT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::RSkill>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateRSkill(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::RSkill>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateRSkill(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerRSkill(
       _fbb,
       _payload);
@@ -6891,8 +7135,8 @@ inline ::flatbuffers::Offset<ServerMobDebuff> ServerMobDebuff::Pack(::flatbuffer
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobDebuffT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDebuff>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMobDebuff(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDotSet>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateMobDotSet(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDebuff>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDebuff(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _dots = _o->dots.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDotSet>> (_o->dots.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDotSet(*__va->__fbb, __va->__o->dots[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerMobDebuff(
       _fbb,
       _payload,
@@ -6929,7 +7173,7 @@ inline ::flatbuffers::Offset<ServerCreateDrop> ServerCreateDrop::Pack(::flatbuff
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCreateDropT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateDrop(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->payload.size(), [](size_t i, _VectorArgs *__va) { return CreateDrop(*__va->__fbb, __va->__o->payload[i].get(), __va->__rehasher); }, &_va ) : 0;
   return fbs::CreateServerCreateDrop(
       _fbb,
       _payload);
@@ -6992,7 +7236,7 @@ inline ::flatbuffers::Offset<ServerCharacterMinigame> ServerCharacterMinigame::P
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterMinigameT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _step = _o->step;
-  auto _player = _o->player ? fbs::CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
+  auto _player = _o->player ? CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
   auto _x = _o->x;
   auto _y = _o->y;
   auto _color = _o->color;
@@ -7077,12 +7321,12 @@ inline ::flatbuffers::Offset<ServerCharacterShop> ServerCharacterShop::Pack(::fl
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterShopT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _step = _o->step;
   auto _to_id = _o->to_id;
-  auto _player = _o->player ? fbs::CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
+  auto _player = _o->player ? CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
   auto _x = _o->x;
   auto _y = _o->y;
   auto _meso = _o->meso;
   auto _chat = _o->chat.size() ? _fbb.CreateVector(_o->chat) : 0;
-  auto _goods = _o->goods.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::ShopGoods>> (_o->goods.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateShopGoods(*__va->__fbb, __va->__o->goods[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _goods = _o->goods.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::ShopGoods>> (_o->goods.size(), [](size_t i, _VectorArgs *__va) { return CreateShopGoods(*__va->__fbb, __va->__o->goods[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _hired_item = _o->hired_item;
   auto _pos_x = _o->pos_x;
   auto _pos_y = _o->pos_y;
@@ -7148,8 +7392,8 @@ inline ::flatbuffers::Offset<ServerCharacterMessenger> ServerCharacterMessenger:
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterMessengerT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _step = _o->step;
   auto _to_id = _o->to_id;
-  auto _player = _o->player ? fbs::CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
-  auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _player = _o->player ? CreatePlayer(_fbb, _o->player.get(), _rehasher) : 0;
+  auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _x = _o->x;
   auto _chat = _o->chat.size() ? _fbb.CreateVector(_o->chat) : 0;
   return fbs::CreateServerCharacterMessenger(
@@ -7195,6 +7439,50 @@ inline ::flatbuffers::Offset<ServerCharacterWeather> ServerCharacterWeather::Pac
       _item_id,
       _duration,
       _message);
+}
+
+inline ServerSceneChunkT *ServerSceneChunk::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ServerSceneChunkT>(new ServerSceneChunkT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ServerSceneChunk::UnPackTo(ServerSceneChunkT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = request_id(); _o->request_id = _e; }
+  { auto _e = transfer_id(); _o->transfer_id = _e; }
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = chunk_index(); _o->chunk_index = _e; }
+  { auto _e = chunk_count(); _o->chunk_count = _e; }
+  { auto _e = total_size(); _o->total_size = _e; }
+  { auto _e = data(); if (_e) { _o->data.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->data.begin()); } }
+}
+
+inline ::flatbuffers::Offset<ServerSceneChunk> CreateServerSceneChunk(::flatbuffers::FlatBufferBuilder &_fbb, const ServerSceneChunkT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ServerSceneChunk::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ServerSceneChunk> ServerSceneChunk::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerSceneChunkT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerSceneChunkT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _request_id = _o->request_id;
+  auto _transfer_id = _o->transfer_id;
+  auto _map_id = _o->map_id;
+  auto _chunk_index = _o->chunk_index;
+  auto _chunk_count = _o->chunk_count;
+  auto _total_size = _o->total_size;
+  auto _data = _o->data.size() ? _fbb.CreateVector(_o->data) : 0;
+  return fbs::CreateServerSceneChunk(
+      _fbb,
+      _request_id,
+      _transfer_id,
+      _map_id,
+      _chunk_index,
+      _chunk_count,
+      _total_size,
+      _data);
 }
 
 template <bool B>

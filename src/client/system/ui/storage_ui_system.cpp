@@ -354,13 +354,14 @@ UIComponents& StorageUiSystem::GetComponent() {
   // 位置取 Storage.img/Trunk/button:<name>/normal/0 的 origin 取反：
   // get(132,31) put(340,11) sort(132,51) exit(132,11)
   // outCoin(8,341) InCoin(216,341)
+  // 尺寸与 maplegd 的 Storage.tscn 图集一致：主按钮 68x16，金币按钮 34x16。
   const std::array buttons_rect = {
-      SDL_FRect{132, 31, 70, 18},   // get
-      SDL_FRect{340, 11, 70, 18},   // put
-      SDL_FRect{132, 51, 70, 19},   // sort
-      SDL_FRect{132, 11, 70, 18},   // exit
-      SDL_FRect{8, 341, 36, 18},    // outCoin
-      SDL_FRect{216, 341, 36, 18},  // InCoin
+      SDL_FRect{132, 31, 68, 16},   // get
+      SDL_FRect{340, 11, 68, 16},   // put
+      SDL_FRect{132, 51, 68, 16},   // sort
+      SDL_FRect{132, 11, 68, 16},   // exit
+      SDL_FRect{8, 341, 34, 16},    // outCoin
+      SDL_FRect{216, 341, 34, 16},  // InCoin
   };
   for (size_t i = 0; i < buttons_node.size(); ++i) {
     SDL_FRect rect = buttons_rect[i];

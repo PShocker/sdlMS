@@ -38,6 +38,8 @@ bool ServerHeartbeatSystem::RunClientHeartbeat() {
        ServerHeartbeatInstance::heartbeat_timeout_ms)) {
     // 心跳断开：先渐隐到黑屏，再回到登录页并显示无法连接提示。
     ServerHeartbeatInstance::client_started = false;
+    // 同样取消未完成的进图握手，别让旧看门狗/旧回包在黑屏期间继续动作。
+    SceneSystemInstance::ResetSceneEntry();
     // 掉线也是一次"离开游戏"：不先存盘的话，从上次存盘到掉线这段时间的进度
     // 全丢（这条路径以前完全不存档）。
     GameSaveSystemInstance::SaveGame(true);
@@ -96,7 +98,8 @@ void ServerHeartbeatSystem::TouchClient(uint64_t client_id) {
 void ServerHeartbeatSystem::ReceiveClientHeartbeat(uint64_t client_id) {
   TouchClient(client_id);
   fbs::ServerHeartbeatT r;
-  ServerResponse::SendToClient(client_id, r);
+  // 控制包不参与场景加载期间的消息暂存，否则加载中会误触发 10 秒心跳超时。
+  ServerResponse::SendImmediately(client_id, r);
 }
 
 void ServerHeartbeatSystem::ReceiveServerHeartbeat() {

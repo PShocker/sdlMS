@@ -1,4 +1,5 @@
 #include "src/client/system/debug/debug_log_window.h"
+#include "src/client/system/input/keyboard_input_system.h"
 #include "src/client/window/window.h"
 
 #include <SDL3/SDL.h>
@@ -252,6 +253,8 @@ void Hide() {
   if (g_window != nullptr) {
     SDL_HideWindow(g_window);
   }
+  // 与模态 UI 一致：关闭时也清掉按键状态，避免残留方向输入继续驱动角色。
+  KeyboardInputSystem::Reset();
 }
 
 void SuppressGameMouse() {
@@ -289,6 +292,9 @@ void DebugLogWindow::Toggle() {
     g_visible = true;
     SDL_ShowWindow(g_window);
     SDL_RaiseWindow(g_window);
+    // 调试日志窗显示后会成为键盘焦点窗口。它与模态 UI 一样会吞掉原窗口的
+    // key-up；若不清空已按下的方向/动作输入，移动中的角色会一直朝原方向走。
+    KeyboardInputSystem::Reset();
   } else {
     Hide();
   }

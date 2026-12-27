@@ -17,6 +17,7 @@
 #include "src/client/system/render/tile_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/login_ui_system.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_heartbeat_instance.h"
 
@@ -76,6 +77,9 @@ void LoginSystemInstance::EnterPrepare() {
 
 void LoginSystemInstance::Enter() {
   ServerHeartbeatInstance::client_started = false;
+  // 登录页不再有等待中的进图握手：停掉看门狗，防止旧请求把玩家从登录页
+  // 再拉进黑屏/错误地图。
+  SceneSystemInstance::ResetSceneEntry();
   // 退回主菜单（登录页/选角页）时清掉手型光标：上一个场景抓在手里的道具、
   // 以及没收到回包的网络拖拽（kDrop）都不应该残留到登录页，
   // 否则登录页还会显示手型光标，且 cursor_hand_net_ 会一直挡住手型渲染。

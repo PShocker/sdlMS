@@ -15,6 +15,7 @@
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/mob_logic_system.h"
 #include "src/client/system/ui/option_ui_system.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -663,6 +664,7 @@ namespace {
 bool BuildPetMoveSnapshot(uint64_t owner_id, uint32_t map_id,
                           fbs::ServerCharacterPetMoveT& move) {
   move.client_id = owner_id;
+  move.map_id = map_id;
   fbs::MovePathT path;
   path.seq = 0;  // 服务端初始快照：接收端直接落到权威位置
   path.snapshot = true;
@@ -706,9 +708,13 @@ bool BuildPetMoveSnapshot(uint64_t owner_id, uint32_t map_id,
     mv->action = "stand0";
   }
   mv->action_index = 0;
-  mv->x1 = character->state->x;
+  // 必须和客户端 Enter()->PetGameInstance::Refresh() 首次摆放宠物的规则一致：
+  // 宠物在主人身后 34px。此前这里直接放在主人坐标，等主人客户端第一条真实
+  // 移动包 seq 到达时，其他客户端会看到宠物从主人脚下瞬移到身后。
+  const float spawn_offset = character->state->flip ? -34.0f : 34.0f;
+  mv->x1 = character->state->x + spawn_offset;
   mv->y1 = character->state->y;
-  mv->x2 = character->state->x;
+  mv->x2 = character->state->x + spawn_offset;
   mv->y2 = character->state->y;
   mv->page = character->state->page;
   path.elements.push_back(std::move(mv));
@@ -742,7 +748,19 @@ void ServerCharacterInstance::HandleCharacterPet(uint64_t client_id,
     // 主人客户端随后上报的移动包重新定位。
     pet_moves_.erase(client_id);
   }
-  if (!ServerSceneInstance::scenes_.contains(r.map_id)) {
+  auto scene_it = ServerSceneInstance::scenes_.find(r.map_id);
+  auto client_it = ServerClientInstance::clients_.find(client_id);
+  if (scene_it == ServerSceneInstance::scenes_.end() ||
+      client_it == ServerClientInstance::clients_.end()) {
+    return;
+  }
+  // 换图握手期间只记录状态，不急着广播：此时客户端还没收到完整 ServerScene
+  // 快照、也可能还没被同图其他人的快照收录。若在 pending 阶段就先标记
+  // pet_sync_maps_{client_id}=map_id，真正的入场 ACK 反而不会再补初始位置。
+  // 等 HandleSceneAck 把 scene_ready 置 true 后统一 SyncPetsToClient。
+  if (client_it->second.map_id != r.map_id ||
+      !client_it->second.scene_ready ||
+      !scene_it->second.clients.contains(client_id)) {
     return;
   }
   // 广播给同地图其他玩家 + 补发其他玩家的宠物给本人。
@@ -767,6 +785,7 @@ void ServerCharacterInstance::SyncPetsToClient(uint64_t client_id,
     const auto& pet = pets_.at(client_id);
     fbs::ServerCharacterPetT t;
     t.client_id = client_id;
+    t.map_id = map_id;
     t.pet = std::make_unique<fbs::PetSaveT>(pet);
     for (auto c : clients) {
       if (c == client_id) {
@@ -792,6 +811,7 @@ void ServerCharacterInstance::SyncPetsToClient(uint64_t client_id,
     const auto& pet = pets_.at(c);
     fbs::ServerCharacterPetT t;
     t.client_id = c;
+    t.map_id = map_id;
     t.pet = std::make_unique<fbs::PetSaveT>(pet);
     ServerResponse::SendToClient(client_id, t);
     if (initial && pet.active && pet.item_id != 0) {
@@ -806,6 +826,11 @@ void ServerCharacterInstance::SyncPetsToClient(uint64_t client_id,
 void ServerCharacterInstance::HandleServerPet(uint64_t client_id,
                                               fbs::ServerCharacterPetT& r) {
   if (r.client_id == ServerMain::local_addr_) {
+    return;
+  }
+  // 换图后仍可能有旧地图的宠物消息在途：它们没有经过新快照，位置/宠物
+  // 身份也都是旧的，直接丢弃，不能让它们重建或覆盖新地图里的远端宠物。
+  if (r.map_id != SceneSystemInstance::map_id_) {
     return;
   }
   if (r.pet == nullptr || r.pet->item_id == 0 || !r.pet->active) {
@@ -862,6 +887,7 @@ void ServerCharacterInstance::HandleCharacterPetMove(
   const auto& clients = ServerSceneInstance::scenes_.at(r.map_id).clients;
   fbs::ServerCharacterPetMoveT t;
   t.client_id = client_id;
+  t.map_id = r.map_id;
   t.payload = std::move(r.payload);
   for (auto c : clients) {
     if (c == client_id) {
@@ -874,6 +900,9 @@ void ServerCharacterInstance::HandleCharacterPetMove(
 void ServerCharacterInstance::HandleServerPetMove(
     uint64_t client_id, fbs::ServerCharacterPetMoveT& r) {
   if (r.client_id == ServerMain::local_addr_) {
+    return;
+  }
+  if (r.map_id != SceneSystemInstance::map_id_) {
     return;
   }
   auto it = PetGameInstance::others_.find(r.client_id);
@@ -1030,6 +1059,7 @@ void ServerCharacterInstance::HandleCharacterPetAction(
   const auto& clients = ServerSceneInstance::scenes_.at(r.map_id).clients;
   fbs::ServerCharacterPetActionT t;
   t.client_id = client_id;
+  t.map_id = r.map_id;
   t.action = r.action;
   t.chat = r.chat;
   t.x = r.x;
@@ -1045,6 +1075,9 @@ void ServerCharacterInstance::HandleCharacterPetAction(
 void ServerCharacterInstance::HandleServerPetAction(
     uint64_t client_id, fbs::ServerCharacterPetActionT& r) {
   if (r.client_id == ServerMain::local_addr_) {
+    return;
+  }
+  if (r.map_id != SceneSystemInstance::map_id_) {
     return;
   }
   auto it = PetGameInstance::others_.find(r.client_id);

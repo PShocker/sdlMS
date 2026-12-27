@@ -318,50 +318,22 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       auto payload = packet->payload_as_ServerScene();
       fbs::ServerSceneT r;
       payload->UnPackTo(&r);
-      if (r.fade) {
-        SceneSystemInstance::Enter(r.map_id);
-        for (const auto& c : r.players) {
-          ServerCharacterInstance::HandleServerPlayert(c);
-        }
-        for (const auto& m : r.mobs) {
-          ServerMobInstance::HanleServerMob(m);
-        }
-        for (const auto& d : r.drops) {
-          ServerDropInstance::HandleServerSceneDt(*d);
-        }
-        for (const auto& r : r.reactors) {
-          ServerReactorInstance::HandleSReactor(*r);
-        }
-        for (const auto& rs : r.region_skill) {
-          if (rs != nullptr) {
-            ServerRegionSkillInstance::AddRegionSkill(*rs);
-          }
-        }
-      } else {
-        // 服务端主动换图（组队任务阶段推进等）：本机玩家被送进另一张图时，
-        // 服务端只推一条 ServerScene{fade=false}，不会带整张场景快照。
-        // 这里不能直接进图，先自己 EnterPrepare，走和传送门一样的换图握手
-        // （ClientScene{fade=false} -> 服务端回 ServerScene -> 渐隐 ->
-        // ClientScene{fade=true} -> 服务端推场景 -> Enter）。
-        // prepare_map_id_ 用来排除“握手回包”：自己发起的换图已经记了目标图，
-        // 回包再触发一次 EnterPrepare 会和渐隐互相打断。
-        if (r.map_id != 0 && r.client_id != 0 &&
-            r.client_id == ServerMain::local_addr_ &&
-            r.map_id != SceneSystemInstance::map_id_ &&
-            r.map_id != SceneSystemInstance::prepare_map_id_) {
-          SceneSystemInstance::EnterPrepare(r.map_id, u"sp", 0);
-          break;
-        }
-        Window::dt_time_end_ = Window::dt_now_;
-        Window::dt_time_base_ =
-            r.time + (Window::dt_time_end_ - Window::dt_time_start_) / 2;
-        Window::dt_time_ = Window::dt_time_base_;
-
-        ServerMain::local_addr_ = r.client_id;
-        // 开始渐隐到黑屏时播放传送音效。
-        AudioGameInstance::PlayNow(u"Game.img/Portal");
-        FadeSystemInstance::EnterIn(SceneSystemInstance::EnterFade);
-      }
+      // 换图握手/快照应用/迟到回包去重全部在客户端状态机里处理。
+      SceneSystemInstance::HandleServerScene(r);
+      break;
+    }
+    case fbs::NetPayload_ServerSceneChunk: {
+      auto payload = packet->payload_as_ServerSceneChunk();
+      fbs::ServerSceneChunkT c;
+      payload->UnPackTo(&c);
+      SceneSystemInstance::HandleSceneChunk(c);
+      break;
+    }
+    case fbs::NetPayload_ClientSceneAck: {
+      auto payload = packet->payload_as_ClientSceneAck();
+      fbs::ClientSceneAckT ack;
+      payload->UnPackTo(&ack);
+      ServerSceneInstance::HandleSceneAck(client_id, ack);
       break;
     }
     case fbs::NetPayload_ServerCharacterIn: {

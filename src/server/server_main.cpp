@@ -70,6 +70,21 @@ void ServerMain::ServerInit() {
   loop_ = uv_default_loop();
   // 1. 创建UDP句柄
   uv_udp_init(loop_, &local_socket_);
+  // 给突发流量留余量：高延迟/卡顿客户端恢复时会成串到达，默认的几十 KB
+  // 接收缓冲可能先于主循环排空就溢出。这里只是缓冲缓解，可靠顺序仍由
+  // 场景快照的 ACK/重传负责。
+  int io_buffer_bytes = 4 * 1024 * 1024;
+  int buffer_result = uv_recv_buffer_size(
+      reinterpret_cast<uv_handle_t*>(&local_socket_), &io_buffer_bytes);
+  if (buffer_result < 0) {
+    SDL_Log("uv_recv_buffer_size: %s", uv_strerror(buffer_result));
+  }
+  io_buffer_bytes = 4 * 1024 * 1024;
+  buffer_result = uv_send_buffer_size(
+      reinterpret_cast<uv_handle_t*>(&local_socket_), &io_buffer_bytes);
+  if (buffer_result < 0) {
+    SDL_Log("uv_send_buffer_size: %s", uv_strerror(buffer_result));
+  }
 
   // 绑定到 IPv4 和 IPv6
   struct sockaddr_in local_addr;

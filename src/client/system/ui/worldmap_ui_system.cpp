@@ -66,8 +66,9 @@ void WorldmapUiSystem::RenderBackgrnd() {
   pos_rect = {pos_.x + w - 7, pos_.y + h - b->h, static_cast<float>(rb->w),
               (float)rb->h};
   Window::Render(rb, nullptr, &pos_rect);
+  // 与背包栏“背包”相同的 12px 宋体，白带 y=5..18 内上下各留 1px。
   pos_rect = {static_cast<float>((int32_t)pos_.x + 10),
-              static_cast<float>((int32_t)pos_.y + 10),
+              static_cast<float>((int32_t)pos_.y + 6),
               static_cast<float>(title->w), (float)title->h};
   Window::Render(title, nullptr, &pos_rect);
 }

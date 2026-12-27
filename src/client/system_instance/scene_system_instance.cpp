@@ -84,22 +84,33 @@
 #include "src/client/system_instance/cash_shop_system_instance.h"
 #include "src/client/system_instance/fade_system_instance.h"
 #include "src/client/system_instance/game_save_system_instance.h"
+#include "src/client/system_instance/login_notice_system_instance.h"
 #include "src/client/system_instance/login_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
+#include "src/common/net/scene_transfer_constants.h"
 #include "src/common/request/client_request.h"
 #include "src/common/script/script.h"
 #include "src/server/server_instance/server_character_instance.h"
+#include "src/server/server_instance/server_drop_instance.h"
 #include "src/server/server_instance/server_heartbeat_instance.h"
+#include "src/server/server_instance/server_mob_instance.h"
+#include "src/server/server_instance/server_reactor_instance.h"
+#include "src/server/server_instance/server_region_skill_instance.h"
+#include "src/server/request_handler.h"
 
+#include <SDL3/SDL_log.h>
 #include <wz/Property.h>
 
+#include <algorithm>
 #include <any>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -442,21 +453,75 @@ SDL_FPoint SceneSystemInstance::LoadPreparePos(const std::u16string& pn,
   return r;
 }
 
-void SceneSystemInstance::EnterPrepare(uint32_t map_id,
-                                       const std::u16string& pn, int i) {
-  prepare_map_id_ = map_id;
-  prepare_pos_ = LoadPreparePos(pn, i);
+uint64_t SceneSystemInstance::NextSceneRequestId() {
+  // 服务端只在同一在线客户端内比较这个编号；进程内单调递增即可。
+  if (++next_enter_request_id_ == 0) {
+    ++next_enter_request_id_;
+  }
+  return next_enter_request_id_;
+}
 
+void SceneSystemInstance::ClearSnapshotAssembly() {
+  applying_transfer_id_ = 0;
+  active_transfer_id_ = 0;
+  active_transfer_request_id_ = 0;
+  active_transfer_map_id_ = 0;
+  active_transfer_chunk_count_ = 0;
+  active_transfer_total_size_ = 0;
+  active_transfer_received_count_ = 0;
+  active_transfer_data_.clear();
+  active_transfer_received_.clear();
+}
+
+void SceneSystemInstance::ResetSceneEntry() {
+  entry_phase_ = EntryPhase::kIdle;
+  enter_request_id_ = 0;
+  entry_progress_ms_ = 0;
+  entry_last_send_ms_ = 0;
+  last_completed_transfer_id_ = 0;
+  last_completed_request_id_ = 0;
+  last_completed_chunk_count_ = 0;
+  ClearSnapshotAssembly();
+}
+
+void SceneSystemInstance::SendFadeFalse() {
   fbs::ClientSceneT client_scene;
   client_scene.fade = false;
-  client_scene.map_id = map_id;
-
-  // 记录起始时间
-  Window::dt_time_start_ = Window::dt_now_;
+  client_scene.map_id = prepare_map_id_;
+  client_scene.request_id = enter_request_id_;
   ClientRequest::SendToHost(client_scene);
 }
 
-void SceneSystemInstance::EnterFade() {
+void SceneSystemInstance::BeginSceneEntryRequest() {
+  ClearSnapshotAssembly();
+  entry_phase_ = EntryPhase::kAwaitingFadeReply;
+  enter_request_id_ = NextSceneRequestId();
+  // 首次选角进图时 Enter() 还没运行，但服务端在 fade=true 后就会登记并
+  // 检查心跳；从握手第一包起就发心跳，别让 10 秒心跳超时先于快照重传
+  // 看门狗把仍在恢复的连接踢掉。
+  ServerHeartbeatInstance::client_started = true;
+  ServerHeartbeatInstance::host_heartbeat = 0;
+  // 记录起始时间
+  const auto now = Window::dt_now_;
+  Window::dt_time_start_ = now;
+  entry_progress_ms_ = now;
+  entry_last_send_ms_ = now;
+  SendFadeFalse();
+}
+
+void SceneSystemInstance::EnterPrepare(uint32_t map_id,
+                                       const std::u16string& pn, int i) {
+  // 旧地图逻辑还在跑时会重复触发同一个传送门；同一个待处理请求不要重置
+  // 计时器/重新起渐隐。若被服务端强制换到另一张图，则允许覆盖旧请求。
+  if (entry_phase_ != EntryPhase::kIdle && map_id == prepare_map_id_) {
+    return;
+  }
+  prepare_map_id_ = map_id;
+  prepare_pos_ = LoadPreparePos(pn, i);
+  BeginSceneEntryRequest();
+}
+
+void SceneSystemInstance::SendFadeTrue() {
   auto g = CharacterGameInstance::self_;
   g.pos = prepare_pos_.value();
 
@@ -466,13 +531,281 @@ void SceneSystemInstance::EnterFade() {
   fbs::ClientSceneT client_scene;
   client_scene.fade = true;
   client_scene.map_id = prepare_map_id_;
+  client_scene.request_id = enter_request_id_;
   client_scene.character = std::make_unique<fbs::CharacterT>(std::move(c));
 
   ClientRequest::SendToHost(client_scene);
+}
+
+void SceneSystemInstance::EnterFade() {
+  // 只有真正处于渐隐阶段的这次请求才能发 fade=true。被服务端新换图覆盖后，
+  // 旧渐隐的回调不能替新请求发错目标图。
+  if (entry_phase_ != EntryPhase::kFading) {
+    return;
+  }
+  entry_phase_ = EntryPhase::kWaitingSnapshot;
+  entry_progress_ms_ = Window::dt_now_;
+  entry_last_send_ms_ = entry_progress_ms_;
+  SendFadeTrue();
 
   // 进图后把自己的宠物状态同步给服务器（其他玩家才能看到）。
   // 用 prepare_map_id_ 而非 map_id_：此时 Enter() 尚未执行，map_id_ 还是旧值。
   PetGameInstance::SendToServer(prepare_map_id_);
+}
+
+void SceneSystemInstance::SendSceneAck(uint64_t transfer_id,
+                                       uint64_t request_id,
+                                       const std::vector<uint8_t>& received) {
+  fbs::ClientSceneAckT ack;
+  ack.request_id = request_id;
+  ack.transfer_id = transfer_id;
+  ack.received = received;
+  ClientRequest::SendToHost(ack);
+}
+
+void SceneSystemInstance::ConfirmSnapshotApplied(uint32_t map_id,
+                                                  uint64_t request_id) {
+  if (entry_phase_ != EntryPhase::kWaitingSnapshot ||
+      request_id != enter_request_id_ || map_id != prepare_map_id_ ||
+      applying_transfer_id_ == 0) {
+    return;
+  }
+  SendSceneAck(applying_transfer_id_, request_id, active_transfer_received_);
+  last_completed_transfer_id_ = applying_transfer_id_;
+  last_completed_request_id_ = request_id;
+  last_completed_chunk_count_ = active_transfer_chunk_count_;
+  entry_phase_ = EntryPhase::kIdle;
+  ClearSnapshotAssembly();
+}
+
+void SceneSystemInstance::AbortSceneEntry() {
+  SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+               "scene entry stalled (map=%u request=%llu phase=%u); return to "
+               "login",
+               prepare_map_id_,
+               static_cast<unsigned long long>(enter_request_id_),
+               static_cast<unsigned>(entry_phase_));
+  ResetSceneEntry();
+  ServerHeartbeatInstance::client_started = false;
+  // 让服务端立刻清掉可能已经登记的 client/scene 状态；若这包也丢了，
+  // 服务端 30 秒传输超时或原心跳超时会兜底。
+  fbs::ClientQuitT quit;
+  quit.reason = 2;
+  ClientRequest::SendToHost(quit);
+  GameSaveSystemInstance::SaveGame(true);
+  FadeSystemInstance::EnterIn([] {
+    LoginSystemInstance::Enter();
+    LoginNoticeSystemInstance::Enter(
+        LoginNoticeSystemInstance::NoticeType::kUnableToConnectToGameSvr,
+        nullptr);
+    // 与心跳超时/主动退出的渐变保持一致。
+    FadeSystemInstance::EnterOut();
+    FadeSystemInstance::EnterOut();
+  });
+}
+
+bool SceneSystemInstance::RunNetwork() {
+  if (entry_phase_ == EntryPhase::kIdle) {
+    return true;
+  }
+  const auto now = Window::dt_now_;
+  if (entry_phase_ != EntryPhase::kFading &&
+      now - entry_progress_ms_ >=
+          scene_transfer::kClientEntryTimeoutMs) {
+    AbortSceneEntry();
+    return true;
+  }
+  if (entry_phase_ == EntryPhase::kAwaitingFadeReply &&
+      now - entry_last_send_ms_ >= scene_transfer::kReplyRetryMs) {
+    entry_last_send_ms_ = now;
+    SendFadeFalse();
+  } else if (entry_phase_ == EntryPhase::kWaitingSnapshot &&
+             active_transfer_id_ == 0 &&
+             now - entry_last_send_ms_ >=
+                 scene_transfer::kSnapshotRetryMs) {
+    entry_last_send_ms_ = now;
+    SendFadeTrue();
+  }
+  return true;
+}
+
+void SceneSystemInstance::HandleServerScene(const fbs::ServerSceneT& r) {
+  if (r.fade) {
+    if (entry_phase_ != EntryPhase::kWaitingSnapshot ||
+        r.request_id != enter_request_id_ || r.map_id != prepare_map_id_ ||
+        applying_transfer_id_ == 0) {
+      return;
+    }
+    Enter(r.map_id);
+    for (const auto& c : r.players) {
+      ServerCharacterInstance::HandleServerPlayert(c);
+    }
+    for (const auto& m : r.mobs) {
+      ServerMobInstance::HanleServerMob(m);
+    }
+    for (const auto& d : r.drops) {
+      ServerDropInstance::HandleServerSceneDt(*d);
+    }
+    for (const auto& reactor : r.reactors) {
+      ServerReactorInstance::HandleSReactor(*reactor);
+    }
+    for (const auto& rs : r.region_skill) {
+      if (rs != nullptr) {
+        ServerRegionSkillInstance::AddRegionSkill(*rs);
+      }
+    }
+    ConfirmSnapshotApplied(r.map_id, r.request_id);
+    return;
+  }
+
+  // fade=false 且 request_id=0：服务端主动换图通知。让客户端自己发起一轮
+  // 带新 request_id 的握手，绝不再恢复成“直接推整张场景”的旁路。
+  if (r.request_id == 0) {
+    if (r.map_id != 0 && r.map_id != map_id_ && r.client_id != 0 &&
+        r.client_id == ServerMain::local_addr_) {
+      EnterPrepare(r.map_id, u"sp", 0);
+    }
+    return;
+  }
+
+  // 自己发起的握手回包必须严格对应当前请求；重复/迟到回包只忽略。
+  if (entry_phase_ != EntryPhase::kAwaitingFadeReply ||
+      r.request_id != enter_request_id_ || r.map_id != prepare_map_id_) {
+    return;
+  }
+  Window::dt_time_end_ = Window::dt_now_;
+  Window::dt_time_base_ =
+      r.time + (Window::dt_time_end_ - Window::dt_time_start_) / 2;
+  Window::dt_time_ = Window::dt_time_base_;
+  ServerMain::local_addr_ = r.client_id;
+  entry_phase_ = EntryPhase::kFading;
+  entry_progress_ms_ = Window::dt_now_;
+  // 开始渐隐到黑屏时播放传送音效。
+  AudioGameInstance::PlayNow(u"Game.img/Portal");
+  FadeSystemInstance::EnterIn(SceneSystemInstance::EnterFade);
+}
+
+void SceneSystemInstance::HandleSceneChunk(
+    const fbs::ServerSceneChunkT& c) {
+  using namespace scene_transfer;
+  const auto reset_for_resend = [] {
+    ClearSnapshotAssembly();
+    entry_progress_ms_ = Window::dt_now_;
+    // 下一帧 RunNetwork 立刻重发 fade=true；服务端会把同一 transfer_id
+    // 的已收位图清零并重新发送全部块。
+    entry_last_send_ms_ = 0;
+  };
+
+  if (entry_phase_ != EntryPhase::kWaitingSnapshot) {
+    // 已经进图后仍会收到在途的重复块：把完整位图再 ACK 一次即可，不能再
+    // Enter 一遍（那会重载地图、重置刚进图的角色状态）。
+    if (last_completed_transfer_id_ != 0 &&
+        c.transfer_id == last_completed_transfer_id_) {
+      std::vector<uint8_t> full((last_completed_chunk_count_ + 7) / 8, 0xFF);
+      const uint32_t remainder = last_completed_chunk_count_ % 8;
+      if (remainder != 0) {
+        full.back() = static_cast<uint8_t>((1u << remainder) - 1);
+      }
+      SendSceneAck(last_completed_transfer_id_,
+                   last_completed_request_id_, full);
+    }
+    return;
+  }
+  if (c.request_id != enter_request_id_ || c.map_id != prepare_map_id_ ||
+      c.transfer_id == 0) {
+    return;
+  }
+  if (c.total_size == 0 || c.total_size > kMaxSnapshotBytes ||
+      c.chunk_count == 0 || c.chunk_count > kMaxChunkCount ||
+      c.chunk_index >= c.chunk_count) {
+    return;
+  }
+  const uint32_t expected_chunks =
+      (c.total_size + kChunkBytes - 1) / kChunkBytes;
+  if (c.chunk_count != expected_chunks) {
+    return;
+  }
+  const uint64_t offset =
+      static_cast<uint64_t>(c.chunk_index) * kChunkBytes;
+  if (offset >= c.total_size) {
+    return;
+  }
+  const uint32_t expected_size = static_cast<uint32_t>(
+      std::min<uint64_t>(kChunkBytes, c.total_size - offset));
+  if (c.data.size() != expected_size) {
+    return;
+  }
+
+  if (active_transfer_id_ == 0) {
+    active_transfer_id_ = c.transfer_id;
+    active_transfer_request_id_ = c.request_id;
+    active_transfer_map_id_ = c.map_id;
+    active_transfer_chunk_count_ = c.chunk_count;
+    active_transfer_total_size_ = c.total_size;
+    active_transfer_received_count_ = 0;
+    active_transfer_data_.assign(c.total_size, 0);
+    active_transfer_received_.assign((c.chunk_count + 7) / 8, 0);
+  } else if (active_transfer_id_ != c.transfer_id ||
+             active_transfer_chunk_count_ != c.chunk_count ||
+             active_transfer_total_size_ != c.total_size ||
+             active_transfer_map_id_ != c.map_id ||
+             active_transfer_request_id_ != c.request_id) {
+    return;
+  }
+
+  const uint32_t byte_index = c.chunk_index / 8;
+  const uint8_t mask =
+      static_cast<uint8_t>(1u << (c.chunk_index % 8));
+  if ((active_transfer_received_[byte_index] & mask) == 0) {
+    active_transfer_received_[byte_index] |= mask;
+    std::copy(c.data.begin(), c.data.end(),
+              active_transfer_data_.begin() +
+                  static_cast<std::ptrdiff_t>(offset));
+    ++active_transfer_received_count_;
+    entry_progress_ms_ = Window::dt_now_;
+  }
+
+  if (active_transfer_received_count_ != active_transfer_chunk_count_) {
+    // 只 ACK 自己真正收到的位图；服务端下一轮只补缺失块。
+    SendSceneAck(active_transfer_id_, active_transfer_request_id_,
+                 active_transfer_received_);
+    return;
+  }
+
+  // 全块到齐后先验证完整 NetPacket，再交给原来的 ServerScene 入口。
+  flatbuffers::Verifier verifier(active_transfer_data_.data(),
+                                 active_transfer_data_.size());
+  if (!fbs::VerifyNetPacketBuffer(verifier)) {
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                 "scene snapshot reassembly failed verification (map=%u, "
+                 "request=%llu, bytes=%u); retry",
+                 prepare_map_id_,
+                 static_cast<unsigned long long>(enter_request_id_),
+                 active_transfer_total_size_);
+    reset_for_resend();
+    return;
+  }
+  const auto* packet = fbs::GetNetPacket(active_transfer_data_.data());
+  if (packet == nullptr ||
+      packet->payload_type() != fbs::NetPayload_ServerScene) {
+    reset_for_resend();
+    return;
+  }
+  fbs::ServerSceneT scene;
+  packet->payload_as_ServerScene()->UnPackTo(&scene);
+  if (!scene.fade || scene.request_id != enter_request_id_ ||
+      scene.map_id != prepare_map_id_) {
+    reset_for_resend();
+    return;
+  }
+  applying_transfer_id_ = active_transfer_id_;
+  RequestHandler::HandleRequest(0, active_transfer_data_.data(),
+                                active_transfer_data_.size());
+  if (entry_phase_ == EntryPhase::kWaitingSnapshot) {
+    // ServerScene 分支没有完成确认（例如被内部去重逻辑拒绝）：重来，
+    // 不能把“已经收完但未应用”的位图留在客户端冒充成功。
+    reset_for_resend();
+  }
 }
 
 void SceneSystemInstance::EnterQuit() {
@@ -488,6 +821,9 @@ void SceneSystemInstance::QuitPrepare() {
   if (TradeUiSystem::IsOpen() || !TradeUiSystem::my_offers_.empty()) {
     TradeUiSystem::Close();
   }
+  // 已发出退回到登录页的请求：停掉可能仍在进行的进图握手，避免渐隐期间
+  // 一个迟到的 ServerScene 回包把画面从“去登录页”劫持回地图。
+  ResetSceneEntry();
   GameSaveSystemInstance::SaveGame(true);
   // 原来这里发 ClientScene{map_id=0}，服务端只会 CleanClient（把人从场景里
   // 摘掉并广播 ServerCharacterOut），clients_/宠物/交易这些全局状态还留着，
@@ -510,15 +846,12 @@ void SceneSystemInstance::EnterCashShop() {
 }
 
 void SceneSystemInstance::EnterCashShopReturn(uint32_t map_id, SDL_FPoint pos) {
+  if (entry_phase_ != EntryPhase::kIdle) {
+    return;
+  }
   prepare_map_id_ = map_id;
   prepare_pos_ = pos;
-
-  fbs::ClientSceneT client_scene;
-  client_scene.fade = false;
-  client_scene.map_id = map_id;
-
-  Window::dt_time_start_ = Window::dt_now_;
-  ClientRequest::SendToHost(client_scene);
+  BeginSceneEntryRequest();
 }
 
 void SceneSystemInstance::CashShopPrepare() {

@@ -9,6 +9,9 @@ table ClientScene {
     fade:bool;
     map_id:uint32;
     character:Character;
+    // 一次进图握手的唯一编号。重发同一个请求时保持不变，服务端据此去重；
+    // 旧请求的迟到回包不会影响新的换图尝试。
+    request_id:uint64;
 }
 
 table ClientCharacterAttack {
@@ -238,4 +241,12 @@ table ClientQuit {
     // 1 = 直接退出游戏（进程即将结束）
     // reason 只用于服务端日志，两种处理完全一致（都走 ClientExit）。
     reason:uint8;
+}
+
+// 客户端收到并应用可靠的场景快照后回给服务端。
+// received 是分块接收位图（bit i = 第 i 块已收到）；服务端据此只补发缺失块。
+table ClientSceneAck {
+    request_id:uint64;
+    transfer_id:uint64;
+    received:[uint8];
 }
