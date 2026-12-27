@@ -140,6 +140,8 @@ std::vector<uint8_t> ServerSceneInstance::BuildSceneSnapshot(
     mobt->mob_hp = m.hp;
     mobt->mob_index = m.index;
     mobt->mob_id = std::stoi(std::string{m.id.begin(), m.id.end()});
+    mobt->life_version = m.life_version;
+    mobt->dead = m.dead;
     mobt->state = std::make_unique<fbs::LifeStateT>();
     mobt->state->action = std::string{m.action.begin(), m.action.end()};
     mobt->state->flip = m.flip;

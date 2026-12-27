@@ -3,7 +3,6 @@
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
-#include "src/client/game_instance/friend_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
@@ -582,8 +581,9 @@ void RenderPartyPage(float wx, float wy) {
 }
 
 void RenderBuddyPage(float wx, float wy) {
-  const auto& friends = FriendGameInstance::friends_;
-  const int count = static_cast<int>(friends.size());
+  // 好友数据源已移除：Buddy 页保留原版空列表外观，按钮由
+  // BuddyButtonEnabled 的默认状态全部禁用（My Status 仍按原逻辑可点）。
+  constexpr int count = 0;
   const PageGeo geo = LoadPageGeo(u"Buddy", kBuddyGeo);
   const SDL_FPoint rows =
       RenderListChrome(u"Buddy", u"title_buddy", u"layer:back_buddy", count,
@@ -604,30 +604,8 @@ void RenderBuddyPage(float wx, float wy) {
            kGroupShadowB);
   DrawText(group_text, group_x + kGroupTextX, group_y + kGroupTextY, 255, 255,
            255);
-  if (count == 0) {
-    DrawText(u"none", rows.x + kBuddyNoneX, rows.y + kBuddyNoneY, kTextDisabled,
-             kTextDisabled, kTextDisabled);
-  } else {
-    const int max_rows = geo.max_rows;
-    for (int i = 0; i < count && i < max_rows; ++i) {
-      const auto& friend_ = friends[static_cast<size_t>(i)];
-      const float top = rows.y + kRowH * static_cast<float>(i);
-      const bool selected = UserListUiSystem::buddy_selected_ == i;
-      if (selected) {
-        RenderTexAt(u"UserList.img/Buddy/Member/selected",
-                    rows.x + kBuddyHighlightX, top);
-      }
-      const uint8_t color = selected ? 255 : kTextBlack;
-      DrawText(CutToWidth(friend_.name, kBuddyNameW), rows.x + kBuddyNameX,
-               top + kBuddyNameY, color, color, color);
-      DrawText(CutToWidth(friend_.job, kBuddyJobW), rows.x + kBuddyJobX,
-               top + kBuddyJobY, color, color, color);
-      if (friend_.level > 0) {
-        DrawText(U16FromNum(friend_.level), rows.x + kBuddyLevelX,
-                 top + kBuddyLevelY, color, color, color);
-      }
-    }
-  }
+  DrawText(u"none", rows.x + kBuddyNoneX, rows.y + kBuddyNoneY, kTextDisabled,
+           kTextDisabled, kTextDisabled);
   // 页脚：mystatus_back 底条 + "My Status" + "My Location - <地图>"
   const SDL_FPoint page_lt = LoadVec(u"UserList.img/vector:childwnd_lt", {7.0f, 50.0f});
   const SDL_FPoint location_lt =
@@ -1043,13 +1021,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
           }
         } else if (active_tab_ == 0) {
           // Buddy 页按钮（功能未接入，只做按下帧）
-          const BuddyState state{
-              .has_selection = buddy_selected_ >= 0 &&
-                               buddy_selected_ <
-                                   static_cast<int>(
-                                       FriendGameInstance::friends_.size()),
-              .has_friends = !FriendGameInstance::friends_.empty(),
-          };
+          const BuddyState state{};
           for (const char16_t* name :
                {u"button:add", u"button:delete", u"button:mystatus",
                 u"button:creategroup", u"button:whisper", u"button:talk"}) {
@@ -1061,9 +1033,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
               return true;
             }
           }
-          const int hit = HitRow(
-              mouse, root, kBuddyGeo, wx, wy,
-              static_cast<int>(FriendGameInstance::friends_.size()));
+          const int hit = HitRow(mouse, root, kBuddyGeo, wx, wy, 0);
           if (hit >= 0) {
             buddy_selected_ = hit;
             return true;
@@ -1186,13 +1156,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
               }
             }
           } else if (active_tab_ == 0) {
-            const BuddyState state{
-                .has_selection =
-                    buddy_selected_ >= 0 &&
-                    buddy_selected_ <
-                        static_cast<int>(FriendGameInstance::friends_.size()),
-                .has_friends = !FriendGameInstance::friends_.empty(),
-            };
+            const BuddyState state{};
             if (HitButton(u"Buddy", released_button,
                           BuddyButtonEnabled(released_button, state), mouse, wx,
                           wy)) {

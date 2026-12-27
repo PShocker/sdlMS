@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/client/game/game_foothold.h"
+#include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/server.h"
 #include "src/server/server/server_mob.h"
 
@@ -34,6 +35,23 @@ class ServerMobSystem {
   static inline std::vector<PendingSummon> pending_summons_;
 
   static void RunPendingSummons();
+
+  // 已发出但还没收到客户端 ACK 的怪物死亡/复活状态。每个客户端单独重传，
+  // 以应对多人时某个客户端恰好丢包的情况。
+  struct PendingMobLifeState {
+    uint32_t map_id = 0;
+    uint32_t mob_index = 0;
+    uint64_t life_version = 0;
+    std::vector<uint8_t> packet;  // 顶层 NetPacket（ServerMobLifeState）字节
+    uint64_t next_retry_ms = 0;
+    uint64_t deadline_ms = 0;
+  };
+  static inline std::flat_map<uint64_t, std::vector<PendingMobLifeState>>
+      pending_mob_life_;
+  static inline uint64_t next_life_version_ = 0;
+
+  static void QueueMobLifeState(fbs::ServerMobLifeStateT state);
+  static void RunPendingMobLife();
 
   // ---- 动作 ----
   static std::u16string LoadDefaultAction(const ServerMob& mob);
@@ -176,6 +194,9 @@ class ServerMobSystem {
                                    float speed_scale = 1.0f);
 
   static bool Run();
+  // 客户端已处理某个版本的死亡/复活状态：停止该客户端的重传。
+  static void HandleClientMobLifeAck(uint64_t client_id,
+                                     fbs::ClientMobLifeAckT& ack);
 };
 
 }  // namespace sdlms

@@ -858,8 +858,13 @@ void NoticeUiSystem::EventButtonThrowMul() {
           u"notice/t2", u"You cannot drop the item here.");
       return;
     }
-    // maplegd has_floor_below：脚下没有可站立 foothold 时金币不能丢。
-    if (!FootholdGameInstance::data_.contains(CharacterLogicSystem::self_fh_)) {
+    // 爬到绳/梯上时 self_fh_ 为 0，但人仍在当前地图内，可以把金币扔到
+    // 下方地面（服务端 CreateDts 会从抛物线起点找落点）。只有真正悬空、
+    // 脚下既无 foothold 又不在绳/梯上时才拒绝。
+    const bool on_foothold =
+        FootholdGameInstance::data_.contains(CharacterLogicSystem::self_fh_);
+    const bool on_ladder_or_rope = CharacterLogicSystem::self_lr_ != 0;
+    if (!on_foothold && !on_ladder_or_rope) {
       type_ = NoticeEnum::kShopNotice;
       notice_text_ = WzResource::LoadMSString(
           u"notice/t3", u"You cannot drop the item here.");
@@ -979,7 +984,8 @@ bool NoticeUiSystem::Event(SDL_Event* event) {
           }
           break;
         }
-        case SDL_SCANCODE_RETURN: {
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: {
           switch (type_) {
             case NoticeEnum::kShopbuy:
             case NoticeEnum::kShopbuyMul: {

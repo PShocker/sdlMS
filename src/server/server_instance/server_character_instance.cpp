@@ -264,6 +264,7 @@ void ServerCharacterInstance::ApplyServerMoveState(
       c.action_animate = movement.action_animate;
       c.action_index = movement.action_index;
       c.action_time = 0;
+      c.action_step = 1;
     }
     return;
   }
@@ -271,6 +272,7 @@ void ServerCharacterInstance::ApplyServerMoveState(
   c.action_index = movement.action_index;
   c.action_animate = movement.action_animate;
   c.action_time = 0;
+  c.action_step = 1;
   switch (CharacterLogicSystem::LoadActionType(c)) {
     case CharacterLogicSystem::ActionEnum::kJump:
     case CharacterLogicSystem::ActionEnum::kStand: {
@@ -308,6 +310,7 @@ void ServerCharacterInstance::HandleServerDie(uint64_t client_id,
   c.action_animate = true;
   c.action_index = 0;
   c.action_time = 0;
+  c.action_step = 1;
   GameTomb t{
       .ani_type = u"fall",
       .ani_index = 0,
@@ -1472,6 +1475,7 @@ void ServerCharacterInstance::LoadGCharacter(
   };
   g_character.action_index = c->state->action_index;
   g_character.action_time = 0;
+  g_character.action_step = 1;
   g_character.action_animate = c->state->action_animate;
   g_character.page = c->state->page;
   g_character.flip = c->state->flip;

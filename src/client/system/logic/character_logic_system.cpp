@@ -616,6 +616,7 @@ bool CharacterLogicSystem::RunAction(GameCharacter& g_character,
   g_character.action = action;
   g_character.action_index = 0;
   g_character.action_time = 0;
+  g_character.action_step = 1;
   return true;
 }
 
@@ -899,9 +900,25 @@ bool CharacterLogicSystem::RunAnimate(GameCharacter& g_character) {
     size = action_info.size();
   }
   if (g_character.action_time >= delay) {
-    g_character.action_index += 1;
-    r = g_character.action_index >= size;
-    g_character.action_index = g_character.action_index % size;
+    if (action_type == ActionEnum::kStand && size > 1) {
+      // 发包里 stand1/stand2 是 0→1→2，直接回到 0 会突兀地“弹回”。
+      // 站立动作来回播：0→1→2→1→0→1→…（端点不重复）。
+      int next =
+          static_cast<int>(g_character.action_index) + g_character.action_step;
+      if (next < 0 || next >= static_cast<int>(size)) {
+        g_character.action_step =
+            static_cast<int8_t>(-g_character.action_step);
+        next = static_cast<int>(g_character.action_index) +
+               g_character.action_step;
+        r = true;
+      }
+      g_character.action_index = static_cast<uint32_t>(
+          std::clamp(next, 0, static_cast<int>(size) - 1));
+    } else {
+      g_character.action_index += 1;
+      r = g_character.action_index >= size;
+      g_character.action_index = g_character.action_index % size;
+    }
     g_character.action_time = 0;
   }
   return r;
@@ -2651,6 +2668,7 @@ void CharacterLogicSystem::RunStateMachine() {
       g_character.action = craft_action;
       g_character.action_index = 0;
       g_character.action_time = 0;
+      g_character.action_step = 1;
       g_character.action_animate = true;
       g_character.skill = std::nullopt;
     }
@@ -3489,6 +3507,7 @@ void CharacterLogicSystem::RunMount(GameCharacter& g_character,
   g_character.mount_item = mount_id;
   g_character.action_index = 0;
   g_character.action_time = 0;
+  g_character.action_step = 1;
 
   if (&g_character == &CharacterGameInstance::self_) {
     // 095：骑乘特效（Skill/35001002 的 special/effect）；本项目无该素材，
@@ -3520,6 +3539,7 @@ void CharacterLogicSystem::RunUnmount(GameCharacter& g_character) {
   self_fly_ = false;
   g_character.action_index = 0;
   g_character.action_time = 0;
+  g_character.action_step = 1;
 
   if (&g_character == &CharacterGameInstance::self_) {
     AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");

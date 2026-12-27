@@ -205,6 +205,10 @@ struct ServerCharacterWeather;
 struct ServerCharacterWeatherBuilder;
 struct ServerCharacterWeatherT;
 
+struct ServerMobLifeState;
+struct ServerMobLifeStateBuilder;
+struct ServerMobLifeStateT;
+
 struct ServerSceneChunk;
 struct ServerSceneChunkBuilder;
 struct ServerSceneChunkT;
@@ -5220,6 +5224,274 @@ inline ::flatbuffers::Offset<ServerCharacterWeather> CreateServerCharacterWeathe
 
 ::flatbuffers::Offset<ServerCharacterWeather> CreateServerCharacterWeather(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterWeatherT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ServerMobLifeStateT : public ::flatbuffers::NativeTable {
+  typedef ServerMobLifeState TableType;
+  uint32_t map_id = 0;
+  uint32_t mob_index = 0;
+  uint64_t life_version = 0;
+  bool dead = false;
+  std::string action{};
+  float x = 0.0f;
+  float y = 0.0f;
+  uint8_t page = 0;
+  bool flip = false;
+  int64_t hp = 0;
+  uint64_t client_id = 0;
+  std::vector<std::unique_ptr<fbs::MobDieExpT>> exp{};
+  std::vector<std::unique_ptr<fbs::DropT>> drop{};
+  ServerMobLifeStateT() = default;
+  ServerMobLifeStateT(const ServerMobLifeStateT &o);
+  ServerMobLifeStateT(ServerMobLifeStateT&&) FLATBUFFERS_NOEXCEPT = default;
+  ServerMobLifeStateT &operator=(ServerMobLifeStateT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct ServerMobLifeState FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ServerMobLifeStateT NativeTableType;
+  typedef ServerMobLifeStateBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_MOB_INDEX = 6,
+    VT_LIFE_VERSION = 8,
+    VT_DEAD = 10,
+    VT_ACTION = 12,
+    VT_X = 14,
+    VT_Y = 16,
+    VT_PAGE = 18,
+    VT_FLIP = 20,
+    VT_HP = 22,
+    VT_CLIENT_ID = 24,
+    VT_EXP = 26,
+    VT_DROP = 28
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint32_t mob_index() const {
+    return GetField<uint32_t>(VT_MOB_INDEX, 0);
+  }
+  bool mutate_mob_index(uint32_t _mob_index = 0) {
+    return SetField<uint32_t>(VT_MOB_INDEX, _mob_index, 0);
+  }
+  uint64_t life_version() const {
+    return GetField<uint64_t>(VT_LIFE_VERSION, 0);
+  }
+  bool mutate_life_version(uint64_t _life_version = 0) {
+    return SetField<uint64_t>(VT_LIFE_VERSION, _life_version, 0);
+  }
+  bool dead() const {
+    return GetField<uint8_t>(VT_DEAD, 0) != 0;
+  }
+  bool mutate_dead(bool _dead = 0) {
+    return SetField<uint8_t>(VT_DEAD, static_cast<uint8_t>(_dead), 0);
+  }
+  const ::flatbuffers::String *action() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_ACTION);
+  }
+  ::flatbuffers::String *mutable_action() {
+    return GetPointer<::flatbuffers::String *>(VT_ACTION);
+  }
+  float x() const {
+    return GetField<float>(VT_X, 0.0f);
+  }
+  bool mutate_x(float _x = 0.0f) {
+    return SetField<float>(VT_X, _x, 0.0f);
+  }
+  float y() const {
+    return GetField<float>(VT_Y, 0.0f);
+  }
+  bool mutate_y(float _y = 0.0f) {
+    return SetField<float>(VT_Y, _y, 0.0f);
+  }
+  uint8_t page() const {
+    return GetField<uint8_t>(VT_PAGE, 0);
+  }
+  bool mutate_page(uint8_t _page = 0) {
+    return SetField<uint8_t>(VT_PAGE, _page, 0);
+  }
+  bool flip() const {
+    return GetField<uint8_t>(VT_FLIP, 0) != 0;
+  }
+  bool mutate_flip(bool _flip = 0) {
+    return SetField<uint8_t>(VT_FLIP, static_cast<uint8_t>(_flip), 0);
+  }
+  int64_t hp() const {
+    return GetField<int64_t>(VT_HP, 0);
+  }
+  bool mutate_hp(int64_t _hp = 0) {
+    return SetField<int64_t>(VT_HP, _hp, 0);
+  }
+  uint64_t client_id() const {
+    return GetField<uint64_t>(VT_CLIENT_ID, 0);
+  }
+  bool mutate_client_id(uint64_t _client_id = 0) {
+    return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *exp() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *>(VT_EXP);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *mutable_exp() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>> *>(VT_EXP);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *drop() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *>(VT_DROP);
+  }
+  ::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *mutable_drop() {
+    return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>> *>(VT_DROP);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
+           VerifyField<uint64_t>(verifier, VT_LIFE_VERSION, 8) &&
+           VerifyField<uint8_t>(verifier, VT_DEAD, 1) &&
+           VerifyOffset(verifier, VT_ACTION) &&
+           verifier.VerifyString(action()) &&
+           VerifyField<float>(verifier, VT_X, 4) &&
+           VerifyField<float>(verifier, VT_Y, 4) &&
+           VerifyField<uint8_t>(verifier, VT_PAGE, 1) &&
+           VerifyField<uint8_t>(verifier, VT_FLIP, 1) &&
+           VerifyField<int64_t>(verifier, VT_HP, 8) &&
+           VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           VerifyOffset(verifier, VT_EXP) &&
+           verifier.VerifyVector(exp()) &&
+           verifier.VerifyVectorOfTables(exp()) &&
+           VerifyOffset(verifier, VT_DROP) &&
+           verifier.VerifyVector(drop()) &&
+           verifier.VerifyVectorOfTables(drop()) &&
+           verifier.EndTable();
+  }
+  ServerMobLifeStateT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ServerMobLifeStateT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ServerMobLifeState> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobLifeStateT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ServerMobLifeStateBuilder {
+  typedef ServerMobLifeState Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ServerMobLifeState::VT_MAP_ID, map_id, 0);
+  }
+  void add_mob_index(uint32_t mob_index) {
+    fbb_.AddElement<uint32_t>(ServerMobLifeState::VT_MOB_INDEX, mob_index, 0);
+  }
+  void add_life_version(uint64_t life_version) {
+    fbb_.AddElement<uint64_t>(ServerMobLifeState::VT_LIFE_VERSION, life_version, 0);
+  }
+  void add_dead(bool dead) {
+    fbb_.AddElement<uint8_t>(ServerMobLifeState::VT_DEAD, static_cast<uint8_t>(dead), 0);
+  }
+  void add_action(::flatbuffers::Offset<::flatbuffers::String> action) {
+    fbb_.AddOffset(ServerMobLifeState::VT_ACTION, action);
+  }
+  void add_x(float x) {
+    fbb_.AddElement<float>(ServerMobLifeState::VT_X, x, 0.0f);
+  }
+  void add_y(float y) {
+    fbb_.AddElement<float>(ServerMobLifeState::VT_Y, y, 0.0f);
+  }
+  void add_page(uint8_t page) {
+    fbb_.AddElement<uint8_t>(ServerMobLifeState::VT_PAGE, page, 0);
+  }
+  void add_flip(bool flip) {
+    fbb_.AddElement<uint8_t>(ServerMobLifeState::VT_FLIP, static_cast<uint8_t>(flip), 0);
+  }
+  void add_hp(int64_t hp) {
+    fbb_.AddElement<int64_t>(ServerMobLifeState::VT_HP, hp, 0);
+  }
+  void add_client_id(uint64_t client_id) {
+    fbb_.AddElement<uint64_t>(ServerMobLifeState::VT_CLIENT_ID, client_id, 0);
+  }
+  void add_exp(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>>> exp) {
+    fbb_.AddOffset(ServerMobLifeState::VT_EXP, exp);
+  }
+  void add_drop(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>>> drop) {
+    fbb_.AddOffset(ServerMobLifeState::VT_DROP, drop);
+  }
+  explicit ServerMobLifeStateBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ServerMobLifeState> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ServerMobLifeState>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ServerMobLifeState> CreateServerMobLifeState(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint32_t mob_index = 0,
+    uint64_t life_version = 0,
+    bool dead = false,
+    ::flatbuffers::Offset<::flatbuffers::String> action = 0,
+    float x = 0.0f,
+    float y = 0.0f,
+    uint8_t page = 0,
+    bool flip = false,
+    int64_t hp = 0,
+    uint64_t client_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::MobDieExp>>> exp = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Drop>>> drop = 0) {
+  ServerMobLifeStateBuilder builder_(_fbb);
+  builder_.add_client_id(client_id);
+  builder_.add_hp(hp);
+  builder_.add_life_version(life_version);
+  builder_.add_drop(drop);
+  builder_.add_exp(exp);
+  builder_.add_y(y);
+  builder_.add_x(x);
+  builder_.add_action(action);
+  builder_.add_mob_index(mob_index);
+  builder_.add_map_id(map_id);
+  builder_.add_flip(flip);
+  builder_.add_page(page);
+  builder_.add_dead(dead);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<ServerMobLifeState> CreateServerMobLifeStateDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint32_t mob_index = 0,
+    uint64_t life_version = 0,
+    bool dead = false,
+    const char *action = nullptr,
+    float x = 0.0f,
+    float y = 0.0f,
+    uint8_t page = 0,
+    bool flip = false,
+    int64_t hp = 0,
+    uint64_t client_id = 0,
+    const std::vector<::flatbuffers::Offset<fbs::MobDieExp>> *exp = nullptr,
+    const std::vector<::flatbuffers::Offset<fbs::Drop>> *drop = nullptr) {
+  auto action__ = action ? _fbb.CreateString(action) : 0;
+  auto exp__ = exp ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDieExp>>(*exp) : 0;
+  auto drop__ = drop ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>>(*drop) : 0;
+  return fbs::CreateServerMobLifeState(
+      _fbb,
+      map_id,
+      mob_index,
+      life_version,
+      dead,
+      action__,
+      x,
+      y,
+      page,
+      flip,
+      hp,
+      client_id,
+      exp__,
+      drop__);
+}
+
+::flatbuffers::Offset<ServerMobLifeState> CreateServerMobLifeState(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobLifeStateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct ServerSceneChunkT : public ::flatbuffers::NativeTable {
   typedef ServerSceneChunk TableType;
   uint64_t request_id = 0;
@@ -7439,6 +7711,103 @@ inline ::flatbuffers::Offset<ServerCharacterWeather> ServerCharacterWeather::Pac
       _item_id,
       _duration,
       _message);
+}
+
+inline ServerMobLifeStateT::ServerMobLifeStateT(const ServerMobLifeStateT &o)
+      : map_id(o.map_id),
+        mob_index(o.mob_index),
+        life_version(o.life_version),
+        dead(o.dead),
+        action(o.action),
+        x(o.x),
+        y(o.y),
+        page(o.page),
+        flip(o.flip),
+        hp(o.hp),
+        client_id(o.client_id) {
+  exp.reserve(o.exp.size());
+  for (const auto &exp_ : o.exp) { exp.emplace_back((exp_) ? new fbs::MobDieExpT(*exp_) : nullptr); }
+  drop.reserve(o.drop.size());
+  for (const auto &drop_ : o.drop) { drop.emplace_back((drop_) ? new fbs::DropT(*drop_) : nullptr); }
+}
+
+inline ServerMobLifeStateT &ServerMobLifeStateT::operator=(ServerMobLifeStateT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(map_id, o.map_id);
+  std::swap(mob_index, o.mob_index);
+  std::swap(life_version, o.life_version);
+  std::swap(dead, o.dead);
+  std::swap(action, o.action);
+  std::swap(x, o.x);
+  std::swap(y, o.y);
+  std::swap(page, o.page);
+  std::swap(flip, o.flip);
+  std::swap(hp, o.hp);
+  std::swap(client_id, o.client_id);
+  std::swap(exp, o.exp);
+  std::swap(drop, o.drop);
+  return *this;
+}
+
+inline ServerMobLifeStateT *ServerMobLifeState::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ServerMobLifeStateT>(new ServerMobLifeStateT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ServerMobLifeState::UnPackTo(ServerMobLifeStateT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = mob_index(); _o->mob_index = _e; }
+  { auto _e = life_version(); _o->life_version = _e; }
+  { auto _e = dead(); _o->dead = _e; }
+  { auto _e = action(); if (_e) _o->action = _e->str(); }
+  { auto _e = x(); _o->x = _e; }
+  { auto _e = y(); _o->y = _e; }
+  { auto _e = page(); _o->page = _e; }
+  { auto _e = flip(); _o->flip = _e; }
+  { auto _e = hp(); _o->hp = _e; }
+  { auto _e = client_id(); _o->client_id = _e; }
+  { auto _e = exp(); if (_e) { _o->exp.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->exp[_i]) { _e->Get(_i)->UnPackTo(_o->exp[_i].get(), _resolver); } else { _o->exp[_i] = std::unique_ptr<fbs::MobDieExpT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->exp.resize(0); } }
+  { auto _e = drop(); if (_e) { _o->drop.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->drop[_i]) { _e->Get(_i)->UnPackTo(_o->drop[_i].get(), _resolver); } else { _o->drop[_i] = std::unique_ptr<fbs::DropT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->drop.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<ServerMobLifeState> CreateServerMobLifeState(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobLifeStateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ServerMobLifeState::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ServerMobLifeState> ServerMobLifeState::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobLifeStateT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobLifeStateT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _mob_index = _o->mob_index;
+  auto _life_version = _o->life_version;
+  auto _dead = _o->dead;
+  auto _action = _o->action.empty() ? 0 : _fbb.CreateString(_o->action);
+  auto _x = _o->x;
+  auto _y = _o->y;
+  auto _page = _o->page;
+  auto _flip = _o->flip;
+  auto _hp = _o->hp;
+  auto _client_id = _o->client_id;
+  auto _exp = _o->exp.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::MobDieExp>> (_o->exp.size(), [](size_t i, _VectorArgs *__va) { return CreateMobDieExp(*__va->__fbb, __va->__o->exp[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _drop = _o->drop.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Drop>> (_o->drop.size(), [](size_t i, _VectorArgs *__va) { return CreateDrop(*__va->__fbb, __va->__o->drop[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return fbs::CreateServerMobLifeState(
+      _fbb,
+      _map_id,
+      _mob_index,
+      _life_version,
+      _dead,
+      _action,
+      _x,
+      _y,
+      _page,
+      _flip,
+      _hp,
+      _client_id,
+      _exp,
+      _drop);
 }
 
 inline ServerSceneChunkT *ServerSceneChunk::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

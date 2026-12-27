@@ -365,6 +365,15 @@ bool MinigameSetupUiSystem::Event(SDL_Event* event) {
   // modal 弹窗：所有事件在此处理，不透传给下层界面。
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      if (event->button.button == SDL_BUTTON_RIGHT) {
+        // 右键只交给当前聚焦的输入框；TextInput 自己判断是否点在框内。
+        if (name_input_.active) {
+          name_input_.Event(event);
+        } else if (password_input_.active) {
+          password_input_.Event(event);
+        }
+        break;
+      }
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
         if (event->button.y - pos_.y < 20) {
           drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
@@ -446,7 +455,8 @@ bool MinigameSetupUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       if (scan_code == SDL_SCANCODE_ESCAPE) {
         Close();
-      } else if (scan_code == SDL_SCANCODE_RETURN) {
+      } else if (scan_code == SDL_SCANCODE_RETURN ||
+                 scan_code == SDL_SCANCODE_KP_ENTER) {
         EventButtonOk();
       } else if (name_input_.active) {
         name_input_.Event(event);

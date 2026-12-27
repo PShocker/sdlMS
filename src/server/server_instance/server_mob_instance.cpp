@@ -898,6 +898,11 @@ void ServerMobInstance::HandleAttack(uint64_t client_id,
 
 void ServerMobInstance::HandleServerMv(const fbs::ServerMobMvT& m) {
   auto& data = MobGameInstance::data_.at(m.mob_index);
+  // 死亡后仍可能有旧地图/旧动作期间的在途普通移动包：不能让它们把已经
+  // 播完死亡动画(dead=true)的怪再次拖走。复活由带版本号的可靠通知处理。
+  if (data.mob.dead) {
+    return;
+  }
   if (data.rebase_mv && m.payload != nullptr) {
     bool allow_rebase = true;
     if (data.mob.action == u"jump") {
@@ -925,8 +930,11 @@ void ServerMobInstance::HandleServerMv(const fbs::ServerMobMvT& m) {
 }
 
 void ServerMobInstance::HandleServerFlip(const fbs::ServerMobFlipT& m) {
-  auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
-  mob.flip = m.payload->flip;
+  auto& data = MobGameInstance::data_.at(m.mob_index);
+  if (data.mob.dead) {
+    return;
+  }
+  data.mob.flip = m.payload->flip;
 }
 
 void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
@@ -987,6 +995,7 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
     mob.alpha = 0;
     mob.gauge.reset();
     mob.killed = false;
+    mob.dead = false;
     mob.revive_time = Window::dt_now_;
     mob.self_buffs.clear();
     mob.pimmune_end = 0;
@@ -996,6 +1005,7 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
   switch (MobType) {
     case MobLogicSystem::ActionEnum::kDie: {
       mob.killed = true;
+      mob.dead = true;
       mob.debuffs = {};
       mob.slows = {};
       mob.self_buffs.clear();
@@ -1024,6 +1034,9 @@ void ServerMobInstance::HandleServerAction(const fbs::ServerMobActionT& m) {
 
 void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
   auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
+  if (mob.dead) {
+    return;
+  }
   for (const auto& s : m.payload) {
     switch (s->state) {
       case fbs::StateEnum_HP: {
@@ -1085,15 +1098,17 @@ void ServerMobInstance::HandleServerState(const fbs::ServerMobStateT& m) {
   }
 }
 
-void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
-  auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
-  mob.killed = true;
+namespace {
+
+void ApplyMobDeathRewards(
+    GameMob& mob, uint64_t killer_id,
+    const std::vector<std::unique_ptr<fbs::MobDieExpT>>& exp_entries) {
   // maplegd _award_exp：Curse（124）把本次经验（含队伍加成）减半。
   const bool cursed = CharacterGameInstance::self_.debuffs.contains(
       GameDebuff::DebuffType::kCurse);
   // 095 经验由服务器按 distributeExperience 结算（ServerMobDie.exp 携带
   // 各客户端的分成），本机只入账自己的条目。
-  for (const auto& e : m.exp) {
+  for (const auto& e : exp_entries) {
     if (e == nullptr || e->client_id != ServerMain::local_addr_) {
       continue;
     }
@@ -1114,19 +1129,18 @@ void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
     CharacterStatGameInstance::AddExp(exp + bonus);
     break;
   }
-  if (m.client_id == ServerMain::local_addr_) {
+  if (killer_id == ServerMain::local_addr_) {
     QuestGameInstance::UpdateCheckMob(mob.id, 1);
-  } else {
   }
 }
 
-void ServerMobInstance::HandleServerDrop(const fbs::ServerMobDropT& m) {
+void ApplyMobDrops(const std::vector<std::unique_ptr<fbs::DropT>>& drops) {
   // Drop：空掉落列表（没掷中任何道具/任务道具被过滤）不发掉落音效。
   // 之前无论 m.drop 是否为空都会播 Game.img/DropItem，导致“只响声音、
   // 地上什么都没有”。
   bool has_drop = false;
   SDL_FPoint at{};
-  for (const auto& dt : m.drop) {
+  for (const auto& dt : drops) {
     if (dt == nullptr) {
       continue;
     }
@@ -1139,7 +1153,80 @@ void ServerMobInstance::HandleServerDrop(const fbs::ServerMobDropT& m) {
   if (has_drop) {
     AudioGameInstance::PlayNow(u"Game.img/DropItem", at);
   }
+}
+
+}  // namespace
+
+void ServerMobInstance::HandleServerDie(const fbs::ServerMobDieT& m) {
+  auto& mob = MobGameInstance::data_.at(m.mob_index).mob;
+  mob.killed = true;
+  ApplyMobDeathRewards(mob, m.client_id, m.exp);
+}
+
+void ServerMobInstance::HandleServerDrop(const fbs::ServerMobDropT& m) {
+  ApplyMobDrops(m.drop);
   return;
+}
+
+void ServerMobInstance::HandleServerMobLifeState(
+    const fbs::ServerMobLifeStateT& m) {
+  if (m.map_id != SceneSystemInstance::map_id_) {
+    return;
+  }
+  auto mob_it = MobGameInstance::data_.find(m.mob_index);
+  if (mob_it == MobGameInstance::data_.end()) {
+    return;
+  }
+  auto& data = mob_it->second;
+  auto& mob = data.mob;
+  auto send_ack = [&] {
+    fbs::ClientMobLifeAckT ack;
+    ack.map_id = m.map_id;
+    ack.mob_index = m.mob_index;
+    ack.life_version = m.life_version;
+    ClientRequest::SendToHost(ack);
+  };
+  // 重复通知/旧版本：不再执行死亡或复活效果（尤其不能重复结算经验/掉落），
+  // 但要回 ACK 让服务端停止重传。
+  if (m.life_version <= mob.life_version) {
+    send_ack();
+    return;
+  }
+  mob.life_version = m.life_version;
+
+  // 复用现有动作处理：它负责死亡动作的音频/清队列，以及复活空动作的
+  // stand/fly 回退、alpha=0 和 revive_time。这里的版本号保证只执行一次。
+  fbs::ServerMobActionT action;
+  action.mob_index = m.mob_index;
+  action.payload = std::make_unique<fbs::ActionT>();
+  action.payload->action = m.action;
+  action.payload->action_animate = true;
+  HandleServerAction(action);
+
+  // 状态通道本身不带位置，靠可靠的死亡/复活消息补齐权威位姿；旧地图/丢失
+  // 的移动段不会再把怪物留在错误位置。
+  data.mvs.clear();
+  data.mv_elapsed_ms = 0;
+  data.rebase_mv = false;
+  data.stand_pending = false;
+  mob.pos = {m.x, m.y};
+  mob.page = m.page;
+  mob.flip = m.flip;
+  mob.hp = m.hp;
+  if (m.dead) {
+    mob.dead = true;
+    mob.killed = true;
+    mob.revive_time = 0;
+    mob.alpha = 255;
+    mob.gauge.reset();
+    ApplyMobDeathRewards(mob, m.client_id, m.exp);
+    ApplyMobDrops(m.drop);
+  } else {
+    mob.dead = false;
+    mob.killed = false;
+    mob.gauge.reset();
+  }
+  send_ack();
 }
 
 void ServerMobInstance::HandleServerEvent(const fbs::ServerMobEventT& m) {
@@ -1160,7 +1247,13 @@ void ServerMobInstance::HandleServerEvent(const fbs::ServerMobEventT& m) {
       }
       case fbs::MobEventUnion_ServerMobAction: {
         const auto action = ev.AsServerMobAction();
-        HandleServerAction(*action);
+        auto mob_it = MobGameInstance::data_.find(action->mob_index);
+        // dead 的怪只接受 ServerMobLifeState 里的可靠动作；普通事件可能是
+        // 死亡前迟到的一个 stand/hit，不能覆盖死亡动画。
+        if (mob_it != MobGameInstance::data_.end() &&
+            !mob_it->second.mob.dead) {
+          HandleServerAction(*action);
+        }
         break;
       }
       case fbs::MobEventUnion_ServerMobState: {
@@ -1393,6 +1486,11 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
   g_mob.pos.x = state->x;
   g_mob.pos.y = state->y;
   g_mob.hp = m->mob_hp;
+  g_mob.life_version = m->life_version;
+  g_mob.dead = m->dead;
+  if (g_mob.dead) {
+    g_mob.killed = true;
+  }
   auto info_node = MobGameInstance::LoadMobInfo(g_mob.id);
   // 模板缺失（例如当前地图没有加载这种怪物）→ 直接跳过，避免空指针崩溃。
   if (info_node == nullptr) {

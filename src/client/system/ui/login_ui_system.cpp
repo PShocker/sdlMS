@@ -330,6 +330,11 @@ bool LoginUiSystem::EventUI(SDL_Event* event) {
 
 bool LoginUiSystem::Event(SDL_Event* event) {
   username_.Event(event);
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_RIGHT &&
+      TextInput::ContextMenuIsOpen()) {
+    return false;
+  }
   bool r = true;
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {

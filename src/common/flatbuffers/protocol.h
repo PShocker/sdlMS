@@ -100,11 +100,13 @@ enum NetPayload : uint8_t {
   NetPayload_ClientQuit = 74,
   NetPayload_ClientSceneAck = 75,
   NetPayload_ServerSceneChunk = 76,
+  NetPayload_ServerMobLifeState = 77,
+  NetPayload_ClientMobLifeAck = 78,
   NetPayload_MIN = NetPayload_NONE,
-  NetPayload_MAX = NetPayload_ServerSceneChunk
+  NetPayload_MAX = NetPayload_ClientMobLifeAck
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[77] {
+inline const NetPayload (&EnumValuesNetPayload())[79] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
@@ -182,13 +184,15 @@ inline const NetPayload (&EnumValuesNetPayload())[77] {
     NetPayload_ServerCharacterPartyHp,
     NetPayload_ClientQuit,
     NetPayload_ClientSceneAck,
-    NetPayload_ServerSceneChunk
+    NetPayload_ServerSceneChunk,
+    NetPayload_ServerMobLifeState,
+    NetPayload_ClientMobLifeAck
   };
   return values;
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[78] = {
+  static const char * const names[80] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
@@ -266,13 +270,15 @@ inline const char * const *EnumNamesNetPayload() {
     "ClientQuit",
     "ClientSceneAck",
     "ServerSceneChunk",
+    "ServerMobLifeState",
+    "ClientMobLifeAck",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameNetPayload(NetPayload e) {
-  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ServerSceneChunk)) return "";
+  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ClientMobLifeAck)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesNetPayload()[index];
 }
@@ -585,6 +591,14 @@ template<> struct NetPayloadTraits<fbs::ServerSceneChunk> {
   static const NetPayload enum_value = NetPayload_ServerSceneChunk;
 };
 
+template<> struct NetPayloadTraits<fbs::ServerMobLifeState> {
+  static const NetPayload enum_value = NetPayload_ServerMobLifeState;
+};
+
+template<> struct NetPayloadTraits<fbs::ClientMobLifeAck> {
+  static const NetPayload enum_value = NetPayload_ClientMobLifeAck;
+};
+
 template<typename T> struct NetPayloadUnionTraits {
   static const NetPayload enum_value = NetPayload_NONE;
 };
@@ -891,6 +905,14 @@ template<> struct NetPayloadUnionTraits<fbs::ClientSceneAckT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ServerSceneChunkT> {
   static const NetPayload enum_value = NetPayload_ServerSceneChunk;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ServerMobLifeStateT> {
+  static const NetPayload enum_value = NetPayload_ServerMobLifeState;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ClientMobLifeAckT> {
+  static const NetPayload enum_value = NetPayload_ClientMobLifeAck;
 };
 
 struct NetPayloadUnion {
@@ -1531,6 +1553,22 @@ struct NetPayloadUnion {
     return type == NetPayload_ServerSceneChunk ?
       reinterpret_cast<const fbs::ServerSceneChunkT *>(value) : nullptr;
   }
+  fbs::ServerMobLifeStateT *AsServerMobLifeState() {
+    return type == NetPayload_ServerMobLifeState ?
+      reinterpret_cast<fbs::ServerMobLifeStateT *>(value) : nullptr;
+  }
+  const fbs::ServerMobLifeStateT *AsServerMobLifeState() const {
+    return type == NetPayload_ServerMobLifeState ?
+      reinterpret_cast<const fbs::ServerMobLifeStateT *>(value) : nullptr;
+  }
+  fbs::ClientMobLifeAckT *AsClientMobLifeAck() {
+    return type == NetPayload_ClientMobLifeAck ?
+      reinterpret_cast<fbs::ClientMobLifeAckT *>(value) : nullptr;
+  }
+  const fbs::ClientMobLifeAckT *AsClientMobLifeAck() const {
+    return type == NetPayload_ClientMobLifeAck ?
+      reinterpret_cast<const fbs::ClientMobLifeAckT *>(value) : nullptr;
+  }
 };
 
 template <bool B = false>
@@ -1785,6 +1823,12 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ServerSceneChunk *payload_as_ServerSceneChunk() const {
     return payload_type() == fbs::NetPayload_ServerSceneChunk ? static_cast<const fbs::ServerSceneChunk *>(payload()) : nullptr;
   }
+  const fbs::ServerMobLifeState *payload_as_ServerMobLifeState() const {
+    return payload_type() == fbs::NetPayload_ServerMobLifeState ? static_cast<const fbs::ServerMobLifeState *>(payload()) : nullptr;
+  }
+  const fbs::ClientMobLifeAck *payload_as_ClientMobLifeAck() const {
+    return payload_type() == fbs::NetPayload_ClientMobLifeAck ? static_cast<const fbs::ClientMobLifeAck *>(payload()) : nullptr;
+  }
   template<typename T> T *mutable_payload_as();
   fbs::ClientHeartbeat *mutable_payload_as_ClientHeartbeat() {
     return payload_type() == fbs::NetPayload_ClientHeartbeat ? static_cast<fbs::ClientHeartbeat *>(mutable_payload()) : nullptr;
@@ -2013,6 +2057,12 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   fbs::ServerSceneChunk *mutable_payload_as_ServerSceneChunk() {
     return payload_type() == fbs::NetPayload_ServerSceneChunk ? static_cast<fbs::ServerSceneChunk *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerMobLifeState *mutable_payload_as_ServerMobLifeState() {
+    return payload_type() == fbs::NetPayload_ServerMobLifeState ? static_cast<fbs::ServerMobLifeState *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientMobLifeAck *mutable_payload_as_ClientMobLifeAck() {
+    return payload_type() == fbs::NetPayload_ClientMobLifeAck ? static_cast<fbs::ClientMobLifeAck *>(mutable_payload()) : nullptr;
   }
   void *mutable_payload() {
     return GetPointer<void *>(VT_PAYLOAD);
@@ -2638,6 +2688,22 @@ template<> inline fbs::ServerSceneChunk *NetPacket::mutable_payload_as<fbs::Serv
   return mutable_payload_as_ServerSceneChunk();
 }
 
+template<> inline const fbs::ServerMobLifeState *NetPacket::payload_as<fbs::ServerMobLifeState>() const {
+  return payload_as_ServerMobLifeState();
+}
+
+template<> inline fbs::ServerMobLifeState *NetPacket::mutable_payload_as<fbs::ServerMobLifeState>() {
+  return mutable_payload_as_ServerMobLifeState();
+}
+
+template<> inline const fbs::ClientMobLifeAck *NetPacket::payload_as<fbs::ClientMobLifeAck>() const {
+  return payload_as_ClientMobLifeAck();
+}
+
+template<> inline fbs::ClientMobLifeAck *NetPacket::mutable_payload_as<fbs::ClientMobLifeAck>() {
+  return mutable_payload_as_ClientMobLifeAck();
+}
+
 struct NetPacketBuilder {
   typedef NetPacket Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
@@ -3010,6 +3076,14 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ServerSceneChunk *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case NetPayload_ServerMobLifeState: {
+      auto ptr = reinterpret_cast<const fbs::ServerMobLifeState *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case NetPayload_ClientMobLifeAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientMobLifeAck *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -3334,6 +3408,14 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ServerSceneChunk *>(obj);
       return ptr->UnPack(resolver);
     }
+    case NetPayload_ServerMobLifeState: {
+      auto ptr = reinterpret_cast<const fbs::ServerMobLifeState *>(obj);
+      return ptr->UnPack(resolver);
+    }
+    case NetPayload_ClientMobLifeAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientMobLifeAck *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -3645,6 +3727,14 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ServerSceneChunkT *>(value);
       return CreateServerSceneChunk(_fbb, ptr, _rehasher).Union();
     }
+    case NetPayload_ServerMobLifeState: {
+      auto ptr = reinterpret_cast<const fbs::ServerMobLifeStateT *>(value);
+      return CreateServerMobLifeState(_fbb, ptr, _rehasher).Union();
+    }
+    case NetPayload_ClientMobLifeAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientMobLifeAckT *>(value);
+      return CreateClientMobLifeAck(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -3953,6 +4043,14 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ServerSceneChunk: {
       value = new fbs::ServerSceneChunkT(*reinterpret_cast<fbs::ServerSceneChunkT *>(u.value));
+      break;
+    }
+    case NetPayload_ServerMobLifeState: {
+      value = new fbs::ServerMobLifeStateT(*reinterpret_cast<fbs::ServerMobLifeStateT *>(u.value));
+      break;
+    }
+    case NetPayload_ClientMobLifeAck: {
+      value = new fbs::ClientMobLifeAckT(*reinterpret_cast<fbs::ClientMobLifeAckT *>(u.value));
       break;
     }
     default:
@@ -4339,6 +4437,16 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ServerSceneChunk: {
       auto ptr = reinterpret_cast<fbs::ServerSceneChunkT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ServerMobLifeState: {
+      auto ptr = reinterpret_cast<fbs::ServerMobLifeStateT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ClientMobLifeAck: {
+      auto ptr = reinterpret_cast<fbs::ClientMobLifeAckT *>(value);
       delete ptr;
       break;
     }

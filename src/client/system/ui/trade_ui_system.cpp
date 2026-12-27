@@ -1270,7 +1270,8 @@ bool TradeUiSystem::Event(SDL_Event* event) {
         EventButtonClose();
         return true;
       }
-      if (event->key.scancode == SDL_SCANCODE_RETURN) {
+      if (event->key.scancode == SDL_SCANCODE_RETURN ||
+          event->key.scancode == SDL_SCANCODE_KP_ENTER) {
         if (chat_input_.active) {
           SendSay();
         } else {
@@ -1318,6 +1319,11 @@ bool TradeUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      if (event->button.button == SDL_BUTTON_RIGHT && chat_input_.active) {
+        chat_input_.Event(event);
+        if (TextInput::ContextMenuIsOpen()) return false;
+        break;
+      }
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
         const SDL_FPoint mouse{event->button.x, event->button.y};
         // 点金币栏（数字框）不做任何事：只有点金币图标才弹输入框

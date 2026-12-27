@@ -157,6 +157,10 @@ table Mob{
     mob_hp:int64;
     state:LifeState;
     states:[State];
+    // 这只怪本命周期的服务端版本。每次死亡/复活都递增，客户端据此丢弃
+    // 迟到的旧死亡通知，并只在第一次应用新版本时结算经验/掉落。
+    life_version:uint64;
+    dead:bool;
 }
 
 table Face{

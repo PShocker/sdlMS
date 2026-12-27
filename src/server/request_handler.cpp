@@ -4,7 +4,6 @@
 #include "src/client/game/game_character.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
-#include "src/client/game_instance/friend_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
@@ -35,6 +34,7 @@
 #include "src/server/server_instance/server_trap_instance.h"
 #include "src/server/server_main.h"
 #include "src/server/server_system/server_heartbeat_system.h"
+#include "src/server/server_system/server_mob_system.h"
 
 #include <SDL3/SDL_log.h>
 
@@ -334,6 +334,20 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ClientSceneAckT ack;
       payload->UnPackTo(&ack);
       ServerSceneInstance::HandleSceneAck(client_id, ack);
+      break;
+    }
+    case fbs::NetPayload_ServerMobLifeState: {
+      auto payload = packet->payload_as_ServerMobLifeState();
+      fbs::ServerMobLifeStateT state;
+      payload->UnPackTo(&state);
+      ServerMobInstance::HandleServerMobLifeState(state);
+      break;
+    }
+    case fbs::NetPayload_ClientMobLifeAck: {
+      auto payload = packet->payload_as_ClientMobLifeAck();
+      fbs::ClientMobLifeAckT ack;
+      payload->UnPackTo(&ack);
+      ServerMobSystem::HandleClientMobLifeAck(client_id, ack);
       break;
     }
     case fbs::NetPayload_ServerCharacterIn: {

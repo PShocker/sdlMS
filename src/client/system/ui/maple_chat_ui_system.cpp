@@ -904,6 +904,11 @@ bool MapleChatUiSystem::Event(SDL_Event* event) {
     invite_active_ = invite_input_.active;
   }
   chat_input_.Event(event);
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_RIGHT &&
+      TextInput::ContextMenuIsOpen()) {
+    return false;
+  }
   if (!chat_input_.active && !invite_input_.active) {
     // 插回原位（push_back 会把它挤到队尾，后面的系统就收不到事件了）。
     KeyboardInputSystem::Restore();
@@ -1007,7 +1012,8 @@ bool MapleChatUiSystem::Event(SDL_Event* event) {
           Close();
         }
         r = false;
-      } else if (scan_code == SDL_SCANCODE_RETURN) {
+      } else if (scan_code == SDL_SCANCODE_RETURN ||
+                 scan_code == SDL_SCANCODE_KP_ENTER) {
         if (invite_input_.active) {
           auto name = invite_input_.text;
           EventButtonInvite();  // 关闭输入框

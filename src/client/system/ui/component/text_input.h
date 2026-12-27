@@ -7,6 +7,7 @@
 #include <bitset>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
@@ -28,6 +29,10 @@ struct TextInput {
   int font_size;
   // 文字垂直方向的微调（负数上移），用于对齐不同素材的输入框
   int y_offset = 0;
+  // `cur` is the caret / active end of a selection. `cur_next`, when set and
+  // different, is the fixed selection anchor. A mouse-down stores the anchor
+  // here even before a drag (equal to cur = no visible selection), so
+  // Shift+arrows and mouse drags both move the same active end.
   mutable int cur = 0;
   mutable std::optional<int> cur_next = std::nullopt;
 
@@ -40,6 +45,23 @@ struct TextInput {
   };
   std::bitset<kCount> type;
 
+  // Undo/redo history.  A state is the committed text and caret/selection
+  // before an edit.  `typing_group_` lets a run of ordinary text input be
+  // undone as one step, while navigation and edits such as paste/delete start
+  // a new step.  tracked_state_ is the last state seen by Event(); if a caller
+  // changes text/cur directly (chat history, clearing after send, ...), the
+  // old history is discarded on the next event instead of restoring stale
+  // text into the field.
+  struct HistoryState {
+    std::u16string text;
+    int cur = 0;
+    std::optional<int> cur_next = std::nullopt;
+  };
+  std::vector<HistoryState> undo_stack_;
+  std::vector<HistoryState> redo_stack_;
+  bool typing_group_ = false;
+  std::optional<HistoryState> tracked_state_;
+
   // Leaves the field focused and closes its IME composition.
   void Close();
 
@@ -51,6 +73,10 @@ struct TextInput {
 
   // Handles one event for this field; returns true when a click fell outside.
   bool Event(SDL_Event* event);
+
+  // True while a right-click editing menu is visible.  UI systems can use
+  // this after forwarding a right-button press to consume that event.
+  static bool ContextMenuIsOpen();
 };
 
 }  // namespace sdlms

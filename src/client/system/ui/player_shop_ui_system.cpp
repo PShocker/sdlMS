@@ -897,6 +897,11 @@ bool PlayerShopUiSystem::Event(SDL_Event* event) {
   } else {
     input_cr = chat_input_.Event(event);
   }
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_RIGHT &&
+      TextInput::ContextMenuIsOpen()) {
+    return false;
+  }
   bool r = true;
   switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
@@ -911,7 +916,8 @@ bool PlayerShopUiSystem::Event(SDL_Event* event) {
           EventButtonLeave();
         }
         r = false;
-      } else if (scan_code == SDL_SCANCODE_RETURN) {
+      } else if (scan_code == SDL_SCANCODE_RETURN ||
+                 scan_code == SDL_SCANCODE_KP_ENTER) {
         if (sell_edit_active_) {
           // 回车在数量/价格间切换，价格框回车确认。
           if (sell_edit_focus_ == 0) {

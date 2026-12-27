@@ -2000,6 +2000,9 @@ bool NpcDlgUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      if (event->button.button == SDL_BUTTON_RIGHT && IsInputDialogType()) {
+        input_text_.Event(event);
+      }
       if (event->button.button == SDL_BUTTON_LEFT) {
         if (CursorGameInstance::cursor_ui_ == Render) {
           time_ = UINT64_MAX;

@@ -296,7 +296,8 @@ bool AvatarResultUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
       if (event->key.scancode == SDL_SCANCODE_ESCAPE ||
-          event->key.scancode == SDL_SCANCODE_RETURN) {
+          event->key.scancode == SDL_SCANCODE_RETURN ||
+          event->key.scancode == SDL_SCANCODE_KP_ENTER) {
         Close();
         return false;
       }

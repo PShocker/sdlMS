@@ -312,7 +312,9 @@ bool WeatherDlgUiSystem::Event(SDL_Event* event) {
   // 模态窗：事件不向下层透传。
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-      if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
+      if ((event->button.button == SDL_BUTTON_LEFT ||
+           event->button.button == SDL_BUTTON_RIGHT) &&
+          CursorIn()) {
         input_.Event(event);
       }
       break;
@@ -336,7 +338,8 @@ bool WeatherDlgUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       if (scan_code == SDL_SCANCODE_ESCAPE) {
         Close();
-      } else if (scan_code == SDL_SCANCODE_RETURN) {
+      } else if (scan_code == SDL_SCANCODE_RETURN ||
+                 scan_code == SDL_SCANCODE_KP_ENTER) {
         EventButtonOk();
       } else if (input_.active) {
         input_.Event(event);

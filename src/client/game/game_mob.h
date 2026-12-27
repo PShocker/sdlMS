@@ -96,6 +96,12 @@ struct GameMob {
   // maplegd Mob._killed：服务端已判定这只怪会死（还在等飞行中的命中落地），
   // 之后的命中不再演出；复活时清掉。
   bool killed = false;
+  // 服务端生命周期版本：每次死亡/复活递增。可靠死亡/复活通知按它去重，
+  // 旧版本包不能覆盖新的存活状态。
+  uint64_t life_version = 0;
+  // 服务端已经执行 RunDie，死亡动画期间（或动画播完 action 被清空后）为
+  // true；用于把可靠复活通知与“从未收到死亡”的情况区分开。
+  bool dead = false;
 
   uint8_t page = 0;
   bool flip = false;

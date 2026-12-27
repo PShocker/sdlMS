@@ -369,7 +369,9 @@ bool PetNameDlgUiSystem::Event(SDL_Event* event) {
   // 模态窗：事件不向下层透传。
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-      if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
+      if ((event->button.button == SDL_BUTTON_LEFT ||
+           event->button.button == SDL_BUTTON_RIGHT) &&
+          CursorIn()) {
         // 点在输入框内聚焦；点在其他位置时 TextInput 自己失焦。
         input_.Event(event);
       }
@@ -394,7 +396,8 @@ bool PetNameDlgUiSystem::Event(SDL_Event* event) {
       auto scan_code = event->key.scancode;
       if (scan_code == SDL_SCANCODE_ESCAPE) {
         EndFlow();
-      } else if (scan_code == SDL_SCANCODE_RETURN) {
+      } else if (scan_code == SDL_SCANCODE_RETURN ||
+                 scan_code == SDL_SCANCODE_KP_ENTER) {
         EventButtonOk();
       } else if (input_.active) {
         input_.Event(event);

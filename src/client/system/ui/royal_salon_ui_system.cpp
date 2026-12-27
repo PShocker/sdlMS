@@ -857,7 +857,9 @@ bool EventRoyal(SDL_Event* event) {
   }
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-      if (!state.confirm_open && event->button.button == SDL_BUTTON_LEFT) {
+      if (!state.confirm_open &&
+          (event->button.button == SDL_BUTTON_LEFT ||
+           event->button.button == SDL_BUTTON_RIGHT)) {
         state.search.Event(event);
       }
       break;
@@ -905,7 +907,8 @@ bool EventRoyal(SDL_Event* event) {
         } else {
           CloseWindow();
         }
-      } else if (event->key.scancode == SDL_SCANCODE_RETURN) {
+      } else if (event->key.scancode == SDL_SCANCODE_RETURN ||
+                 event->key.scancode == SDL_SCANCODE_KP_ENTER) {
         if (state.confirm_open) {
           EventConfirmOk();
         }

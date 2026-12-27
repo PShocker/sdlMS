@@ -269,7 +269,8 @@ bool DefaultKeySettingUiSystem::Event(SDL_Event* event) {
   if (event->type == SDL_EVENT_KEY_DOWN) {
     // Esc / Enter 都直接关掉（maplegd：不选）。
     if (event->key.scancode == SDL_SCANCODE_ESCAPE ||
-        event->key.scancode == SDL_SCANCODE_RETURN) {
+        event->key.scancode == SDL_SCANCODE_RETURN ||
+        event->key.scancode == SDL_SCANCODE_KP_ENTER) {
       Close();
     }
     return false;

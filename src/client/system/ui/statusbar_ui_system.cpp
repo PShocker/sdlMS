@@ -851,7 +851,8 @@ bool StatusbarUiSystem::EventChatTargetMenu(SDL_Event* event) {
     case SDL_EVENT_KEY_DOWN: {
       // maplegd：Esc / Enter 关掉菜单，其余按键也被菜单吃掉。
       const auto scan = event->key.scancode;
-      if (scan == SDL_SCANCODE_ESCAPE || scan == SDL_SCANCODE_RETURN) {
+      if (scan == SDL_SCANCODE_ESCAPE || scan == SDL_SCANCODE_RETURN ||
+          scan == SDL_SCANCODE_KP_ENTER) {
         chat_target_menu_ = false;
       }
       return true;
@@ -910,6 +911,11 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
     return false;
   }
   auto cr = chat_.Event(event);
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_RIGHT &&
+      TextInput::ContextMenuIsOpen()) {
+    return false;
+  }
   bool r = true;
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_UP: {
@@ -939,7 +945,8 @@ bool StatusbarUiSystem::Event(SDL_Event* event) {
     case SDL_EVENT_KEY_DOWN: {
       auto scan_code = event->key.scancode;
       switch (scan_code) {
-        case SDL_SCANCODE_RETURN: {
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: {
           std::erase(System::event_systems_, KeyboardInputSystem::Event);
           ChatLogUiSystem::Toggle();
           if (chat_type_.has_value()) {

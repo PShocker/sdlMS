@@ -385,6 +385,25 @@ table ServerCharacterWeather {
     message:[uint16];
 }
 
+// 怪物死亡/复活的生命周期权威通知（server -> client，带 ACK 重传）。
+// 一条消息同时携带死亡动画、经验与掉落，避免这些只发一次的 UDP 事件丢包
+// 后其他客户端仍看到活怪。life_version 每次死亡/复活递增。
+table ServerMobLifeState {
+    map_id:uint32;
+    mob_index:uint32;
+    life_version:uint64;
+    dead:bool;
+    action:string;
+    x:float;
+    y:float;
+    page:uint8;
+    flip:bool;
+    hp:int64;
+    client_id:uint64;    // 击杀者（仅死亡时有效）
+    exp:[MobDieExp];     // 仅死亡时有效
+    drop:[Drop];         // 仅死亡时有效
+}
+
 // 一个完整的 ServerScene 被序列化后切成若干块，每块都装在这个表的 data 里。
 // 各块走独立 UDP 数据报（<= 一个 MTU），客户端按 transfer_id 重组、校验并回
 // ClientSceneAck。transfer_id 是服务端单调分配的；同一请求重传时保持不变。

@@ -228,6 +228,10 @@ struct ServerMob {
   int64_t max_hp = 1;  // 模板 maxHP（expPerDmg 的分母，不随战斗变化）
   // 已执行 RunDie：避免重复死亡事件，并让死亡动画期间停止物理下落
   bool dead = false;
+  // 生命周期版本：每次 RunDie 成功进入死亡、以及复活时都递增。
+  // 死亡/复活通知走带 ACK 的重传；客户端只用它比较新旧，旧包不会把
+  // 已经复活的怪再杀死。
+  uint64_t life_version = 0;
   // 伤害已把 HP 打到 0（还没播完死亡）：不再接受新命中；死亡等
   // killed_until —— 击杀时"已在队列里"的最后一段命中时刻。
   bool killed = false;

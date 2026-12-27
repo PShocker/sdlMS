@@ -250,3 +250,11 @@ table ClientSceneAck {
     transfer_id:uint64;
     received:[uint8];
 }
+
+// 收到并处理了新版本的怪物死亡/复活状态后确认；服务端停止重传。
+// 重复通知也要回 ACK，避免 ACK 丢失导致服务端一直重发。
+table ClientMobLifeAck {
+    map_id:uint32;
+    mob_index:uint32;
+    life_version:uint64;
+}

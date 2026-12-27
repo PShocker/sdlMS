@@ -79,6 +79,8 @@ class ServerMobInstance {
   static void HandleServerState(const fbs::ServerMobStateT& m);
   static void HandleServerDie(const fbs::ServerMobDieT& m);
   static void HandleServerDrop(const fbs::ServerMobDropT& m);
+  // 带版本号的可靠怪物生命周期通知（死亡/复活）。
+  static void HandleServerMobLifeState(const fbs::ServerMobLifeStateT& m);
   static void HandleServerAttackPlayer(const fbs::ServerMobAttackPlayerT& m);
   // 怪打怪（迷惑互殴）：服务端已结算伤害，客户端只画数字
   static void HandleServerHitMob(const fbs::ServerMobHitMobT& m);

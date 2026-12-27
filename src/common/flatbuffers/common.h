@@ -2264,6 +2264,8 @@ struct MobT : public ::flatbuffers::NativeTable {
   int64_t mob_hp = 0;
   std::unique_ptr<fbs::LifeStateT> state{};
   std::vector<std::unique_ptr<fbs::StateT>> states{};
+  uint64_t life_version = 0;
+  bool dead = false;
   MobT() = default;
   MobT(const MobT &o);
   MobT(MobT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2278,7 +2280,9 @@ struct Mob FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_MOB_ID = 6,
     VT_MOB_HP = 8,
     VT_STATE = 10,
-    VT_STATES = 12
+    VT_STATES = 12,
+    VT_LIFE_VERSION = 14,
+    VT_DEAD = 16
   };
   uint32_t mob_index() const {
     return GetField<uint32_t>(VT_MOB_INDEX, 0);
@@ -2310,6 +2314,18 @@ struct Mob FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>> *mutable_states() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>> *>(VT_STATES);
   }
+  uint64_t life_version() const {
+    return GetField<uint64_t>(VT_LIFE_VERSION, 0);
+  }
+  bool mutate_life_version(uint64_t _life_version = 0) {
+    return SetField<uint64_t>(VT_LIFE_VERSION, _life_version, 0);
+  }
+  bool dead() const {
+    return GetField<uint8_t>(VT_DEAD, 0) != 0;
+  }
+  bool mutate_dead(bool _dead = 0) {
+    return SetField<uint8_t>(VT_DEAD, static_cast<uint8_t>(_dead), 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2321,6 +2337,8 @@ struct Mob FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_STATES) &&
            verifier.VerifyVector(states()) &&
            verifier.VerifyVectorOfTables(states()) &&
+           VerifyField<uint64_t>(verifier, VT_LIFE_VERSION, 8) &&
+           VerifyField<uint8_t>(verifier, VT_DEAD, 1) &&
            verifier.EndTable();
   }
   MobT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2347,6 +2365,12 @@ struct MobBuilder {
   void add_states(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>>> states) {
     fbb_.AddOffset(Mob::VT_STATES, states);
   }
+  void add_life_version(uint64_t life_version) {
+    fbb_.AddElement<uint64_t>(Mob::VT_LIFE_VERSION, life_version, 0);
+  }
+  void add_dead(bool dead) {
+    fbb_.AddElement<uint8_t>(Mob::VT_DEAD, static_cast<uint8_t>(dead), 0);
+  }
   explicit MobBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2364,13 +2388,17 @@ inline ::flatbuffers::Offset<Mob> CreateMob(
     uint32_t mob_id = 0,
     int64_t mob_hp = 0,
     ::flatbuffers::Offset<fbs::LifeState> state = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>>> states = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::State>>> states = 0,
+    uint64_t life_version = 0,
+    bool dead = false) {
   MobBuilder builder_(_fbb);
+  builder_.add_life_version(life_version);
   builder_.add_mob_hp(mob_hp);
   builder_.add_states(states);
   builder_.add_state(state);
   builder_.add_mob_id(mob_id);
   builder_.add_mob_index(mob_index);
+  builder_.add_dead(dead);
   return builder_.Finish();
 }
 
@@ -2380,7 +2408,9 @@ inline ::flatbuffers::Offset<Mob> CreateMobDirect(
     uint32_t mob_id = 0,
     int64_t mob_hp = 0,
     ::flatbuffers::Offset<fbs::LifeState> state = 0,
-    const std::vector<::flatbuffers::Offset<fbs::State>> *states = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::State>> *states = nullptr,
+    uint64_t life_version = 0,
+    bool dead = false) {
   auto states__ = states ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>>(*states) : 0;
   return fbs::CreateMob(
       _fbb,
@@ -2388,7 +2418,9 @@ inline ::flatbuffers::Offset<Mob> CreateMobDirect(
       mob_id,
       mob_hp,
       state,
-      states__);
+      states__,
+      life_version,
+      dead);
 }
 
 ::flatbuffers::Offset<Mob> CreateMob(::flatbuffers::FlatBufferBuilder &_fbb, const MobT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -6742,7 +6774,9 @@ inline MobT::MobT(const MobT &o)
       : mob_index(o.mob_index),
         mob_id(o.mob_id),
         mob_hp(o.mob_hp),
-        state((o.state) ? new fbs::LifeStateT(*o.state) : nullptr) {
+        state((o.state) ? new fbs::LifeStateT(*o.state) : nullptr),
+        life_version(o.life_version),
+        dead(o.dead) {
   states.reserve(o.states.size());
   for (const auto &states_ : o.states) { states.emplace_back((states_) ? new fbs::StateT(*states_) : nullptr); }
 }
@@ -6753,6 +6787,8 @@ inline MobT &MobT::operator=(MobT o) FLATBUFFERS_NOEXCEPT {
   std::swap(mob_hp, o.mob_hp);
   std::swap(state, o.state);
   std::swap(states, o.states);
+  std::swap(life_version, o.life_version);
+  std::swap(dead, o.dead);
   return *this;
 }
 
@@ -6770,6 +6806,8 @@ inline void Mob::UnPackTo(MobT *_o, const ::flatbuffers::resolver_function_t *_r
   { auto _e = mob_hp(); _o->mob_hp = _e; }
   { auto _e = state(); if (_e) { if(_o->state) { _e->UnPackTo(_o->state.get(), _resolver); } else { _o->state = std::unique_ptr<fbs::LifeStateT>(_e->UnPack(_resolver)); } } else if (_o->state) { _o->state.reset(); } }
   { auto _e = states(); if (_e) { _o->states.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->states[_i]) { _e->Get(_i)->UnPackTo(_o->states[_i].get(), _resolver); } else { _o->states[_i] = std::unique_ptr<fbs::StateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->states.resize(0); } }
+  { auto _e = life_version(); _o->life_version = _e; }
+  { auto _e = dead(); _o->dead = _e; }
 }
 
 inline ::flatbuffers::Offset<Mob> CreateMob(::flatbuffers::FlatBufferBuilder &_fbb, const MobT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6785,13 +6823,17 @@ inline ::flatbuffers::Offset<Mob> Mob::Pack(::flatbuffers::FlatBufferBuilder &_f
   auto _mob_hp = _o->mob_hp;
   auto _state = _o->state ? CreateLifeState(_fbb, _o->state.get(), _rehasher) : 0;
   auto _states = _o->states.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::State>> (_o->states.size(), [](size_t i, _VectorArgs *__va) { return CreateState(*__va->__fbb, __va->__o->states[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _life_version = _o->life_version;
+  auto _dead = _o->dead;
   return fbs::CreateMob(
       _fbb,
       _mob_index,
       _mob_id,
       _mob_hp,
       _state,
-      _states);
+      _states,
+      _life_version,
+      _dead);
 }
 
 inline FaceT *Face::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

@@ -695,6 +695,11 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
     return true;
   }
   auto cr = chat_input_.Event(event);
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_RIGHT &&
+      TextInput::ContextMenuIsOpen()) {
+    return false;
+  }
   bool r = true;
   switch (event->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
@@ -844,7 +849,8 @@ bool MinigameOmokUiSystem::Event(SDL_Event* event) {
           EventButtonLeave();
         }
         r = false;
-      } else if (scan_code == SDL_SCANCODE_RETURN) {
+      } else if (scan_code == SDL_SCANCODE_RETURN ||
+                 scan_code == SDL_SCANCODE_KP_ENTER) {
         if (chat_input_.active) {
           SendChat();
         } else {

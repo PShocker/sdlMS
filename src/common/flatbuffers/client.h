@@ -153,6 +153,10 @@ struct ClientSceneAck;
 struct ClientSceneAckBuilder;
 struct ClientSceneAckT;
 
+struct ClientMobLifeAck;
+struct ClientMobLifeAckBuilder;
+struct ClientMobLifeAckT;
+
 struct ClientHeartbeatT : public ::flatbuffers::NativeTable {
   typedef ClientHeartbeat TableType;
 };
@@ -3261,6 +3265,90 @@ inline ::flatbuffers::Offset<ClientSceneAck> CreateClientSceneAckDirect(
 
 ::flatbuffers::Offset<ClientSceneAck> CreateClientSceneAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientSceneAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ClientMobLifeAckT : public ::flatbuffers::NativeTable {
+  typedef ClientMobLifeAck TableType;
+  uint32_t map_id = 0;
+  uint32_t mob_index = 0;
+  uint64_t life_version = 0;
+};
+
+struct ClientMobLifeAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientMobLifeAckT NativeTableType;
+  typedef ClientMobLifeAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_MOB_INDEX = 6,
+    VT_LIFE_VERSION = 8
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint32_t mob_index() const {
+    return GetField<uint32_t>(VT_MOB_INDEX, 0);
+  }
+  bool mutate_mob_index(uint32_t _mob_index = 0) {
+    return SetField<uint32_t>(VT_MOB_INDEX, _mob_index, 0);
+  }
+  uint64_t life_version() const {
+    return GetField<uint64_t>(VT_LIFE_VERSION, 0);
+  }
+  bool mutate_life_version(uint64_t _life_version = 0) {
+    return SetField<uint64_t>(VT_LIFE_VERSION, _life_version, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
+           VerifyField<uint64_t>(verifier, VT_LIFE_VERSION, 8) &&
+           verifier.EndTable();
+  }
+  ClientMobLifeAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientMobLifeAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientMobLifeAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobLifeAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientMobLifeAckBuilder {
+  typedef ClientMobLifeAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientMobLifeAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_mob_index(uint32_t mob_index) {
+    fbb_.AddElement<uint32_t>(ClientMobLifeAck::VT_MOB_INDEX, mob_index, 0);
+  }
+  void add_life_version(uint64_t life_version) {
+    fbb_.AddElement<uint64_t>(ClientMobLifeAck::VT_LIFE_VERSION, life_version, 0);
+  }
+  explicit ClientMobLifeAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientMobLifeAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientMobLifeAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientMobLifeAck> CreateClientMobLifeAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint32_t mob_index = 0,
+    uint64_t life_version = 0) {
+  ClientMobLifeAckBuilder builder_(_fbb);
+  builder_.add_life_version(life_version);
+  builder_.add_mob_index(mob_index);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientMobLifeAck> CreateClientMobLifeAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobLifeAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 inline ClientHeartbeatT *ClientHeartbeat::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ClientHeartbeatT>(new ClientHeartbeatT());
   UnPackTo(_o.get(), _resolver);
@@ -4598,6 +4686,38 @@ inline ::flatbuffers::Offset<ClientSceneAck> ClientSceneAck::Pack(::flatbuffers:
       _request_id,
       _transfer_id,
       _received);
+}
+
+inline ClientMobLifeAckT *ClientMobLifeAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientMobLifeAckT>(new ClientMobLifeAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientMobLifeAck::UnPackTo(ClientMobLifeAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = mob_index(); _o->mob_index = _e; }
+  { auto _e = life_version(); _o->life_version = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientMobLifeAck> CreateClientMobLifeAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobLifeAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientMobLifeAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientMobLifeAck> ClientMobLifeAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobLifeAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientMobLifeAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _mob_index = _o->mob_index;
+  auto _life_version = _o->life_version;
+  return fbs::CreateClientMobLifeAck(
+      _fbb,
+      _map_id,
+      _mob_index,
+      _life_version);
 }
 
 }  // namespace fbs

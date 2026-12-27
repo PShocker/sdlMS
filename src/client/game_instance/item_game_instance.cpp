@@ -669,6 +669,7 @@ void ItemGameInstance::UseMorphItem(const std::u16string& id,
 
   g_character.action_index = 0;
   g_character.action_time = 0;
+  g_character.action_step = 1;
   if (&g_character == &CharacterGameInstance::self_) {
     CharacterLogicSystem::RunUnsitChair(g_character);
 
@@ -693,6 +694,7 @@ void ItemGameInstance::UnuseMorphItem(const std::u16string& id,
   g_character.morph = u"";
   g_character.action_index = 0;
   g_character.action_time = 0;
+  g_character.action_step = 1;
 
   if (&g_character == &CharacterGameInstance::self_) {
     fbs::StateT st;

@@ -29,6 +29,9 @@ struct GameCharacter {
   std::u16string action;
   uint32_t action_index = 0;
   int32_t action_time = 0;
+  // stand1/stand2 往返播放的方向（+1 正向，-1 反向）。RunAction 换动作时
+  // 复位为正向；其它动作不使用该值。
+  int8_t action_step = 1;
   bool action_animate = true;
 
   SDL_Color color = {255, 255, 255, 255};

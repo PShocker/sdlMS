@@ -962,6 +962,11 @@ bool CharacterCreateUiSystem::EventUI(SDL_Event* event) {
 
 bool CharacterCreateUiSystem::Event(SDL_Event* event) {
   name_.Event(event);
+  if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+      event->button.button == SDL_BUTTON_RIGHT &&
+      TextInput::ContextMenuIsOpen()) {
+    return false;
+  }
   bool r = true;
   switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
