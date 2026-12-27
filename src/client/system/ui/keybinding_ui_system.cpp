@@ -103,8 +103,9 @@ const static inline std::flat_map<SDL_Scancode, SDL_FPoint>
       {SDL_SCANCODE_LALT, {122, 198}},   // 左Alt
       {SDL_SCANCODE_RALT, {348, 198}},   // 右Alt
       {SDL_SCANCODE_SPACE, {232, 198}},
-      // maplegd SLOT_POSITIONS 里 F12 右边还有 Scroll Lock（70）。
-      {SDL_SCANCODE_SCROLLLOCK, {506, 27}},
+      // maplegd SLOT_POSITIONS 里 Scroll Lock（70）在 F12 右侧隔一格的
+      // 最右列：绝对位置 (551,81)，减 key_lt 偏移后是 (548,27)。
+      {SDL_SCANCODE_SCROLLLOCK, {548, 27}},
       {SDL_SCANCODE_INSERT, {514, 66}},
         {SDL_SCANCODE_HOME, {548, 66}},
         {SDL_SCANCODE_PAGEUP, {582, 66}},

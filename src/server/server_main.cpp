@@ -4,6 +4,7 @@
 #include "src/server/request_handler.h"
 #include "src/server/server_system_instance/server_system_instance.h"
 
+#include <SDL3/SDL_log.h>
 #include <SDL3/SDL_timer.h>
 
 #include <cstdint>
@@ -34,7 +35,8 @@ void ServerMain::SplitIpPort(uint64_t combined, uint32_t& ip, uint16_t& port) {
 void ServerMain::OnRecv(uv_udp_t* handle, ssize_t nread, const uv_buf_t* buf,
                         const struct sockaddr* addr, unsigned flags) {
   if (nread < 0) {
-    fprintf(stderr, "Read error: %s\n", uv_err_name(nread));
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Read error: %s",
+                 uv_err_name(nread));
     // UDP 读错误通常是瞬时的，不关闭 handle，否则服务端永久停止接收。
     free(buf->base);
     return;
@@ -58,7 +60,8 @@ void ServerMain::OnRecv(uv_udp_t* handle, ssize_t nread, const uv_buf_t* buf,
     uv_ip4_name((const struct sockaddr_in*)addr, sender_ip, 16);
     sender_port = ntohs(((const struct sockaddr_in*)addr)->sin_port);
   }
-  printf("Received %zd bytes from %s:%d\n", nread, sender_ip, sender_port);
+  SDL_Log("Received %lld bytes from %s:%d",
+          static_cast<long long>(nread), sender_ip, sender_port);
 
   free(buf->base);  // 释放由 alloc_cb 分配的内存
 }
@@ -81,7 +84,8 @@ void ServerMain::ServerInit() {
   r = uv_udp_getsockname(&local_socket_, (struct sockaddr*)&assigned_addr,
                          &namelen);
   if (r) {
-    fprintf(stderr, "Getsockname error: %s\n", uv_strerror(r));
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Getsockname error: %s",
+                 uv_strerror(r));
     std::abort();
   }
   local_port_ = ntohs(assigned_addr.sin_port);
@@ -96,10 +100,11 @@ void ServerMain::ServerInit() {
   // 开始接收数据
   r = uv_udp_recv_start(&local_socket_, AllocCb, OnRecv);
   if (r < 0) {
-    fprintf(stderr, "Recv start error: %s\n", uv_err_name(r));
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Recv start error: %s",
+                 uv_err_name(r));
     std::abort();
   }
-  printf("Started receiving on port %d...\n", local_port_);
+  SDL_Log("Started receiving on port %d...", local_port_);
 
   ServerSystemInstance::Enter(host_);
 }
@@ -124,13 +129,15 @@ bool ServerMain::ServerSend(const uint8_t* data, size_t len,
       uv_udp_send(send_req, &local_socket_, &buf, 1, (const sockaddr*)addr,
                   [](uv_udp_send_t* req, int status) {
                     if (status < 0) {
-                      fprintf(stderr, "Send error: %s\n", uv_strerror(status));
+                      SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                                   "Send error: %s", uv_strerror(status));
                     }
                     free(req->data);
                     free(req);  // 释放发送请求
                   });
   if (r < 0) {
-    fprintf(stderr, "uv_udp_send error: %s\n", uv_strerror(r));
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "uv_udp_send error: %s",
+                 uv_strerror(r));
     free(buffer);  // send 回调不会触发，手动释放 buffer
     free(send_req);
     return false;

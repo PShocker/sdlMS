@@ -220,11 +220,26 @@ void Window::Update() {
   pre_mouse_state_ = mouse_state_;
   float mouse_x = 0.0f;
   float mouse_y = 0.0f;
-  mouse_state_ = SDL_GetMouseState(&mouse_x, &mouse_y);
-  // 窗口大小和画面分辨率不同时，光标也要换算到画面坐标，UI 命中测试才对得上。
-  if (!SDL_RenderCoordinatesFromWindow(renderer_, mouse_x, mouse_y,
-                                       &mouse_pos_.x, &mouse_pos_.y)) {
-    mouse_pos_ = {mouse_x, mouse_y};
+  // SDL_GetMouseState 的坐标是相对于“当前鼠标焦点窗口”的。日志窗口在
+  // 主窗口上方时不能让同一套坐标落到游戏里，否则悬停/点击会错误命中
+  // 主窗口底下同位置的 UI 或人物。鼠标不在主窗口时把游戏鼠标状态设为
+  // 屏幕外，并显式显示系统指针供操作日志窗口。
+  if (SDL_GetMouseFocus() == win_) {
+    mouse_state_ = SDL_GetMouseState(&mouse_x, &mouse_y);
+    if (SDL_CursorVisible()) {
+      SDL_HideCursor();
+    }
+    // 窗口大小和画面分辨率不同时，光标也要换算到画面坐标，UI 命中测试才对得上。
+    if (!SDL_RenderCoordinatesFromWindow(renderer_, mouse_x, mouse_y,
+                                         &mouse_pos_.x, &mouse_pos_.y)) {
+      mouse_pos_ = {mouse_x, mouse_y};
+    }
+  } else {
+    mouse_state_ = 0;
+    mouse_pos_ = kOutsideMousePos;
+    if (!SDL_CursorVisible()) {
+      SDL_ShowCursor();
+    }
   }
   SDL_RenderPresent(renderer_);
 }

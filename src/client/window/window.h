@@ -4,6 +4,7 @@
 #include <SDL3/SDL_rect.h>
 
 #include <cstdint>
+#include <limits>
 
 namespace sdlms {
 
@@ -19,6 +20,11 @@ class Window {
   static inline int32_t logic_h_ = 0;
 
   static inline SDL_FPoint mouse_pos_;
+  // 鼠标在别的窗口（例如调试日志窗口）时，把游戏侧坐标设为有限浮点数
+  // 范围之外，所有按 mouse_pos_ 做的命中测试都会自然失效。
+  static inline constexpr SDL_FPoint kOutsideMousePos{
+      -std::numeric_limits<float>::max(),
+      -std::numeric_limits<float>::max()};
 
   static inline SDL_MouseButtonFlags pre_mouse_state_;
   static inline SDL_MouseButtonFlags mouse_state_;

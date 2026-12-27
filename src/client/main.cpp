@@ -2,12 +2,13 @@
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/keyboard_game_instance.h"
+#include "src/client/system/debug/debug_log_window.h"
 #include "src/client/system/system.h"
 #include "src/client/system_instance/game_save_system_instance.h"
 #include "src/client/system_instance/login_system_instance.h"
 #include "src/client/window/window.h"
-#include "src/common/freetype/freetype.h"
 #include "src/common/flatbuffers/client.h"
+#include "src/common/freetype/freetype.h"
 #include "src/common/request/client_request.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_main.h"
@@ -17,20 +18,25 @@
 #include <cstdio>
 #include <cstdlib>
 
+
 #define SDL_MAIN_USE_CALLBACKS
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace sdlms {
 
 namespace {
 // Logical resolution.
-constexpr int32_t kLogicWidth = 1366;
-constexpr int32_t kLogicHeight = 768;
+constexpr int32_t kLogicW = 1366;
+constexpr int32_t kLogicH = 768;
 
 // Window resolution.
-constexpr int32_t kWindowWidth = 1366;
-constexpr int32_t kWindowHeight = 768;
+constexpr int32_t kWindowW = 1366;
+constexpr int32_t kWindowH = 768;
 
 }  // namespace
 
@@ -50,6 +56,7 @@ SDL_AppResult AppIterate(void* appstate) {
   }
 
   Window::Update();
+  DebugLogWindow::Render();
   for (const auto& fn : ServerSystem::server_systems_) {
     if (fn() == false) {
       break;
@@ -59,6 +66,14 @@ SDL_AppResult AppIterate(void* appstate) {
 }
 
 SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
+  Window::Create("sdlMS", kLogicW, kLogicH, kWindowW, kWindowH);
+#ifdef _WIN32
+  // SDL 初始化时会附着到启动它的终端控制台；此时才能安全脱离。GUI 子系统
+  // 本身不需要控制台：脱离后关闭终端不会再给游戏发 CTRL_CLOSE_EVENT，
+  // 双击启动（没有终端控制台）时调用失败也无副作用。
+  FreeConsole();
+#endif
+  DebugLogWindow::Init();
   WzResource::Init();
   Freetype::Init();
 
@@ -67,9 +82,8 @@ SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
   } else {
     ServerMain::ServerInit();
   }
-  Window::Create("sdlMS", kLogicWidth, kLogicHeight, kWindowWidth,
-                 kWindowHeight);
-  CameraGameInstance::Load(0, 0, kLogicWidth, kLogicHeight);
+
+  CameraGameInstance::Load(0, 0, kLogicW, kLogicH);
   KeyboardGameInstance::Load();
   AudioGameInstance::Init();
 
@@ -83,6 +97,16 @@ SDL_AppResult AppInit(void** appstate, int argc, char* argv[]) {
 }
 
 SDL_AppResult AppEvent(void* appstate, SDL_Event* event) {
+  if (DebugLogWindow::HandleEvent(*event)) {
+    return SDL_APP_CONTINUE;
+  }
+  // 日志窗口存在时，关闭主窗口不一定是“最后一个窗口关闭”，不能只等
+  // SDL_EVENT_QUIT；主窗口的关闭请求也直接走 AppQuit 的存盘流程。
+  if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+      Window::win_ != nullptr &&
+      event->window.windowID == SDL_GetWindowID(Window::win_)) {
+    return SDL_APP_SUCCESS;
+  }
   auto result =
       (event->type == SDL_EVENT_QUIT) ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
   // 事件处理里可能会打开/关闭窗口（增删 event_systems_），直接遍历原 vector

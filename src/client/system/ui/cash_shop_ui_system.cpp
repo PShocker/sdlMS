@@ -1063,7 +1063,7 @@ void DrawTextureAt(const std::u16string& path, float x, float y) {
 
 // 鼠标左键当前是否按下（画按钮时用来取 pressed 图）。
 bool MouseDown() {
-  return (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+  return (Window::mouse_state_ & SDL_BUTTON_LMASK) != 0;
 }
 
 // [disabled] 为真时画 disabled 图、不做 hover（maplegd 的 TextureButton.disabled）。

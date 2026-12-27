@@ -36,6 +36,8 @@
 #include "src/server/server_main.h"
 #include "src/server/server_system/server_heartbeat_system.h"
 
+#include <SDL3/SDL_log.h>
+
 #include <cstdio>
 #include <format>
 #include <memory>
@@ -56,7 +58,7 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
   }
   auto packet = fbs::GetNetPacket(buf);
   if (!packet) {
-    printf("error handle_request\n");
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "error handle_request");
     return;
   }
   // 心跳等任何报文都刷新小游戏房间活跃时间，避免挂机玩家被当成掉线。
@@ -78,9 +80,9 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       if (const auto* payload = packet->payload_as_ClientQuit()) {
         payload->UnPackTo(&r);
       }
-      printf("client %llu quit (reason %u)\n",
-             static_cast<unsigned long long>(client_id),
-             static_cast<unsigned>(r.reason));
+      SDL_Log("client %llu quit (reason %u)",
+              static_cast<unsigned long long>(client_id),
+              static_cast<unsigned>(r.reason));
       ServerClientInstance::ClientExit(client_id);
       break;
     }

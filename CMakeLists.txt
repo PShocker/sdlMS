@@ -41,6 +41,11 @@ set_target_properties(main PROPERTIES
   CXX_STANDARD_REQUIRED ON
   CXX_SCAN_FOR_MODULES OFF
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+# Windows GUI 子系统，不创建控制台窗口；调试信息见游戏内 Pscr 打开的
+# SDL 日志窗口（src/client/system/debug_log_window.cpp）。
+if(WIN32)
+  set_target_properties(main PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 
 target_include_directories(main PRIVATE
   ${PROJECT_SOURCE_DIR}
