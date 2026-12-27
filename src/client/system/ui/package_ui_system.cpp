@@ -11,6 +11,7 @@
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
+#include "src/client/game_instance/storage_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
@@ -1116,6 +1117,46 @@ void ShowSlotCouponConfirm(int tab) {
 }  // namespace
 
 void PackageUiSystem::BeginSlotCoupon() { ShowSlotCouponSelect(); }
+
+void PackageUiSystem::BeginStorageSlotCoupon() {
+  const auto maxed_text = WzResource::LoadMSString(
+      u"storageSlotCoupon/t2", u"仓库栏位已经扩充到最大了。");
+  if (StorageGameInstance::storage_.slots >= GameStorage::kMaxSlotCount) {
+    ShowSlotCouponSay(maxed_text);
+    return;
+  }
+  ResetSlotCouponDialog();
+  NpcDlgUiSystem::type_ = NpcDlgUiSystem::NpcDlgEnum::kScript;
+  NpcDlgUiSystem::buttons_ = NpcDlgUiSystem::NpcDlgButton::kYesNo;
+  NpcDlgUiSystem::text_ = WzResource::LoadMSString(
+      u"storageSlotCoupon/t0",
+      u"使用仓库栏5格扩充券可以将仓库栏扩充5格。要使用吗？");
+  NpcDlgUiSystem::on_yes_ = [] {
+    if (StorageGameInstance::storage_.slots >= GameStorage::kMaxSlotCount) {
+      ShowSlotCouponSay(WzResource::LoadMSString(
+          u"storageSlotCoupon/t2", u"仓库栏位已经扩充到最大了。"));
+      return;
+    }
+    // 对话框打开期间券可能已经被用掉：没有券就不扩格，直接关闭。
+    if (PackageGameInstance::LoadItemNum(u"05680000") == 0) {
+      NpcDlgUiSystem::Close();
+      return;
+    }
+    if (!StorageGameInstance::ExpandSlotCount(GameStorage::kExpandSlotStep)) {
+      ShowSlotCouponSay(WzResource::LoadMSString(
+          u"storageSlotCoupon/t2", u"仓库栏位已经扩充到最大了。"));
+      return;
+    }
+    ItemGameInstance::DecItemById(u"05680000");
+    ShowSlotCouponSay(
+        WzResource::LoadMSString(u"storageSlotCoupon/t1a",
+                                 u"仓库栏位已扩充到 ") +
+        SlotCouponNum(StorageGameInstance::storage_.slots) +
+        WzResource::LoadMSString(u"storageSlotCoupon/t1b", u" 格。"));
+  };
+  NpcDlgUiSystem::on_no_ = [] { NpcDlgUiSystem::Close(); };
+  NpcDlgUiSystem::Open();
+}
 
 bool PackageUiSystem::CanInventoryAction() {
   return Window::dt_now_ - last_action_ms_ >= 500;

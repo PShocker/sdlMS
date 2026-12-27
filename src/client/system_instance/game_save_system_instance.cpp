@@ -452,8 +452,11 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
   // 仓库是账号级数据：道具按格子下标放回去（以前只有 ItemUnion，位置压缩了），
   // 过期时间也一起读回（以前整条丢了，有时限的点装进一趟仓库就变永久）。
   save_.storage.meso = std::min<uint64_t>(gst.data->storage_meso, kMesoMax);
+  save_.storage.slots = std::clamp<uint16_t>(
+      gst.data->storage_slots, GameStorage::kDefaultSlotCount,
+      GameStorage::kMaxSlotCount);
   for (const auto& slot : gst.data->storage) {
-    if (slot == nullptr || slot->index >= StorageGameInstance::kSlotCount) {
+    if (slot == nullptr || slot->index >= GameStorage::kMaxSlotCount) {
       continue;
     }
     auto item = LoadSaveItem(slot->data, slot->expire);
@@ -802,6 +805,7 @@ bool GameSaveSystemInstance::SaveGame(bool logging_out) {
   }
   pst.storage_meso =
       std::min<uint64_t>(StorageGameInstance::storage_.meso, kMesoMax);
+  pst.storage_slots = StorageGameInstance::storage_.slots;
   // 现金仓库（Cash Shop 的 Cash Locker）是账号级数据：把当前内存内容同步回
   // save_ 再写进账号档，和普通仓库只序列化一次。
   CashShopUiSystem::SaveCashLocker(save_);

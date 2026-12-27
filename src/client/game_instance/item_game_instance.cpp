@@ -1663,9 +1663,14 @@ void ItemGameInstance::UseStatReset(std::polymorphic<GameItem>& itm) {
   }
 }
 
-// 脚本道具 568xxxx：发送服务端执行（give/random/choose/points/storage/slots/read/journal）。
-// 095 ServerScriptItems：道具必须在 Cash 背包，服务端校验后执行对应逻辑。
+// 脚本道具 568xxxx：仓库栏扩充券与自选栏位扩充券在本地完成交互，其余
+// 发送服务端执行（give/random/choose/points/read/journal 等）。
 void ItemGameInstance::UseScriptItem(std::polymorphic<GameItem>& itm) {
+  // 仓库栏5格扩充券（5680000）：和自选栏位扩充券一样走 NpcDlg 确认流程。
+  if (itm->id == u"05680000") {
+    PackageUiSystem::BeginStorageSlotCoupon();
+    return;
+  }
   // Selective 5-slot Coupon（5680001）：照 maplegd 对齐的页签菜单 → Yes/No
   // 确认 → +5 格（PackageUiSystem::BeginSlotCoupon）。
   if (itm->id == u"05680001") {

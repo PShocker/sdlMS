@@ -3,6 +3,7 @@
 #include "src/client/game/game_item.h"
 #include "src/client/game_instance/item_game_instance.h"
 
+#include <algorithm>
 #include <memory>
 
 namespace sdlms {
@@ -14,13 +15,36 @@ void StorageGameInstance::Load(const GameSaveData& gs) {
 }
 
 void StorageGameInstance::EnsureSlots() {
-  auto& data = storage_.data;
-  if (data.size() >= kSlotCount) {
-    return;
+  auto& storage = storage_;
+  int slots = std::clamp<int>(storage.slots, GameStorage::kDefaultSlotCount,
+                              GameStorage::kMaxSlotCount);
+  // 旧档/异常档里若有超出容量字段的物品，至少保留到其所在格。
+  if (storage.data.size() > static_cast<size_t>(slots)) {
+    slots = static_cast<int>(std::min<size_t>(storage.data.size(),
+                                              GameStorage::kMaxSlotCount));
   }
+  storage.slots = static_cast<uint16_t>(slots);
   const std::polymorphic<GameItem> empty =
       std::polymorphic<GameItem>(std::in_place_type<GameEtcItem>);
-  data.resize(kSlotCount, empty);
+  storage.data.resize(slots, empty);
+}
+
+bool StorageGameInstance::ExpandSlotCount(int amount) {
+  if (amount <= 0) {
+    return false;
+  }
+  EnsureSlots();
+  const int current = storage_.slots;
+  const int next =
+      std::min<int>(current + amount, GameStorage::kMaxSlotCount);
+  if (next <= current) {
+    return false;
+  }
+  storage_.slots = static_cast<uint16_t>(next);
+  const std::polymorphic<GameItem> empty =
+      std::polymorphic<GameItem>(std::in_place_type<GameEtcItem>);
+  storage_.data.resize(next, empty);
+  return true;
 }
 
 void StorageGameInstance::NormalizeTypes() {

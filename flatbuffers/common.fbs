@@ -465,6 +465,9 @@ table PlayerSave{
     storage_meso:uint64;
     // 现金仓库（Cash Shop 的 Cash Locker）：账号级数据，所有角色共用。
     cash_locker:[CashLockerSave];
+    // 仓库栏可用格数（账号级）：初始 48，仓库栏5格扩充券每次 +5，最多 150。
+    // 旧存档没有本字段（默认 0），读取时按 48 格处理。
+    storage_slots:uint16;
 }
 
 table OptionSave{

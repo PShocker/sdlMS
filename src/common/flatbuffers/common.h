@@ -5672,6 +5672,7 @@ struct PlayerSaveT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<fbs::OptionSaveT>> options{};
   uint64_t storage_meso = 0;
   std::vector<std::unique_ptr<fbs::CashLockerSaveT>> cash_locker{};
+  uint16_t storage_slots = 0;
   PlayerSaveT() = default;
   PlayerSaveT(const PlayerSaveT &o);
   PlayerSaveT(PlayerSaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -5686,7 +5687,8 @@ struct PlayerSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_STORAGE = 6,
     VT_OPTIONS = 8,
     VT_STORAGE_MESO = 10,
-    VT_CASH_LOCKER = 12
+    VT_CASH_LOCKER = 12,
+    VT_STORAGE_SLOTS = 14
   };
   const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>> *data() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CharacterSave>> *>(VT_DATA);
@@ -5718,6 +5720,12 @@ struct PlayerSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Vector<::flatbuffers::Offset<fbs::CashLockerSave>> *mutable_cash_locker() {
     return GetPointer<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CashLockerSave>> *>(VT_CASH_LOCKER);
   }
+  uint16_t storage_slots() const {
+    return GetField<uint16_t>(VT_STORAGE_SLOTS, 0);
+  }
+  bool mutate_storage_slots(uint16_t _storage_slots = 0) {
+    return SetField<uint16_t>(VT_STORAGE_SLOTS, _storage_slots, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -5734,6 +5742,7 @@ struct PlayerSave FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_CASH_LOCKER) &&
            verifier.VerifyVector(cash_locker()) &&
            verifier.VerifyVectorOfTables(cash_locker()) &&
+           VerifyField<uint16_t>(verifier, VT_STORAGE_SLOTS, 2) &&
            verifier.EndTable();
   }
   PlayerSaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -5760,6 +5769,9 @@ struct PlayerSaveBuilder {
   void add_cash_locker(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CashLockerSave>>> cash_locker) {
     fbb_.AddOffset(PlayerSave::VT_CASH_LOCKER, cash_locker);
   }
+  void add_storage_slots(uint16_t storage_slots) {
+    fbb_.AddElement<uint16_t>(PlayerSave::VT_STORAGE_SLOTS, storage_slots, 0);
+  }
   explicit PlayerSaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5777,13 +5789,15 @@ inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::PackageSave>>> storage = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::OptionSave>>> options = 0,
     uint64_t storage_meso = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CashLockerSave>>> cash_locker = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::CashLockerSave>>> cash_locker = 0,
+    uint16_t storage_slots = 0) {
   PlayerSaveBuilder builder_(_fbb);
   builder_.add_storage_meso(storage_meso);
   builder_.add_cash_locker(cash_locker);
   builder_.add_options(options);
   builder_.add_storage(storage);
   builder_.add_data(data);
+  builder_.add_storage_slots(storage_slots);
   return builder_.Finish();
 }
 
@@ -5793,7 +5807,8 @@ inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSaveDirect(
     const std::vector<::flatbuffers::Offset<fbs::PackageSave>> *storage = nullptr,
     const std::vector<::flatbuffers::Offset<fbs::OptionSave>> *options = nullptr,
     uint64_t storage_meso = 0,
-    const std::vector<::flatbuffers::Offset<fbs::CashLockerSave>> *cash_locker = nullptr) {
+    const std::vector<::flatbuffers::Offset<fbs::CashLockerSave>> *cash_locker = nullptr,
+    uint16_t storage_slots = 0) {
   auto data__ = data ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CharacterSave>>(*data) : 0;
   auto storage__ = storage ? _fbb.CreateVector<::flatbuffers::Offset<fbs::PackageSave>>(*storage) : 0;
   auto options__ = options ? _fbb.CreateVector<::flatbuffers::Offset<fbs::OptionSave>>(*options) : 0;
@@ -5804,7 +5819,8 @@ inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSaveDirect(
       storage__,
       options__,
       storage_meso,
-      cash_locker__);
+      cash_locker__,
+      storage_slots);
 }
 
 ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(::flatbuffers::FlatBufferBuilder &_fbb, const PlayerSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -7952,7 +7968,8 @@ inline ::flatbuffers::Offset<CashLockerSave> CashLockerSave::Pack(::flatbuffers:
 }
 
 inline PlayerSaveT::PlayerSaveT(const PlayerSaveT &o)
-      : storage_meso(o.storage_meso) {
+      : storage_meso(o.storage_meso),
+        storage_slots(o.storage_slots) {
   data.reserve(o.data.size());
   for (const auto &data_ : o.data) { data.emplace_back((data_) ? new fbs::CharacterSaveT(*data_) : nullptr); }
   storage.reserve(o.storage.size());
@@ -7969,6 +7986,7 @@ inline PlayerSaveT &PlayerSaveT::operator=(PlayerSaveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(options, o.options);
   std::swap(storage_meso, o.storage_meso);
   std::swap(cash_locker, o.cash_locker);
+  std::swap(storage_slots, o.storage_slots);
   return *this;
 }
 
@@ -7986,6 +8004,7 @@ inline void PlayerSave::UnPackTo(PlayerSaveT *_o, const ::flatbuffers::resolver_
   { auto _e = options(); if (_e) { _o->options.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->options[_i]) { _e->Get(_i)->UnPackTo(_o->options[_i].get(), _resolver); } else { _o->options[_i] = std::unique_ptr<fbs::OptionSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->options.resize(0); } }
   { auto _e = storage_meso(); _o->storage_meso = _e; }
   { auto _e = cash_locker(); if (_e) { _o->cash_locker.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cash_locker[_i]) { _e->Get(_i)->UnPackTo(_o->cash_locker[_i].get(), _resolver); } else { _o->cash_locker[_i] = std::unique_ptr<fbs::CashLockerSaveT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cash_locker.resize(0); } }
+  { auto _e = storage_slots(); _o->storage_slots = _e; }
 }
 
 inline ::flatbuffers::Offset<PlayerSave> CreatePlayerSave(::flatbuffers::FlatBufferBuilder &_fbb, const PlayerSaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -8001,13 +8020,15 @@ inline ::flatbuffers::Offset<PlayerSave> PlayerSave::Pack(::flatbuffers::FlatBuf
   auto _options = _o->options.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::OptionSave>> (_o->options.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateOptionSave(*__va->__fbb, __va->__o->options[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _storage_meso = _o->storage_meso;
   auto _cash_locker = _o->cash_locker.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::CashLockerSave>> (_o->cash_locker.size(), [](size_t i, _VectorArgs *__va) { return fbs::CreateCashLockerSave(*__va->__fbb, __va->__o->cash_locker[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _storage_slots = _o->storage_slots;
   return fbs::CreatePlayerSave(
       _fbb,
       _data,
       _storage,
       _options,
       _storage_meso,
-      _cash_locker);
+      _cash_locker,
+      _storage_slots);
 }
 
 inline OptionSaveT *OptionSave::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

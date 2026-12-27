@@ -80,6 +80,8 @@ class PackageUiSystem : public UiComponentHost<PackageUiSystem> {
   // Selective 5-slot Coupon（5680001）：照 maplegd 的流程弹页签菜单 →
   // Yes/No 确认 → +5 格并说新格数（选退出/No 不消耗）。
   static void BeginSlotCoupon();
+  // 仓库栏5格扩充券（5680000）：NpcDlg 确认 → 仓库栏 +5 格（最多 150）。
+  static void BeginStorageSlotCoupon();
   // maplegd 请求闸门：移动/丢弃请求间隔 500ms（使用走物品冷却，不在这里）。
   static bool CanInventoryAction();
   static void MarkInventoryAction();
