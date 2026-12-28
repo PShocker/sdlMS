@@ -59,10 +59,12 @@ constexpr float kPickRangeYUp = 50.0f;
 constexpr float kPickRangeYDown = 10.0f;
 // 饱食度检查间隔（maplegd ServerPets.HUNGER_MS = 60s；ServerPets.HUNGRY_FULLNESS
 // = 5 在 PetGameInstance::DecayHungerOnce 里处理成"回家"）。
-// 饱食度低于 30 且站在地上不动时，RunStateMachine 会先站 1 秒，再把站立动作
+// 每次召唤重新起算 60 秒（maplegd ServerPets._toggle 里 next_hunger_ms =
+// now + HUNGER_MS），见下面 RunTimers 的 next_fullness。
+// 饱食度 <= 30 且站在地上不动时，RunStateMachine 会先站 1 秒，再把站立动作
 // 换成 hungry（maplegd PetView.HUNGRY_FULLNESS = 30 的 standing hungry）。
 constexpr uint64_t kFullnessInterval = 60000;
-// 饥饿台词提醒：饱食度低于 PetGameInstance::kHungrySpeakFullness（=30，在
+// 饥饿台词提醒：饱食度 <= PetGameInstance::kHungrySpeakFullness（=30，在
 // PetGameInstance::AutoSpeakHungry 里判）时，每 kHungrySpeakInterval 播一次
 // hungry 表情 + 冒一句台词提示主人喂食（本地气泡 + 广播给同图其他玩家）。
 constexpr uint64_t kHungrySpeakInterval = 60 * 1000;
@@ -1013,9 +1015,11 @@ void PetLogicSystem::RunStateMachine(GamePet& pet,
     }
     return;
   }
-  // 静止状态：饱食度 < 30 时先保持站立 1 秒，再循环播 hungry（取代
+  // 静止状态：饱食度 <= 30 时先保持站立 1 秒，再循环播 hungry（取代
   // stand0/stand1）；等待期间也不进入下面的 sleep / 随机 idle。
-  if (pet.fullness < PetGameInstance::kHungrySpeakFullness) {
+  // 用 <= 而不是 <：maplegd 是 fullness <= 30 就算饿
+  // （pet_client.gd:440 / PetView.HUNGRY_FULLNESS）。
+  if (pet.fullness <= PetGameInstance::kHungrySpeakFullness) {
     if (pet.action == u"hungry") {
       return;  // 已经在循环 hungry，保持。
     }
@@ -1109,9 +1113,16 @@ void PetLogicSystem::RunTimers(bool sync_move) {
   }
 
   // maplegd ServerPets.tick：每 60 秒按模板 info/hungry 掉一次饱食度，
-  // 掉到回家阈值就回满并收宠。
+  // 掉到回家阈值就回满并收宠。计时器以**召唤那一刻**起算（maplegd 在
+  // ServerPets._toggle 里 next_hunger_ms = now + HUNGER_MS，每次召唤都重置），
+  // 不是进程级的全局网格：否则第一次召唤会立刻掉 1 点、收回后再召唤还可能
+  // 不到 60 秒就掉。
   static uint64_t next_fullness = 0;
-  if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_fullness) {
+  if (PetGameInstance::data_.empty()) {
+    next_fullness = 0;  // 没在场：下次召唤重新起算
+  } else if (next_fullness == 0) {
+    next_fullness = Window::dt_now_ + kFullnessInterval;
+  } else if (Window::dt_now_ >= next_fullness) {
     next_fullness = Window::dt_now_ + kFullnessInterval;
     PetGameInstance::DecayHungerOnce(sync_move);
   }
@@ -1176,7 +1187,7 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     }
   }
 
-  // 饥饿提醒：饱食度 < PetGameInstance::kHungrySpeakFullness（30）时每 60 秒
+  // 饥饿提醒：饱食度 <= PetGameInstance::kHungrySpeakFullness（30）时每 60 秒
   // 冒一句台词（本地气泡 + 广播）。
   // 只在跑地图时做（sync_move=false 是商城预览台：那边的饱食度/坐标都是预览
   // 状态，而且 SendActionToServer 需要一个真实地图）。

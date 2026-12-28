@@ -263,12 +263,11 @@ void PetGameInstance::DecayHungerOnce(bool sync) {
   }
   bool changed = false;
   for (auto& pet : data_) {
-    if (pet.fullness == 0) {
-      continue;
-    }
-    pet.fullness = static_cast<uint8_t>(
-        std::max<int32_t>(0, static_cast<int32_t>(pet.fullness) -
-                                LoadPetHunger(pet.id)));
+    // 已经 0 的也照样走一遍：maplegd 是 0 - hungry 直接落进 <= HUNGRY_FULLNESS
+    // 那一支收回宠物，这里的 0 夹到 0 后同样会落进下面的回家分支（旧存档里
+    // 手改出来的 0 才走得到，正常流程掉到 <= 5 就回家并重置成 15 了）。
+    pet.fullness = static_cast<uint8_t>(std::max<int32_t>(
+        0, static_cast<int32_t>(pet.fullness) - LoadPetHunger(pet.id)));
     SetFullness(pet.fullness);
     changed = true;
   }
@@ -1805,10 +1804,11 @@ bool PetGameInstance::AutoSpeakHungry() {
   if (pet == nullptr) {
     return false;
   }
-  // 饱食度门槛就在这儿判：< kHungrySpeakFullness（30）才出声。
+  // 饱食度门槛就在这儿判：<= kHungrySpeakFullness（30）才出声
+  // （maplegd PetView.HUNGRY_FULLNESS 用的是 <= 30）。
   // DecayHungerOnce 每 60 秒掉 info/hungry，掉到 5 就回家，
   // 没喂食的话这段提醒会一路说到回家前。
-  if (pet->fullness >= kHungrySpeakFullness) {
+  if (pet->fullness > kHungrySpeakFullness) {
     return false;
   }
   if (pet->action_end != 0) {
