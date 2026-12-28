@@ -1,5 +1,6 @@
 #include "src/client/system/ui/minigame_card_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -187,10 +188,7 @@ void MinigameCardUiSystem::ResetRound() {
 }
 
 void MinigameCardUiSystem::SendStep(uint8_t step, uint8_t x) {
-  fbs::ClientCharacterMinigameT m;
-  m.step = step;
-  m.x = x;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMinigame(step, x);
 }
 
 void MinigameCardUiSystem::EnterRoomByItem() {
@@ -529,10 +527,7 @@ void MinigameCardUiSystem::SendChat() {
   // 服务端只把消息转给对方，自己这条要本地回显。
   AddChat(CharacterGameInstance::self_.name +
           WzResource::LoadMSString(u"chatSep", u" : ") + chat_input_.text);
-  fbs::ClientCharacterMinigameT m;
-  m.step = 5;
-  m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMinigame(5, 0, 0, chat_input_.text);
   chat_input_.text.clear();
   chat_input_.cur = 0;
   chat_input_.composition.clear();

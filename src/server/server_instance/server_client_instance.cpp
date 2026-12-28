@@ -5,9 +5,11 @@
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
 #include "src/server/server_instance/server_trade_instance.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <ranges>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 void ServerClientInstance::ClientExit(uint64_t client_id) {
@@ -19,11 +21,12 @@ void ServerClientInstance::ClientExit(uint64_t client_id) {
       map_clients.erase(client_id);
       // 通知同图其它客户端移除该角色，否则掉线玩家会一直留在别人画面里。
       // （UDP 没有断开事件，只能靠心跳超时触发这里；和切图时的 CleanClient 一致。）
+      // 离场是一次性结论，走可靠投递（见 ServerReliableSystem）。
       fbs::ServerCharacterOutT out;
       out.client_id = client_id;
-      for (const auto other : map_clients) {
-        ServerResponse::SendToClient(other, out);
-      }
+      std::vector<uint64_t> client_ids(map_clients.begin(), map_clients.end());
+      ServerReliableSystem::Publish(ServerReliableSystem::kCharacterOut, map_id,
+                                    client_id, 0, out, client_ids);
     }
     ServerClientInstance::clients_.erase(client_id);
   }

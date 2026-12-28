@@ -1,5 +1,6 @@
 #include "src/client/system/ui/user_list_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
@@ -831,10 +832,7 @@ void SendPartyOpToSelected(int step) {
   if (m.player.client_id == ServerMain::local_addr_) {
     return;  // 不能对自己操作
   }
-  fbs::ClientCharacterPartyT cp;
-  cp.step = static_cast<uint8_t>(step);
-  cp.to_id = m.player.client_id;
-  ClientRequest::SendToHost(cp);
+  RoomRequestLogicSystem::SendParty(static_cast<uint8_t>(step), m.player.client_id);
 }
 
 // 转让队长：先弹 Yes/No 确认（095 String[2782]："要把队长转让给 %s 吗？"），
@@ -861,10 +859,7 @@ void AskChangeLeader() {
       WzResource::LoadMSString(u"user_list/t0", u"要把队长转让给 ") + name +
       WzResource::LoadMSString(u"user_list/t1", u" 吗？");
   NoticeUiSystem::on_confirm_ = [target] {
-    fbs::ClientCharacterPartyT cp;
-    cp.step = 5;
-    cp.to_id = target;
-    ClientRequest::SendToHost(cp);
+    RoomRequestLogicSystem::SendParty(5, target);
   };
   NoticeUiSystem::Open();
 }
@@ -889,9 +884,7 @@ int HitRow(SDL_FPoint mouse, const u16string& root, PageGeo geo, float wx,
 
 void UserListUiSystem::EventButtonLeave() {
   // 退队（095 SendWithdrawPartyMsg → CP 145 step2）。
-  fbs::ClientCharacterPartyT cp;
-  cp.step = 3;
-  ClientRequest::SendToHost(cp);
+  RoomRequestLogicSystem::SendParty(3);
 }
 
 void UserListUiSystem::ToggleTab(int tab) {
@@ -1150,9 +1143,7 @@ bool UserListUiSystem::Event(SDL_Event* event) {
               } else if (released_button == u"button:pickup") {
                 pickup_all_ = !pickup_all_;
               } else if (released_button == u"button:create") {
-                fbs::ClientCharacterPartyT cp;
-                cp.step = 6;
-                ClientRequest::SendToHost(cp);
+                RoomRequestLogicSystem::SendParty(6);
               }
             }
           } else if (active_tab_ == 0) {

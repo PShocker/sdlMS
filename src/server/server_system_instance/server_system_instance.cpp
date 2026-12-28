@@ -13,9 +13,9 @@
 #include "src/server/server_system/server_heartbeat_system.h"
 #include "src/server/server_system/server_mob_system.h"
 #include "src/server/server_system/server_party_quest_system.h"
-#include "src/server/server_system/server_party_quest_system.h"
 #include "src/server/server_system/server_reactor_system.h"
 #include "src/server/server_system/server_region_skill_system.h"
+#include "src/server/server_system/server_reliable_system.h"
 #include "src/server/server_system/server_system.h"
 
 #include <algorithm>
@@ -27,6 +27,7 @@ void ServerSystemInstance::Enter(bool host) {
     ServerSystem::server_systems_ = {
         ServerMain::Run,
         ServerSceneInstance::Run,
+        ServerReliableSystem::Run,
         ServerHeartbeatSystem::RunServerHeartbeat,
         ServerHeartbeatSystem::RunClientHeartbeat,
         SceneSystemInstance::RunNetwork,

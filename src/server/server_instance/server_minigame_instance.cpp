@@ -82,7 +82,26 @@ std::unique_ptr<fbs::PlayerT> MakePlayer(uint64_t client_id) {
       ServerClientInstance::clients_.at(client_id).player_t);
 }
 
+// 请求号回显：HandleClient 处理某个客户端的请求期间，发给同一个人的事件带上
+// 他的请求号（语义同 ServerPartyInstance 那边的 ReplyScope）。
+uint64_t g_reply_client = 0;
+uint64_t g_reply_request_id = 0;
+
+struct ReplyScope {
+  ReplyScope(uint64_t client, uint64_t request) {
+    g_reply_client = client;
+    g_reply_request_id = request;
+  }
+  ~ReplyScope() {
+    g_reply_client = 0;
+    g_reply_request_id = 0;
+  }
+};
+
 void SendTo(uint64_t client_id, fbs::ServerCharacterMinigameT& m) {
+  if (client_id == g_reply_client && m.request_id == 0) {
+    m.request_id = g_reply_request_id;
+  }
   if (client_id != 0) {
     // client_id 已编码地址，直接发；不依赖 clients_ 注册表。
     ServerResponse::SendToClient(client_id, m);
@@ -203,6 +222,8 @@ void ServerMinigameInstance::HandleClient(uint64_t client_id,
   if (!ClientAlive(client_id)) {
     return;
   }
+  // 这个请求的应答（发给发起者本人的事件）回显它的请求号。
+  ReplyScope reply_scope(client_id, r.request_id);
   auto& rooms = Rooms();
 
   switch (r.step) {

@@ -1,5 +1,6 @@
 #include "src/server/server_instance/server_messenger_instance.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
@@ -82,7 +83,26 @@ std::unique_ptr<fbs::PlayerT> LoadPlayer(uint64_t client_id) {
       ServerClientInstance::clients_.at(client_id).player_t);
 }
 
+// 请求号回显：HandleMessenger 处理某个客户端的请求期间，发给同一个人的事件
+// 带上他的请求号（语义同 ServerPartyInstance 那边的 ReplyScope）。
+uint64_t g_reply_client = 0;
+uint64_t g_reply_request_id = 0;
+
+struct ReplyScope {
+  ReplyScope(uint64_t client, uint64_t request) {
+    g_reply_client = client;
+    g_reply_request_id = request;
+  }
+  ~ReplyScope() {
+    g_reply_client = 0;
+    g_reply_request_id = 0;
+  }
+};
+
 void SendToClient(uint64_t client_id, fbs::ServerCharacterMessengerT& m) {
+  if (client_id == g_reply_client && m.request_id == 0) {
+    m.request_id = g_reply_request_id;
+  }
   if (ClientAlive(client_id)) {
     ServerResponse::SendToClient(client_id, m);
   }
@@ -171,6 +191,8 @@ void ServerMessengerInstance::HandleMessenger(
   if (!ClientAlive(client_id)) {
     return;
   }
+  // 这个请求的应答（发给发起者本人的事件）回显它的请求号。
+  ReplyScope reply_scope(client_id, r.request_id);
 
   switch (r.step) {
     // 进入/创建房间（095 OnCreate：CP 143 step0 + SN）。
@@ -409,6 +431,8 @@ bool ServerMessengerInstance::Run() {
 
 void ServerMessengerInstance::HandleServer(
     uint64_t client_id, fbs::ServerCharacterMessengerT& r) {
+  // 这条是某个请求的应答：发起方那边就不用再重发了。
+  RoomRequestLogicSystem::Ack(r.request_id);
   auto add_name = [&](std::u16string fmt, const fbs::PlayerT* p,
                       int color = 1) {
     std::u16string name = p != nullptr && p->character != nullptr

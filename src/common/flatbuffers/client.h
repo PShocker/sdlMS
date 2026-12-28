@@ -157,6 +157,38 @@ struct ClientMobLifeAck;
 struct ClientMobLifeAckBuilder;
 struct ClientMobLifeAckT;
 
+struct ClientCharacterDropAck;
+struct ClientCharacterDropAckBuilder;
+struct ClientCharacterDropAckT;
+
+struct ClientCharacterPickAck;
+struct ClientCharacterPickAckBuilder;
+struct ClientCharacterPickAckT;
+
+struct ClientCharacterInAck;
+struct ClientCharacterInAckBuilder;
+struct ClientCharacterInAckT;
+
+struct ClientCharacterOutAck;
+struct ClientCharacterOutAckBuilder;
+struct ClientCharacterOutAckT;
+
+struct ClientCreateMobAck;
+struct ClientCreateMobAckBuilder;
+struct ClientCreateMobAckT;
+
+struct ClientCreateDropAck;
+struct ClientCreateDropAckBuilder;
+struct ClientCreateDropAckT;
+
+struct ClientDropFadeAck;
+struct ClientDropFadeAckBuilder;
+struct ClientDropFadeAckT;
+
+struct ClientTradeEventAck;
+struct ClientTradeEventAckBuilder;
+struct ClientTradeEventAckT;
+
 struct ClientHeartbeatT : public ::flatbuffers::NativeTable {
   typedef ClientHeartbeat TableType;
 };
@@ -1063,6 +1095,7 @@ struct ClientCharacterDropT : public ::flatbuffers::NativeTable {
   typedef ClientCharacterDrop TableType;
   uint32_t map_id = 0;
   std::unique_ptr<fbs::DropT> payload{};
+  uint64_t request_id = 0;
   ClientCharacterDropT() = default;
   ClientCharacterDropT(const ClientCharacterDropT &o);
   ClientCharacterDropT(ClientCharacterDropT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1074,7 +1107,8 @@ struct ClientCharacterDrop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   typedef ClientCharacterDropBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MAP_ID = 4,
-    VT_PAYLOAD = 6
+    VT_PAYLOAD = 6,
+    VT_REQUEST_ID = 8
   };
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
@@ -1088,12 +1122,19 @@ struct ClientCharacterDrop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   fbs::Drop *mutable_payload() {
     return GetPointer<fbs::Drop *>(VT_PAYLOAD);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyTable(payload()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterDropT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1111,6 +1152,9 @@ struct ClientCharacterDropBuilder {
   void add_payload(::flatbuffers::Offset<fbs::Drop> payload) {
     fbb_.AddOffset(ClientCharacterDrop::VT_PAYLOAD, payload);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterDrop::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterDropBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1125,8 +1169,10 @@ struct ClientCharacterDropBuilder {
 inline ::flatbuffers::Offset<ClientCharacterDrop> CreateClientCharacterDrop(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t map_id = 0,
-    ::flatbuffers::Offset<fbs::Drop> payload = 0) {
+    ::flatbuffers::Offset<fbs::Drop> payload = 0,
+    uint64_t request_id = 0) {
   ClientCharacterDropBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_payload(payload);
   builder_.add_map_id(map_id);
   return builder_.Finish();
@@ -1214,6 +1260,7 @@ struct ClientCharacterPickT : public ::flatbuffers::NativeTable {
   uint32_t map_id = 0;
   uint64_t random_id = 0;
   int8_t pet_index = 0;
+  uint64_t request_id = 0;
 };
 
 struct ClientCharacterPick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1222,7 +1269,8 @@ struct ClientCharacterPick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MAP_ID = 4,
     VT_RANDOM_ID = 6,
-    VT_PET_INDEX = 8
+    VT_PET_INDEX = 8,
+    VT_REQUEST_ID = 10
   };
   uint32_t map_id() const {
     return GetField<uint32_t>(VT_MAP_ID, 0);
@@ -1242,12 +1290,19 @@ struct ClientCharacterPick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   bool mutate_pet_index(int8_t _pet_index = 0) {
     return SetField<int8_t>(VT_PET_INDEX, _pet_index, 0);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
            VerifyField<uint64_t>(verifier, VT_RANDOM_ID, 8) &&
            VerifyField<int8_t>(verifier, VT_PET_INDEX, 1) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterPickT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1268,6 +1323,9 @@ struct ClientCharacterPickBuilder {
   void add_pet_index(int8_t pet_index) {
     fbb_.AddElement<int8_t>(ClientCharacterPick::VT_PET_INDEX, pet_index, 0);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterPick::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterPickBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1283,8 +1341,10 @@ inline ::flatbuffers::Offset<ClientCharacterPick> CreateClientCharacterPick(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t map_id = 0,
     uint64_t random_id = 0,
-    int8_t pet_index = 0) {
+    int8_t pet_index = 0,
+    uint64_t request_id = 0) {
   ClientCharacterPickBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_random_id(random_id);
   builder_.add_map_id(map_id);
   builder_.add_pet_index(pet_index);
@@ -1358,6 +1418,7 @@ struct ClientCharacterTradeT : public ::flatbuffers::NativeTable {
   std::string msg{};
   uint64_t trade_id = 0;
   uint32_t seq = 0;
+  uint64_t request_id = 0;
 };
 
 struct ClientCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1371,7 +1432,8 @@ struct ClientCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
     VT_MESO = 12,
     VT_MSG = 14,
     VT_TRADE_ID = 16,
-    VT_SEQ = 18
+    VT_SEQ = 18,
+    VT_REQUEST_ID = 20
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -1421,6 +1483,12 @@ struct ClientCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   bool mutate_seq(uint32_t _seq = 0) {
     return SetField<uint32_t>(VT_SEQ, _seq, 0);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -1436,6 +1504,7 @@ struct ClientCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
            verifier.VerifyString(msg()) &&
            VerifyField<uint64_t>(verifier, VT_TRADE_ID, 8) &&
            VerifyField<uint32_t>(verifier, VT_SEQ, 4) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterTradeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1471,6 +1540,9 @@ struct ClientCharacterTradeBuilder {
   void add_seq(uint32_t seq) {
     fbb_.AddElement<uint32_t>(ClientCharacterTrade::VT_SEQ, seq, 0);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterTrade::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterTradeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1491,8 +1563,10 @@ inline ::flatbuffers::Offset<ClientCharacterTrade> CreateClientCharacterTrade(
     uint64_t meso = 0,
     ::flatbuffers::Offset<::flatbuffers::String> msg = 0,
     uint64_t trade_id = 0,
-    uint32_t seq = 0) {
+    uint32_t seq = 0,
+    uint64_t request_id = 0) {
   ClientCharacterTradeBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_trade_id(trade_id);
   builder_.add_meso(meso);
   builder_.add_to_id(to_id);
@@ -1513,7 +1587,8 @@ inline ::flatbuffers::Offset<ClientCharacterTrade> CreateClientCharacterTradeDir
     uint64_t meso = 0,
     const char *msg = nullptr,
     uint64_t trade_id = 0,
-    uint32_t seq = 0) {
+    uint32_t seq = 0,
+    uint64_t request_id = 0) {
   auto payload_type__ = payload_type ? _fbb.CreateVector<uint8_t>(*payload_type) : 0;
   auto payload__ = payload ? _fbb.CreateVector<::flatbuffers::Offset<void>>(*payload) : 0;
   auto msg__ = msg ? _fbb.CreateString(msg) : 0;
@@ -1526,7 +1601,8 @@ inline ::flatbuffers::Offset<ClientCharacterTrade> CreateClientCharacterTradeDir
       meso,
       msg__,
       trade_id,
-      seq);
+      seq,
+      request_id);
 }
 
 ::flatbuffers::Offset<ClientCharacterTrade> CreateClientCharacterTrade(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterTradeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1847,6 +1923,7 @@ struct ClientCharacterPartyT : public ::flatbuffers::NativeTable {
   typedef ClientCharacterParty TableType;
   uint8_t step = 0;
   uint64_t to_id = 0;
+  uint64_t request_id = 0;
 };
 
 struct ClientCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1854,7 +1931,8 @@ struct ClientCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   typedef ClientCharacterPartyBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_STEP = 4,
-    VT_TO_ID = 6
+    VT_TO_ID = 6,
+    VT_REQUEST_ID = 8
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -1868,11 +1946,18 @@ struct ClientCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   bool mutate_to_id(uint64_t _to_id = 0) {
     return SetField<uint64_t>(VT_TO_ID, _to_id, 0);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_STEP, 1) &&
            VerifyField<uint64_t>(verifier, VT_TO_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterPartyT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1890,6 +1975,9 @@ struct ClientCharacterPartyBuilder {
   void add_to_id(uint64_t to_id) {
     fbb_.AddElement<uint64_t>(ClientCharacterParty::VT_TO_ID, to_id, 0);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterParty::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterPartyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1904,8 +1992,10 @@ struct ClientCharacterPartyBuilder {
 inline ::flatbuffers::Offset<ClientCharacterParty> CreateClientCharacterParty(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint8_t step = 0,
-    uint64_t to_id = 0) {
+    uint64_t to_id = 0,
+    uint64_t request_id = 0) {
   ClientCharacterPartyBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_to_id(to_id);
   builder_.add_step(step);
   return builder_.Finish();
@@ -2590,6 +2680,7 @@ struct ClientCharacterMinigameT : public ::flatbuffers::NativeTable {
   uint8_t x = 0;
   uint8_t y = 0;
   std::vector<uint16_t> chat{};
+  uint64_t request_id = 0;
 };
 
 struct ClientCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2599,7 +2690,8 @@ struct ClientCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
     VT_STEP = 4,
     VT_X = 6,
     VT_Y = 8,
-    VT_CHAT = 10
+    VT_CHAT = 10,
+    VT_REQUEST_ID = 12
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -2625,6 +2717,12 @@ struct ClientCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
   ::flatbuffers::Vector<uint16_t> *mutable_chat() {
     return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2633,6 +2731,7 @@ struct ClientCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
            VerifyField<uint8_t>(verifier, VT_Y, 1) &&
            VerifyOffset(verifier, VT_CHAT) &&
            verifier.VerifyVector(chat()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterMinigameT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2656,6 +2755,9 @@ struct ClientCharacterMinigameBuilder {
   void add_chat(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat) {
     fbb_.AddOffset(ClientCharacterMinigame::VT_CHAT, chat);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterMinigame::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterMinigameBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2672,8 +2774,10 @@ inline ::flatbuffers::Offset<ClientCharacterMinigame> CreateClientCharacterMinig
     uint8_t step = 0,
     uint8_t x = 0,
     uint8_t y = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0,
+    uint64_t request_id = 0) {
   ClientCharacterMinigameBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_chat(chat);
   builder_.add_y(y);
   builder_.add_x(x);
@@ -2686,14 +2790,16 @@ inline ::flatbuffers::Offset<ClientCharacterMinigame> CreateClientCharacterMinig
     uint8_t step = 0,
     uint8_t x = 0,
     uint8_t y = 0,
-    const std::vector<uint16_t> *chat = nullptr) {
+    const std::vector<uint16_t> *chat = nullptr,
+    uint64_t request_id = 0) {
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   return fbs::CreateClientCharacterMinigame(
       _fbb,
       step,
       x,
       y,
-      chat__);
+      chat__,
+      request_id);
 }
 
 ::flatbuffers::Offset<ClientCharacterMinigame> CreateClientCharacterMinigame(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterMinigameT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2709,6 +2815,7 @@ struct ClientCharacterShopT : public ::flatbuffers::NativeTable {
   uint32_t hired_item = 0;
   int32_t pos_x = 0;
   int32_t pos_y = 0;
+  uint64_t request_id = 0;
   ClientCharacterShopT() = default;
   ClientCharacterShopT(const ClientCharacterShopT &o);
   ClientCharacterShopT(ClientCharacterShopT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2727,7 +2834,8 @@ struct ClientCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
     VT_GOODS = 14,
     VT_HIRED_ITEM = 16,
     VT_POS_X = 18,
-    VT_POS_Y = 20
+    VT_POS_Y = 20,
+    VT_REQUEST_ID = 22
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -2783,6 +2891,12 @@ struct ClientCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   bool mutate_pos_y(int32_t _pos_y = 0) {
     return SetField<int32_t>(VT_POS_Y, _pos_y, 0);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2798,6 +2912,7 @@ struct ClientCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
            VerifyField<uint32_t>(verifier, VT_HIRED_ITEM, 4) &&
            VerifyField<int32_t>(verifier, VT_POS_X, 4) &&
            VerifyField<int32_t>(verifier, VT_POS_Y, 4) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterShopT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2836,6 +2951,9 @@ struct ClientCharacterShopBuilder {
   void add_pos_y(int32_t pos_y) {
     fbb_.AddElement<int32_t>(ClientCharacterShop::VT_POS_Y, pos_y, 0);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterShop::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterShopBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2857,8 +2975,10 @@ inline ::flatbuffers::Offset<ClientCharacterShop> CreateClientCharacterShop(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::ShopGoods>>> goods = 0,
     uint32_t hired_item = 0,
     int32_t pos_x = 0,
-    int32_t pos_y = 0) {
+    int32_t pos_y = 0,
+    uint64_t request_id = 0) {
   ClientCharacterShopBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_to_id(to_id);
   builder_.add_pos_y(pos_y);
   builder_.add_pos_x(pos_x);
@@ -2881,7 +3001,8 @@ inline ::flatbuffers::Offset<ClientCharacterShop> CreateClientCharacterShopDirec
     const std::vector<::flatbuffers::Offset<fbs::ShopGoods>> *goods = nullptr,
     uint32_t hired_item = 0,
     int32_t pos_x = 0,
-    int32_t pos_y = 0) {
+    int32_t pos_y = 0,
+    uint64_t request_id = 0) {
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   auto goods__ = goods ? _fbb.CreateVector<::flatbuffers::Offset<fbs::ShopGoods>>(*goods) : 0;
   return fbs::CreateClientCharacterShop(
@@ -2894,7 +3015,8 @@ inline ::flatbuffers::Offset<ClientCharacterShop> CreateClientCharacterShopDirec
       goods__,
       hired_item,
       pos_x,
-      pos_y);
+      pos_y,
+      request_id);
 }
 
 ::flatbuffers::Offset<ClientCharacterShop> CreateClientCharacterShop(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterShopT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2905,6 +3027,7 @@ struct ClientCharacterMessengerT : public ::flatbuffers::NativeTable {
   uint64_t to_id = 0;
   uint8_t x = 0;
   std::vector<uint16_t> chat{};
+  uint64_t request_id = 0;
 };
 
 struct ClientCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2914,7 +3037,8 @@ struct ClientCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
     VT_STEP = 4,
     VT_TO_ID = 6,
     VT_X = 8,
-    VT_CHAT = 10
+    VT_CHAT = 10,
+    VT_REQUEST_ID = 12
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -2940,6 +3064,12 @@ struct ClientCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
   ::flatbuffers::Vector<uint16_t> *mutable_chat() {
     return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -2948,6 +3078,7 @@ struct ClientCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
            VerifyField<uint8_t>(verifier, VT_X, 1) &&
            VerifyOffset(verifier, VT_CHAT) &&
            verifier.VerifyVector(chat()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ClientCharacterMessengerT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2971,6 +3102,9 @@ struct ClientCharacterMessengerBuilder {
   void add_chat(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat) {
     fbb_.AddOffset(ClientCharacterMessenger::VT_CHAT, chat);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterMessenger::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ClientCharacterMessengerBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2987,8 +3121,10 @@ inline ::flatbuffers::Offset<ClientCharacterMessenger> CreateClientCharacterMess
     uint8_t step = 0,
     uint64_t to_id = 0,
     uint8_t x = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0,
+    uint64_t request_id = 0) {
   ClientCharacterMessengerBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_to_id(to_id);
   builder_.add_chat(chat);
   builder_.add_x(x);
@@ -3001,14 +3137,16 @@ inline ::flatbuffers::Offset<ClientCharacterMessenger> CreateClientCharacterMess
     uint8_t step = 0,
     uint64_t to_id = 0,
     uint8_t x = 0,
-    const std::vector<uint16_t> *chat = nullptr) {
+    const std::vector<uint16_t> *chat = nullptr,
+    uint64_t request_id = 0) {
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   return fbs::CreateClientCharacterMessenger(
       _fbb,
       step,
       to_id,
       x,
-      chat__);
+      chat__,
+      request_id);
 }
 
 ::flatbuffers::Offset<ClientCharacterMessenger> CreateClientCharacterMessenger(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterMessengerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -3348,6 +3486,552 @@ inline ::flatbuffers::Offset<ClientMobLifeAck> CreateClientMobLifeAck(
 }
 
 ::flatbuffers::Offset<ClientMobLifeAck> CreateClientMobLifeAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientMobLifeAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientCharacterDropAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCharacterDropAck TableType;
+  uint32_t map_id = 0;
+  uint64_t random_id = 0;
+};
+
+struct ClientCharacterDropAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCharacterDropAckT NativeTableType;
+  typedef ClientCharacterDropAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_RANDOM_ID = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t random_id() const {
+    return GetField<uint64_t>(VT_RANDOM_ID, 0);
+  }
+  bool mutate_random_id(uint64_t _random_id = 0) {
+    return SetField<uint64_t>(VT_RANDOM_ID, _random_id, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_RANDOM_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientCharacterDropAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCharacterDropAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCharacterDropAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterDropAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCharacterDropAckBuilder {
+  typedef ClientCharacterDropAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCharacterDropAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_random_id(uint64_t random_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterDropAck::VT_RANDOM_ID, random_id, 0);
+  }
+  explicit ClientCharacterDropAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCharacterDropAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCharacterDropAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCharacterDropAck> CreateClientCharacterDropAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t random_id = 0) {
+  ClientCharacterDropAckBuilder builder_(_fbb);
+  builder_.add_random_id(random_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCharacterDropAck> CreateClientCharacterDropAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterDropAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientCharacterPickAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCharacterPickAck TableType;
+  uint32_t map_id = 0;
+  uint64_t random_id = 0;
+};
+
+struct ClientCharacterPickAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCharacterPickAckT NativeTableType;
+  typedef ClientCharacterPickAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_RANDOM_ID = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t random_id() const {
+    return GetField<uint64_t>(VT_RANDOM_ID, 0);
+  }
+  bool mutate_random_id(uint64_t _random_id = 0) {
+    return SetField<uint64_t>(VT_RANDOM_ID, _random_id, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_RANDOM_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientCharacterPickAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCharacterPickAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCharacterPickAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPickAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCharacterPickAckBuilder {
+  typedef ClientCharacterPickAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCharacterPickAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_random_id(uint64_t random_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterPickAck::VT_RANDOM_ID, random_id, 0);
+  }
+  explicit ClientCharacterPickAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCharacterPickAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCharacterPickAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCharacterPickAck> CreateClientCharacterPickAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t random_id = 0) {
+  ClientCharacterPickAckBuilder builder_(_fbb);
+  builder_.add_random_id(random_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCharacterPickAck> CreateClientCharacterPickAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPickAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientCharacterInAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCharacterInAck TableType;
+  uint32_t map_id = 0;
+  uint64_t client_id = 0;
+};
+
+struct ClientCharacterInAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCharacterInAckT NativeTableType;
+  typedef ClientCharacterInAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_CLIENT_ID = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t client_id() const {
+    return GetField<uint64_t>(VT_CLIENT_ID, 0);
+  }
+  bool mutate_client_id(uint64_t _client_id = 0) {
+    return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientCharacterInAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCharacterInAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCharacterInAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterInAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCharacterInAckBuilder {
+  typedef ClientCharacterInAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCharacterInAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_client_id(uint64_t client_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterInAck::VT_CLIENT_ID, client_id, 0);
+  }
+  explicit ClientCharacterInAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCharacterInAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCharacterInAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCharacterInAck> CreateClientCharacterInAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t client_id = 0) {
+  ClientCharacterInAckBuilder builder_(_fbb);
+  builder_.add_client_id(client_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCharacterInAck> CreateClientCharacterInAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterInAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientCharacterOutAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCharacterOutAck TableType;
+  uint32_t map_id = 0;
+  uint64_t client_id = 0;
+};
+
+struct ClientCharacterOutAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCharacterOutAckT NativeTableType;
+  typedef ClientCharacterOutAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_CLIENT_ID = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t client_id() const {
+    return GetField<uint64_t>(VT_CLIENT_ID, 0);
+  }
+  bool mutate_client_id(uint64_t _client_id = 0) {
+    return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientCharacterOutAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCharacterOutAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCharacterOutAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterOutAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCharacterOutAckBuilder {
+  typedef ClientCharacterOutAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCharacterOutAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_client_id(uint64_t client_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterOutAck::VT_CLIENT_ID, client_id, 0);
+  }
+  explicit ClientCharacterOutAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCharacterOutAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCharacterOutAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCharacterOutAck> CreateClientCharacterOutAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t client_id = 0) {
+  ClientCharacterOutAckBuilder builder_(_fbb);
+  builder_.add_client_id(client_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCharacterOutAck> CreateClientCharacterOutAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterOutAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientCreateMobAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCreateMobAck TableType;
+  uint32_t map_id = 0;
+  uint32_t mob_index = 0;
+};
+
+struct ClientCreateMobAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCreateMobAckT NativeTableType;
+  typedef ClientCreateMobAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_MOB_INDEX = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint32_t mob_index() const {
+    return GetField<uint32_t>(VT_MOB_INDEX, 0);
+  }
+  bool mutate_mob_index(uint32_t _mob_index = 0) {
+    return SetField<uint32_t>(VT_MOB_INDEX, _mob_index, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
+           verifier.EndTable();
+  }
+  ClientCreateMobAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCreateMobAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCreateMobAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateMobAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCreateMobAckBuilder {
+  typedef ClientCreateMobAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCreateMobAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_mob_index(uint32_t mob_index) {
+    fbb_.AddElement<uint32_t>(ClientCreateMobAck::VT_MOB_INDEX, mob_index, 0);
+  }
+  explicit ClientCreateMobAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCreateMobAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCreateMobAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCreateMobAck> CreateClientCreateMobAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint32_t mob_index = 0) {
+  ClientCreateMobAckBuilder builder_(_fbb);
+  builder_.add_mob_index(mob_index);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCreateMobAck> CreateClientCreateMobAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateMobAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientCreateDropAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCreateDropAck TableType;
+  uint32_t map_id = 0;
+  uint64_t random_id = 0;
+};
+
+struct ClientCreateDropAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCreateDropAckT NativeTableType;
+  typedef ClientCreateDropAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_RANDOM_ID = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t random_id() const {
+    return GetField<uint64_t>(VT_RANDOM_ID, 0);
+  }
+  bool mutate_random_id(uint64_t _random_id = 0) {
+    return SetField<uint64_t>(VT_RANDOM_ID, _random_id, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_RANDOM_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientCreateDropAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCreateDropAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCreateDropAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateDropAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCreateDropAckBuilder {
+  typedef ClientCreateDropAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCreateDropAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_random_id(uint64_t random_id) {
+    fbb_.AddElement<uint64_t>(ClientCreateDropAck::VT_RANDOM_ID, random_id, 0);
+  }
+  explicit ClientCreateDropAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCreateDropAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCreateDropAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCreateDropAck> CreateClientCreateDropAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t random_id = 0) {
+  ClientCreateDropAckBuilder builder_(_fbb);
+  builder_.add_random_id(random_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCreateDropAck> CreateClientCreateDropAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateDropAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientDropFadeAckT : public ::flatbuffers::NativeTable {
+  typedef ClientDropFadeAck TableType;
+  uint32_t map_id = 0;
+  uint64_t random_id = 0;
+};
+
+struct ClientDropFadeAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientDropFadeAckT NativeTableType;
+  typedef ClientDropFadeAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_RANDOM_ID = 6
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t random_id() const {
+    return GetField<uint64_t>(VT_RANDOM_ID, 0);
+  }
+  bool mutate_random_id(uint64_t _random_id = 0) {
+    return SetField<uint64_t>(VT_RANDOM_ID, _random_id, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_RANDOM_ID, 8) &&
+           verifier.EndTable();
+  }
+  ClientDropFadeAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientDropFadeAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientDropFadeAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientDropFadeAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientDropFadeAckBuilder {
+  typedef ClientDropFadeAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientDropFadeAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_random_id(uint64_t random_id) {
+    fbb_.AddElement<uint64_t>(ClientDropFadeAck::VT_RANDOM_ID, random_id, 0);
+  }
+  explicit ClientDropFadeAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientDropFadeAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientDropFadeAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientDropFadeAck> CreateClientDropFadeAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t random_id = 0) {
+  ClientDropFadeAckBuilder builder_(_fbb);
+  builder_.add_random_id(random_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientDropFadeAck> CreateClientDropFadeAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientDropFadeAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ClientTradeEventAckT : public ::flatbuffers::NativeTable {
+  typedef ClientTradeEventAck TableType;
+  uint64_t event_seq = 0;
+};
+
+struct ClientTradeEventAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientTradeEventAckT NativeTableType;
+  typedef ClientTradeEventAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_EVENT_SEQ = 4
+  };
+  uint64_t event_seq() const {
+    return GetField<uint64_t>(VT_EVENT_SEQ, 0);
+  }
+  bool mutate_event_seq(uint64_t _event_seq = 0) {
+    return SetField<uint64_t>(VT_EVENT_SEQ, _event_seq, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_EVENT_SEQ, 8) &&
+           verifier.EndTable();
+  }
+  ClientTradeEventAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientTradeEventAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientTradeEventAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientTradeEventAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientTradeEventAckBuilder {
+  typedef ClientTradeEventAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_event_seq(uint64_t event_seq) {
+    fbb_.AddElement<uint64_t>(ClientTradeEventAck::VT_EVENT_SEQ, event_seq, 0);
+  }
+  explicit ClientTradeEventAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientTradeEventAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientTradeEventAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientTradeEventAck> CreateClientTradeEventAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t event_seq = 0) {
+  ClientTradeEventAckBuilder builder_(_fbb);
+  builder_.add_event_seq(event_seq);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientTradeEventAck> CreateClientTradeEventAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientTradeEventAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 inline ClientHeartbeatT *ClientHeartbeat::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ClientHeartbeatT>(new ClientHeartbeatT());
@@ -3769,12 +4453,14 @@ inline ::flatbuffers::Offset<ClientCharacterPetMove> ClientCharacterPetMove::Pac
 
 inline ClientCharacterDropT::ClientCharacterDropT(const ClientCharacterDropT &o)
       : map_id(o.map_id),
-        payload((o.payload) ? new fbs::DropT(*o.payload) : nullptr) {
+        payload((o.payload) ? new fbs::DropT(*o.payload) : nullptr),
+        request_id(o.request_id) {
 }
 
 inline ClientCharacterDropT &ClientCharacterDropT::operator=(ClientCharacterDropT o) FLATBUFFERS_NOEXCEPT {
   std::swap(map_id, o.map_id);
   std::swap(payload, o.payload);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -3789,6 +4475,7 @@ inline void ClientCharacterDrop::UnPackTo(ClientCharacterDropT *_o, const ::flat
   (void)_resolver;
   { auto _e = map_id(); _o->map_id = _e; }
   { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::DropT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterDrop> CreateClientCharacterDrop(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterDropT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3801,10 +4488,12 @@ inline ::flatbuffers::Offset<ClientCharacterDrop> ClientCharacterDrop::Pack(::fl
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterDropT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _map_id = _o->map_id;
   auto _payload = _o->payload ? CreateDrop(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterDrop(
       _fbb,
       _map_id,
-      _payload);
+      _payload,
+      _request_id);
 }
 
 inline ClientCharacterT::ClientCharacterT(const ClientCharacterT &o)
@@ -3859,6 +4548,7 @@ inline void ClientCharacterPick::UnPackTo(ClientCharacterPickT *_o, const ::flat
   { auto _e = map_id(); _o->map_id = _e; }
   { auto _e = random_id(); _o->random_id = _e; }
   { auto _e = pet_index(); _o->pet_index = _e; }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterPick> CreateClientCharacterPick(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPickT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3872,11 +4562,13 @@ inline ::flatbuffers::Offset<ClientCharacterPick> ClientCharacterPick::Pack(::fl
   auto _map_id = _o->map_id;
   auto _random_id = _o->random_id;
   auto _pet_index = _o->pet_index;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterPick(
       _fbb,
       _map_id,
       _random_id,
-      _pet_index);
+      _pet_index,
+      _request_id);
 }
 
 inline ClientCharacterInfoT *ClientCharacterInfo::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -3922,6 +4614,7 @@ inline void ClientCharacterTrade::UnPackTo(ClientCharacterTradeT *_o, const ::fl
   { auto _e = msg(); if (_e) _o->msg = _e->str(); }
   { auto _e = trade_id(); _o->trade_id = _e; }
   { auto _e = seq(); _o->seq = _e; }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterTrade> CreateClientCharacterTrade(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterTradeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3940,6 +4633,7 @@ inline ::flatbuffers::Offset<ClientCharacterTrade> ClientCharacterTrade::Pack(::
   auto _msg = _o->msg.empty() ? 0 : _fbb.CreateString(_o->msg);
   auto _trade_id = _o->trade_id;
   auto _seq = _o->seq;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterTrade(
       _fbb,
       _step,
@@ -3949,7 +4643,8 @@ inline ::flatbuffers::Offset<ClientCharacterTrade> ClientCharacterTrade::Pack(::
       _meso,
       _msg,
       _trade_id,
-      _seq);
+      _seq,
+      _request_id);
 }
 
 inline ClientCharacterStateT::ClientCharacterStateT(const ClientCharacterStateT &o)
@@ -4124,6 +4819,7 @@ inline void ClientCharacterParty::UnPackTo(ClientCharacterPartyT *_o, const ::fl
   (void)_resolver;
   { auto _e = step(); _o->step = _e; }
   { auto _e = to_id(); _o->to_id = _e; }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterParty> CreateClientCharacterParty(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPartyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4136,10 +4832,12 @@ inline ::flatbuffers::Offset<ClientCharacterParty> ClientCharacterParty::Pack(::
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterPartyT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _step = _o->step;
   auto _to_id = _o->to_id;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterParty(
       _fbb,
       _step,
-      _to_id);
+      _to_id,
+      _request_id);
 }
 
 inline ClientReactorT::ClientReactorT(const ClientReactorT &o)
@@ -4465,6 +5163,7 @@ inline void ClientCharacterMinigame::UnPackTo(ClientCharacterMinigameT *_o, cons
   { auto _e = x(); _o->x = _e; }
   { auto _e = y(); _o->y = _e; }
   { auto _e = chat(); if (_e) { _o->chat.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chat[_i] = _e->Get(_i); } } else { _o->chat.resize(0); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterMinigame> CreateClientCharacterMinigame(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterMinigameT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4479,12 +5178,14 @@ inline ::flatbuffers::Offset<ClientCharacterMinigame> ClientCharacterMinigame::P
   auto _x = _o->x;
   auto _y = _o->y;
   auto _chat = _o->chat.size() ? _fbb.CreateVector(_o->chat) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterMinigame(
       _fbb,
       _step,
       _x,
       _y,
-      _chat);
+      _chat,
+      _request_id);
 }
 
 inline ClientCharacterShopT::ClientCharacterShopT(const ClientCharacterShopT &o)
@@ -4495,7 +5196,8 @@ inline ClientCharacterShopT::ClientCharacterShopT(const ClientCharacterShopT &o)
         chat(o.chat),
         hired_item(o.hired_item),
         pos_x(o.pos_x),
-        pos_y(o.pos_y) {
+        pos_y(o.pos_y),
+        request_id(o.request_id) {
   goods.reserve(o.goods.size());
   for (const auto &goods_ : o.goods) { goods.emplace_back((goods_) ? new fbs::ShopGoodsT(*goods_) : nullptr); }
 }
@@ -4510,6 +5212,7 @@ inline ClientCharacterShopT &ClientCharacterShopT::operator=(ClientCharacterShop
   std::swap(hired_item, o.hired_item);
   std::swap(pos_x, o.pos_x);
   std::swap(pos_y, o.pos_y);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -4531,6 +5234,7 @@ inline void ClientCharacterShop::UnPackTo(ClientCharacterShopT *_o, const ::flat
   { auto _e = hired_item(); _o->hired_item = _e; }
   { auto _e = pos_x(); _o->pos_x = _e; }
   { auto _e = pos_y(); _o->pos_y = _e; }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterShop> CreateClientCharacterShop(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterShopT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4550,6 +5254,7 @@ inline ::flatbuffers::Offset<ClientCharacterShop> ClientCharacterShop::Pack(::fl
   auto _hired_item = _o->hired_item;
   auto _pos_x = _o->pos_x;
   auto _pos_y = _o->pos_y;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterShop(
       _fbb,
       _step,
@@ -4560,7 +5265,8 @@ inline ::flatbuffers::Offset<ClientCharacterShop> ClientCharacterShop::Pack(::fl
       _goods,
       _hired_item,
       _pos_x,
-      _pos_y);
+      _pos_y,
+      _request_id);
 }
 
 inline ClientCharacterMessengerT *ClientCharacterMessenger::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -4576,6 +5282,7 @@ inline void ClientCharacterMessenger::UnPackTo(ClientCharacterMessengerT *_o, co
   { auto _e = to_id(); _o->to_id = _e; }
   { auto _e = x(); _o->x = _e; }
   { auto _e = chat(); if (_e) { _o->chat.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chat[_i] = _e->Get(_i); } } else { _o->chat.resize(0); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ClientCharacterMessenger> CreateClientCharacterMessenger(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterMessengerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4590,12 +5297,14 @@ inline ::flatbuffers::Offset<ClientCharacterMessenger> ClientCharacterMessenger:
   auto _to_id = _o->to_id;
   auto _x = _o->x;
   auto _chat = _o->chat.size() ? _fbb.CreateVector(_o->chat) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateClientCharacterMessenger(
       _fbb,
       _step,
       _to_id,
       _x,
-      _chat);
+      _chat,
+      _request_id);
 }
 
 inline ClientCharacterWeatherT *ClientCharacterWeather::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -4718,6 +5427,235 @@ inline ::flatbuffers::Offset<ClientMobLifeAck> ClientMobLifeAck::Pack(::flatbuff
       _map_id,
       _mob_index,
       _life_version);
+}
+
+inline ClientCharacterDropAckT *ClientCharacterDropAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCharacterDropAckT>(new ClientCharacterDropAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCharacterDropAck::UnPackTo(ClientCharacterDropAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = random_id(); _o->random_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCharacterDropAck> CreateClientCharacterDropAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterDropAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCharacterDropAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCharacterDropAck> ClientCharacterDropAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterDropAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterDropAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _random_id = _o->random_id;
+  return fbs::CreateClientCharacterDropAck(
+      _fbb,
+      _map_id,
+      _random_id);
+}
+
+inline ClientCharacterPickAckT *ClientCharacterPickAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCharacterPickAckT>(new ClientCharacterPickAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCharacterPickAck::UnPackTo(ClientCharacterPickAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = random_id(); _o->random_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCharacterPickAck> CreateClientCharacterPickAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPickAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCharacterPickAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCharacterPickAck> ClientCharacterPickAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterPickAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterPickAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _random_id = _o->random_id;
+  return fbs::CreateClientCharacterPickAck(
+      _fbb,
+      _map_id,
+      _random_id);
+}
+
+inline ClientCharacterInAckT *ClientCharacterInAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCharacterInAckT>(new ClientCharacterInAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCharacterInAck::UnPackTo(ClientCharacterInAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = client_id(); _o->client_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCharacterInAck> CreateClientCharacterInAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterInAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCharacterInAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCharacterInAck> ClientCharacterInAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterInAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterInAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _client_id = _o->client_id;
+  return fbs::CreateClientCharacterInAck(
+      _fbb,
+      _map_id,
+      _client_id);
+}
+
+inline ClientCharacterOutAckT *ClientCharacterOutAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCharacterOutAckT>(new ClientCharacterOutAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCharacterOutAck::UnPackTo(ClientCharacterOutAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = client_id(); _o->client_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCharacterOutAck> CreateClientCharacterOutAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterOutAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCharacterOutAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCharacterOutAck> ClientCharacterOutAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterOutAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterOutAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _client_id = _o->client_id;
+  return fbs::CreateClientCharacterOutAck(
+      _fbb,
+      _map_id,
+      _client_id);
+}
+
+inline ClientCreateMobAckT *ClientCreateMobAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCreateMobAckT>(new ClientCreateMobAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCreateMobAck::UnPackTo(ClientCreateMobAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = mob_index(); _o->mob_index = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCreateMobAck> CreateClientCreateMobAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateMobAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCreateMobAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCreateMobAck> ClientCreateMobAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateMobAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCreateMobAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _mob_index = _o->mob_index;
+  return fbs::CreateClientCreateMobAck(
+      _fbb,
+      _map_id,
+      _mob_index);
+}
+
+inline ClientCreateDropAckT *ClientCreateDropAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCreateDropAckT>(new ClientCreateDropAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCreateDropAck::UnPackTo(ClientCreateDropAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = random_id(); _o->random_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCreateDropAck> CreateClientCreateDropAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateDropAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCreateDropAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCreateDropAck> ClientCreateDropAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCreateDropAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCreateDropAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _random_id = _o->random_id;
+  return fbs::CreateClientCreateDropAck(
+      _fbb,
+      _map_id,
+      _random_id);
+}
+
+inline ClientDropFadeAckT *ClientDropFadeAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientDropFadeAckT>(new ClientDropFadeAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientDropFadeAck::UnPackTo(ClientDropFadeAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = random_id(); _o->random_id = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientDropFadeAck> CreateClientDropFadeAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientDropFadeAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientDropFadeAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientDropFadeAck> ClientDropFadeAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientDropFadeAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientDropFadeAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _random_id = _o->random_id;
+  return fbs::CreateClientDropFadeAck(
+      _fbb,
+      _map_id,
+      _random_id);
+}
+
+inline ClientTradeEventAckT *ClientTradeEventAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientTradeEventAckT>(new ClientTradeEventAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientTradeEventAck::UnPackTo(ClientTradeEventAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = event_seq(); _o->event_seq = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientTradeEventAck> CreateClientTradeEventAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientTradeEventAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientTradeEventAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientTradeEventAck> ClientTradeEventAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientTradeEventAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientTradeEventAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _event_seq = _o->event_seq;
+  return fbs::CreateClientTradeEventAck(
+      _fbb,
+      _event_seq);
 }
 
 }  // namespace fbs

@@ -5,6 +5,7 @@
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/flatbuffers/server.h"
@@ -13,6 +14,7 @@
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_character_instance.h"
 #include "src/server/server_instance/server_client_instance.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <flat_map>
 #include <memory>
@@ -69,6 +71,9 @@ std::flat_map<uint64_t, TradeRoom> g_rooms;        // trade_id -> 房间
 std::flat_map<uint64_t, uint64_t> g_trade_of;      // client_id -> trade_id
 std::flat_map<uint64_t, PendingTradeInvite> g_invites;  // 发起方 -> 邀请
 uint64_t g_next_trade_id = 1;
+// 交易事件序号：每发一条交易事件 +1（全局单调，不复用）。既是可靠投递的
+// 待确认键，也是客户端丢弃迟到/重复事件的依据。
+uint64_t g_next_event_seq = 1;
 
 bool Online(uint64_t client_id) {
   return ServerClientInstance::clients_.contains(client_id);
@@ -106,11 +111,40 @@ uint64_t& MesoOf(TradeRoom& room, uint64_t client_id) {
   return room.a == client_id ? room.meso_a : room.meso_b;
 }
 
+// 请求号回显：HandleClient 处理某个客户端的请求期间，发给同一个人的应答带上
+// 他的请求号（客户端据此知道「这条请求被答过」，没答就同号重发）。
+uint64_t g_reply_client = 0;
+uint64_t g_reply_request_id = 0;
+
+struct ReplyScope {
+  ReplyScope(uint64_t client, uint64_t request) {
+    g_reply_client = client;
+    g_reply_request_id = request;
+  }
+  ~ReplyScope() {
+    g_reply_client = 0;
+    g_reply_request_id = 0;
+  }
+};
+
 void Send(uint64_t to, fbs::ServerCharacterTradeT msg) {
   if (to == 0 || !Online(to)) {
     return;
   }
-  ServerResponse::SendToClient(to, msg);
+  if (to == g_reply_client && msg.request_id == 0) {
+    msg.request_id = g_reply_request_id;
+  }
+  // 留言（step 7）不重传：重发会在对方聊天记录里多出一条同一句话，而聊天丢
+  // 一条无所谓。其余交易事件都走可靠投递——丢了不会自己好：成交结果丢了双方
+  // 要等到 15 秒锁定超时、邀请丢了要等 30 秒、报价丢了对方一直看不到。
+  // 每条事件一个全局单调的 event_seq，客户端回 ClientTradeEventAck 才停。
+  if (msg.step == 7) {
+    ServerResponse::SendToClient(to, msg);
+    return;
+  }
+  msg.event_seq = g_next_event_seq++;
+  ServerReliableSystem::PublishOne(to, ServerReliableSystem::kTradeEvent,
+                                   /*map_id=*/0, msg.event_seq, 0, msg);
 }
 
 // 一条只带 step（+ 单号）的通知。
@@ -229,6 +263,9 @@ bool ServerTradeInstance::Run() {
 
 void ServerTradeInstance::HandleClient(uint64_t client_id,
                                        fbs::ClientCharacterTradeT& r) {
+  // 这个请求的回执（发给发起者本人的应答）带他的请求号；客户端没等到就会
+  // 原样重发同一条（请求号不变），这里靠下面各 case 的幂等分支重新回执。
+  ReplyScope reply_scope(client_id, r.request_id);
   switch (r.step) {
     case 0: {
       // 邀请：开房之前先挂起，等对方接受才建房间。
@@ -323,8 +360,10 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
         return;  // 确认后不许改价
       }
       // UDP 无序/重复：序号必须严格递增，否则会把旧报价盖回来。
+      // 同号（==）是客户端没等到回执后的原样重发：照常重新处理一遍（广播的
+      // 是同一份报价，幂等），但更旧的号（<）直接丢。
       uint32_t& seq = SeqOf(*room, client_id);
-      if (r.seq != 0 && r.seq <= seq) {
+      if (r.seq != 0 && r.seq < seq) {
         return;
       }
       if (r.seq != 0) {
@@ -347,6 +386,14 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
       sct.payload = OffersOf(*room, client_id);
       sct.meso = MesoOf(*room, client_id);
       Send(other, std::move(sct));
+      // 给发起者一句「服务端已经收下这份报价」的回执（step 10 回显请求号）：
+      // 没有它，客户端不知道发出去没有，会一直同号重发到死线。
+      {
+        fbs::ServerCharacterTradeT ack;
+        ack.step = 10;
+        ack.trade_id = room->id;
+        Send(client_id, std::move(ack));
+      }
       return;
     }
     case 2: {
@@ -359,11 +406,25 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
         return;
       }
       if (LockOf(*room, client_id)) {
+        // 已经锁过：这是同一条确认的重发（客户端没等到回执）。补一条「服务端
+        // 已经收下」的回执（step 2 回显请求号），不要再锁一遍/再发 step 4。
+        fbs::ServerCharacterTradeT ack;
+        ack.step = 2;
+        ack.trade_id = room->id;
+        Send(client_id, std::move(ack));
         return;
       }
       LockOf(*room, client_id) = true;
       const uint64_t trade_id = room->id;
       const uint64_t other = PartnerOf(*room, client_id);
+      // 先给发起者回一句「服务端已经收到并锁上了」（否则客户端不知道这条确认
+      // 有没有送到，会一直重发到死线）。
+      {
+        fbs::ServerCharacterTradeT ack;
+        ack.step = 2;
+        ack.trade_id = trade_id;
+        Send(client_id, std::move(ack));
+      }
       // 通知对方"我已确认"，让对方看到白色遮罩
       SendStep(other, 12, trade_id);
       if (!LockOf(*room, other)) {
@@ -447,7 +508,45 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
 
 void ServerTradeInstance::HandleServer(uint64_t client_id,
                                        fbs::ServerCharacterTradeT& r) {
+  // 交易事件是可靠投递的：处理完（含提前 return 的分支）就回执，服务端停止
+  // 重传。回执按事件序号认（event_seq；留言 step 7 没有序号，不回执）。
+  struct AckOnExit {
+    uint64_t event_seq;
+    ~AckOnExit() {
+      if (event_seq != 0) {
+        ClientRequest::SendTradeEventAck(event_seq);
+      }
+    }
+  } ack_on_exit{r.event_seq};
+  // 服务端回显了请求号 = 这条请求它收下了：停止同号重发（确认 step 2 / 报价
+  // step 10 的回执就是这么来的；回执本身这两个 step 在下面没有分支，什么都不做）。
+  RoomRequestLogicSystem::Ack(r.request_id);
+  // 同一单的事件按 event_seq 去重 / 防乱序：重传来的重复事件、以及比已经处理
+  // 过的那条更早的事件（UDP 乱序）都只回执、不再执行——否则旧的报价（step 6）
+  // 会把新的盖回去。别的单（邀请气泡、已关掉那单的迟到事件）走各自原有的幂等
+  // 处理，不在这个判断里。
+  {
+    static uint64_t seq_trade_id = 0;
+    static uint64_t seq_last = 0;
+    if (r.event_seq != 0 && TradeUiSystem::trade_id_ != 0 &&
+        r.trade_id == TradeUiSystem::trade_id_) {
+      if (r.trade_id != seq_trade_id) {
+        seq_trade_id = r.trade_id;
+        seq_last = 0;
+      }
+      if (r.event_seq <= seq_last) {
+        return;  // 重复/迟到：AckOnExit 照样回执
+      }
+      seq_last = r.event_seq;
+    }
+  }
+
   switch (r.step) {
+    // 服务端对自己请求的回执：只用于「停重发」，没有别的动作。
+    case 2:
+    case 10: {
+      break;
+    }
     case 0: {
       // 收到邀请：弹出交易提示条，由玩家点击接受后才建立交易。
       if (r.player == nullptr) {
@@ -470,6 +569,11 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       if (r.player == nullptr) {
         return;
       }
+      // 可靠投递会重传：同一单的窗口已经开着就别再 Close()+Open() 一遍
+      //（Open 会把已经放进去的报价退回来）。
+      if (TradeUiSystem::IsOpen() && TradeUiSystem::trade_id_ == r.trade_id) {
+        break;
+      }
       // 先 Close()（它会清 other_id_），再设置对方信息和 id，最后 Open()。
       TradeUiSystem::Close();
       TradeUiSystem::other_ =
@@ -491,14 +595,14 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       break;
     }
     case 6: {
-      // 对方更新了报价：记录用于显示。
-      TradeUiSystem::other_payload_ = std::move(r.payload);
+      // 对方更新了报价：记录用于显示（tooltip 用的道具副本一起重建）。
+      TradeUiSystem::SetOtherPayload(std::move(r.payload));
       TradeUiSystem::other_meso_ = r.meso;
       break;
     }
     case 4: {
       // 成交：结算物品与金币并关闭。
-      TradeUiSystem::other_payload_ = std::move(r.payload);
+      TradeUiSystem::SetOtherPayload(std::move(r.payload));
       TradeUiSystem::other_meso_ = r.meso;
       TradeUiSystem::ApplyTrade(r.trade_id);
       break;
@@ -544,25 +648,28 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       break;
     }
     case 5: {
-      // 对方取消了交易：弹提示，点确定后关窗
+      // 对方取消了交易：立刻关掉交易窗，再弹提示（不再等玩家点确定才关）。
       TradeUiSystem::waiting_ = false;
       TradeUiSystem::partner_left_ = true;  // 对方已离开，界面里不再显示对方角色
       // 撤掉还挂着的交易邀请气泡
       std::erase_if(PopupTipGameInstance::data_, [](const GamePopupTip& tip) {
         return tip.type == PopupTipEnums::kTrade;
       });
+      // 窗口还开着没有，要在关窗之前问（关窗会清掉 other_id_）。
+      const bool had_window = TradeUiSystem::IsOpen() &&
+                              TradeUiSystem::other_id_ != 0;
       NoticeUiSystem::Close();
-      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-      NoticeUiSystem::close_trade_with_notice_ = true;
-      if (TradeUiSystem::other_id_ == 0) {
-        // 交易栏还没开（邀请阶段被撤回）：只提示，没有窗口可关
-        NoticeUiSystem::notice_text_ =
-            WzResource::LoadMSString(u"tradeCanceledBeforeOpen");
-        NoticeUiSystem::on_confirm_ = nullptr;
-      } else {
-        NoticeUiSystem::notice_text_ = WzResource::LoadMSString(u"tradeCanceled");
-        NoticeUiSystem::on_confirm_ = [] { TradeUiSystem::Close(); };
+      if (had_window) {
+        // 押在交易里的东西按取消的宽限期退回（见 CloseOnPartnerCancel）。
+        TradeUiSystem::CloseOnPartnerCancel();
       }
+      NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
+      // 窗口已经自己关了，提示不用再负责关它。
+      NoticeUiSystem::close_trade_with_notice_ = false;
+      NoticeUiSystem::on_confirm_ = nullptr;
+      NoticeUiSystem::notice_text_ =
+          WzResource::LoadMSString(had_window ? u"tradeCanceled"
+                                              : u"tradeCanceledBeforeOpen");
       NoticeUiSystem::Open();
       break;
     }

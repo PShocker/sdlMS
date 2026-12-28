@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/client/game/game_input.h"
+#include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
 
 #include <cstdint>
@@ -82,10 +83,17 @@ class CursorGameInstance {
   struct CursorHandNetData {
     CursorHandNetType type;
     uint64_t id;
+    // 丢地请求的重发状态：回执没到就重发同一份请求（请求号不变，服务端按
+    // 它去重，只补回执不再造第二件掉落），到 deadline_ms 还没回执就放弃等待，
+    // 别让光标永久持物（那会让整个背包都点不动）。
+    uint64_t next_retry_ms = 0;
+    uint64_t deadline_ms = 0;
   };
 
   static inline std::optional<CursorHandNetData> cursor_hand_net_;
   static inline std::optional<CursorHandData> cursor_hand_;
+  // 正在等回执的丢地请求本体：重发时原样再发一次。
+  static inline std::optional<fbs::ClientCharacterDropT> hand_drop_request_;
 };
 
 }  // namespace sdlms

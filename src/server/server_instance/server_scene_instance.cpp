@@ -15,6 +15,7 @@
 #include "src/server/server_instance/server_mob_instance.h"
 #include "src/server/server_instance/server_player_shop_instance.h"
 #include "src/server/server_instance/server_reactor_instance.h"
+#include "src/server/server_system/server_reliable_system.h"
 #include "src/server/server_main.h"
 
 #include <SDL3/SDL_log.h>
@@ -46,11 +47,14 @@ void ServerSceneInstance::CleanClient(uint64_t client_id,
   if (scene_it->second.clients.erase(client_id) == 0) {
     return;
   }
+  const uint32_t map_id = scene_it->first;
   fbs::ServerCharacterOutT r;
   r.client_id = client_id;
-  for (const auto other : scene_it->second.clients) {
-    ServerResponse::SendToClient(other, r);
-  }
+  // 离场是一次性结论：丢了别人会一直看见这个「幽灵」。可靠投递。
+  std::vector<uint64_t> client_ids(scene_it->second.clients.begin(),
+                                   scene_it->second.clients.end());
+  ServerReliableSystem::Publish(ServerReliableSystem::kCharacterOut, map_id,
+                                client_id, 0, r, client_ids);
 }
 
 void ServerSceneInstance::SaveClient(uint64_t client_id,
@@ -205,11 +209,17 @@ void ServerSceneInstance::SendInScene(uint64_t client_id,
 
   r.player = std::make_unique<fbs::PlayerT>(p);
 
-  auto scene = ServerSceneInstance::scenes_[client_scene.map_id];
-  scene.clients.erase(client_id);
-  for (const auto c : scene.clients) {
-    ServerResponse::SendToClient(c, r);
+  // 入场是一次性结论：丢了别人就永远看不见这个人。可靠投递（按收件人重传
+  // 直到回 ClientCharacterInAck，客户端对重复的入场消息是幂等的）。
+  std::vector<uint64_t> client_ids;
+  for (const auto c : ServerSceneInstance::scenes_[client_scene.map_id].clients) {
+    if (c != client_id) {
+      client_ids.push_back(c);
+    }
   }
+  ServerReliableSystem::Publish(ServerReliableSystem::kCharacterIn,
+                                client_scene.map_id, client_id, 0, r,
+                                client_ids);
 }
 
 void ServerSceneInstance::SendInFade(uint64_t client_id,

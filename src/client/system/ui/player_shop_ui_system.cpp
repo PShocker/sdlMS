@@ -8,6 +8,7 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/input/keyboard_input_system.h"
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
@@ -232,12 +233,7 @@ void PlayerShopUiSystem::Toggle() {
 
 void PlayerShopUiSystem::SendStep(uint8_t step, uint64_t to_id, uint8_t x,
                                   uint32_t y) {
-  fbs::ClientCharacterShopT m;
-  m.step = step;
-  m.to_id = to_id;
-  m.x = x;
-  m.y = y;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendShop(step, to_id, x, y);
 }
 
 void PlayerShopUiSystem::RenderBackgrnd() {
@@ -783,6 +779,7 @@ void PlayerShopUiSystem::ApplyOpen() {
     gg.price = g.price;
     m.goods.push_back(std::make_unique<fbs::ShopGoodsT>(gg));
   }
+  m.request_id = ClientRequest::NextRequestId();
   ClientRequest::SendToHost(m);
 }
 
@@ -935,6 +932,7 @@ bool PlayerShopUiSystem::Event(SDL_Event* event) {
               m.step = 5;
               m.to_id = owner_id_;
               m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
+              m.request_id = ClientRequest::NextRequestId();
               ClientRequest::SendToHost(m);
               chat_input_.text.clear();
               chat_input_.cur = 0;
@@ -1052,6 +1050,8 @@ bool PlayerShopUiSystem::Event(SDL_Event* event) {
 
 void PlayerShopUiSystem::HandleServer(uint64_t client_id,
                                       fbs::ServerCharacterShopT& r) {
+  // 这条是某个请求的应答：发起方那边就不用再重发了（进店丢了会重发同一份）。
+  RoomRequestLogicSystem::Ack(r.request_id);
   switch (r.step) {
     // 开摊成功。
     case 0: {

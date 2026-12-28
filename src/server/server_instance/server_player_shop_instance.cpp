@@ -22,7 +22,26 @@ bool ClientAlive(uint64_t client_id) {
          ServerClientInstance::clients_.contains(client_id);
 }
 
+// 请求号回显：HandleClient 处理某个客户端的请求期间，发给同一个人的事件带上
+// 他的请求号（语义同 ServerPartyInstance 那边的 ReplyScope）。
+uint64_t g_reply_client = 0;
+uint64_t g_reply_request_id = 0;
+
+struct ReplyScope {
+  ReplyScope(uint64_t client, uint64_t request) {
+    g_reply_client = client;
+    g_reply_request_id = request;
+  }
+  ~ReplyScope() {
+    g_reply_client = 0;
+    g_reply_request_id = 0;
+  }
+};
+
 void SendTo(uint64_t client_id, fbs::ServerCharacterShopT& m) {
+  if (client_id == g_reply_client && m.request_id == 0) {
+    m.request_id = g_reply_request_id;
+  }
   if (ClientAlive(client_id)) {
     ServerResponse::SendToClient(client_id, m);
   }
@@ -80,6 +99,8 @@ void ServerPlayerShopInstance::HandleClient(uint64_t client_id,
   if (!ClientAlive(client_id)) {
     return;
   }
+  // 这个请求的应答（发给发起者本人的事件）回显它的请求号。
+  ReplyScope reply_scope(client_id, r.request_id);
 
   switch (r.step) {
     // 开摊（095 PutItem 后开张）。

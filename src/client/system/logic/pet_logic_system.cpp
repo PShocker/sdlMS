@@ -940,6 +940,9 @@ void PetLogicSystem::RunPick(GamePet& pet) {
     pick.map_id = SceneSystemInstance::map_id_;
     pick.random_id = drop.random_id;
     pick.pet_index = pet.index;
+    // 请求号：服务端按 (random_id, 发起者) 去重，宠物重复请求同一件时
+    // 补回来的是同一份成功回执，不会被当成"已经被捡走"。
+    pick.request_id = ClientRequest::NextRequestId();
     ClientRequest::SendToHost(pick);
     return;
   }

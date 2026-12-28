@@ -1,4 +1,5 @@
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/logic/room_request_logic_system.h"
 
 #include "src/client/game/game_shop.h"
 #include "src/client/game_instance/audio_game_instance.h"
@@ -15,6 +16,7 @@
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/input/keyboard_input_system.h"
 #include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/text_input.h"
@@ -591,18 +593,12 @@ SDL_FPoint NoticeUiSystem::LoadWh() {
 }
 
 void NoticeUiSystem::EventButtonMinigameUndoAccept() {
-  fbs::ClientCharacterMinigameT m;
-  m.step = 7;  // 悔棋答复
-  m.x = 1;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMinigame(7, 1);
   Close();
 }
 
 void NoticeUiSystem::EventButtonMinigameUndoReject() {
-  fbs::ClientCharacterMinigameT m;
-  m.step = 7;  // 悔棋答复
-  m.x = 0;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMinigame(7, 0);
   Close();
 }
 
@@ -908,10 +904,11 @@ void NoticeUiSystem::EventButtonThrowMul() {
   fbs::ClientCharacterDropT cct;
   cct.map_id = SceneSystemInstance::map_id_;
   cct.payload = std::make_unique<fbs::DropT>(dt);
+  cct.request_id = ClientRequest::NextRequestId();
   ClientRequest::SendToHost(cct);
-  CursorGameInstance::cursor_hand_net_ = {
-      .type = CursorGameInstance::CursorHandNetType::kDrop,
-  };
+  // 服务端回 ServerCharacterDrop 才扣背包并放开光标；回执没到会自动重发同一份
+  // 请求（请求号不变，服务端只补回执、不再造第二件掉落）。
+  CursorLogicSystem::BeginHandDropWait(cct);
   // Close() 会清掉光标手持物，但扣背包道具要等服务器回包时按手持槽位来算
   // （ServerDropInstance::HandleServerDrop 用 cursor_hand_ 定位
   //  data_[val][sub_val]，找不到就当成金币丢弃处理），所以这里把手持物留到

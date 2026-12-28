@@ -1,5 +1,6 @@
 #include "src/client/system/ui/popup_tip_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/cursor_game_instance.h"
@@ -296,10 +297,7 @@ void PopupTipUiSystem::EventButtonParty(GamePopupTip& t, uint8_t accept) {
   // 接受/拒绝组队邀请（095 CP 145 step 3；拒绝本地忽略，这里回执邀请人）。
   auto* player = std::any_cast<fbs::PlayerT>(&t.data);
   if (player != nullptr && player->client_id != 0) {
-    fbs::ClientCharacterPartyT cp;
-    cp.step = accept ? 1 : 2;
-    cp.to_id = player->client_id;
-    ClientRequest::SendToHost(cp);
+    RoomRequestLogicSystem::SendParty(accept ? 1 : 2, player->client_id);
   }
   std::erase_if(PopupTipGameInstance::data_,
                 [&t](const auto& tip) { return &t == &tip; });
@@ -326,10 +324,7 @@ void PopupTipUiSystem::EventButtonMapleChat(GamePopupTip& t, uint8_t accept) {
     if (accept) {
       MapleChatUiSystem::JoinRoom(inv->sn);
     } else {
-      fbs::ClientCharacterMessengerT m;
-      m.step = 5;
-      m.to_id = inv->player.client_id;
-      ClientRequest::SendToHost(m);
+      RoomRequestLogicSystem::SendMessenger(5, inv->player.client_id);
     }
   }
   std::erase_if(PopupTipGameInstance::data_,

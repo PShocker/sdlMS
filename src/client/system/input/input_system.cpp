@@ -127,8 +127,8 @@ void InputSystem::HandleUiInput(GameInput& g_input) {
 }
 
 void InputSystem::HandleItemInput(GameInput& g_input, bool press) {
-  // 交易窗口打开时，角色不接受键盘输入（移动/攻击/技能都屏蔽）
-  if (TradeUiSystem::IsOpen()) {
+  // 人物输入被锁（交易窗口开着等）：键盘指令不进人物输入集合
+  if (CharacterInputLocked()) {
     return;
   }
   if (press) {
@@ -139,7 +139,7 @@ void InputSystem::HandleItemInput(GameInput& g_input, bool press) {
 }
 
 void InputSystem::HandleActionInput(GameInput& g_input, bool press) {
-  if (TradeUiSystem::IsOpen()) {
+  if (CharacterInputLocked()) {
     return;
   }
   if (press) {
@@ -150,7 +150,7 @@ void InputSystem::HandleActionInput(GameInput& g_input, bool press) {
 }
 
 void InputSystem::HandleSkillInput(GameInput& g_input, bool press) {
-  if (TradeUiSystem::IsOpen()) {
+  if (CharacterInputLocked()) {
     return;
   }
   if (press) {
@@ -161,6 +161,9 @@ void InputSystem::HandleSkillInput(GameInput& g_input, bool press) {
 }
 
 void InputSystem::HandleFaceInput(GameInput& g_input, bool press) {
+  if (CharacterInputLocked()) {
+    return;
+  }
   if (press) {
     CharacterLogicSystem::character_face_input_.insert(g_input.val);
   } else {
@@ -173,6 +176,24 @@ void InputSystem::Reset() {
   CharacterLogicSystem::character_action_input_.clear();
   CharacterLogicSystem::character_skill_input_.clear();
   CharacterLogicSystem::character_face_input_.clear();
+}
+
+void InputSystem::LockCharacterInput() {
+  ++character_input_lock_;
+  // 锁上时把已经在按着的方向/技能键清掉：否则锁期间收不到 key-up，
+  // 解锁后人物会一直朝那个方向走。
+  Reset();
+}
+
+void InputSystem::UnlockCharacterInput() {
+  if (character_input_lock_ > 0) {
+    --character_input_lock_;
+  }
+  Reset();
+}
+
+bool InputSystem::CharacterInputLocked() {
+  return character_input_lock_ > 0;
 }
 
 }  // namespace sdlms

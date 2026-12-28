@@ -178,6 +178,10 @@ class CharacterLogicSystem {
   static inline fbs::ClientCharacterStateT ccs_;
   static inline fbs::ClientCharacterPickT ccp_;
   static inline uint64_t ccp_time_ = 0;
+  // 拾取请求的重发计数：回执没来就重发同一个请求号（服务端按 random_id +
+  // request_id 去重，只补回执），超过 kPickRetryMax 次才放弃，避免按一次 Z
+  // 就被一条丢包永久卡住。
+  static inline int ccp_retry_ = 0;
   static inline fbs::ClientCharacterT cct_;
 
   static bool RunHarvest(GameCharacter& g_character);  // or npc talk

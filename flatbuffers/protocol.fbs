@@ -91,7 +91,18 @@ union NetPayload {
     ServerSceneChunk,
     // 可靠怪物生命周期同步（追加在末尾，避免已有 union 编号变化）
     ServerMobLifeState,
+    // 可靠服务端消息的回执（ServerReliableSystem）：每种下层消息一张表，
+    // 见 client.fbs 里的 ClientMobLifeAck / ClientCharacterDropAck / …
     ClientMobLifeAck,
+    ClientCharacterDropAck,
+    ClientCharacterPickAck,
+    ClientCharacterInAck,
+    ClientCharacterOutAck,
+    ClientCreateMobAck,
+    ClientCreateDropAck,
+    ClientDropFadeAck,
+    // 交易事件（ServerCharacterTrade）的回执：按 (单号, step) 认。
+    ClientTradeEventAck,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

@@ -45,6 +45,9 @@ class ServerDropInstance {
                                      fbs::ClientCreateDropT& r);
   static void HandleServerCreateDrop(uint64_t client_id,
                                      fbs::ServerCreateDropT& r);
+
+  // 清理丢地/拾取请求的去重记忆（ServerDropSystem::Run 每帧调用）。
+  static void RunHousekeeping();
 };
 
 }  // namespace sdlms

@@ -1,6 +1,7 @@
 #include "src/client/system/ui/context_menu_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -170,10 +171,7 @@ void ContextMenuUiSystem::EventButtonParty() {
   if (client_id_ == ServerMain::local_addr_ || client_id_ == 0) {
     return;
   }
-  fbs::ClientCharacterPartyT cp;
-  cp.step = 0;
-  cp.to_id = client_id_;
-  ClientRequest::SendToHost(cp);
+  RoomRequestLogicSystem::SendParty(0, client_id_);
 }
 
 void ContextMenuUiSystem::EventButtonTrade() {
@@ -197,8 +195,7 @@ void ContextMenuUiSystem::EventButtonTrade() {
   TradeUiSystem::other_id_ = client_id_;
   TradeUiSystem::Open();
   // Open() 会复位状态，所以等待标记必须在 Open() 之后再设。
-  // 发起方无限等待：只有自己关掉交易栏或对方接受才结束。
-  TradeUiSystem::waiting_ = true;
+  TradeUiSystem::BeginInviteWait();
 }
 
 bool ContextMenuUiSystem::EventUI(SDL_Event* event) {

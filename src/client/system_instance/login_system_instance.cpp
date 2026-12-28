@@ -85,6 +85,8 @@ void LoginSystemInstance::Enter() {
   // 否则登录页还会显示手型光标，且 cursor_hand_net_ 会一直挡住手型渲染。
   CursorGameInstance::cursor_hand_ = std::nullopt;
   CursorGameInstance::cursor_hand_net_ = std::nullopt;
+  // 没等到回执的丢地请求也一起丢掉：登录页不会再重发它。
+  CursorGameInstance::hand_drop_request_ = std::nullopt;
   // 退出登录时清掉队伍数据，避免登录页/角色选择页残留队伍状态。
   PartyGameInstance::data_.reset();
   AudioGameInstance::ClearListener();

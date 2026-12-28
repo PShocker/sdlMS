@@ -31,6 +31,10 @@ table ServerCharacterOut {
 table ServerMobMv {
     mob_index:uint32;
     payload:Movement;
+    // 周期权威快照（约 1 秒一次）：客户端直接落到 payload 给出的位置/动作/朝向，
+    // 并丢掉队列里还没走完的旧段。普通的移动转发（snapshot=false）只是往队列
+    // 追加一段；丢包时靠快照纠偏，与人物 MovePath.snapshot 同一套思路。
+    snapshot:bool;
 }
 
 table ServerMobFlip {
@@ -222,6 +226,14 @@ table ServerCharacterTrade {
    trade_id:uint64;
    // step 9 的拒绝原因（客户端的文案分支）；0 = 未指定。
    reason:uint8;
+   // 请求号回显：这条事件是某个客户端请求（确认 step 2 / 报价 step 10）的
+   // 应答时，带上它的 request_id；广播给别人的、没人请求的事件都填 0。
+   request_id:uint64;
+   // 交易事件序号：服务端每发一条交易事件就 +1（全局单调，不复用）。
+   // 一条事件是可靠投递的（重传直到客户端回 ClientTradeEventAck{event_seq}），
+   // 客户端也靠它丢弃迟到/重复的那份（报价 step 6 尤其：不能让旧的那份把新的
+   // 盖回去）。0 = 不是可靠投递的事件（只有留言 step 7 是这种）。
+   event_seq:uint64;
 }
 
 table ServerCharacterMv {
@@ -257,6 +269,9 @@ table ServerCharacterParty {
     x:uint8;
     hp:[uint32];   // 与 players 对齐的当前 HP（只在 step7 全量包里用；实时变化
     max_hp:[uint32]; // 走下面的 ServerCharacterPartyHp，不再重发整份队伍）
+    // 这条事件是某个客户端请求的应答时，回显它的请求号（ClientCharacterParty.
+    // request_id）；广播给别人的事件、以及没有人请求的事件都填 0。
+    request_id:uint64;
 }
 
 // 组队成员 HP 变化（095 组队血条实时刷新）。
@@ -331,6 +346,8 @@ table ServerCharacterMinigame {
     // step 14 配对成功：x,y=两张卡索引
     // step 15 配对失败/换手：x,y=两张卡索引(255=无卡)，color=换手后行动者slot
     cards:[uint8];
+    // 请求号回显，语义同 ServerCharacterParty.request_id。
+    request_id:uint64;
 }
 
 // 人物摆摊状态同步（095 CPersonalShopDlg）。
@@ -355,6 +372,8 @@ table ServerCharacterShop {
     hired_item:uint32;
     pos_x:int32;
     pos_y:int32;
+    // 请求号回显，语义同 ServerCharacterParty.request_id。
+    request_id:uint64;
 }
 
 // MapleChat 聊天室同步（095 CUIMessenger，SP 143 子码 0-8）。
@@ -374,6 +393,8 @@ table ServerCharacterMessenger {
     players:[Player];
     x:uint8;
     chat:[uint16];
+    // 请求号回显，语义同 ServerCharacterParty.request_id。
+    request_id:uint64;
 }
 
 // 天气道具广播（095 CField::OnBlowWeather -> BlowWeather）：

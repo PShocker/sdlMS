@@ -1687,6 +1687,11 @@ void ServerCharacterInstance::HandleServerPlayert(
 
   auto it =
       CharacterGameInstance::others_.emplace(c->client_id, std::move(cod));
+  if (!it.second) {
+    // 这个人已经在场（可靠通道重传的 ServerCharacterIn）：别把他的状态再套
+    // 一遍（增益会被重复挂上）。后续的 ServerCharacter 广播会带来最新状态。
+    return;
+  }
   auto& character = it.first->second.g_character;
   ServerCharacterInstance::HandleSState(character, c->character->states);
 }

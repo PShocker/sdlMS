@@ -1,5 +1,6 @@
 #include "src/client/system/ui/character_info_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game/game_item.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
@@ -775,10 +776,7 @@ void CharacterInfoUiSystem::EventButtonParty() {
   if (client_id_ == 0 || client_id_ == ServerMain::local_addr_) {
     return;
   }
-  fbs::ClientCharacterPartyT cp;
-  cp.step = 0;
-  cp.to_id = client_id_;
-  ClientRequest::SendToHost(cp);
+  RoomRequestLogicSystem::SendParty(0, client_id_);
 }
 
 void CharacterInfoUiSystem::EventButtonTrade() {
@@ -801,7 +799,9 @@ void CharacterInfoUiSystem::EventButtonTrade() {
   TradeUiSystem::other_ = it->second.g_character;
   TradeUiSystem::other_id_ = cid;
   TradeUiSystem::Open();
-  TradeUiSystem::waiting_ = true;
+  // Open() 会复位状态，所以等待标记必须在 Open() 之后再设。等服务的回答
+  // （OPENED / REFUSED），邀请 30 秒过期，客户端到时由 RunGuards 收掉窗口。
+  TradeUiSystem::BeginInviteWait();
 }
 
 void CharacterInfoUiSystem::EventButtonToggleitem() {

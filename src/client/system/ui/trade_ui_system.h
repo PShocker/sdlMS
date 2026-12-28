@@ -4,6 +4,7 @@
 #include "src/client/game/game_item.h"
 #include "src/client/system/ui/component/text_input.h"
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
 
 #include <SDL3/SDL_events.h>
@@ -25,6 +26,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static void RenderMeso();
   static void RenderWarning();
   static void RenderChatScroll();
+  // 鼠标压在交易格里的道具上时，在光标右下显示道具 tooltip（自己的和对方的都显示）。
+  static void RenderTooltip();
 
   static void EventMesoInput();
   static void EventButtonClose();
@@ -33,6 +36,14 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static void EventButtonNoop();
   static void EventButtonSay();
   static bool EventUI(SDL_Event* event);
+
+  // 窗口拖动：按窗口顶部 kDragHeight 那条窄边拖（maplegd TradeWindow.DRAG_HEIGHT）。
+  static void EventTop();
+  static void EventDragStart(SDL_Event* event);
+  static void EventDragEnd();
+  static void EventDragMove(SDL_Event* event);
+  // 留言输入框的命中矩形跟着窗口位置走（拖动后重算，否则聚焦/光标位置会错位）。
+  static void UpdateChatInputRect();
 
   // 每帧守卫：死亡 / 换图 / 对方离开 / 锁定超时 → 直接取消并关窗。
   static void RunGuards();
@@ -62,6 +73,10 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static inline uint32_t seq_ = 0;
   // 发起方已开窗、等待对方接受
   static inline bool waiting_ = false;
+  // 等对方接受的死线：服务端的邀请 30 秒就过期了（server_trade_instance 的
+  // kInviteTimeoutMs），客户端到点还没等到 OPENED/REFUSED 就把窗口收掉，
+  // 别让它一直悬着（发出去的邀请包丢了就永远等不到回执）。
+  static inline uint64_t waiting_until_ = 0;
   // 对方已进入房间。只有为真时才允许报价/确认（maplegd TradeWindow.can_offer）
   static inline bool partner_joined_ = false;
   // 对方已取消/离开：不再渲染对方角色（窗口可能还开着等玩家点提示）
@@ -79,6 +94,16 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static inline std::vector<TradeOffer> my_offers_;
   // 对方放入交易的物品（服务端转发过来的 ItemUnion 列表）
   static inline std::vector<fbs::ItemUnionUnion> other_payload_;
+  // other_payload_ 解成道具对象后的缓存，按件惰性解（tooltip 悬停的那一件、
+  // 成交落地时各解一次）。不要在这里预解整份列表：对方每改一次报价都会刷新
+  // 一次 payload，整份解码是白花的 WZ 查询。
+  using OfferItemPtr = std::polymorphic<GameItem>*;
+  static inline std::vector<std::optional<std::polymorphic<GameItem>>>
+      other_items_;
+  // 取对方第 i 件（没解过就解一次并缓存）；空位返回 nullptr。
+  static OfferItemPtr OtherItem(size_t index);
+  // 服务端下了新的对方报价：存下来（解码留给 OtherItem 按需做）。
+  static void SetOtherPayload(std::vector<fbs::ItemUnionUnion>&& payload);
   // 开窗时所在地图（换图即取消）
   static inline uint32_t open_map_id_ = 0;
   // 本次成交是否已经结算过（防重复 step 4）
@@ -97,6 +122,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static inline float chat_drag_y0_ = 0.0f;
   // 交易留言输入框。
   static inline TextInput chat_input_;
+  // 拖动中的光标偏移（nullopt = 没在拖）：点和窗口左上角的差。
+  static inline std::optional<SDL_FPoint> drag_;
   static void SendSay();
   // 留言编解码（u16 <-> UTF-8，非 ASCII 不能逐字节截断）
   static std::u16string DecodeChat(const std::string& utf8);
@@ -106,6 +133,13 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
 
   // 现在能不能往交易里加东西（对方在场且自己没按 TRADE）。
   static bool CanOffer();
+  // 发出交易邀请后进入等待态（Open() 之后调用：Open 会复位这些标记）。
+  // 等服务端的回答（OPENED / REFUSED），邀请 30 秒过期，客户端多留 5 秒，
+  // 到点还没回执就由 RunGuards 把窗口收掉。
+  static void BeginInviteWait() {
+    waiting_ = true;
+    waiting_until_ = Window::dt_now_ + 35 * 1000;
+  }
   // 背包双击：交易窗口打开时把该格放进自己的交易栏（maplegd 双击报价）。
   static bool OfferPackageItem(uint8_t tab, uint32_t index);
   // 真正把物品从背包摘进交易格（离身）。
@@ -114,9 +148,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static void OpenTradeCount(uint8_t tab, uint32_t index, int max_num);
   // 改金币报价（离身：先把旧报价还回去，再按新数额扣）。
   static void SetMesoOffer(uint64_t want);
-  // 把自己交易格里的第 i 件取回背包。
-  static void ReturnOfferAt(int index);
-  // 把押在交易里的全部物品与金币还给玩家。
+  // 把押在交易里的全部物品与金币还给玩家（取消/关窗/失败时整单退回）。
+  // 注意：单件取回是**不允许**的——放进去就只能靠取消整笔交易拿回来。
   static void ReturnOffers();
   // 成交结算（幂等）：校验收货方空间后落地，失败整单回滚。
   static void ApplyTrade(uint64_t trade_id);
@@ -132,6 +165,10 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static void Close();
   // 通知对方取消并关窗（换图/死亡/自己点 CANCEL 都走这里）。
   static void CancelAndClose();
+  // 对方取消了交易：**立刻**关窗（不等提示点确定），押在里面的东西按取消的
+  // 宽限期退回（见 pending_return_）——「取消」与「成交」两个包在 UDP 上可能
+  // 交叉，宽限期里真收到 step 4 就照常结算。
+  static void CloseOnPartnerCancel();
   // 每帧守卫（注册在 logic_systems_ 里）：死亡/换图/对方离开/锁定超时 → 取消并关窗。
   // 不做在 Render() 里是因为 AppIterate 直接遍历 render_systems_，渲染中途 erase 自己
   // 会让迭代器失效。
@@ -142,6 +179,8 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static bool ChatFocused();
   static bool Render();
   static bool Event(SDL_Event* event);
+
+  friend class WindowPositionMemory;
 };
 
 }  // namespace sdlms

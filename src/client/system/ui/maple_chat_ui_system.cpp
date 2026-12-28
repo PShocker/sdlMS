@@ -1,5 +1,6 @@
 #include "src/client/system/ui/maple_chat_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -242,9 +243,7 @@ void MapleChatUiSystem::Close() {
 
 void MapleChatUiSystem::LeaveRoom() {
   if (room_sn_ != 0) {
-    fbs::ClientCharacterMessengerT m;
-    m.step = 2;
-    ClientRequest::SendToHost(m);
+    RoomRequestLogicSystem::SendMessenger(2);
   }
   room_sn_ = 0;
   self_slot_ = -1;
@@ -278,10 +277,7 @@ void MapleChatUiSystem::TryOpen() {
   AddChat(WzResource::LoadMSString(u"chat/t2", u"结束 ：/q"), kSystem);
   AddChat(u"-------------------------", kSystem);
   // 095 CP 143 step0：请求进入房间（SN=0 新建）。
-  fbs::ClientCharacterMessengerT m;
-  m.step = 0;
-  m.to_id = 0;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMessenger(0, 0);
 }
 
 void MapleChatUiSystem::Toggle() {
@@ -303,10 +299,7 @@ void MapleChatUiSystem::JoinRoom(uint64_t sn) {
   AddChat(WzResource::LoadMSString(u"chat/t3", u"接受邀请，进入聊天室…"),
           kSystem);
   // 095 OnCreate pData=SN：按 SN 请求进房。
-  fbs::ClientCharacterMessengerT m;
-  m.step = 0;
-  m.to_id = sn;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMessenger(0, sn);
 }
 
 void MapleChatUiSystem::InviteClient(uint64_t client_id) {
@@ -317,10 +310,7 @@ void MapleChatUiSystem::InviteClient(uint64_t client_id) {
   if (!IsOpen()) {
     TryOpen();
   }
-  fbs::ClientCharacterMessengerT m;
-  m.step = 3;
-  m.to_id = client_id;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMessenger(3, client_id);
   AudioGameInstance::PlayNow(u"UI.img/BtMouseClick");
 }
 
@@ -335,10 +325,7 @@ void MapleChatUiSystem::InviteName(const std::u16string& name) {
             kError);
     return;
   }
-  fbs::ClientCharacterMessengerT m;
-  m.step = 3;
-  m.chat = {name.begin(), name.end()};
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMessenger(3, 0, 0, name);
 }
 
 void MapleChatUiSystem::AddChat(const std::u16string& text, int color) {
@@ -804,10 +791,7 @@ void MapleChatUiSystem::SendTyping(bool typing) {
   if (self_slot_ < 0) {
     return;
   }
-  fbs::ClientCharacterMessengerT m;
-  m.step = 6;
-  m.x = typing ? 1 : 0;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMessenger(6, 0, typing ? 1 : 0);
   typing_sent_ = typing;
   typing_sent_at_ = Window::dt_now_;
 }
@@ -836,10 +820,7 @@ void MapleChatUiSystem::ProcessChat() {
 
   AddChat(SelfName() + WzResource::LoadMSString(u"chatSep", u" : ") + text,
           kChat);
-  fbs::ClientCharacterMessengerT m;
-  m.step = 6;
-  m.chat = {text.begin(), text.end()};
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMessenger(6, 0, 0, text);
   if (typing_sent_) {
     SendTyping(false);
   }

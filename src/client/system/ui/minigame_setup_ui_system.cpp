@@ -1,5 +1,6 @@
 #include "src/client/system/ui/minigame_setup_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -351,6 +352,7 @@ void MinigameSetupUiSystem::EventButtonOk() {
   m.chat.push_back(static_cast<uint16_t>(title.size()));
   m.chat.insert(m.chat.end(), title.begin(), title.end());
   m.chat.insert(m.chat.end(), password.begin(), password.end());
+  m.request_id = ClientRequest::NextRequestId();
   ClientRequest::SendToHost(m);
   Close();
 }

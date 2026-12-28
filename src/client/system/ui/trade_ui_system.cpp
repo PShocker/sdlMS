@@ -10,6 +10,8 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/input/keyboard_input_system.h"
+#include "src/client/system/input/input_system.h"
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/cursor_render_system.h"
@@ -18,6 +20,8 @@
 #include "src/client/system/ui/component/ui_component.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/package_ui_system.h"
+#include "src/client/system/ui/tooltip_ui_system.h"
+#include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
@@ -93,6 +97,12 @@ constexpr float kEditX = 298.0f;
 constexpr float kEditY = 250.0f;
 constexpr float kEditW = 197.0f;
 constexpr float kEditH = 19.0f;
+
+// 窗口拖动条高度：按窗口顶部这一条窄边拖（maplegd TradeWindow.DRAG_HEIGHT）。
+// 头顶 20px 里没有控件（第一个按钮在 y=48），所以拖拽不会和按钮抢点击。
+constexpr float kDragHeight = 20.0f;
+// tooltip 相对光标的偏移（和背包等窗口一致）
+constexpr int kTooltipOffset = 15;
 
 constexpr float kWarnX = 20.0f;
 constexpr float kWarnY = 294.0f;
@@ -424,6 +434,11 @@ void TradeUiSystem::CloseVisual() {
   const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
+  if (was_open) {
+    // 交易窗口不是模态框：它只锁「人物输入」，关窗时把锁还回去（其它界面
+    // 一直是能用的，这里不用动）。
+    InputSystem::UnlockCharacterInput();
+  }
   other_id_ = 0;
   trade_id_ = 0;
   seq_ = 0;
@@ -435,6 +450,7 @@ void TradeUiSystem::CloseVisual() {
   lock_time_ = 0;
   open_map_id_ = 0;
   settled_ = false;
+  drag_ = std::nullopt;
   // 交易期间 InputSystem::HandleActionInput 会直接丢弃按键事件，残留的方向键
   // 收不到 key-up；关闭时清空，避免人物一直朝某个方向走。
   KeyboardInputSystem::Reset();
@@ -457,8 +473,14 @@ void TradeUiSystem::Open() {
   if (it != System::render_systems_.end()) {
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
+    // 位置只在本次运行内记住（不落盘）：拖过位置再打开回到上次的位置，
+    // 第一次打开放在屏幕正中。
+    if (auto last = WindowPositionMemory::Load(&Render, wh.x, wh.y)) {
+      pos_ = *last;
+    } else {
+      pos_.x = (camera.w - wh.x) / 2;
+      pos_.y = (camera.h - wh.y) / 2;
+    }
 
     CharacterLogicSystem::ResetUiPreview(other_);
     CharacterLogicSystem::RunStandAction(other_);
@@ -472,7 +494,7 @@ void TradeUiSystem::Open() {
     // Open() 也可能直接盖掉一单还没关干净的交易：先把东西还回去再清状态。
     pending_return_ = false;
     ReturnOffers();
-    other_payload_.clear();
+    SetOtherPayload({});
     other_meso_ = 0;
     my_locked_ = false;
     other_locked_ = false;
@@ -503,12 +525,7 @@ void TradeUiSystem::Open() {
     chat_input_.type.set(TextInput::kDigit);
     chat_input_.type.set(TextInput::kSymbol);
     chat_input_.type.set(TextInput::kIme);
-    chat_input_.r = SDL_Rect{
-        static_cast<int>(pos_.x + kEditX),
-        static_cast<int>(pos_.y + kEditY),
-        static_cast<int>(kEditW),
-        static_cast<int>(kEditH),
-    };
+    UpdateChatInputRect();
 
     // 打开交易时清掉按键状态：交易期间按键事件被 InputSystem 丢弃，
     // 走路中打开交易后松开方向键不会收到 key-up，人物会一直朝那个方向走。
@@ -517,6 +534,9 @@ void TradeUiSystem::Open() {
     System::render_systems_.insert(it, Render);
     System::event_systems_.insert(System::event_systems_.begin(), Event);
     if (!was_open) {
+      // 交易窗口**不是**模态框（不设 modal_overlay_，其它窗口/热键照常能用），
+      // 它只把人物的键盘/鼠标指令锁住。
+      InputSystem::LockCharacterInput();
       PlayClick();
     }
   }
@@ -746,6 +766,30 @@ std::string TradeUiSystem::EncodeChat(const std::u16string& text) {
   return TextGameInstance::LoadU8str(text);
 }
 
+void TradeUiSystem::SetOtherPayload(
+    std::vector<fbs::ItemUnionUnion>&& payload) {
+  other_payload_ = std::move(payload);
+  // 不做解码：对方每改一次报价都会走到这里，整份列表解一遍纯属浪费
+  //（decode 要查 WZ）。真正需要道具对象（画 tooltip、成交落地）时才按件解，
+  // 见 OtherItem()。
+  other_items_.clear();
+}
+
+TradeUiSystem::OfferItemPtr TradeUiSystem::OtherItem(size_t index) {
+  if (index >= other_payload_.size()) {
+    return nullptr;
+  }
+  if (other_items_.size() < other_payload_.size()) {
+    other_items_.resize(other_payload_.size());
+  }
+  auto& slot = other_items_[index];
+  if (!slot.has_value()) {
+    // 还没解过：解一次并缓存（成交落地和 tooltip 共用这一份）。
+    slot = FromUnion(other_payload_[index]);
+  }
+  return (*slot)->id.empty() ? nullptr : &(*slot);
+}
+
 void TradeUiSystem::SendOffer() {
   if (other_id_ == 0) {
     return;
@@ -762,7 +806,8 @@ void TradeUiSystem::SendOffer() {
     }
     ct.payload.push_back(ToUnion(o.item));
   }
-  ClientRequest::SendToHost(ct);
+  // 走统一出口：编号 + 没等到服务端回执就同号重发（seq 不变）。
+  RoomRequestLogicSystem::SendTrade(ct);
 }
 
 void TradeUiSystem::ReturnOffers() {
@@ -815,16 +860,6 @@ bool TradeUiSystem::TakeOffer(uint8_t tab, uint32_t index, uint32_t count) {
   AudioGameInstance::PlayNow(u"UI.img/DragEnd");
   SendOffer();
   return true;
-}
-
-void TradeUiSystem::ReturnOfferAt(int index) {
-  if (index < 0 || index >= static_cast<int>(my_offers_.size())) {
-    return;
-  }
-  TradeOffer offer = std::move(my_offers_[index]);
-  my_offers_.erase(my_offers_.begin() + index);
-  PutBack(offer.item, offer.src_tab, offer.src_index);
-  AudioGameInstance::PlayNow(u"UI.img/DragEnd");
 }
 
 void TradeUiSystem::SetMesoOffer(uint64_t want) {
@@ -1005,14 +1040,18 @@ void TradeUiSystem::ApplyTrade(uint64_t trade_id) {
   // 又进了对方的包 =
   // 复制。空间/一物一件/金币上限一律在确认前（EventButtonTrade）
   // 预检拦下，这里只负责"能塞就塞，绝不丢件"。
-  for (auto& u : other_payload_) {
-    auto item = FromUnion(u);
-    LandItem(item);
+  for (size_t i = 0; i < other_payload_.size(); ++i) {
+    auto* item = OtherItem(i);
+    if (item == nullptr) {
+      continue;
+    }
+    LandItem(*item);
   }
   PackageGameInstance::meso_ =
       std::min<uint64_t>(PackageGameInstance::meso_ + received_meso, kMesoMax);
   my_offers_.clear();
   other_payload_.clear();
+  other_items_.clear();
   my_meso_ = 0;
   other_meso_ = 0;
   my_locked_ = false;
@@ -1047,6 +1086,25 @@ void TradeUiSystem::CancelAndClose() {
   }
 }
 
+void TradeUiSystem::CloseOnPartnerCancel() {
+  // 已经结算完（step 4 先到、取消后到）：什么都别做，东西已经落地了。
+  if (settled_) {
+    return;
+  }
+  // 和 CancelAndClose 一样留宽限期退回押金：取消与成交两个包可能交叉，
+  // 宽限期里真收到 step 4 仍然照常结算（认服务端的结论）。
+  const bool hold = !my_offers_.empty() || my_meso_ > 0;
+  const uint64_t keep_trade_id = trade_id_;
+  CloseVisual();
+  if (hold) {
+    pending_return_ = true;
+    pending_until_ = Window::dt_now_ + 1500;
+    trade_id_ = keep_trade_id;
+  } else {
+    ReturnOffers();
+  }
+}
+
 void TradeUiSystem::RunGuards() {
   // 死亡 / 换图：095 与 maplegd 都是直接关房（on_left_map / dying）
   if (CharacterStatGameInstance::GetHp() <= 0 ||
@@ -1063,6 +1121,15 @@ void TradeUiSystem::RunGuards() {
   // 按下 TRADE 后长时间等不到成交（step 4 丢包）：兜底取消，别把人永久锁住
   if (my_locked_ && lock_time_ != 0 &&
       Window::dt_now_ > lock_time_ + kLockTimeoutMs) {
+    CancelAndClose();
+    return;
+  }
+  // 发出去的邀请一直没有回执（OPENED / REFUSED 都丢了）：服务端那边邀请 30 秒
+  // 就过期了，客户端照着收掉窗口，别让它一直悬着。
+  if (waiting_ && waiting_until_ != 0 &&
+      Window::dt_now_ > waiting_until_) {
+    waiting_ = false;
+    waiting_until_ = 0;
     CancelAndClose();
     return;
   }
@@ -1114,7 +1181,118 @@ bool TradeUiSystem::Render() {
   chat_input_.Render();
 
   RenderUI();
+  // tooltip 画在最上层（压在窗口、按钮之上）
+  RenderTooltip();
   return true;
+}
+
+void TradeUiSystem::RenderTooltip() {
+  // 只在这扇窗是光标下最上层时显示（别把提示框画到别的窗口上）
+  if (CursorGameInstance::cursor_ui_ != Render) {
+    return;
+  }
+  if (CursorGameInstance::cursor_hand_.has_value()) {
+    return;  // 手里抓着东西时不显示（图标已经跟着光标走，和背包一致）
+  }
+  const auto& mouse = Window::mouse_pos_;
+  const SDL_FPoint show{mouse.x + kTooltipOffset, mouse.y + kTooltipOffset};
+
+  // 自己的交易格
+  for (int i = 0; i < static_cast<int>(my_offers_.size()) && i < kMaxCells;
+       ++i) {
+    SDL_FRect cell{pos_.x + kMyGridX + (i % kGridCols) * kCellW,
+                   pos_.y + kMyGridY + (i / kGridCols) * kCellH, kCellW, kCellH};
+    if (!SDL_PointInRectFloat(&mouse, &cell)) {
+      continue;
+    }
+    auto& item = my_offers_[i].item;
+    if (item->id.empty()) {
+      return;
+    }
+    if (item->type == ItemEnum::kEquip) {
+      TooltipUiSystem::RenderEquip(static_cast<GameEquipItem&>(*item), show.x,
+                                   show.y);
+    } else if (item->type == ItemEnum::kDeco) {
+      TooltipUiSystem::RenderDeco(static_cast<GameDecoItem&>(*item), show.x,
+                                  show.y);
+    } else {
+      TooltipUiSystem::RenderItem(*item, show.x, show.y);
+    }
+    return;
+  }
+
+  // 对方的交易格
+  for (int i = 0; i < static_cast<int>(other_payload_.size()) && i < kMaxCells;
+       ++i) {
+    SDL_FRect cell{pos_.x + kOtherGridX + (i % kGridCols) * kCellW,
+                   pos_.y + kOtherGridY + (i / kGridCols) * kCellH, kCellW,
+                   kCellH};
+    if (!SDL_PointInRectFloat(&mouse, &cell)) {
+      continue;
+    }
+    auto* item = OtherItem(static_cast<size_t>(i));
+    if (item == nullptr) {
+      return;
+    }
+    if ((*item)->type == ItemEnum::kEquip) {
+      TooltipUiSystem::RenderEquip(static_cast<GameEquipItem&>(**item), show.x,
+                                   show.y);
+    } else {
+      TooltipUiSystem::RenderItem(**item, show.x, show.y);
+    }
+    return;
+  }
+}
+
+void TradeUiSystem::UpdateChatInputRect() {
+  chat_input_.r = SDL_Rect{
+      static_cast<int>(pos_.x + kEditX),
+      static_cast<int>(pos_.y + kEditY),
+      static_cast<int>(kEditW),
+      static_cast<int>(kEditH),
+  };
+}
+
+void TradeUiSystem::EventDragStart(SDL_Event* event) {
+  const auto wh = LoadWh();
+  const SDL_FRect strip{pos_.x, pos_.y, wh.x, kDragHeight};
+  SDL_FPoint mouse{event->button.x, event->button.y};
+  if (SDL_PointInRectFloat(&mouse, &strip)) {
+    drag_ = {pos_.x - event->button.x, pos_.y - event->button.y};
+  }
+}
+
+void TradeUiSystem::EventTop() {
+  // 和背包等窗口一样：把渲染和事件都挪到「光标渲染之前 / 事件链最前」，
+  // 也就是最上层。交易窗不是模态框，谁被点到谁上来。
+  std::erase(System::render_systems_, Render);
+  std::erase(System::event_systems_, Event);
+  auto it =
+      std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
+  if (it == System::render_systems_.end()) {
+    // 该场景没有光标渲染（正常走不到：交易窗只在游戏场景里开），兜底放队尾，
+    // 至少不会把窗口从渲染表里弄丢。
+    System::render_systems_.push_back(Render);
+  } else {
+    System::render_systems_.insert(it, Render);
+  }
+  System::event_systems_.insert(System::event_systems_.begin(), Event);
+}
+
+void TradeUiSystem::EventDragEnd() {
+  drag_ = std::nullopt;
+}
+
+void TradeUiSystem::EventDragMove(SDL_Event* event) {
+  if (!drag_.has_value()) {
+    return;
+  }
+  const auto [w, h] = LoadWh();
+  pos_ = WindowPositionMemory::Drag(
+      &Render, {event->motion.x + drag_->x, event->motion.y + drag_->y}, w, h);
+  WindowPositionMemory::Save(&Render, pos_);
+  // 输入框的命中矩形是跟着窗口位置算的，拖完要重算（否则聚焦/光标会错位）
+  UpdateChatInputRect();
 }
 
 UIComponents& TradeUiSystem::GetComponent() {
@@ -1231,7 +1409,8 @@ void TradeUiSystem::EventButtonTrade() {
     ct.trade_id = TradeUiSystem::trade_id_;
     ct.seq = ++TradeUiSystem::seq_;
     ct.step = 2;  // 确认/锁定
-    ClientRequest::SendToHost(ct);
+    // 走统一出口：编号 + 没等到服务端回执（step 2 回显）就同号重发。
+    RoomRequestLogicSystem::SendTrade(ct);
   };
   NoticeUiSystem::Open();
 }
@@ -1267,17 +1446,31 @@ bool TradeUiSystem::Event(SDL_Event* event) {
     }
     case SDL_EVENT_KEY_DOWN: {
       if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
+        // 正在留言框里打字：ESC 只是退出输入，别一按就把整笔交易取消掉。
+        if (chat_input_.active) {
+          chat_input_.active = false;
+          chat_input_.composition.clear();
+          return false;
+        }
+        // 关掉交易窗，并且**停住事件链**（返回 false）：交易窗不是模态框，
+        // 不能把它吃掉的 ESC 再传给其它窗口（否则背包也会跟着关、ESC 菜单
+        // 还会一起弹出来）。
         EventButtonClose();
-        return true;
+        return false;
       }
       if (event->key.scancode == SDL_SCANCODE_RETURN ||
           event->key.scancode == SDL_SCANCODE_KP_ENTER) {
         if (chat_input_.active) {
           SendSay();
-        } else {
-          chat_input_.active = true;
+          return false;
         }
-        return true;
+        // 只有交易窗是光标所在的那扇窗时才抢 Enter 去聚焦留言框；不在自己身上
+        // 就让给别的处理器（状态栏的场景聊天等）。
+        if (CursorGameInstance::cursor_ui_ == Render) {
+          chat_input_.active = true;
+          return false;
+        }
+        break;
       }
       if (chat_input_.active) {
         chat_input_.Event(event);
@@ -1298,6 +1491,8 @@ bool TradeUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_MOTION: {
+      // 拖窗口（顶部那条窄边）
+      EventDragMove(event);
       if (chat_drag_) {
         const int total = static_cast<int>(messages_.size());
         const int max_scroll = std::max(0, total - kChatMaxLines);
@@ -1312,6 +1507,7 @@ bool TradeUiSystem::Event(SDL_Event* event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      EventDragEnd();
       if (chat_drag_) {
         chat_drag_ = false;
         return true;
@@ -1326,6 +1522,15 @@ bool TradeUiSystem::Event(SDL_Event* event) {
       }
       if (event->button.button == SDL_BUTTON_LEFT && CursorIn()) {
         const SDL_FPoint mouse{event->button.x, event->button.y};
+        // 点窗口就把它抬到最上面（和其它窗口一样：不是模态框，别人点一下也能
+        // 盖过它，它被点到就回到最前）。
+        EventTop();
+        // 按窗口顶部那条窄边拖窗口（maplegd TradeWindow.DRAG_HEIGHT）。
+        // 拖拽的判定要放在最前面：这条区域里没有别的控件。
+        EventDragStart(event);
+        if (drag_.has_value()) {
+          return true;
+        }
         // 点金币栏（数字框）不做任何事：只有点金币图标才弹输入框
         const SDL_FRect my_meso{pos_.x + kMyMesoX, pos_.y + kMyMesoY, kMesoW,
                                 kMesoH};
@@ -1390,7 +1595,7 @@ bool TradeUiSystem::Event(SDL_Event* event) {
           return true;
         }
         // 自己的 3x3 物品格：
-        //  · 有物品 → 点一下取回背包（095 可以单件拿回，不用整单取消）
+        //  · 有物品 → **不能单件取回**（放进去就只能靠取消整笔交易拿回来）
         //  · 空格 → 手里抓着背包物品就放进去
         for (int i = 0; i < kMaxCells; ++i) {
           SDL_FRect cell{pos_.x + kMyGridX + (i % kGridCols) * kCellW,
@@ -1400,10 +1605,7 @@ bool TradeUiSystem::Event(SDL_Event* event) {
             continue;
           }
           if (i < static_cast<int>(my_offers_.size())) {
-            if (CanOffer()) {
-              ReturnOfferAt(i);
-              SendOffer();
-            }
+            // 已放进去的道具不再允许取回（点它没反应）。
             return true;
           }
           if (!CanOffer() || !CursorGameInstance::cursor_hand_.has_value()) {

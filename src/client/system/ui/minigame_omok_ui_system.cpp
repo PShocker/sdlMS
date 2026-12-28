@@ -1,5 +1,6 @@
 #include "src/client/system/ui/minigame_omok_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -198,11 +199,7 @@ void MinigameOmokUiSystem::ResetRound() {
 }
 
 void MinigameOmokUiSystem::SendStep(uint8_t step, uint8_t x, uint8_t y) {
-  fbs::ClientCharacterMinigameT m;
-  m.step = step;
-  m.x = x;
-  m.y = y;
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMinigame(step, x, y);
 }
 
 void MinigameOmokUiSystem::EnterRoomByItem() {
@@ -531,10 +528,7 @@ void MinigameOmokUiSystem::SendChat() {
   // 服务端只把消息转给对方，自己这条要本地回显。
   AddChat(CharacterGameInstance::self_.name +
           WzResource::LoadMSString(u"chatSep", u" : ") + chat_input_.text);
-  fbs::ClientCharacterMinigameT m;
-  m.step = 5;
-  m.chat = {chat_input_.text.begin(), chat_input_.text.end()};
-  ClientRequest::SendToHost(m);
+  RoomRequestLogicSystem::SendMinigame(5, 0, 0, chat_input_.text);
   chat_input_.text.clear();
   chat_input_.cur = 0;
   chat_input_.composition.clear();

@@ -12,6 +12,7 @@
 #include "src/client/system/ui/screen_notice_ui_system.h"
 #include "src/client/system_instance/fade_system_instance.h"
 #include "src/client/system_instance/scene_system_instance.h"
+#include "src/common/request/client_request.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
 #include "src/common/flatbuffers/common.h"
@@ -35,6 +36,7 @@
 #include "src/server/server_main.h"
 #include "src/server/server_system/server_heartbeat_system.h"
 #include "src/server/server_system/server_mob_system.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <SDL3/SDL_log.h>
 
@@ -341,13 +343,93 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerMobLifeStateT state;
       payload->UnPackTo(&state);
       ServerMobInstance::HandleServerMobLifeState(state);
+      // 重复/旧版本也照回：ACK 丢了会让服务端一直重传。
+      ClientRequest::SendMobLifeAck(state.map_id, state.mob_index,
+                                    state.life_version);
       break;
     }
+    // ---- 可靠服务端消息的回执（ServerReliableSystem）----
+    // 每种下层消息一张回执表，这里把它的定位键摊成 (kind, map_id, key,
+    // version) 交给待确认表。
     case fbs::NetPayload_ClientMobLifeAck: {
       auto payload = packet->payload_as_ClientMobLifeAck();
       fbs::ClientMobLifeAckT ack;
       payload->UnPackTo(&ack);
-      ServerMobSystem::HandleClientMobLifeAck(client_id, ack);
+      ServerReliableSystem::HandleAck(client_id, ServerReliableSystem::kMobLife,
+                                      ack.map_id, ack.mob_index,
+                                      ack.life_version);
+      break;
+    }
+    case fbs::NetPayload_ClientCharacterDropAck: {
+      auto payload = packet->payload_as_ClientCharacterDropAck();
+      fbs::ClientCharacterDropAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kDropReply, ack.map_id,
+          ack.random_id, 0);
+      break;
+    }
+    case fbs::NetPayload_ClientCharacterPickAck: {
+      auto payload = packet->payload_as_ClientCharacterPickAck();
+      fbs::ClientCharacterPickAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kPickReply, ack.map_id,
+          ack.random_id, 0);
+      break;
+    }
+    case fbs::NetPayload_ClientCharacterInAck: {
+      auto payload = packet->payload_as_ClientCharacterInAck();
+      fbs::ClientCharacterInAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCharacterIn, ack.map_id,
+          ack.client_id, 0);
+      break;
+    }
+    case fbs::NetPayload_ClientCharacterOutAck: {
+      auto payload = packet->payload_as_ClientCharacterOutAck();
+      fbs::ClientCharacterOutAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCharacterOut, ack.map_id,
+          ack.client_id, 0);
+      break;
+    }
+    case fbs::NetPayload_ClientCreateMobAck: {
+      auto payload = packet->payload_as_ClientCreateMobAck();
+      fbs::ClientCreateMobAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCreateMob, ack.map_id,
+          ack.mob_index, 0);
+      break;
+    }
+    case fbs::NetPayload_ClientCreateDropAck: {
+      auto payload = packet->payload_as_ClientCreateDropAck();
+      fbs::ClientCreateDropAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCreateDrop, ack.map_id,
+          ack.random_id, 0);
+      break;
+    }
+    case fbs::NetPayload_ClientDropFadeAck: {
+      auto payload = packet->payload_as_ClientDropFadeAck();
+      fbs::ClientDropFadeAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kDropFade, ack.map_id, ack.random_id,
+          0);
+      break;
+    }
+    case fbs::NetPayload_ClientTradeEventAck: {
+      auto payload = packet->payload_as_ClientTradeEventAck();
+      fbs::ClientTradeEventAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(client_id,
+                                      ServerReliableSystem::kTradeEvent, 0,
+                                      ack.event_seq, 0);
       break;
     }
     case fbs::NetPayload_ServerCharacterIn: {
@@ -357,6 +439,10 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       // 入场状态以服务端保存的 player_t 为准；不要在这里硬改成 jump，
       // 否则已经在站立的角色会被远端当成一直在跳。
       ServerCharacterInstance::HandleServerPlayert(r.player);
+      if (r.player != nullptr) {
+        ClientRequest::SendCharacterInAck(SceneSystemInstance::map_id_,
+                                          r.player->client_id);
+      }
       break;
     }
     case fbs::NetPayload_ServerCharacterMv: {
@@ -386,6 +472,8 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       payload->UnPackTo(&r);
       CharacterGameInstance::others_.erase(r.client_id);
       PetGameInstance::RemoveRemote(r.client_id);
+      ClientRequest::SendCharacterOutAck(SceneSystemInstance::map_id_,
+                                         r.client_id);
       break;
     }
     case fbs::NetPayload_ServerMobEvent: {
@@ -456,6 +544,10 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCharacterDropT r;
       payload->UnPackTo(&r);
       ServerDropInstance::HandleServerDrop(client_id, r);
+      if (r.payload != nullptr) {
+        ClientRequest::SendCharacterDropAck(SceneSystemInstance::map_id_,
+                                            r.payload->random_id);
+      }
       break;
     }
     case fbs::NetPayload_ServerCharacter: {
@@ -473,6 +565,11 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCharacterPickT r;
       payload->UnPackTo(&r);
       ServerDropInstance::HandleServerPick(client_id, r);
+      // 失败回执（random_id = 0）是普通发送，不用回：客户端等不到会重发请求。
+      if (r.random_id != 0) {
+        ClientRequest::SendCharacterPickAck(SceneSystemInstance::map_id_,
+                                            r.random_id);
+      }
       break;
     }
     case fbs::NetPayload_ServerCharacterInfo: {
@@ -579,6 +676,10 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerDropFadeT r;
       payload->UnPackTo(&r);
       ServerDropInstance::HandleServerDropFade(r);
+      if (!r.drop_ids.empty()) {
+        ClientRequest::SendDropFadeAck(SceneSystemInstance::map_id_,
+                                       r.drop_ids.front());
+      }
       break;
     }
     case fbs::NetPayload_ServerReactor: {
@@ -610,6 +711,10 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCreateMobT r;
       payload->UnPackTo(&r);
       ServerMobInstance::HandleSCreateMob(r);
+      if (!r.mobs.empty() && r.mobs.front() != nullptr) {
+        ClientRequest::SendCreateMobAck(SceneSystemInstance::map_id_,
+                                        r.mobs.front()->mob_index);
+      }
       break;
     }
     case fbs::NetPayload_ServerTrapAttack: {
@@ -631,6 +736,10 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCreateDropT r;
       payload->UnPackTo(&r);
       ServerDropInstance::HandleServerCreateDrop(client_id, r);
+      if (!r.payload.empty() && r.payload.front() != nullptr) {
+        ClientRequest::SendCreateDropAck(SceneSystemInstance::map_id_,
+                                         r.payload.front()->random_id);
+      }
       break;
     }
     default:

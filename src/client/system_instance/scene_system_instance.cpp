@@ -81,6 +81,7 @@
 #include "src/client/system/ui/screen_notice_ui_system.h"
 #include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/system/ui/trade_ui_system.h"
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/system_instance/cash_shop_system_instance.h"
 #include "src/client/system_instance/fade_system_instance.h"
 #include "src/client/system_instance/game_save_system_instance.h"
@@ -387,6 +388,8 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
       // 交易窗的每帧守卫（死亡/换图/对方离开/锁定超时会取消交易）。
       // 放在 logic 里而不是 Render 里：渲染循环直接遍历 render_systems_。
       TradeUiSystem::Run,
+      // 房间类请求（组队邀请/进店/进聊天室）没等到应答就重发同一份（丢包兜底）。
+      RoomRequestLogicSystem::Run,
   };
   System::render_systems_ = {
       RenderGame,

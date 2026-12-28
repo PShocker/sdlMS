@@ -36,22 +36,15 @@ class ServerMobSystem {
 
   static void RunPendingSummons();
 
-  // 已发出但还没收到客户端 ACK 的怪物死亡/复活状态。每个客户端单独重传，
-  // 以应对多人时某个客户端恰好丢包的情况。
-  struct PendingMobLifeState {
-    uint32_t map_id = 0;
-    uint32_t mob_index = 0;
-    uint64_t life_version = 0;
-    std::vector<uint8_t> packet;  // 顶层 NetPacket（ServerMobLifeState）字节
-    uint64_t next_retry_ms = 0;
-    uint64_t deadline_ms = 0;
-  };
-  static inline std::flat_map<uint64_t, std::vector<PendingMobLifeState>>
-      pending_mob_life_;
   static inline uint64_t next_life_version_ = 0;
 
+  // 死亡/复活状态经 ServerReliableSystem 可靠下发（按收件人重传直到回 ACK）。
   static void QueueMobLifeState(fbs::ServerMobLifeStateT state);
-  static void RunPendingMobLife();
+
+  // 周期权威位姿快照：丢包时靠它把怪物拉回服务端的位置/动作/朝向。
+  // 按地图记下一次该发的时刻（一张图发过不该把别的地图一起跳过）。
+  static inline std::flat_map<uint32_t, uint64_t> next_keyframe_ms_;
+  static void RunSendSnapshot(ServerMob& mob);
 
   // ---- 动作 ----
   static std::u16string LoadDefaultAction(const ServerMob& mob);
@@ -194,9 +187,6 @@ class ServerMobSystem {
                                    float speed_scale = 1.0f);
 
   static bool Run();
-  // 客户端已处理某个版本的死亡/复活状态：停止该客户端的重传。
-  static void HandleClientMobLifeAck(uint64_t client_id,
-                                     fbs::ClientMobLifeAckT& ack);
 };
 
 }  // namespace sdlms

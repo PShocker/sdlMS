@@ -55,6 +55,17 @@ void PopupTipGameInstance::AddTradeTip(uint64_t trade_id,
   // 交易邀请不按类型去重：旧实现"同类只留一条"会把后到的邀请直接吞掉，
   // 发起方那边就一直挂在"等待对方接受"里（服务端 30 秒后才超时）。
   // 这里改成按条叠放（slot 递增），谁都能被看见、被回答。
+  // 但**同一单**（trade_id 相同）只留一条：交易事件走可靠投递，邀请包被重传时
+  // 会再来一次，不去重就会叠出两个气泡。
+  for (const auto& t : data_) {
+    if (t.type != PopupTipEnums::kTrade) {
+      continue;
+    }
+    const auto* inv = std::any_cast<GameTradeInviteTip>(&t.data);
+    if (inv != nullptr && inv->trade_id == trade_id) {
+      return;
+    }
+  }
   int slot = 0;
   for (const auto& t : data_) {
     if (t.type == PopupTipEnums::kParty || t.type == PopupTipEnums::kTrade) {

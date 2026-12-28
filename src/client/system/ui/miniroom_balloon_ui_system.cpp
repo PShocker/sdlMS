@@ -1,5 +1,6 @@
 #include "src/client/system/ui/miniroom_balloon_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game_instance/camera_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/window/window.h"
@@ -86,10 +87,7 @@ bool MiniRoomBalloonUiSystem::Event(SDL_Event* event) {
       continue;
     }
     // 请求进房：step 0 带游戏类型，服务端找到同图同类型房间就安排成客方。
-    fbs::ClientCharacterMinigameT req;
-    req.step = 0;
-    req.x = static_cast<uint8_t>(info.type);
-    ClientRequest::SendToHost(req);
+    RoomRequestLogicSystem::SendMinigame(0, static_cast<uint8_t>(info.type));
     return false;  // 事件已消费
   }
   return true;

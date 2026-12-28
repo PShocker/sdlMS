@@ -17,6 +17,7 @@
 #include "src/server/server_instance/server_mob_instance.h"
 #include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
+#include "src/server/server_system/server_reliable_system.h"
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
 
@@ -122,9 +123,9 @@ std::u16string NumToU16(int32_t value) {
 // 死亡后原地复活：6 秒后开始渐显，1 秒渐显完成
 constexpr uint64_t kReviveDelayMs = 6000;
 constexpr uint64_t kReviveFadeMs = 1000;
-// 生命状态（死亡/复活）是影响全场表现的关键事件：按客户端单独重传直到 ACK。
-constexpr uint64_t kMobLifeRetryMs = 200;
-constexpr uint64_t kMobLifeDeadlineMs = 30000;
+// 怪物位姿权威快照的间隔（毫秒）。和人物移动的 MovePath 关键帧同节奏：
+// 丢包/卡顿后最晚这么久把怪物拉回服务端的位置。
+constexpr uint64_t kMobKeyframeMs = 1000;
 
 // 被打断位移（v95 CVecCtrlMob::UpdateActiveInterrupted）
 constexpr uint32_t kInterruptSliceMs = 30;  // 每片最多 30ms
@@ -3803,6 +3804,22 @@ void ServerMobSystem::RunStateMachine(ServerMob& mob) {
 }
 
 void ServerMobSystem::RunSend() {
+  // 约 1 秒一次给在场每只怪发一份权威位姿快照。普通的移动转发是「往客户端
+  // 队列追加一段」，丢包后怪物会一直停在旧位置；这份快照让客户端直接落到
+  // 服务端的位置/动作/朝向（和人物 MovePath.snapshot 同一套思路）。
+  // 每个地图各记一份时刻：一张图发过快照不能把别的地图一起跳过。
+  const auto now = Window::dt_now_;
+  auto& next_keyframe = next_keyframe_ms_[map_id_];
+  if (now >= next_keyframe) {
+    next_keyframe = now + kMobKeyframeMs;
+    auto& sc = ServerSceneInstance::scenes_[map_id_];
+    for (auto& mob : sc.mobs | std::views::values) {
+      if (mob.dead) {
+        continue;  // 死亡/复活的位姿由可靠的 ServerMobLifeState 带过去
+      }
+      RunSendSnapshot(mob);
+    }
+  }
   if (events_.payload.empty()) {
     return;
   }
@@ -3812,6 +3829,29 @@ void ServerMobSystem::RunSend() {
     ServerResponse::SendToClient(client_id, events_);
   }
   events_.payload.clear();
+}
+
+void ServerMobSystem::RunSendSnapshot(ServerMob& mob) {
+  fbs::MovementT mv;
+  mv.x1 = mob.pos.x;
+  mv.y1 = mob.pos.y;
+  mv.x2 = mob.pos.x;
+  mv.y2 = mob.pos.y;
+  mv.page = mob.page;
+  mv.time = 0;
+  mv.action = std::string{mob.action.begin(), mob.action.end()};
+  mv.action_index = 0;
+  mv.action_animate = true;
+  mv.flip = mob.flip;
+
+  fbs::ServerMobMvT mvt;
+  mvt.mob_index = mob.index;
+  mvt.payload = std::make_unique<fbs::MovementT>(std::move(mv));
+  mvt.snapshot = true;
+
+  fbs::MobEventUnionUnion muu;
+  muu.Set(std::move(mvt));
+  events_.payload.push_back(std::move(muu));
 }
 
 bool ServerMobSystem::Run() {
@@ -3843,7 +3883,6 @@ bool ServerMobSystem::Run() {
   }
   RunPendingSummons();
   ServerMobInstance::RunPendingDebuffs();
-  RunPendingMobLife();
   return true;
 }
 
@@ -4067,95 +4106,17 @@ void ServerMobSystem::QueueMobLifeState(fbs::ServerMobLifeStateT state) {
     return;
   }
   auto scene_it = ServerSceneInstance::scenes_.find(state.map_id);
-  if (scene_it == ServerSceneInstance::scenes_.end()) {
+  if (scene_it == ServerSceneInstance::scenes_.end() ||
+      scene_it->second.clients.empty()) {
     return;
   }
-  // 先序列化一次，随后每个收件人保存同一份字节用于重传。
-  const auto bytes = ServerResponse::Serialize(state);
-  const auto now = Window::dt_now_;
-  for (const uint64_t client_id : scene_it->second.clients) {
-    auto& pending = pending_mob_life_[client_id];
-    // 同一只怪有更新版本（通常是已经复活）后，旧版本的死亡通知作废。
-    std::erase_if(pending, [&](const PendingMobLifeState& old) {
-      return old.map_id == state.map_id &&
-             old.mob_index == state.mob_index &&
-             old.life_version <= state.life_version;
-    });
-    PendingMobLifeState item;
-    item.map_id = state.map_id;
-    item.mob_index = state.mob_index;
-    item.life_version = state.life_version;
-    item.packet = bytes;
-    item.next_retry_ms = now + kMobLifeRetryMs;
-    item.deadline_ms = now + kMobLifeDeadlineMs;
-    pending.push_back(std::move(item));
-    // 普通客户端直接发；正在等场景快照 ACK 的客户端由 outbox 暂存，等
-    // Enter 完成、snapshot ack 后再按顺序处理。
-    ServerResponse::SendRawToClient(client_id, bytes.data(), bytes.size());
-  }
-}
-
-void ServerMobSystem::RunPendingMobLife() {
-  if (pending_mob_life_.empty()) {
-    return;
-  }
-  const auto now = Window::dt_now_;
-  std::vector<uint64_t> empty_clients;
-  for (auto&& [client_id, pending] : pending_mob_life_) {
-    auto client_it = ServerClientInstance::clients_.find(client_id);
-    for (auto item_it = pending.begin(); item_it != pending.end();) {
-      bool valid = client_it != ServerClientInstance::clients_.end();
-      if (valid) {
-        const auto& client = client_it->second;
-        auto scene_it = ServerSceneInstance::scenes_.find(item_it->map_id);
-        valid = client.map_id == item_it->map_id &&
-                scene_it != ServerSceneInstance::scenes_.end() &&
-                scene_it->second.clients.contains(client_id);
-        if (valid) {
-          auto mob_it = scene_it->second.mobs.find(item_it->mob_index);
-          valid = mob_it != scene_it->second.mobs.end() &&
-                  mob_it->second.life_version == item_it->life_version;
-        }
-      }
-      if (!valid || now >= item_it->deadline_ms) {
-        item_it = pending.erase(item_it);
-        continue;
-      }
-      if (now >= item_it->next_retry_ms) {
-        item_it->next_retry_ms = now + kMobLifeRetryMs;
-        // 还在加载新地图的客户端：最初那份在 outbox 里，等它 Enter+ACK；
-        // 此时直接塞给旧场景的它没有意义。场景就绪后才开始 UDP 重传。
-        if (client_it->second.scene_ready) {
-          ServerMain::ServerSend(item_it->packet.data(), item_it->packet.size(),
-                                 client_id);
-        }
-      }
-      ++item_it;
-    }
-    if (pending.empty()) {
-      empty_clients.push_back(client_id);
-    }
-  }
-  for (const uint64_t client_id : empty_clients) {
-    pending_mob_life_.erase(client_id);
-  }
-}
-
-void ServerMobSystem::HandleClientMobLifeAck(
-    uint64_t client_id, fbs::ClientMobLifeAckT& ack) {
-  auto it = pending_mob_life_.find(client_id);
-  if (it == pending_mob_life_.end()) {
-    return;
-  }
-  auto& pending = it->second;
-  std::erase_if(pending, [&](const PendingMobLifeState& item) {
-    return item.map_id == ack.map_id &&
-           item.mob_index == ack.mob_index &&
-           item.life_version == ack.life_version;
-  });
-  if (pending.empty()) {
-    pending_mob_life_.erase(it);
-  }
+  // 死亡/复活是影响全场表现的关键事件，走可靠投递：每个收件人单独重传，
+  // 直到它回 ClientMobLifeAck（见 ServerReliableSystem）。
+  std::vector<uint64_t> client_ids(scene_it->second.clients.begin(),
+                                   scene_it->second.clients.end());
+  ServerReliableSystem::Publish(ServerReliableSystem::kMobLife, state.map_id,
+                                state.mob_index, state.life_version, state,
+                                client_ids);
 }
 
 }  // namespace sdlms

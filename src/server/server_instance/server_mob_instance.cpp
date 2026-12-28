@@ -32,6 +32,7 @@
 #include "src/server/server_instance/server_scene_instance.h"
 #include "src/server/server_main.h"
 #include "src/server/server_system/server_mob_system.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <wz/Property.h>
 
@@ -897,10 +898,33 @@ void ServerMobInstance::HandleAttack(uint64_t client_id,
 }
 
 void ServerMobInstance::HandleServerMv(const fbs::ServerMobMvT& m) {
-  auto& data = MobGameInstance::data_.at(m.mob_index);
+  auto mob_it = MobGameInstance::data_.find(m.mob_index);
+  if (mob_it == MobGameInstance::data_.end()) {
+    return;
+  }
+  auto& data = mob_it->second;
   // 死亡后仍可能有旧地图/旧动作期间的在途普通移动包：不能让它们把已经
   // 播完死亡动画(dead=true)的怪再次拖走。复活由带版本号的可靠通知处理。
   if (data.mob.dead) {
+    return;
+  }
+  // 周期的权威位姿快照：丢弃队列里还没走完的旧段，直接落到服务端的位置/
+  // 动作/朝向。丢包后怪物会停在旧位置，靠这份快照纠偏。
+  if (m.snapshot && m.payload != nullptr) {
+    data.mvs.clear();
+    data.mv_elapsed_ms = 0;
+    data.rebase_mv = false;
+    data.stand_pending = false;
+    data.mob.pos.x = m.payload->x2;
+    data.mob.pos.y = m.payload->y2;
+    data.mob.page = m.payload->page;
+    data.mob.flip = m.payload->flip;
+    if (!m.payload->action.empty()) {
+      data.mob.action = {m.payload->action.begin(), m.payload->action.end()};
+      data.mob.ani_index = m.payload->action_index;
+      data.mob.ani_animate = m.payload->action_animate;
+      data.mob.ani_time = 0;
+    }
     return;
   }
   if (data.rebase_mv && m.payload != nullptr) {
@@ -1179,17 +1203,9 @@ void ServerMobInstance::HandleServerMobLifeState(
   }
   auto& data = mob_it->second;
   auto& mob = data.mob;
-  auto send_ack = [&] {
-    fbs::ClientMobLifeAckT ack;
-    ack.map_id = m.map_id;
-    ack.mob_index = m.mob_index;
-    ack.life_version = m.life_version;
-    ClientRequest::SendToHost(ack);
-  };
-  // 重复通知/旧版本：不再执行死亡或复活效果（尤其不能重复结算经验/掉落），
-  // 但要回 ACK 让服务端停止重传。
+  // 重复通知/旧版本：不再执行死亡或复活效果（尤其不能重复结算经验/掉落）。
+  // ACK 由 request_handler 统一回（重复也要回，否则服务端会一直重传）。
   if (m.life_version <= mob.life_version) {
-    send_ack();
     return;
   }
   mob.life_version = m.life_version;
@@ -1226,7 +1242,7 @@ void ServerMobInstance::HandleServerMobLifeState(
     mob.killed = false;
     mob.gauge.reset();
   }
-  send_ack();
+  // ACK 由 request_handler 在应用之后统一回（见 ClientRequest::SendAck）。
 }
 
 void ServerMobInstance::HandleServerEvent(const fbs::ServerMobEventT& m) {
@@ -1602,13 +1618,41 @@ void ServerMobInstance::HandleCreateMob(fbs::ClientCreateMobT& r) {
   }
   fbs::ServerCreateMobT sct;
   sct.mobs = std::move(r.mobs);
-  for (auto client_id : scene.clients) {
-    ServerResponse::SendToClient(client_id, sct);
-  }
+  // 中途造怪是一次性结论：丢了这只怪在别人画面上根本不存在（也打不到）。
+  // 走可靠投递，客户端按 mob_index + life_version 幂等。
+  const uint64_t key =
+      sct.mobs.empty() ? 0 : static_cast<uint64_t>(sct.mobs.front()->mob_index);
+  std::vector<uint64_t> client_ids(scene.clients.begin(), scene.clients.end());
+  ServerReliableSystem::Publish(ServerReliableSystem::kCreateMob, map_id, key,
+                                0, sct, client_ids);
   return;
 }
 
 void ServerMobInstance::HandleSCreateMob(fbs::ServerCreateMobT& r) {
+  // 可靠通道重传同一批怪时不要再建一遍（那会把已经走开的怪重置回出生姿态）。
+  // 用整批内容做签名去重：跨地图不会误判，因为落点坐标也进了签名。
+  static std::string last_signature;
+  std::string signature;
+  signature.reserve(r.mobs.size() * 32);
+  for (const auto& m : r.mobs) {
+    if (m == nullptr) {
+      continue;
+    }
+    const float x = m->state != nullptr ? m->state->x : 0.0f;
+    const float y = m->state != nullptr ? m->state->y : 0.0f;
+    signature.append(reinterpret_cast<const char*>(&m->mob_index),
+                     sizeof(m->mob_index));
+    signature.append(reinterpret_cast<const char*>(&m->mob_id),
+                     sizeof(m->mob_id));
+    signature.append(reinterpret_cast<const char*>(&m->life_version),
+                     sizeof(m->life_version));
+    signature.append(reinterpret_cast<const char*>(&x), sizeof(x));
+    signature.append(reinterpret_cast<const char*>(&y), sizeof(y));
+  }
+  if (signature == last_signature) {
+    return;
+  }
+  last_signature = signature;
   for (const auto& m : r.mobs) {
     HanleServerMob(m);
   }

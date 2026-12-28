@@ -955,11 +955,22 @@ bool CharacterLogicSystem::RunFlip(GameCharacter& g_character) {
 
 void CharacterLogicSystem::RunPick(GameCharacter& g_character) {
   if (ccp_.random_id != 0) {
-    // 服务器没有回包/掉落物已被别人捡走时避免永久卡住。
-    if (Window::dt_now_ - ccp_time_ > 500) {
+    // 回执还没来：隔 500ms 重发同一个请求（请求号不变，服务端据此认出
+    // 「这是同一件」——它已经把这件记成被人捡走时会把同样的成功回执补回来）。
+    // 一直没回应就放弃，别把拾取键永久卡死。
+    constexpr uint64_t kPickRetryMs = 500;
+    constexpr int kPickRetryMax = 6;
+    if (Window::dt_now_ - ccp_time_ <= kPickRetryMs) {
+      return;
+    }
+    if (ccp_retry_ >= kPickRetryMax) {
       ccp_ = {};
       ccp_time_ = 0;
+      ccp_retry_ = 0;
     } else {
+      ++ccp_retry_;
+      ccp_time_ = Window::dt_now_;
+      ClientRequest::SendToHost(ccp_);
       return;
     }
   }
@@ -994,7 +1005,10 @@ void CharacterLogicSystem::RunPick(GameCharacter& g_character) {
       ccp_.random_id = v.random_id;
       // pet_index < 0 表示由角色自己捡（宠物捡取时填宠物栏位）。
       ccp_.pet_index = -1;
+      // 请求号：重发时不变，服务端按它去重（见 ServerDropInstance::HandlePick）。
+      ccp_.request_id = ClientRequest::NextRequestId();
       ccp_time_ = Window::dt_now_;
+      ccp_retry_ = 0;
       ClientRequest::SendToHost(ccp_);
       return;
     }

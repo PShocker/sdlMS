@@ -844,6 +844,7 @@ struct ServerMobMvT : public ::flatbuffers::NativeTable {
   typedef ServerMobMv TableType;
   uint32_t mob_index = 0;
   std::unique_ptr<fbs::MovementT> payload{};
+  bool snapshot = false;
   ServerMobMvT() = default;
   ServerMobMvT(const ServerMobMvT &o);
   ServerMobMvT(ServerMobMvT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -855,7 +856,8 @@ struct ServerMobMv FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ServerMobMvBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_MOB_INDEX = 4,
-    VT_PAYLOAD = 6
+    VT_PAYLOAD = 6,
+    VT_SNAPSHOT = 8
   };
   uint32_t mob_index() const {
     return GetField<uint32_t>(VT_MOB_INDEX, 0);
@@ -869,12 +871,19 @@ struct ServerMobMv FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   fbs::Movement *mutable_payload() {
     return GetPointer<fbs::Movement *>(VT_PAYLOAD);
   }
+  bool snapshot() const {
+    return GetField<uint8_t>(VT_SNAPSHOT, 0) != 0;
+  }
+  bool mutate_snapshot(bool _snapshot = 0) {
+    return SetField<uint8_t>(VT_SNAPSHOT, static_cast<uint8_t>(_snapshot), 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_MOB_INDEX, 4) &&
            VerifyOffset(verifier, VT_PAYLOAD) &&
            verifier.VerifyTable(payload()) &&
+           VerifyField<uint8_t>(verifier, VT_SNAPSHOT, 1) &&
            verifier.EndTable();
   }
   ServerMobMvT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -892,6 +901,9 @@ struct ServerMobMvBuilder {
   void add_payload(::flatbuffers::Offset<fbs::Movement> payload) {
     fbb_.AddOffset(ServerMobMv::VT_PAYLOAD, payload);
   }
+  void add_snapshot(bool snapshot) {
+    fbb_.AddElement<uint8_t>(ServerMobMv::VT_SNAPSHOT, static_cast<uint8_t>(snapshot), 0);
+  }
   explicit ServerMobMvBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -906,10 +918,12 @@ struct ServerMobMvBuilder {
 inline ::flatbuffers::Offset<ServerMobMv> CreateServerMobMv(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t mob_index = 0,
-    ::flatbuffers::Offset<fbs::Movement> payload = 0) {
+    ::flatbuffers::Offset<fbs::Movement> payload = 0,
+    bool snapshot = false) {
   ServerMobMvBuilder builder_(_fbb);
   builder_.add_payload(payload);
   builder_.add_mob_index(mob_index);
+  builder_.add_snapshot(snapshot);
   return builder_.Finish();
 }
 
@@ -3127,6 +3141,8 @@ struct ServerCharacterTradeT : public ::flatbuffers::NativeTable {
   std::string msg{};
   uint64_t trade_id = 0;
   uint8_t reason = 0;
+  uint64_t request_id = 0;
+  uint64_t event_seq = 0;
   ServerCharacterTradeT() = default;
   ServerCharacterTradeT(const ServerCharacterTradeT &o);
   ServerCharacterTradeT(ServerCharacterTradeT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -3144,7 +3160,9 @@ struct ServerCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
     VT_MESO = 12,
     VT_MSG = 14,
     VT_TRADE_ID = 16,
-    VT_REASON = 18
+    VT_REASON = 18,
+    VT_REQUEST_ID = 20,
+    VT_EVENT_SEQ = 22
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -3194,6 +3212,18 @@ struct ServerCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   bool mutate_reason(uint8_t _reason = 0) {
     return SetField<uint8_t>(VT_REASON, _reason, 0);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
+  uint64_t event_seq() const {
+    return GetField<uint64_t>(VT_EVENT_SEQ, 0);
+  }
+  bool mutate_event_seq(uint64_t _event_seq = 0) {
+    return SetField<uint64_t>(VT_EVENT_SEQ, _event_seq, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3210,6 +3240,8 @@ struct ServerCharacterTrade FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
            verifier.VerifyString(msg()) &&
            VerifyField<uint64_t>(verifier, VT_TRADE_ID, 8) &&
            VerifyField<uint8_t>(verifier, VT_REASON, 1) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_EVENT_SEQ, 8) &&
            verifier.EndTable();
   }
   ServerCharacterTradeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -3245,6 +3277,12 @@ struct ServerCharacterTradeBuilder {
   void add_reason(uint8_t reason) {
     fbb_.AddElement<uint8_t>(ServerCharacterTrade::VT_REASON, reason, 0);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterTrade::VT_REQUEST_ID, request_id, 0);
+  }
+  void add_event_seq(uint64_t event_seq) {
+    fbb_.AddElement<uint64_t>(ServerCharacterTrade::VT_EVENT_SEQ, event_seq, 0);
+  }
   explicit ServerCharacterTradeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3265,8 +3303,12 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTrade(
     uint64_t meso = 0,
     ::flatbuffers::Offset<::flatbuffers::String> msg = 0,
     uint64_t trade_id = 0,
-    uint8_t reason = 0) {
+    uint8_t reason = 0,
+    uint64_t request_id = 0,
+    uint64_t event_seq = 0) {
   ServerCharacterTradeBuilder builder_(_fbb);
+  builder_.add_event_seq(event_seq);
+  builder_.add_request_id(request_id);
   builder_.add_trade_id(trade_id);
   builder_.add_meso(meso);
   builder_.add_msg(msg);
@@ -3287,7 +3329,9 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTradeDir
     uint64_t meso = 0,
     const char *msg = nullptr,
     uint64_t trade_id = 0,
-    uint8_t reason = 0) {
+    uint8_t reason = 0,
+    uint64_t request_id = 0,
+    uint64_t event_seq = 0) {
   auto payload_type__ = payload_type ? _fbb.CreateVector<uint8_t>(*payload_type) : 0;
   auto payload__ = payload ? _fbb.CreateVector<::flatbuffers::Offset<void>>(*payload) : 0;
   auto msg__ = msg ? _fbb.CreateString(msg) : 0;
@@ -3300,7 +3344,9 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTradeDir
       meso,
       msg__,
       trade_id,
-      reason);
+      reason,
+      request_id,
+      event_seq);
 }
 
 ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTrade(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterTradeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -3539,6 +3585,7 @@ struct ServerCharacterPartyT : public ::flatbuffers::NativeTable {
   uint8_t x = 0;
   std::vector<uint32_t> hp{};
   std::vector<uint32_t> max_hp{};
+  uint64_t request_id = 0;
   ServerCharacterPartyT() = default;
   ServerCharacterPartyT(const ServerCharacterPartyT &o);
   ServerCharacterPartyT(ServerCharacterPartyT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -3555,7 +3602,8 @@ struct ServerCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
     VT_PLAYERS = 10,
     VT_X = 12,
     VT_HP = 14,
-    VT_MAX_HP = 16
+    VT_MAX_HP = 16,
+    VT_REQUEST_ID = 18
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -3599,6 +3647,12 @@ struct ServerCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   ::flatbuffers::Vector<uint32_t> *mutable_max_hp() {
     return GetPointer<::flatbuffers::Vector<uint32_t> *>(VT_MAX_HP);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3614,6 +3668,7 @@ struct ServerCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
            verifier.VerifyVector(hp()) &&
            VerifyOffset(verifier, VT_MAX_HP) &&
            verifier.VerifyVector(max_hp()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ServerCharacterPartyT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -3646,6 +3701,9 @@ struct ServerCharacterPartyBuilder {
   void add_max_hp(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> max_hp) {
     fbb_.AddOffset(ServerCharacterParty::VT_MAX_HP, max_hp);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterParty::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ServerCharacterPartyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3665,8 +3723,10 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Player>>> players = 0,
     uint8_t x = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> hp = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> max_hp = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> max_hp = 0,
+    uint64_t request_id = 0) {
   ServerCharacterPartyBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_to_id(to_id);
   builder_.add_max_hp(max_hp);
   builder_.add_hp(hp);
@@ -3685,7 +3745,8 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterPartyDir
     const std::vector<::flatbuffers::Offset<fbs::Player>> *players = nullptr,
     uint8_t x = 0,
     const std::vector<uint32_t> *hp = nullptr,
-    const std::vector<uint32_t> *max_hp = nullptr) {
+    const std::vector<uint32_t> *max_hp = nullptr,
+    uint64_t request_id = 0) {
   auto players__ = players ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>>(*players) : 0;
   auto hp__ = hp ? _fbb.CreateVector<uint32_t>(*hp) : 0;
   auto max_hp__ = max_hp ? _fbb.CreateVector<uint32_t>(*max_hp) : 0;
@@ -3697,7 +3758,8 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterPartyDir
       players__,
       x,
       hp__,
-      max_hp__);
+      max_hp__,
+      request_id);
 }
 
 ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4517,6 +4579,7 @@ struct ServerCharacterMinigameT : public ::flatbuffers::NativeTable {
   uint32_t lose = 0;
   uint32_t draw = 0;
   std::vector<uint8_t> cards{};
+  uint64_t request_id = 0;
   ServerCharacterMinigameT() = default;
   ServerCharacterMinigameT(const ServerCharacterMinigameT &o);
   ServerCharacterMinigameT(ServerCharacterMinigameT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4536,7 +4599,8 @@ struct ServerCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
     VT_WIN = 16,
     VT_LOSE = 18,
     VT_DRAW = 20,
-    VT_CARDS = 22
+    VT_CARDS = 22,
+    VT_REQUEST_ID = 24
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -4598,6 +4662,12 @@ struct ServerCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
   ::flatbuffers::Vector<uint8_t> *mutable_cards() {
     return GetPointer<::flatbuffers::Vector<uint8_t> *>(VT_CARDS);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4614,6 +4684,7 @@ struct ServerCharacterMinigame FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::
            VerifyField<uint32_t>(verifier, VT_DRAW, 4) &&
            VerifyOffset(verifier, VT_CARDS) &&
            verifier.VerifyVector(cards()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ServerCharacterMinigameT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -4655,6 +4726,9 @@ struct ServerCharacterMinigameBuilder {
   void add_cards(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> cards) {
     fbb_.AddOffset(ServerCharacterMinigame::VT_CARDS, cards);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterMinigame::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ServerCharacterMinigameBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4677,8 +4751,10 @@ inline ::flatbuffers::Offset<ServerCharacterMinigame> CreateServerCharacterMinig
     uint32_t win = 0,
     uint32_t lose = 0,
     uint32_t draw = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> cards = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> cards = 0,
+    uint64_t request_id = 0) {
   ServerCharacterMinigameBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_cards(cards);
   builder_.add_draw(draw);
   builder_.add_lose(lose);
@@ -4703,7 +4779,8 @@ inline ::flatbuffers::Offset<ServerCharacterMinigame> CreateServerCharacterMinig
     uint32_t win = 0,
     uint32_t lose = 0,
     uint32_t draw = 0,
-    const std::vector<uint8_t> *cards = nullptr) {
+    const std::vector<uint8_t> *cards = nullptr,
+    uint64_t request_id = 0) {
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   auto cards__ = cards ? _fbb.CreateVector<uint8_t>(*cards) : 0;
   return fbs::CreateServerCharacterMinigame(
@@ -4717,7 +4794,8 @@ inline ::flatbuffers::Offset<ServerCharacterMinigame> CreateServerCharacterMinig
       win,
       lose,
       draw,
-      cards__);
+      cards__,
+      request_id);
 }
 
 ::flatbuffers::Offset<ServerCharacterMinigame> CreateServerCharacterMinigame(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterMinigameT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4735,6 +4813,7 @@ struct ServerCharacterShopT : public ::flatbuffers::NativeTable {
   uint32_t hired_item = 0;
   int32_t pos_x = 0;
   int32_t pos_y = 0;
+  uint64_t request_id = 0;
   ServerCharacterShopT() = default;
   ServerCharacterShopT(const ServerCharacterShopT &o);
   ServerCharacterShopT(ServerCharacterShopT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4755,7 +4834,8 @@ struct ServerCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
     VT_GOODS = 18,
     VT_HIRED_ITEM = 20,
     VT_POS_X = 22,
-    VT_POS_Y = 24
+    VT_POS_Y = 24,
+    VT_REQUEST_ID = 26
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -4823,6 +4903,12 @@ struct ServerCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   bool mutate_pos_y(int32_t _pos_y = 0) {
     return SetField<int32_t>(VT_POS_Y, _pos_y, 0);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4841,6 +4927,7 @@ struct ServerCharacterShop FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
            VerifyField<uint32_t>(verifier, VT_HIRED_ITEM, 4) &&
            VerifyField<int32_t>(verifier, VT_POS_X, 4) &&
            VerifyField<int32_t>(verifier, VT_POS_Y, 4) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ServerCharacterShopT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -4885,6 +4972,9 @@ struct ServerCharacterShopBuilder {
   void add_pos_y(int32_t pos_y) {
     fbb_.AddElement<int32_t>(ServerCharacterShop::VT_POS_Y, pos_y, 0);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterShop::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ServerCharacterShopBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4908,8 +4998,10 @@ inline ::flatbuffers::Offset<ServerCharacterShop> CreateServerCharacterShop(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::ShopGoods>>> goods = 0,
     uint32_t hired_item = 0,
     int32_t pos_x = 0,
-    int32_t pos_y = 0) {
+    int32_t pos_y = 0,
+    uint64_t request_id = 0) {
   ServerCharacterShopBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_meso(meso);
   builder_.add_to_id(to_id);
   builder_.add_pos_y(pos_y);
@@ -4936,7 +5028,8 @@ inline ::flatbuffers::Offset<ServerCharacterShop> CreateServerCharacterShopDirec
     const std::vector<::flatbuffers::Offset<fbs::ShopGoods>> *goods = nullptr,
     uint32_t hired_item = 0,
     int32_t pos_x = 0,
-    int32_t pos_y = 0) {
+    int32_t pos_y = 0,
+    uint64_t request_id = 0) {
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   auto goods__ = goods ? _fbb.CreateVector<::flatbuffers::Offset<fbs::ShopGoods>>(*goods) : 0;
   return fbs::CreateServerCharacterShop(
@@ -4951,7 +5044,8 @@ inline ::flatbuffers::Offset<ServerCharacterShop> CreateServerCharacterShopDirec
       goods__,
       hired_item,
       pos_x,
-      pos_y);
+      pos_y,
+      request_id);
 }
 
 ::flatbuffers::Offset<ServerCharacterShop> CreateServerCharacterShop(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterShopT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4964,6 +5058,7 @@ struct ServerCharacterMessengerT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<fbs::PlayerT>> players{};
   uint8_t x = 0;
   std::vector<uint16_t> chat{};
+  uint64_t request_id = 0;
   ServerCharacterMessengerT() = default;
   ServerCharacterMessengerT(const ServerCharacterMessengerT &o);
   ServerCharacterMessengerT(ServerCharacterMessengerT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -4979,7 +5074,8 @@ struct ServerCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
     VT_PLAYER = 8,
     VT_PLAYERS = 10,
     VT_X = 12,
-    VT_CHAT = 14
+    VT_CHAT = 14,
+    VT_REQUEST_ID = 16
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -5017,6 +5113,12 @@ struct ServerCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
   ::flatbuffers::Vector<uint16_t> *mutable_chat() {
     return GetPointer<::flatbuffers::Vector<uint16_t> *>(VT_CHAT);
   }
+  uint64_t request_id() const {
+    return GetField<uint64_t>(VT_REQUEST_ID, 0);
+  }
+  bool mutate_request_id(uint64_t _request_id = 0) {
+    return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -5030,6 +5132,7 @@ struct ServerCharacterMessenger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers:
            VerifyField<uint8_t>(verifier, VT_X, 1) &&
            VerifyOffset(verifier, VT_CHAT) &&
            verifier.VerifyVector(chat()) &&
+           VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
            verifier.EndTable();
   }
   ServerCharacterMessengerT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -5059,6 +5162,9 @@ struct ServerCharacterMessengerBuilder {
   void add_chat(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat) {
     fbb_.AddOffset(ServerCharacterMessenger::VT_CHAT, chat);
   }
+  void add_request_id(uint64_t request_id) {
+    fbb_.AddElement<uint64_t>(ServerCharacterMessenger::VT_REQUEST_ID, request_id, 0);
+  }
   explicit ServerCharacterMessengerBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5077,8 +5183,10 @@ inline ::flatbuffers::Offset<ServerCharacterMessenger> CreateServerCharacterMess
     ::flatbuffers::Offset<fbs::Player> player = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<fbs::Player>>> players = 0,
     uint8_t x = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> chat = 0,
+    uint64_t request_id = 0) {
   ServerCharacterMessengerBuilder builder_(_fbb);
+  builder_.add_request_id(request_id);
   builder_.add_to_id(to_id);
   builder_.add_chat(chat);
   builder_.add_players(players);
@@ -5095,7 +5203,8 @@ inline ::flatbuffers::Offset<ServerCharacterMessenger> CreateServerCharacterMess
     ::flatbuffers::Offset<fbs::Player> player = 0,
     const std::vector<::flatbuffers::Offset<fbs::Player>> *players = nullptr,
     uint8_t x = 0,
-    const std::vector<uint16_t> *chat = nullptr) {
+    const std::vector<uint16_t> *chat = nullptr,
+    uint64_t request_id = 0) {
   auto players__ = players ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>>(*players) : 0;
   auto chat__ = chat ? _fbb.CreateVector<uint16_t>(*chat) : 0;
   return fbs::CreateServerCharacterMessenger(
@@ -5105,7 +5214,8 @@ inline ::flatbuffers::Offset<ServerCharacterMessenger> CreateServerCharacterMess
       player,
       players__,
       x,
-      chat__);
+      chat__,
+      request_id);
 }
 
 ::flatbuffers::Offset<ServerCharacterMessenger> CreateServerCharacterMessenger(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterMessengerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -5825,12 +5935,14 @@ inline ::flatbuffers::Offset<ServerCharacterOut> ServerCharacterOut::Pack(::flat
 
 inline ServerMobMvT::ServerMobMvT(const ServerMobMvT &o)
       : mob_index(o.mob_index),
-        payload((o.payload) ? new fbs::MovementT(*o.payload) : nullptr) {
+        payload((o.payload) ? new fbs::MovementT(*o.payload) : nullptr),
+        snapshot(o.snapshot) {
 }
 
 inline ServerMobMvT &ServerMobMvT::operator=(ServerMobMvT o) FLATBUFFERS_NOEXCEPT {
   std::swap(mob_index, o.mob_index);
   std::swap(payload, o.payload);
+  std::swap(snapshot, o.snapshot);
   return *this;
 }
 
@@ -5845,6 +5957,7 @@ inline void ServerMobMv::UnPackTo(ServerMobMvT *_o, const ::flatbuffers::resolve
   (void)_resolver;
   { auto _e = mob_index(); _o->mob_index = _e; }
   { auto _e = payload(); if (_e) { if(_o->payload) { _e->UnPackTo(_o->payload.get(), _resolver); } else { _o->payload = std::unique_ptr<fbs::MovementT>(_e->UnPack(_resolver)); } } else if (_o->payload) { _o->payload.reset(); } }
+  { auto _e = snapshot(); _o->snapshot = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerMobMv> CreateServerMobMv(::flatbuffers::FlatBufferBuilder &_fbb, const ServerMobMvT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -5857,10 +5970,12 @@ inline ::flatbuffers::Offset<ServerMobMv> ServerMobMv::Pack(::flatbuffers::FlatB
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerMobMvT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _mob_index = _o->mob_index;
   auto _payload = _o->payload ? CreateMovement(_fbb, _o->payload.get(), _rehasher) : 0;
+  auto _snapshot = _o->snapshot;
   return fbs::CreateServerMobMv(
       _fbb,
       _mob_index,
-      _payload);
+      _payload,
+      _snapshot);
 }
 
 inline ServerMobFlipT::ServerMobFlipT(const ServerMobFlipT &o)
@@ -6818,7 +6933,9 @@ inline ServerCharacterTradeT::ServerCharacterTradeT(const ServerCharacterTradeT 
         meso(o.meso),
         msg(o.msg),
         trade_id(o.trade_id),
-        reason(o.reason) {
+        reason(o.reason),
+        request_id(o.request_id),
+        event_seq(o.event_seq) {
 }
 
 inline ServerCharacterTradeT &ServerCharacterTradeT::operator=(ServerCharacterTradeT o) FLATBUFFERS_NOEXCEPT {
@@ -6829,6 +6946,8 @@ inline ServerCharacterTradeT &ServerCharacterTradeT::operator=(ServerCharacterTr
   std::swap(msg, o.msg);
   std::swap(trade_id, o.trade_id);
   std::swap(reason, o.reason);
+  std::swap(request_id, o.request_id);
+  std::swap(event_seq, o.event_seq);
   return *this;
 }
 
@@ -6849,6 +6968,8 @@ inline void ServerCharacterTrade::UnPackTo(ServerCharacterTradeT *_o, const ::fl
   { auto _e = msg(); if (_e) _o->msg = _e->str(); }
   { auto _e = trade_id(); _o->trade_id = _e; }
   { auto _e = reason(); _o->reason = _e; }
+  { auto _e = request_id(); _o->request_id = _e; }
+  { auto _e = event_seq(); _o->event_seq = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterTrade> CreateServerCharacterTrade(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterTradeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6867,6 +6988,8 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> ServerCharacterTrade::Pack(::
   auto _msg = _o->msg.empty() ? 0 : _fbb.CreateString(_o->msg);
   auto _trade_id = _o->trade_id;
   auto _reason = _o->reason;
+  auto _request_id = _o->request_id;
+  auto _event_seq = _o->event_seq;
   return fbs::CreateServerCharacterTrade(
       _fbb,
       _step,
@@ -6876,7 +6999,9 @@ inline ::flatbuffers::Offset<ServerCharacterTrade> ServerCharacterTrade::Pack(::
       _meso,
       _msg,
       _trade_id,
-      _reason);
+      _reason,
+      _request_id,
+      _event_seq);
 }
 
 inline ServerCharacterMvT::ServerCharacterMvT(const ServerCharacterMvT &o)
@@ -7005,7 +7130,8 @@ inline ServerCharacterPartyT::ServerCharacterPartyT(const ServerCharacterPartyT 
         player((o.player) ? new fbs::PlayerT(*o.player) : nullptr),
         x(o.x),
         hp(o.hp),
-        max_hp(o.max_hp) {
+        max_hp(o.max_hp),
+        request_id(o.request_id) {
   players.reserve(o.players.size());
   for (const auto &players_ : o.players) { players.emplace_back((players_) ? new fbs::PlayerT(*players_) : nullptr); }
 }
@@ -7018,6 +7144,7 @@ inline ServerCharacterPartyT &ServerCharacterPartyT::operator=(ServerCharacterPa
   std::swap(x, o.x);
   std::swap(hp, o.hp);
   std::swap(max_hp, o.max_hp);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -7037,6 +7164,7 @@ inline void ServerCharacterParty::UnPackTo(ServerCharacterPartyT *_o, const ::fl
   { auto _e = x(); _o->x = _e; }
   { auto _e = hp(); if (_e) { _o->hp.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->hp[_i] = _e->Get(_i); } } else { _o->hp.resize(0); } }
   { auto _e = max_hp(); if (_e) { _o->max_hp.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->max_hp[_i] = _e->Get(_i); } } else { _o->max_hp.resize(0); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7054,6 +7182,7 @@ inline ::flatbuffers::Offset<ServerCharacterParty> ServerCharacterParty::Pack(::
   auto _x = _o->x;
   auto _hp = _o->hp.size() ? _fbb.CreateVector(_o->hp) : 0;
   auto _max_hp = _o->max_hp.size() ? _fbb.CreateVector(_o->max_hp) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateServerCharacterParty(
       _fbb,
       _step,
@@ -7062,7 +7191,8 @@ inline ::flatbuffers::Offset<ServerCharacterParty> ServerCharacterParty::Pack(::
       _players,
       _x,
       _hp,
-      _max_hp);
+      _max_hp,
+      _request_id);
 }
 
 inline ServerCharacterPartyHpT *ServerCharacterPartyHp::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -7461,7 +7591,8 @@ inline ServerCharacterMinigameT::ServerCharacterMinigameT(const ServerCharacterM
         win(o.win),
         lose(o.lose),
         draw(o.draw),
-        cards(o.cards) {
+        cards(o.cards),
+        request_id(o.request_id) {
 }
 
 inline ServerCharacterMinigameT &ServerCharacterMinigameT::operator=(ServerCharacterMinigameT o) FLATBUFFERS_NOEXCEPT {
@@ -7475,6 +7606,7 @@ inline ServerCharacterMinigameT &ServerCharacterMinigameT::operator=(ServerChara
   std::swap(lose, o.lose);
   std::swap(draw, o.draw);
   std::swap(cards, o.cards);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -7497,6 +7629,7 @@ inline void ServerCharacterMinigame::UnPackTo(ServerCharacterMinigameT *_o, cons
   { auto _e = lose(); _o->lose = _e; }
   { auto _e = draw(); _o->draw = _e; }
   { auto _e = cards(); if (_e) { _o->cards.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->cards.begin()); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterMinigame> CreateServerCharacterMinigame(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterMinigameT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7517,6 +7650,7 @@ inline ::flatbuffers::Offset<ServerCharacterMinigame> ServerCharacterMinigame::P
   auto _lose = _o->lose;
   auto _draw = _o->draw;
   auto _cards = _o->cards.size() ? _fbb.CreateVector(_o->cards) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateServerCharacterMinigame(
       _fbb,
       _step,
@@ -7528,7 +7662,8 @@ inline ::flatbuffers::Offset<ServerCharacterMinigame> ServerCharacterMinigame::P
       _win,
       _lose,
       _draw,
-      _cards);
+      _cards,
+      _request_id);
 }
 
 inline ServerCharacterShopT::ServerCharacterShopT(const ServerCharacterShopT &o)
@@ -7541,7 +7676,8 @@ inline ServerCharacterShopT::ServerCharacterShopT(const ServerCharacterShopT &o)
         chat(o.chat),
         hired_item(o.hired_item),
         pos_x(o.pos_x),
-        pos_y(o.pos_y) {
+        pos_y(o.pos_y),
+        request_id(o.request_id) {
   goods.reserve(o.goods.size());
   for (const auto &goods_ : o.goods) { goods.emplace_back((goods_) ? new fbs::ShopGoodsT(*goods_) : nullptr); }
 }
@@ -7558,6 +7694,7 @@ inline ServerCharacterShopT &ServerCharacterShopT::operator=(ServerCharacterShop
   std::swap(hired_item, o.hired_item);
   std::swap(pos_x, o.pos_x);
   std::swap(pos_y, o.pos_y);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -7581,6 +7718,7 @@ inline void ServerCharacterShop::UnPackTo(ServerCharacterShopT *_o, const ::flat
   { auto _e = hired_item(); _o->hired_item = _e; }
   { auto _e = pos_x(); _o->pos_x = _e; }
   { auto _e = pos_y(); _o->pos_y = _e; }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterShop> CreateServerCharacterShop(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterShopT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7602,6 +7740,7 @@ inline ::flatbuffers::Offset<ServerCharacterShop> ServerCharacterShop::Pack(::fl
   auto _hired_item = _o->hired_item;
   auto _pos_x = _o->pos_x;
   auto _pos_y = _o->pos_y;
+  auto _request_id = _o->request_id;
   return fbs::CreateServerCharacterShop(
       _fbb,
       _step,
@@ -7614,7 +7753,8 @@ inline ::flatbuffers::Offset<ServerCharacterShop> ServerCharacterShop::Pack(::fl
       _goods,
       _hired_item,
       _pos_x,
-      _pos_y);
+      _pos_y,
+      _request_id);
 }
 
 inline ServerCharacterMessengerT::ServerCharacterMessengerT(const ServerCharacterMessengerT &o)
@@ -7622,7 +7762,8 @@ inline ServerCharacterMessengerT::ServerCharacterMessengerT(const ServerCharacte
         to_id(o.to_id),
         player((o.player) ? new fbs::PlayerT(*o.player) : nullptr),
         x(o.x),
-        chat(o.chat) {
+        chat(o.chat),
+        request_id(o.request_id) {
   players.reserve(o.players.size());
   for (const auto &players_ : o.players) { players.emplace_back((players_) ? new fbs::PlayerT(*players_) : nullptr); }
 }
@@ -7634,6 +7775,7 @@ inline ServerCharacterMessengerT &ServerCharacterMessengerT::operator=(ServerCha
   std::swap(players, o.players);
   std::swap(x, o.x);
   std::swap(chat, o.chat);
+  std::swap(request_id, o.request_id);
   return *this;
 }
 
@@ -7652,6 +7794,7 @@ inline void ServerCharacterMessenger::UnPackTo(ServerCharacterMessengerT *_o, co
   { auto _e = players(); if (_e) { _o->players.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->players[_i]) { _e->Get(_i)->UnPackTo(_o->players[_i].get(), _resolver); } else { _o->players[_i] = std::unique_ptr<fbs::PlayerT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->players.resize(0); } }
   { auto _e = x(); _o->x = _e; }
   { auto _e = chat(); if (_e) { _o->chat.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chat[_i] = _e->Get(_i); } } else { _o->chat.resize(0); } }
+  { auto _e = request_id(); _o->request_id = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterMessenger> CreateServerCharacterMessenger(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterMessengerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7668,6 +7811,7 @@ inline ::flatbuffers::Offset<ServerCharacterMessenger> ServerCharacterMessenger:
   auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _x = _o->x;
   auto _chat = _o->chat.size() ? _fbb.CreateVector(_o->chat) : 0;
+  auto _request_id = _o->request_id;
   return fbs::CreateServerCharacterMessenger(
       _fbb,
       _step,
@@ -7675,7 +7819,8 @@ inline ::flatbuffers::Offset<ServerCharacterMessenger> ServerCharacterMessenger:
       _player,
       _players,
       _x,
-      _chat);
+      _chat,
+      _request_id);
 }
 
 inline ServerCharacterWeatherT *ServerCharacterWeather::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

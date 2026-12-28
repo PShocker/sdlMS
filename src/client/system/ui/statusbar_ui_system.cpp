@@ -1,5 +1,6 @@
 #include "src/client/system/ui/statusbar_ui_system.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game/game_chat.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/camera_game_instance.h"
@@ -1180,10 +1181,7 @@ void StatusbarUiSystem::EventChatSend() {
     auto name = chat_.text.substr(8);
     for (const auto& [id, other] : CharacterGameInstance::others_) {
       if (other.g_character.name == name) {
-        fbs::ClientCharacterPartyT cp;
-        cp.step = 0;
-        cp.to_id = id;
-        ClientRequest::SendToHost(cp);
+        RoomRequestLogicSystem::SendParty(0, id);
         break;
       }
     }

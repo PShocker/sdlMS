@@ -1,5 +1,6 @@
 #include "src/server/server_instance/server_party_instance.h"
 
+#include "src/client/system/logic/room_request_logic_system.h"
 #include "src/client/game/game_party.h"
 #include "src/client/game/game_popup_tip.h"
 #include "src/client/game_instance/character_game_instance.h"
@@ -80,7 +81,27 @@ void FillMembers(fbs::ServerCharacterPartyT& m, ServerParty& party) {
   party.online_mask = mask;
 }
 
+// 请求号回显：HandleParty 处理某个客户端的请求期间，发给同一个人的事件带上
+// 他的请求号（客户端据此知道「这条请求被答过」，邀请丢了也好重发）。
+// 广播给别人的事件、以及没有人请求的事件都是 0。
+uint64_t g_reply_client = 0;
+uint64_t g_reply_request_id = 0;
+
+struct ReplyScope {
+  ReplyScope(uint64_t client, uint64_t request) {
+    g_reply_client = client;
+    g_reply_request_id = request;
+  }
+  ~ReplyScope() {
+    g_reply_client = 0;
+    g_reply_request_id = 0;
+  }
+};
+
 void SendToClient(uint64_t client_id, fbs::ServerCharacterPartyT& m) {
+  if (client_id == g_reply_client && m.request_id == 0) {
+    m.request_id = g_reply_request_id;
+  }
   if (ClientAlive(client_id)) {
     ServerResponse::SendToClient(client_id, m);
   }
@@ -260,6 +281,8 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
   if (!ClientAlive(client_id)) {
     return;
   }
+  // 这个请求的应答（发给发起者本人的事件）回显它的请求号。
+  ReplyScope reply_scope(client_id, r.request_id);
   auto& clients = ServerClientInstance::clients_;
 
   switch (r.step) {
@@ -628,6 +651,8 @@ void ServerPartyInstance::HandleServerPartyHp(uint64_t client_id,
 
 void ServerPartyInstance::HandleServerParty(uint64_t client_id,
                                             fbs::ServerCharacterPartyT& r) {
+  // 这条是某个请求的应答：发起方那边就不用再重发了。
+  RoomRequestLogicSystem::Ack(r.request_id);
   auto& data = PartyGameInstance::data_;
   auto* chat = &UserListUiSystem::chat_log_;
   auto add_chat = [&](const std::u16string& line) {

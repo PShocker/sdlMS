@@ -70,6 +70,7 @@
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_main.h"
 
+#include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_scancode.h>
@@ -88,6 +89,14 @@
 namespace sdlms {
 
 namespace {
+
+// 丢地回执没到时的重发间隔。
+constexpr uint64_t kHandDropRetryMs = 500;
+// 等待上限：服务端那边未确认的回执最多重传 30 秒（ServerReliableSystem 的
+// kDeadlineMs），过了这个点不可能再收到回执，客户端再留一点余量就放弃等待。
+// 平时用不到这条路径——丢一次包会在 0.5 秒内自愈；它只是「整条链路都断了」
+// 时的逃生口，否则光标会一直持物，整个背包都点不动。
+constexpr uint64_t kHandDropWaitMs = 45 * 1000;
 
 int ReadInfoInt(wz::Node* info, const char16_t* key) {
   if (info == nullptr) {
@@ -197,10 +206,9 @@ void SendHandDropPacket(int tab, int slot, int count) {
   fbs::ClientCharacterDropT cct;
   cct.map_id = SceneSystemInstance::map_id_;
   cct.payload = std::make_unique<fbs::DropT>(dt);
+  cct.request_id = ClientRequest::NextRequestId();
   ClientRequest::SendToHost(cct);
-
-  CursorGameInstance::cursor_hand_net_ = {
-      .type = CursorGameInstance::CursorHandNetType::kDrop};
+  CursorLogicSystem::BeginHandDropWait(cct);
 }
 
 struct PendingHandDrop {
@@ -729,7 +737,49 @@ bool CursorLogicSystem::RunAnimate() {
 bool CursorLogicSystem::Run() {
   RunAnimate();
   RunDefault();
+  RunHandDropRetry();
   RunCursorUi();
+  return true;
+}
+
+void CursorLogicSystem::BeginHandDropWait(
+    const fbs::ClientCharacterDropT& request) {
+  const auto now = Window::dt_now_;
+  CursorGameInstance::hand_drop_request_ = request;
+  CursorGameInstance::cursor_hand_net_ = {
+      .type = CursorGameInstance::CursorHandNetType::kDrop,
+      .id = request.request_id,
+      .next_retry_ms = now + kHandDropRetryMs,
+      .deadline_ms = now + kHandDropWaitMs,
+  };
+}
+
+bool CursorLogicSystem::RunHandDropRetry() {
+  auto& net = CursorGameInstance::cursor_hand_net_;
+  auto& req = CursorGameInstance::hand_drop_request_;
+  if (!net.has_value() ||
+      net->type != CursorGameInstance::CursorHandNetType::kDrop) {
+    return true;
+  }
+  const auto now = Window::dt_now_;
+  if (!req.has_value() || now >= net->deadline_ms) {
+    // 服务端一直没回执（服务端那一侧最早在 30 秒就停止重传了，到这里不可能
+    // 再收到）。放弃等待并把光标还给玩家：物品留在背包里，拖动取消。
+    // 继续占着 cursor_hand_net_ 会让整个背包都点不动（package_ui_system 的
+    // 每次交互都要看它）。
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                 "hand drop reply timed out (request=%llu)",
+                 static_cast<unsigned long long>(net->id));
+    CursorGameInstance::cursor_hand_net_ = std::nullopt;
+    CursorGameInstance::cursor_hand_ = std::nullopt;
+    req = std::nullopt;
+    return true;
+  }
+  if (now >= net->next_retry_ms) {
+    net->next_retry_ms = now + kHandDropRetryMs;
+    // 重发同一份请求：请求号不变，服务端只会补一份回执，不会造第二件掉落。
+    ClientRequest::SendToHost(*req);
+  }
   return true;
 }
 

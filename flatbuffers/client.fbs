@@ -76,6 +76,9 @@ table ClientCharacterPetMove {
 table ClientCharacterDrop {
     map_id:uint32;
     payload:Drop;
+    // 客户端生成的请求号：丢地请求可能重发（UDP 丢包），服务端按
+    // (client_id, request_id) 去重，重发只补回执、不再造一件掉落。
+    request_id:uint64;
 }
 
 table ClientCharacter {
@@ -87,6 +90,9 @@ table ClientCharacterPick {
     map_id:uint32;
     random_id:uint64;
     pet_index:int8;
+    // 客户端生成的请求号，用途同 ClientCharacterDrop.request_id：拾取请求
+    // 重发时服务端认得出「这是同一件」，只补回执不再判成已被捡走。
+    request_id:uint64;
 }
 
 table ClientCharacterInfo {
@@ -107,6 +113,9 @@ table ClientCharacterTrade {
    // 同一单内客户端消息的递增序号：UDP 无序/重复，服务端只认严格递增，
    // 否则"取消"晚于"成交"到达会变成取消了仍然成交。
    seq:uint32;
+   // 客户端请求号：确认（step 2）/ 报价（step 10）丢了会原样重发（seq 不变、
+   // 请求号不变），服务端据此认出「这条已经处理过」，把回执再补一份、不重复执行。
+   request_id:uint64;
 }
 
 table ClientCharacterState {
@@ -133,6 +142,9 @@ table ClientCharacterParty {
     step:uint8;   // 0=邀请入队 1=接受邀请 2=拒绝邀请 3=退队
                   // 4=踢人（队长） 5=转让队长（队长）
     to_id:uint64; // 目标 / 邀请人 / 成员
+    // 客户端请求号：服务端把同一个号回显在应答事件的 request_id 上，客户端
+    // 据此知道「这条请求被答过」；邀请（step 0）丢包时会用同一个号重发。
+    request_id:uint64;
 }
 
 table ClientReactor {
@@ -185,6 +197,9 @@ table ClientCharacterMinigame {
     x:uint8;             // 落子列 / 答复值(1=同意 0=拒绝)
     y:uint8;             // 落子行
     chat:[uint16];       // 聊天内容
+    // 客户端请求号，用途同 ClientCharacterParty.request_id（这里只回显，不重发：
+    // step 0 也可能是"新建房间"，重发会造出第二个房间）。
+    request_id:uint64;
 }
 
 // 摆摊商品 ShopGoods 定义在 common.fbs（client/server 共用）。
@@ -205,6 +220,8 @@ table ClientCharacterShop {
     hired_item:uint32;
     pos_x:int32;
     pos_y:int32;
+    // 客户端请求号，用途同 ClientCharacterParty.request_id（进店 step 1 会重发）。
+    request_id:uint64;
 }
 
 // MapleChat 聊天室（095 CUIMessenger，CP 143）。
@@ -218,6 +235,9 @@ table ClientCharacterMessenger {
     to_id:uint64;
     x:uint8;
     chat:[uint16];
+    // 客户端请求号，用途同 ClientCharacterParty.request_id
+    //（进已有房间 step 0 且 to_id != 0 时会重发）。
+    request_id:uint64;
 }
 
 // 天气道具（095 SendConsumeCashItemUseRequest type=16 + CField::OnBlowWeather）：
@@ -251,10 +271,68 @@ table ClientSceneAck {
     received:[uint8];
 }
 
-// 收到并处理了新版本的怪物死亡/复活状态后确认；服务端停止重传。
-// 重复通知也要回 ACK，避免 ACK 丢失导致服务端一直重发。
+// ---- 可靠服务端消息（ServerReliableSystem）的回执 ----
+//
+// 收到并应用了一条「带 ACK 重传」的服务端消息后回一条，服务端据此停止重传；
+// 重复收到的同一条消息也要回 ACK，否则 ACK 丢失会让服务端一直重发到死线。
+//
+// 每种下层消息各自一张回执表：字段就是该消息的定位键，类型和语义都不含糊
+//（不再用「一个 kind + 一个万能 key」去装怪物 index / 掉落 random_id /
+// 角色 client_id 三种东西）。union 成员本身就是种类，所以线上也不带种类字节。
+
+// 回执 ServerMobLifeState（怪物死亡/复活）：认版本号，旧版本的通知作废。
 table ClientMobLifeAck {
     map_id:uint32;
     mob_index:uint32;
     life_version:uint64;
+}
+
+// 回执 ServerCharacterDrop（丢地回执）：random_id 是那件掉落物的编号。
+table ClientCharacterDropAck {
+    map_id:uint32;
+    random_id:uint64;
+}
+
+// 回执 ServerCharacterPick（拾取回执）：只有成功的回执要确认，
+// 失败回执（random_id = 0）是普通发送，客户端等不到会重发拾取请求。
+table ClientCharacterPickAck {
+    map_id:uint32;
+    random_id:uint64;
+}
+
+// 回执 ServerCharacterIn（有人进图）：client_id 是进图的那个人。
+table ClientCharacterInAck {
+    map_id:uint32;
+    client_id:uint64;
+}
+
+// 回执 ServerCharacterOut（有人离场）：client_id 是离场的那个人。
+table ClientCharacterOutAck {
+    map_id:uint32;
+    client_id:uint64;
+}
+
+// 回执 ServerCreateMob（中途造怪的一整批）：mob_index 是这批里第一只怪。
+table ClientCreateMobAck {
+    map_id:uint32;
+    mob_index:uint32;
+}
+
+// 回执 ServerCreateDrop（掉落出现的一整批）：random_id 是这批里第一件掉落。
+table ClientCreateDropAck {
+    map_id:uint32;
+    random_id:uint64;
+}
+
+// 回执 ServerDropFade（掉落消失的一整批）：random_id 是这批里第一件掉落。
+table ClientDropFadeAck {
+    map_id:uint32;
+    random_id:uint64;
+}
+
+// 回执 ServerCharacterTrade（交易事件）：认的是那条事件的序号
+//（ServerCharacterTrade.event_seq，服务端全局单调）。收到了就回一条，
+// 服务端停止重传；重复/迟到的事件也照回，不然服务端会一直重发到死线。
+table ClientTradeEventAck {
+    event_seq:uint64;
 }

@@ -2,10 +2,12 @@
 
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/server.h"
-#include "src/common/response/server_response.h"
+#include "src/server/server_instance/server_drop_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <memory>
+#include <vector>
 
 namespace sdlms {
 
@@ -20,9 +22,10 @@ void ServerDropSystem::RunFade() {
       }
     }
     if (!sdf.drop_ids.empty()) {
-      for (auto cliend_id : sc.clients) {
-        ServerResponse::SendToClient(cliend_id, sdf);
-      }
+      std::vector<uint64_t> client_ids(sc.clients.begin(), sc.clients.end());
+      // 掉落消失是一次性结论：丢了别人就会一直看见它在地上。可靠投递。
+      ServerReliableSystem::Publish(ServerReliableSystem::kDropFade, map_id,
+                                    sdf.drop_ids.front(), 0, sdf, client_ids);
     }
   }
   return;
@@ -52,10 +55,11 @@ void ServerDropSystem::RunDelayDrops() {
         if (scd.payload.empty()) {
           continue;
         }
-        auto clients = sc.clients;
-        for (auto client : clients) {
-          ServerResponse::SendToClient(client, scd);
-        }
+        std::vector<uint64_t> client_ids(sc.clients.begin(), sc.clients.end());
+        // 掉落出现同样是一次性结论，可靠投递。
+        ServerReliableSystem::Publish(ServerReliableSystem::kCreateDrop,
+                                      map_id, scd.payload.front()->random_id, 0,
+                                      scd, client_ids);
       }
     }
     std::erase_if(sc.delay_drops, [](const auto& pair) {
@@ -66,6 +70,7 @@ void ServerDropSystem::RunDelayDrops() {
 }
 
 bool ServerDropSystem::Run() {
+  ServerDropInstance::RunHousekeeping();
   RunDelayDrops();
   RunFade();
   RunDestroy();
