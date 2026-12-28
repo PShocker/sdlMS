@@ -96,6 +96,15 @@ uint64_t teleport_lock_until_ = 0;
 // 上一角色或上一次登录留下的“已发送”状态（同一张图重新登录也要重置）。
 uint64_t network_sync_generation_ = 0;
 
+// maplegd Mob.is_hit_by：帧的 lt/rb 或帧里任何一个 rect/<n> 附加矩形与判定区
+// 相交就算命中（多部位怪的长矛 / 尾巴伸出画布才算得到）。
+bool AnyHitRectIntersects(const std::vector<SDL_FRect>& rects,
+                          const SDL_FRect& area) {
+  return std::ranges::any_of(rects, [&area](const SDL_FRect& rect) {
+    return SDL_HasRectIntersectionFloat(&rect, &area);
+  });
+}
+
 }  // namespace
 
 static const std::flat_set<EquipGameInstance::WeaponType> shoot_weapons = {
@@ -260,12 +269,12 @@ CheckMobs CharacterLogicSystem::RunAttackCheck(SDL_FPoint pos, SDL_FRect g_r,
     if (mob.killed) {
       continue;
     }
-    auto m_r_opt = MobLogicSystem::LoadRect(mob);
-    if (!m_r_opt.has_value()) {
+    auto rects = MobLogicSystem::LoadHitRects(mob);
+    if (rects.empty()) {
       continue;
     }
-    auto& m_r = m_r_opt.value();
-    if (SDL_HasRectIntersectionFloat(&m_r, &g_r)) {
+    auto& m_r = rects.front();
+    if (AnyHitRectIntersects(rects, g_r)) {
       auto& m_pos = mob.pos;
       auto dis = (m_pos.x - g_pos.x) * (m_pos.x - g_pos.x) +
                  (m_pos.y - g_pos.y) * (m_pos.y - g_pos.y);
@@ -370,16 +379,16 @@ std::vector<ShotCandidate> CollectShotBands(SDL_FPoint origin, float from_x,
       if (!ShotTargetable(mob)) {
         continue;
       }
-      auto rect = MobLogicSystem::LoadRect(mob);
-      if (!rect.has_value()) {
+      auto rects = MobLogicSystem::LoadHitRects(mob);
+      if (rects.empty()) {
         continue;
       }
-      if (!SDL_HasRectIntersectionFloat(&rect.value(), &band)) {
+      if (!AnyHitRectIntersects(rects, band)) {
         continue;
       }
       const float dx = mob.pos.x - from_x;
       const float dy = mob.pos.y - origin.y;
-      found.push_back({mob, rect.value(), dx * dx + dy * dy});
+      found.push_back({mob, rects.front(), dx * dx + dy * dy});
     }
   }
   return found;
@@ -402,16 +411,16 @@ std::vector<ShotCandidate> CollectShotBox(const SDL_FRect& box, SDL_FPoint at,
     if (!ShotTargetable(mob)) {
       continue;
     }
-    auto rect = MobLogicSystem::LoadRect(mob);
-    if (!rect.has_value()) {
+    auto rects = MobLogicSystem::LoadHitRects(mob);
+    if (rects.empty()) {
       continue;
     }
-    if (!SDL_HasRectIntersectionFloat(&rect.value(), &box)) {
+    if (!AnyHitRectIntersects(rects, box)) {
       continue;
     }
     const float dx = mob.pos.x - at.x;
     const float dy = mob.pos.y - at.y;
-    found.push_back({mob, rect.value(), dx * dx + dy * dy});
+    found.push_back({mob, rects.front(), dx * dx + dy * dy});
   }
   std::stable_sort(found.begin(), found.end(),
                    [](const ShotCandidate& a, const ShotCandidate& b) {

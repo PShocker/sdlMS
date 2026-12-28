@@ -24,12 +24,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <flat_map>
 #include <optional>
-#include <cstdio>
 #include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace sdlms {
 
@@ -137,6 +138,58 @@ int32_t AdjustMobDamageByDefense(double attack, int32_t pdd,
   return static_cast<int32_t>(std::max(1.0, std::trunc(damage)));
 }
 
+// 当前动作帧的 canvas 节点（UOL 已解开）；没有动画 / 图 / 该帧时返回
+// nullptr。LoadRect / LoadHitRects 共用，免得同一帧查两遍 WZ。
+wz::Node* LoadMobFrameNode(const GameMob& g_mob) {
+  if (g_mob.action.empty()) {
+    return nullptr;
+  }
+  auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
+  if (mob_node == nullptr) {
+    return nullptr;
+  }
+  auto mob_action_node = mob_node->get_child(g_mob.action);
+  if (mob_action_node == nullptr) {
+    return nullptr;
+  }
+  bool zigzag = mob_action_node->get_child(u"zigzag") == nullptr ? false : true;
+  int32_t canvas_count = CountFrameChildren(mob_action_node);
+  auto frame_index = LoadFrameIndex(g_mob.ani_index, canvas_count, zigzag);
+  auto texture_node = mob_action_node->get_child(frame_index);
+  if (texture_node == nullptr) {
+    return nullptr;
+  }
+  if (texture_node->type == wz::Type::UOL) {
+    texture_node =
+        static_cast<wz::Property<wz::WzUOL>*>(texture_node)->get_uol();
+  }
+  return texture_node;
+}
+
+// 帧里的一个 lt/rb 矩形换算成地图坐标：加 g_mob.pos，flip==1 时左右镜像
+// （maplegd BodyAttack._mirror：x = -rb.x）。缺 lt 或 rb 时返回 nullopt。
+std::optional<SDL_FRect> LoadMobFrameRect(wz::Node* node,
+                                          const GameMob& g_mob) {
+  if (node == nullptr || node->get_child(u"lt") == nullptr ||
+      node->get_child(u"rb") == nullptr) {
+    return std::nullopt;
+  }
+  auto lt = WzResource::LoadFpoint(node->get_child(u"lt"));
+  auto rb = WzResource::LoadFpoint(node->get_child(u"rb"));
+  SDL_FRect rect{
+      .x = lt.x,
+      .y = lt.y,
+      .w = rb.x - lt.x,
+      .h = rb.y - lt.y,
+  };
+  rect.x += g_mob.pos.x;
+  rect.y += g_mob.pos.y;
+  if (g_mob.flip == 1) {
+    rect.x += 2 * (g_mob.pos.x - rect.x) - rect.w;
+  }
+  return rect;
+}
+
 }  // namespace
 
 MobLogicSystem::ActionEnum MobLogicSystem::LoadActionType(
@@ -183,46 +236,37 @@ bool MobLogicSystem::IsOneShotAction(ActionEnum action_type) {
 }
 
 std::optional<SDL_FRect> MobLogicSystem::LoadRect(const GameMob& g_mob) {
-  if (g_mob.action.empty()) {
-    return std::nullopt;
-  }
-  auto mob_node = MobGameInstance::LoadLinkMobNode(g_mob.id);
-  if (mob_node == nullptr) {
-    return std::nullopt;
-  }
-  auto mob_action_node = mob_node->get_child(g_mob.action);
-  if (mob_action_node == nullptr) {
-    return std::nullopt;
-  }
-  bool zigzag = mob_action_node->get_child(u"zigzag") == nullptr ? false : true;
-  int32_t canvas_count = CountFrameChildren(mob_action_node);
-  auto frame_index = LoadFrameIndex(g_mob.ani_index, canvas_count, zigzag);
+  return LoadMobFrameRect(LoadMobFrameNode(g_mob), g_mob);
+}
 
-  auto texture_node = mob_action_node->get_child(frame_index);
-  if (texture_node == nullptr) {
-    return std::nullopt;
+std::vector<SDL_FRect> MobLogicSystem::LoadHitRects(const GameMob& g_mob) {
+  // maplegd Mob.get_hit_areas（CMobPool::FindHitMobInRect 0x141D8C050）：
+  // 先帧的 lt/rb（不内缩，也就是 LoadRect），再帧里 rect/<n> 的附加矩形
+  // （多部位怪的长矛 / 尾巴 / 上半身，会伸出画布之外）。maplegd 的
+  // get_frame_parts 按 0、1、2… 顺序取，遇到第一个缺口就停。
+  std::vector<SDL_FRect> rects;
+  auto* frame = LoadMobFrameNode(g_mob);
+  if (frame == nullptr) {
+    return rects;
   }
-  if (texture_node->type == wz::Type::UOL) {
-    texture_node =
-        static_cast<wz::Property<wz::WzUOL>*>(texture_node)->get_uol();
+  if (auto body = LoadMobFrameRect(frame, g_mob); body.has_value()) {
+    rects.push_back(*body);
   }
-  if (texture_node == nullptr || texture_node->get_child(u"lt") == nullptr) {
-    return std::nullopt;
+  auto* parts = frame->get_child(u"rect");
+  if (parts != nullptr) {
+    for (int32_t i = 0;; ++i) {
+      auto num = std::to_string(i);
+      auto* part = parts->get_child(std::u16string{num.begin(), num.end()});
+      if (part == nullptr) {
+        break;
+      }
+      if (auto rect = LoadMobFrameRect(part, g_mob);
+          rect.has_value() && rect->w > 0.0f && rect->h > 0.0f) {
+        rects.push_back(*rect);
+      }
+    }
   }
-  auto lt = WzResource::LoadFpoint(texture_node->get_child(u"lt"));
-  auto rb = WzResource::LoadFpoint(texture_node->get_child(u"rb"));
-  SDL_FRect rect{
-      .x = lt.x,
-      .y = lt.y,
-      .w = rb.x - lt.x,
-      .h = rb.y - lt.y,
-  };
-  rect.x += g_mob.pos.x;
-  rect.y += g_mob.pos.y;
-  if (g_mob.flip == 1) {
-    rect.x += 2 * (g_mob.pos.x - rect.x) - rect.w;
-  }
-  return rect;
+  return rects;
 }
 
 std::optional<SDL_FPoint> MobLogicSystem::LoadHead(GameMob& g_mob) {

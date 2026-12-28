@@ -2,7 +2,9 @@
 
 #include "src/client/game/game_mob.h"
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
@@ -33,6 +35,12 @@ class MobLogicSystem {
 
   static bool Run();
   static std::optional<SDL_FRect> LoadRect(const GameMob& g_mob);
+  // 选怪用的身体矩形集合（maplegd Mob.get_hit_areas）：帧的 lt/rb 排在
+  // [0]，后面是帧里 rect/<n> 的附加矩形（多部位怪，如 Tauromacis /
+  // Taurospear / Jr. Balrog / Crimson Balrog）。都按朝向翻转并加上
+  // g_mob.pos。空 = 这一帧没有身体矩形。命中点仍取 [0]（maplegd 的
+  // get_hit_point 也只吃 get_body_area）。
+  static std::vector<SDL_FRect> LoadHitRects(const GameMob& g_mob);
   static std::optional<SDL_FPoint> LoadHead(GameMob& g_mob);
 };
 
