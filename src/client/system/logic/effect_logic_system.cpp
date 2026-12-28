@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <flat_map>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -76,6 +77,27 @@ std::optional<GameDebuff::DebuffType> MobSkillDebuffType(uint32_t id) {
   }
 }
 
+// 同一只怪、同一次攻击的多段伤害数字共用同一个竖直基准。
+// 怪物在空中下落时，两段伤害之间（120ms）能掉 60~95px，而阶梯只有
+// index×30，落点又跟着怪物走 ⇒ 下落量把阶梯吃掉，几个数字叠成一堆。
+// 这里在本次攻击第 1 段落地那一刻记下怪物的 y，后面各段仍按 index×30
+// 往上排，但不再叠加怪物之后的竖直位移（等价于把这段下落从数字里减掉）。
+// 纯客户端表现，不动怪物物理；x 照旧跟随怪物。
+//
+// “同一次攻击”靠 GameEffect::group 判定：一个 ClientCharacterAttack 包里
+// 的伤害线共用一个组号（ServerCharacterInstance::HandleServerAtk 发号），
+// 所以一次攻击有多少段、属于谁，包里就写清楚了，不需要任何时间/线号推断。
+struct DamageLadder {
+  uint32_t group = 0;   // 这条基准属于哪个攻击包
+  float base_y = 0.0f;  // 那个包里第 1 段落地那一刻怪物的 y
+};
+
+// 按怪物 index 记；组号对不上就是新的一次攻击，直接换掉基准（旧条目原地
+// 覆盖，表的大小不超过会话里见过的怪物 index 个数）。
+// 用 flat_map（与全仓一致）：只在取到引用后立刻用完，中间不会插入，
+// 所以它「插入即失效全部引用」的脾性在这里碰不到。
+std::flat_map<uint32_t, DamageLadder> damage_ladders;
+
 }  // namespace
 
 bool EffectLogicSystem::RunMobSkillAffected(GameEffect& g_effect) {
@@ -133,9 +155,16 @@ bool EffectLogicSystem::RunDamage(GameEffect& g_effect) {
   if (g_effect.z == false) {
     auto& Mobs = MobGameInstance::data_;
     auto& mob = Mobs.at(g_effect.time).mob;
+    // 组号变了 ⇒ 这是另一个攻击包的第一条伤害线，用当前怪物 y 开一条新
+    // 基准；同组的其余段沿用基准，不再叠加怪物之后的下落。
+    auto& ladder = damage_ladders[g_effect.time];
+    if (ladder.group != g_effect.group) {
+      ladder.group = g_effect.group;
+      ladder.base_y = mob.pos.y;
+    }
     g_effect.pos = SDL_FPoint{
         g_effect.pos->x + mob.pos.x,
-        g_effect.pos->y + mob.pos.y,
+        g_effect.pos->y + ladder.base_y,
     };
     g_effect.z = true;
     g_effect.time = 0;  // 接下来 time 当伤害数字已显示的毫秒数

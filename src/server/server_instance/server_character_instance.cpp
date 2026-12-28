@@ -1163,6 +1163,12 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
   auto& Mobs = MobGameInstance::data_;
   std::flat_multiset<uint32_t> MobHit;
   auto& v = r.payload;
+  // 这一份广播就是一次攻击（客户端一个 ClientCharacterAttack 包）：给它一个
+  // 组号，同组的多段伤害数字在 EffectLogicSystem::RunDamage 里共用第 1 段
+  // 落地那一刻的竖直基准，不再各自叠加怪物之后的下落（否则阶梯被吃掉、
+  // 几个数字叠成一堆）。组号只做相等比较，绕回一圈要 2^32 个攻击包。
+  static uint32_t attack_group = 0;
+  const uint32_t group = ++attack_group;
   // 服务端会把这次攻击（含 MISS）广播回同图所有客户端，施法者自己也在内。
   // 本地不再预先 AddMissEffect，自己和别人的 MISS 都走这份回显，才能和
   // 伤害数字一样按 line 的先后用同一个 index 依次向上排（index 取下面的
@@ -1236,6 +1242,7 @@ void ServerCharacterInstance::HandleServerAtk(uint64_t client_id,
         .z = false,
         .flip = false,
         .data = data,
+        .group = group,
     };
     MobHit.insert(mob.index);
     EffectGameInstance::data_[7].emplace_back(d);

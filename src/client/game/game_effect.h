@@ -65,6 +65,10 @@ struct GameEffect {
   std::optional<bool> flip;
   std::optional<uint8_t> order;
   std::any data;
+  // 一次攻击（一个 ClientCharacterAttack 包）里的伤害数字共用一个组号：
+  // 同组的多段数字钉在同一个竖直基准上，不各自跟着怪物走（见
+  // EffectLogicSystem::RunDamage 的 damage_ladders）。0 = 不属于任何一次攻击。
+  uint32_t group = 0;
 };
 
 }  // namespace sdlms

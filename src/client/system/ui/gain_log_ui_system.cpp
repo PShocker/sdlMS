@@ -68,12 +68,15 @@ void GainLogUiSystem::RenderText() {
                  WzResource::LoadMSString(u"gainEarned", u"  获得 (") +
                  LoadItemTypeLabel(item_type) + u")";
         } else {
+          // 装备/点装（01 开头）共用这条分支：名字在 String.wz/Eqp.img，
+          // 类型由 info/cash 分成 Equip（装备）/Deco（点装），和上面道具那支
+          // 一样拼「获得 (<类型>)」，不再用合成的「装备/点装」标签。
           item_name = EquipGameInstance::LoadEquipName(itm_id);
-          // gainEquipDeco 自带右括号（「  获得 (装备/点装)」），这里不再补。
-          text =
-              item_name + WzResource::LoadMSString(u"itemCountPrefix", u" x") +
-              num3 +
-              WzResource::LoadMSString(u"gainEquipDeco", u"  获得 (装备/点装)");
+          auto item_type = ItemGameInstance::LoadItemType(itm_id);
+          text = item_name +
+                 WzResource::LoadMSString(u"itemCountPrefix", u" x") + num3 +
+                 WzResource::LoadMSString(u"gainEarned", u"  获得 (") +
+                 LoadItemTypeLabel(item_type) + u")";
         }
         break;
       }
