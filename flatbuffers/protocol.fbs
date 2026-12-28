@@ -103,6 +103,10 @@ union NetPayload {
     ClientDropFadeAck,
     // 交易事件（ServerCharacterTrade）的回执：按 (单号, step) 认。
     ClientTradeEventAck,
+    // 角色数据同步：ServerCharacterAck 是服务端对 ClientCharacter 请求的回执；
+    // ClientCharacterAck 是其他客户端收到可靠 ServerCharacter 广播后的回执。
+    ServerCharacterAck,
+    ClientCharacterAck,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

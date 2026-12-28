@@ -562,10 +562,11 @@ void RenderPartyPage(float wx, float wy) {
   if (state.in_party) {
     const u16string pickup =
         WzResource::LoadMSString(u"userlist2/t1", u"Pick-Up Rights: ") +
-        u16string(
-            UserListUiSystem::pickup_all_
-                ? u"All"
-                : WzResource::LoadMSString(u"userlist2/t2", u"Party Leader"));
+        (UserListUiSystem::pickup_all_
+             ? (WzResource::GetLanguage() == WzLanguage::kEnglish
+                    ? u"All"
+                    : u"全部")
+             : WzResource::LoadMSString(u"userlist2/t2", u"Party Leader"));
     DrawTextRight(pickup, wx + kPickupRight, wy + kPickupTop, kTextBlack,
                   kTextBlack, kTextBlack);
     DrawTextRight(WzResource::LoadMSString(u"userlist2/t3", u"Display HP"),
@@ -1040,6 +1041,8 @@ bool UserListUiSystem::Event(SDL_Event* event) {
         {
           int tab = active_tab_;
           if (HitTab(mouse, wx, wy, &tab)) {
+            // maplegd UiTab：页签只有自己的 UI/Tab 音效（按在已选中的页签上也响）。
+            AudioGameInstance::PlayNow(u"UI.img/Tab");
             active_tab_ = tab;
             selected_ = -1;
             buddy_selected_ = -1;

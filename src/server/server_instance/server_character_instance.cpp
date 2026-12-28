@@ -27,6 +27,7 @@
 #include "src/server/server_instance/server_party_instance.h"
 #include "src/server/server_instance/server_scene_instance.h"
 #include "src/server/server_main.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
@@ -1125,32 +1126,69 @@ void ServerCharacterInstance::HandleServerPetAction(
 
 void ServerCharacterInstance::HandleCharacter(uint64_t client_id,
                                               fbs::ClientCharacterT& r) {
-  if (ServerClientInstance::clients_.contains(client_id)) {
-    auto map_id = r.map_id;
-    if (!ServerSceneInstance::scenes_.contains(map_id)) {
-      return;
-    }
-    auto scenes = ServerSceneInstance::scenes_[map_id].clients;
-    scenes.erase(client_id);
-    if (r.payload == nullptr) {
-      return;
-    }
-    fbs::ServerCharacterT t;
-    t.client_id = client_id;
-    t.payload = std::move(r.payload);
-    for (auto c : scenes) {
+  auto client_it = ServerClientInstance::clients_.find(client_id);
+  if (client_it == ServerClientInstance::clients_.end()) {
+    return;
+  }
+  // 客户端没收到 ServerCharacterAck 会用同一个 request_id 重发；已经处理过
+  // 的请求只补 ACK，不再重复广播（否则重传的旧快照会把别人位置/动作拉回去）。
+  if (r.request_id != 0 &&
+      r.request_id <= client_it->second.character_sync_request_id) {
+    fbs::ServerCharacterAckT ack;
+    ack.map_id = r.map_id;
+    ack.request_id = r.request_id;
+    ServerResponse::SendToClient(client_id, ack);
+    return;
+  }
+  if (r.payload == nullptr ||
+      !ServerSceneInstance::scenes_.contains(r.map_id) ||
+      client_it->second.map_id != r.map_id) {
+    // 迟到的旧地图请求不应用、也不回 ACK（客户端换图后会按新 map_id 重排）。
+    return;
+  }
+  auto scenes = ServerSceneInstance::scenes_[r.map_id].clients;
+  scenes.erase(client_id);
+  std::vector<uint64_t> client_ids(scenes.begin(), scenes.end());
+
+  fbs::ServerCharacterT t;
+  t.client_id = client_id;
+  t.request_id = r.request_id;
+  t.payload = std::move(r.payload);
+  if (r.request_id != 0) {
+    // 广播走可靠投递：对端没回 ClientCharacterAck 就每 200ms 重传。
+    // 同一份快照重传时对端按 request_id 去重，不会重放旧的位置/动作。
+    ServerReliableSystem::Publish(ServerReliableSystem::kCharacterSync,
+                                  r.map_id, client_id, r.request_id, t,
+                                  client_ids);
+  } else {
+    for (auto c : client_ids) {
       ServerResponse::SendToClient(c, t);
     }
-    // save
-    auto& stored =
-        ServerClientInstance::clients_[client_id].player_t.character;
-    // 客户端上报的角色数据（LoadCharactert）不带 states；HP/MAX_HP、buff、
-    // 椅子/骑乘等状态走 ClientCharacterState 单独维护。整份替换前先保留旧
-    // states，否则每次换装/切换效果道具都会把组队血条和进图快照里的状态清空。
-    if (stored != nullptr && t.payload->states.empty()) {
-      t.payload->states = std::move(stored->states);
-    }
-    stored = std::move(t.payload);
+  }
+  // save
+  auto& stored = client_it->second.player_t.character;
+  // 客户端上报的角色数据（LoadCharactert）不带 states；HP/MAX_HP、buff、
+  // 椅子/骑乘等状态走 ClientCharacterState 单独维护。整份替换前先保留旧
+  // states，否则每次换装/切换效果道具都会把组队血条和进图快照里的状态清空。
+  if (stored != nullptr && t.payload->states.empty()) {
+    t.payload->states = std::move(stored->states);
+  }
+  // Party UI 显示的是服务端 step 7 快照里的 name/job/level。等级（以及转职的
+  // job）变了要把新的全量 party 推给队员，否则他们手里的 PlayerT 还是旧的。
+  const bool party_view_changed =
+      stored != nullptr &&
+      (stored->level != t.payload->level || stored->job != t.payload->job ||
+       stored->name != t.payload->name);
+  stored = std::move(t.payload);
+  if (party_view_changed) {
+    ServerPartyInstance::SyncClientParty(client_id);
+  }
+  if (r.request_id != 0) {
+    client_it->second.character_sync_request_id = r.request_id;
+    fbs::ServerCharacterAckT ack;
+    ack.map_id = r.map_id;
+    ack.request_id = r.request_id;
+    ServerResponse::SendToClient(client_id, ack);
   }
 }
 

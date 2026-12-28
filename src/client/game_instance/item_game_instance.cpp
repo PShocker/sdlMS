@@ -557,6 +557,7 @@ void ItemGameInstance::SetItemNum(std::polymorphic<GameItem>& itm, int num) {
     }
   }
   QuestGameInstance::UpdateCheckItem();
+  PetGameInstance::OnInventoryChanged();
   return;
 }
 
@@ -582,6 +583,7 @@ void ItemGameInstance::AddItemNum(std::polymorphic<GameItem>& item, int num) {
     }
   }
   QuestGameInstance::UpdateCheckItem();
+  PetGameInstance::OnInventoryChanged();
   return;
 }
 
@@ -631,6 +633,7 @@ void ItemGameInstance::DecItemNum(std::polymorphic<GameItem>& item, int num) {
     }
   }
   QuestGameInstance::UpdateCheckItem();
+  PetGameInstance::OnInventoryChanged();
   return;
 }
 
@@ -1729,6 +1732,7 @@ bool ItemGameInstance::CheckExpire() {
     NoticeUiSystem::notice_text_ =
         WzResource::LoadMSString(u"item2/t7", u"Some items have expired.");
     NoticeUiSystem::Open();
+    PetGameInstance::OnInventoryChanged();
   }
   return true;
 }

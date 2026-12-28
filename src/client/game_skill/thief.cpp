@@ -468,11 +468,13 @@ static void LuckySeven() {
     // 095：每颗飞镖从同一个出手点发射，第二颗延后 BulletDelay(120ms)。
     // 095：Lucky Seven 的第二颗飞镖比第一颗往下偏移 10px（整条弹道平行下移）。
     const float ball_goal_y = cct.payload->ball->y2;
+    const uint64_t base_ball_delay = cct.payload->ball->delay;
     for (int i = 0; i < bullet_count; ++i) {
       const float y_offset = i > 0 ? 10.0f : 0.0f;
       cct.payload->ball->y1 = sf.pos.y - 28 + y_offset;
       cct.payload->ball->y2 = ball_goal_y + y_offset;
-      cct.payload->ball->delay = delay + i * 120;
+      cct.payload->ball->delay =
+          base_ball_delay + static_cast<uint64_t>(i) * 120;
       // 4111001 影分身：每颗飞镖都由影分身再补发一颗。
       SendBallWithShadow(cct);
     }

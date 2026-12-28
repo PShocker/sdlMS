@@ -57,6 +57,8 @@ class QuestUiSystem : public UiComponentHost<QuestUiSystem> {
   // Opens [param id]'s detail (the quest helper's double-click and the
   // quest window itself use it).
   static void ShowQuestDetail(const std::u16string& id);
+  // 任务状态变了（接/交/放弃/进度）：下一次 EnsureRows 立即重建列表。
+  static void InvalidateRows();
   static void AcceptQuest(const std::u16string& id);
   static void CompleteQuest(const std::u16string& id);
 

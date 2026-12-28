@@ -84,6 +84,10 @@ table ClientCharacterDrop {
 table ClientCharacter {
     map_id:uint32;
     payload:Character;
+    // 客户端请求号：ClientCharacter 只发一次 UDP，丢了服务端保存的就是旧角色
+    // 数据（外观/装备等）。客户端用同一个 request_id 补发，服务端处理后回
+    // ServerCharacterAck；重复请求只补 ACK，不再广播一次。
+    request_id:uint64;
 }
 
 table ClientCharacterPick {
@@ -335,4 +339,14 @@ table ClientDropFadeAck {
 // 服务端停止重传；重复/迟到的事件也照回，不然服务端会一直重发到死线。
 table ClientTradeEventAck {
     event_seq:uint64;
+}
+
+// 回执 ServerCharacter（同图玩家的整份角色数据更新，走 ServerReliableSystem）：
+// map_id 是所在场景，client_id 是这条角色数据所属的玩家，request_id 是
+// ServerCharacter.request_id（也就是该玩家 ClientCharacter 的请求号）。
+// 重复/迟到的同一版本也要回，否则服务端会一直重发到死线。
+table ClientCharacterAck {
+    map_id:uint32;
+    client_id:uint64;
+    request_id:uint64;
 }

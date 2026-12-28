@@ -3,6 +3,7 @@
 #include "src/client/game/game_ball.h"
 #include "src/client/game_instance/ball_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
+#include "src/client/window/window.h"
 #include "src/common/flatbuffers/server.h"
 #include "src/common/response/server_response.h"
 #include "src/server/server_instance/server_client_instance.h"
@@ -34,7 +35,9 @@ void ServerBallInstance::HandleServerB(
   const auto& src = *r->ball;
 
   GameBall b;
-  b.delay = src.delay;
+  // src.delay 是发送方给的相对延迟；本地弹道用本地绝对时间做比较，收到这一帧
+  // 再加当前时间，和本地玩家自己放技能时的起算点一致。
+  b.delay = Window::dt_time_ + src.delay;
   b.mob_index = src.mob_index;
   b.start = {src.x1, src.y1};
   b.pos = b.start;

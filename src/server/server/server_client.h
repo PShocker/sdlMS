@@ -36,6 +36,9 @@ struct ServerClient {
 
   fbs::PlayerT player_t;
   uint64_t heartbeat;
+  // 已处理的最近一次 ClientCharacter.request_id：客户端没收到 ACK 会重发同一个
+  // 请求号，这里用来只补 ACK、不重复广播（UDP 乱序时旧请求也直接忽略）。
+  uint64_t character_sync_request_id = 0;
 
   // 收到完整快照并回 ClientSceneAck 之前为 false：期间推给该客户端的其它
   // 服务器消息进入 outbox，待确认后再按原顺序补发。

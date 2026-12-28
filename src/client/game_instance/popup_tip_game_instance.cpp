@@ -119,7 +119,8 @@ void PopupTipGameInstance::AddMapleChatTip(uint64_t sn, fbs::PlayerT player_t) {
   tp.data = std::move(inv);
   tp.destroy = Window::dt_now_ + kRequestHoldMs;
   data_.emplace_back(tp);
-  // maplegd：MapleChat 邀请是唯一一个静音（silent）的请求提示，不播 Invite。
+  // 所有请求类 poptip 弹出时都播提示音（MapleChat 邀请也一样）。
+  AudioGameInstance::PlayNow(u"UI.img/Invite");
 }
 
 }  // namespace sdlms

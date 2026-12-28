@@ -59,6 +59,9 @@ struct CharacterOtherData {
   float move_vy = 0.0f;
   // 最近一次接受的 MovePath 序号；更旧的包直接丢弃。
   uint64_t last_move_seq = 0;
+  // 已应用的最近一次 ServerCharacter.request_id（可靠广播重传去重用：
+  // 重复到达只补 ClientCharacterAck，不能再次 LoadGCharacter 把位置拉回旧快照）。
+  uint64_t character_sync_request_id = 0;
 };
 
 struct CharacterBoneData {

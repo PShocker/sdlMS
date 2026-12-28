@@ -383,6 +383,7 @@ void QuestGameInstance::Load(CharacterSaveData& cs) {
   QuestUiSystem::disable_fold_.clear();
   QuestUiSystem::pages_ = {};
   QuestUiSystem::detail_quest_ = u"";
+  QuestUiSystem::InvalidateRows();
 }
 
 namespace {
@@ -458,6 +459,7 @@ bool QuestGameInstance::AcceptQuest(GameQuest& q, bool grant_accept_items) {
     // maplegd QuestHelper.on_record: a started quest with requirements is
     // registered automatically (restoring_ suppresses this during Load).
     QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
+    QuestUiSystem::InvalidateRows();
     return true;
   };
   if (q.index == 0) {
@@ -560,6 +562,7 @@ void QuestGameInstance::CompleteQuest(GameQuest& q) {
   complete_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
   QuestAlarmUiSystem::OnQuestCompleted(q.quest_id);
+  QuestUiSystem::InvalidateRows();
   AudioGameInstance::PlayNow(u"Game.img/QuestClear");
 }
 
@@ -573,6 +576,7 @@ void QuestGameInstance::DeclineQuest(GameQuest& q) {
   decline_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
   QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
+  QuestUiSystem::InvalidateRows();
   return;
 }
 
@@ -587,6 +591,7 @@ void QuestGameInstance::ForfeitQuest(GameQuest& q) {
   decline_quests_[q.quest_id] = q;
   progress_quests_.erase(q.quest_id);
   QuestAlarmUiSystem::OnRecordChanged(q.quest_id);
+  QuestUiSystem::InvalidateRows();
 }
 
 void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id,
@@ -647,6 +652,7 @@ void QuestGameInstance::UpdateCheckItem(const std::u16string& quest_id,
   if (item_changed) {
     QuestAlarmUiSystem::OnProgress(quest.quest_id, item_rose);
   }
+  QuestUiSystem::InvalidateRows();
   CheckJobTestReturn();
 }
 
@@ -794,6 +800,7 @@ void QuestGameInstance::UpdateCheckMob(const std::u16string& mob_id, int num) {
       QuestAlarmUiSystem::OnProgress(quest.quest_id, true);
     }
   }
+  QuestUiSystem::InvalidateRows();
 }
 
 std::flat_map<std::u16string, int> QuestGameInstance::LoadQuestActItem(

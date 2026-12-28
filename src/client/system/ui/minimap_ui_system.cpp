@@ -7,6 +7,7 @@
 #include "src/client/game_instance/cursor_game_instance.h"
 #include "src/client/game_instance/npc_game_instance.h"
 #include "src/client/game_instance/portal_game_instance.h"
+#include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/text_game_instance.h"
 #include "src/client/system/render/cursor_render_system.h"
 #include "src/client/system/system.h"
@@ -402,6 +403,10 @@ void MinimapUiSystem::RenderCanvasLife() {
       WzResource::map_->find(u"MapHelper.img/minimap/user"));
   static auto other_texture = WzResource::LoadTexture(
       WzResource::map_->find(u"MapHelper.img/minimap/another"));
+  static auto party_texture = WzResource::LoadTexture(
+      WzResource::map_->find(u"MapHelper.img/minimap/party"));
+  static auto party_master_texture = WzResource::LoadTexture(
+      WzResource::map_->find(u"MapHelper.img/minimap/partymaster"));
   // render npc
   auto canvas_o = LoadCanvasO();
   auto canvas_viewport = LoadCanvasViewport();
@@ -452,21 +457,39 @@ void MinimapUiSystem::RenderCanvasLife() {
     Window::Render(por_texture, nullptr, &pos_rect);
   }
   // // render others
-  for (auto& other : CharacterGameInstance::others_ | std::views::values) {
+  for (auto& [client_id, other] : CharacterGameInstance::others_) {
     auto& o_character = other.g_character;
     auto character_pos = LoadCanvasPoint(o_character.pos, 4, 2);
     if (!SDL_PointInRectFloat(&character_pos, &canvas_viewport)) {
       continue;
     }
+    // 队友的小地图标记用 party（队长 partymaster），不是普通的 another。
+    // 判定按 client_id 对齐 PartyGameInstance::data_ 的成员列表。
+    SDL_Texture* marker_texture = other_texture;
+    const auto& party = PartyGameInstance::data_;
+    if (party.has_value()) {
+      for (const auto& member : party->members) {
+        if (member.player.client_id != client_id) {
+          continue;
+        }
+        marker_texture = party->captain_id == client_id
+                             ? party_master_texture
+                             : party_texture;
+        break;
+      }
+    }
+    if (marker_texture == nullptr) {
+      marker_texture = other_texture;
+    }
     character_pos.x = character_pos.x - (canvas_viewport.x);
     character_pos.y = character_pos.y - (canvas_viewport.y);
     SDL_FRect pos_rect = {
-        pos_.x + character_pos.x + canvas_o.x - (float)other_texture->w,
-        pos_.y + character_pos.y + canvas_o.y - (float)other_texture->h,
-        (float)other_texture->w,
-        (float)other_texture->h,
+        pos_.x + character_pos.x + canvas_o.x - (float)marker_texture->w,
+        pos_.y + character_pos.y + canvas_o.y - (float)marker_texture->h,
+        (float)marker_texture->w,
+        (float)marker_texture->h,
     };
-    Window::Render(other_texture, nullptr, &pos_rect);
+    Window::Render(marker_texture, nullptr, &pos_rect);
   }
   // // render self
   auto& self = CharacterGameInstance::self_;

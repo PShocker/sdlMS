@@ -5,6 +5,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
+#include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/system/ui/package_ui_system.h"
 #include "src/common/wz/wz_resource.h"
@@ -381,6 +382,7 @@ std::optional<int> PackageGameInstance::AddItem(
   // 仅在实际添加成功时更新任务检查
   if (result) {
     QuestGameInstance::UpdateCheckItem();
+    PetGameInstance::OnInventoryChanged();
   }
   return result;
 }

@@ -22,6 +22,9 @@ class SceneSystemInstance {
   static inline uint32_t map_id_;
   static inline uint32_t prepare_map_id_;
   static inline std::optional<SDL_FPoint> prepare_pos_;
+  // 选角登录后第一次进图要做的登录专属检查（宠物寿命）：
+  // CharacterChooseUiSystem::EventButtonSelect 置位，Enter() 消费一次。
+  static inline bool login_pet_expire_check_ = false;
   static void Enter(uint32_t map_id);
   static void EnterFade();
   static void EnterPrepare(uint32_t map_id, const std::u16string& pn, int i);

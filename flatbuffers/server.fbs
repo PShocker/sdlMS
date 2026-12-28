@@ -201,6 +201,9 @@ table ServerCharacterDrop {
 table ServerCharacter {
     client_id:uint64;
     payload:Character;
+    // 发送者 ClientCharacter.request_id。ServerReliableSystem 用它做版本去重：
+    // 其他客户端重复收到同一版本时只回 ClientCharacterAck，不再重放旧快照。
+    request_id:uint64;
 }
 
 table ServerCharacterPick {
@@ -436,4 +439,11 @@ table ServerSceneChunk {
     chunk_count:uint32;
     total_size:uint32;
     data:[uint8];
+}
+
+// ClientCharacter 请求的回执（server -> 客户端）：request_id 原样回显。
+// 客户端收到后停掉补发；ACK 丢了会收到对同一请求号的再次回执。
+table ServerCharacterAck {
+    map_id:uint32;
+    request_id:uint64;
 }

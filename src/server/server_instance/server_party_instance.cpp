@@ -6,8 +6,8 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
-#include "src/client/system/ui/maple_chat_ui_system.h"
 #include "src/client/system/ui/option_ui_system.h"
+#include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -314,6 +314,9 @@ void ServerPartyInstance::HandleParty(uint64_t client_id,
       if (FindClientParty(to_id) != data_.end()) {
         fbs::ServerCharacterPartyT m;
         m.step = 17;
+        // 带上被邀请人的名字，客户端在聊天栏提示「<名字>已经加入其他组。」
+        m.player =
+            std::make_unique<fbs::PlayerT>(clients.at(to_id).player_t);
         SendToClient(client_id, m);
         return;
       }
@@ -660,9 +663,10 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
     if (chat->size() > 100) {
       chat->erase(chat->begin());
     }
-    // 095：组队系统消息进聊天框（原来只塞进没人渲染的 UserListUiSystem::chat_log_，
-    // 玩家看不到“已邀请/已在其他组/成员已满/被踢出”等提示）。
-    MapleChatUiSystem::AddChat(line);
+    // 095：组队系统消息进主聊天栏（原来只塞进没人渲染的 UserListUiSystem::chat_log_
+    // 和 MapleChat 聊天室的 chat_log_，玩家在聊天栏看不到“已邀请/已在其他组/
+    // 成员已满/被踢出”等提示）。
+    StatusbarUiSystem::PushSystemChat(line);
   };
   auto name_of = [](const fbs::PlayerT* p) -> std::u16string {
     if (p != nullptr && p->character != nullptr) {
@@ -776,10 +780,18 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
       }
       return;
     }
-    // 17：已经在其他组。
+    // 17：已经在其他组（step 17 带上了被邀请人，聊天栏提示要展示名字）。
     case 17: {
-      add_chat(WzResource::LoadMSString(
-          u"party/t11", u"已经加入其他组。"));  // 095 String[332]
+      const auto invited = name_of(r.player.get());
+      if (invited == u"???") {
+        add_chat(WzResource::LoadMSString(
+            u"party/t11", u"已经加入其他组。"));  // 095 String[332]
+      } else if (WzResource::GetLanguage() == WzLanguage::kEnglish) {
+        add_chat(invited + u" has already joined another party.");
+      } else {
+        add_chat(invited + WzResource::LoadMSString(
+                                u"party/t11", u"已经加入其他组。"));
+      }
       return;
     }
     // 20：队长变更（x=1 队长掉线，x=0 主动转让）。

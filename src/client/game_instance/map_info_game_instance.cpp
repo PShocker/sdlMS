@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <map>
 #include <flat_map>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -45,49 +46,73 @@ SDL_FRect MapInfoGameInstance::LoadVrBorder(uint32_t map_id) {
 SDL_FRect MapInfoGameInstance::LoadMrBorder(uint32_t map_id) {
   static std::flat_map<uint32_t, SDL_FRect> cache;
   if (!cache.contains(map_id)) {
-    auto map_info = Load(map_id);
-    if (map_info->get_child(u"MRTop")) {
-      SDL_FRect r;
-      r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"MRLeft"))->get();
-      r.y = static_cast<wz::Property<int>*>(map_info->get_child(u"MRTop"))->get();
-      r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"MRRight"))->get();
-      r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"MRBottom"))->get();
-      cache[map_id] = r;
-    } else if (map_info->get_child(u"VRTop") && map_info->get_child(u"VRLeft") &&
-               map_info->get_child(u"VRBottom") && map_info->get_child(u"VRRight")) {
-      // 没有 MR 包围盒时优先用 VR（可视范围）。之前直接用落脚点范围，
-      // 边界底边就等于最低落脚点的 y，角色站上去就被判成"掉出地图"，
-      // 于是每帧被弹回出生点、反复播放跳跃动作（移植地图常见）。
-      SDL_FRect r;
-      r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"VRLeft"))->get();
-      r.y = static_cast<wz::Property<int>*>(map_info->get_child(u"VRTop"))->get();
-      r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"VRRight"))->get();
-      r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"VRBottom"))->get();
-      cache[map_id] = r;
-    } else {
-      auto fhs = FootholdGameInstance::Load(map_id);
-      if (fhs.empty()) {
-        cache[map_id] = SDL_FRect{};
-        return cache.at(map_id);
-      }
-      float l = fhs.begin()->second.x1;
-      float t = fhs.begin()->second.y1;
-      float r = fhs.begin()->second.x2;
-      float b = fhs.begin()->second.y2;
+    SDL_FRect r{};
+    auto fhs = FootholdGameInstance::Load(map_id);
+    if (!fhs.empty()) {
+      // 移动边界（maplegd PhysicalSpace 的 MBR）不是 WZ 的 MR/VR 矩形：
+      // 它从全部 foothold 的包围盒向内收出来（左 +30、右 -30、顶 -300、
+      // 底 +10）。只有 info/VRLimit 非 0 的地图才再用 VR 的四条边收窄
+      //（且只对非 0 的边生效）。
+      // 例：10003090 的 MRLeft/VRLeft = -1644，而最左 foothold 在 -1633，
+      // 直接用 MR 当左边界会让角色/怪物走出 foothold 左端后掉出地图。
+      float l = std::numeric_limits<float>::max();
+      float t = std::numeric_limits<float>::max();
+      float rr = std::numeric_limits<float>::lowest();
+      float b = std::numeric_limits<float>::lowest();
       for (const auto& fh : fhs | std::views::values) {
         l = std::min({l, (float)fh.x1, (float)fh.x2});
         t = std::min({t, (float)fh.y1, (float)fh.y2});
-        r = std::max({r, (float)fh.x1, (float)fh.x2});
+        rr = std::max({rr, (float)fh.x1, (float)fh.x2});
         b = std::max({b, (float)fh.y1, (float)fh.y2});
       }
-      SDL_FRect rect;
-      rect.x = l;
-      rect.y = t;
-      rect.w = r;
-      // 向下留出余量，别让站在最低落脚点上的角色被判成掉出地图。
-      rect.h = b + 100.0f;
-      cache[map_id] = rect;
+      r.x = l + 30.0f;
+      r.y = t - 300.0f;
+      r.w = rr - 30.0f;
+      r.h = b + 10.0f;
+
+      auto* map_info = Load(map_id);
+      auto load_vr = [map_info](const char16_t* name) -> float {
+        if (auto* n = map_info->get_child(name);
+            n != nullptr && n->type == wz::Type::Int) {
+          return static_cast<float>(
+              static_cast<wz::Property<int32_t>*>(n)->get());
+        }
+        return 0.0f;
+      };
+      auto* vr_limit = map_info->get_child(u"VRLimit");
+      if (vr_limit != nullptr && vr_limit->type == wz::Type::Int &&
+          static_cast<wz::Property<int32_t>*>(vr_limit)->get() != 0) {
+        if (const float left = load_vr(u"VRLeft"); left != 0.0f) {
+          r.x = std::max(r.x, left + 20.0f);
+        }
+        if (const float right = load_vr(u"VRRight"); right != 0.0f) {
+          r.w = std::min(r.w, right - 20.0f);
+        }
+        if (const float top = load_vr(u"VRTop"); top != 0.0f) {
+          r.y = std::max(r.y, top + 65.0f);
+        }
+        if (const float bottom = load_vr(u"VRBottom"); bottom != 0.0f) {
+          r.h = std::min(r.h, bottom);
+        }
+      }
+    } else {
+      // 没有 foothold 的图：沿用旧逻辑，有 MR 用 MR，否则退到 VR。
+      auto* map_info = Load(map_id);
+      if (map_info->get_child(u"MRTop")) {
+        r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"MRLeft"))->get();
+        r.y = static_cast<wz::Property<int>*>(map_info->get_child(u"MRTop"))->get();
+        r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"MRRight"))->get();
+        r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"MRBottom"))->get();
+      } else if (map_info->get_child(u"VRTop") && map_info->get_child(u"VRLeft") &&
+                 map_info->get_child(u"VRBottom") &&
+                 map_info->get_child(u"VRRight")) {
+        r.x = static_cast<wz::Property<int>*>(map_info->get_child(u"VRLeft"))->get();
+        r.y = static_cast<wz::Property<int>*>(map_info->get_child(u"VRTop"))->get();
+        r.w = static_cast<wz::Property<int>*>(map_info->get_child(u"VRRight"))->get();
+        r.h = static_cast<wz::Property<int>*>(map_info->get_child(u"VRBottom"))->get();
+      }
     }
+    cache[map_id] = r;
   }
   return cache.at(map_id);
 }

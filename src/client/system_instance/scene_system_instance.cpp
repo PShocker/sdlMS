@@ -426,6 +426,13 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   // 的增量同步在数值没变时不会重发。
   CharacterLogicSystem::QueueFullStateSync();
   Window::delta_time_ = 0;
+
+  // 登录进图后检查一次宠物寿命（不再由 PetLogicSystem 每秒轮询）。
+  // 要在 render_systems_ 重建之后调：ValidateExpire 的提示走 NoticeUiSystem::Open。
+  if (login_pet_expire_check_) {
+    login_pet_expire_check_ = false;
+    PetGameInstance::ValidateExpire();
+  }
 }
 
 SDL_FPoint SceneSystemInstance::LoadPreparePos(const std::u16string& pn,

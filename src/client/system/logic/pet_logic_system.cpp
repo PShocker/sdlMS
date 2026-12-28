@@ -1077,14 +1077,17 @@ void PetLogicSystem::RunStateMachine(GamePet& pet,
 }
 
 void PetLogicSystem::RunTimers(bool sync_move) {
-  // 背包里的宠物道具可能变化（捡到/丢掉），定期刷新列表。
-  static uint64_t next_refresh = 0;
+  // 背包里的宠物道具变化会由物品增删的入口直接通知 PetGameInstance：见
+  // ItemGameInstance::SetItemNum / AddItemNum / DecItemNum 里调的
+  // PetGameInstance::OnInventoryChanged()（以前是这里每 1000ms 轮询一次 Refresh）。
+  // 这里只留一个无时间的廉价兜底：在场宠物那一格已经不是它自己的道具
+  //（例如走了没接通知的背包改动路径）时，立刻按最新背包刷新。
+  if (!PetGameInstance::data_.empty() &&
+      !PetGameInstance::ActivePetItemPresent()) {
+    PetGameInstance::Refresh();
+  }
   // 宠物装备穿/脱后要把新 equip_id 重新上报（随宠物消息同步）。
   static uint32_t last_equip_id = 0;
-  if (PetGameInstance::data_.empty() || Window::dt_now_ >= next_refresh) {
-    PetGameInstance::Refresh();
-    next_refresh = Window::dt_now_ + 1000;
-  }
   if (!PetGameInstance::data_.empty()) {
     uint32_t equip_id = 0;
     if (const auto& self = CharacterGameInstance::self_;
@@ -1105,12 +1108,8 @@ void PetLogicSystem::RunTimers(bool sync_move) {
     last_equip_id = 0;
   }
 
-  // 095：宠物寿命到期（模板 info/life）→ 当场变回娃娃并收回（SP 432）。
-  static uint64_t next_expire = 0;
-  if (!PetGameInstance::data_.empty() && Window::dt_now_ >= next_expire) {
-    next_expire = Window::dt_now_ + 1000;
-    PetGameInstance::ValidateExpire();
-  }
+  // 宠物寿命到期检查不再每秒轮询：只在人物登录进图的 SceneSystemInstance::Enter
+  // 里检查一次（ValidateExpire，SP 432）。
 
   // maplegd ServerPets.tick：每 60 秒按模板 info/hungry 掉一次饱食度，
   // 掉到回家阈值就回满并收宠。计时器以**召唤那一刻**起算（maplegd 在

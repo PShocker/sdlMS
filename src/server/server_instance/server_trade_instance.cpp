@@ -454,7 +454,9 @@ void ServerTradeInstance::HandleClient(uint64_t client_id,
     case 3: {
       // 取消：通知对方关窗；还没成立时撤掉自己的邀请并让被邀请方的气泡消失。
       if (TradeRoom* room = RoomOf(client_id); room != nullptr) {
-        CancelRoom(*room, client_id, false);
+        // notify_by = true：也给取消的人回一条 step 5。客户端收到它才知道
+        // 服务端确实撤了单，可以立刻把押金退回背包，不用再等 1.5 秒兜底。
+        CancelRoom(*room, client_id, true);
         return;
       }
       if (auto it = g_invites.find(client_id); it != g_invites.end()) {
@@ -648,6 +650,16 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       break;
     }
     case 5: {
+      if (TradeUiSystem::self_cancel_) {
+        // 自己点了取消后收到的服务端回执：撤单生效，押金立刻退回。
+        // 取消的人不弹「交易已取消」的提示（和之前一样）。
+        TradeUiSystem::self_cancel_ = false;
+        if (TradeUiSystem::pending_return_) {
+          TradeUiSystem::pending_return_ = false;
+          TradeUiSystem::ReturnOffers();
+        }
+        break;
+      }
       // 对方取消了交易：立刻关掉交易窗，再弹提示（不再等玩家点确定才关）。
       TradeUiSystem::waiting_ = false;
       TradeUiSystem::partner_left_ = true;  // 对方已离开，界面里不再显示对方角色
@@ -660,7 +672,7 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
                               TradeUiSystem::other_id_ != 0;
       NoticeUiSystem::Close();
       if (had_window) {
-        // 押在交易里的东西按取消的宽限期退回（见 CloseOnPartnerCancel）。
+        // 服务端已撤单：押在交易里的东西立刻退回。
         TradeUiSystem::CloseOnPartnerCancel();
       }
       NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;

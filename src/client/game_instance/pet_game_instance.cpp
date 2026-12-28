@@ -1302,6 +1302,14 @@ void PetGameInstance::Refresh() {
   data_ = std::move(pets);
 }
 
+void PetGameInstance::OnInventoryChanged() {
+  // 没有在场宠物时没东西要同步（Refresh 在这时也只是空跑）。
+  if (!active_ && data_.empty()) {
+    return;
+  }
+  Refresh();
+}
+
 namespace {
 
 std::u16string TrimCommand(const std::u16string& s) {

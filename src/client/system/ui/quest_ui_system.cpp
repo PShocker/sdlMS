@@ -141,7 +141,9 @@ struct Section {
 std::vector<Row> rows_;
 int rows_tab_ = -1;
 uint32_t rows_map_ = 0xFFFFFFFF;
-uint64_t rows_built_ms_ = 0;
+// 列表是否需要重建。不再用「500ms 内不重建」的时间缓存：任务状态一变
+// （接/交/放弃/进度）或打开面板时显式置脏，下一次 EnsureRows 立即重建。
+bool rows_dirty_ = true;
 
 std::flat_map<std::u16string, Meta> metas_;
 struct IntCache {
@@ -707,7 +709,7 @@ void BuildRows() {
   }
   rows_tab_ = QuestUiSystem::active_tab_;
   rows_map_ = SceneSystemInstance::map_id_;
-  rows_built_ms_ = Window::dt_now_;
+  rows_dirty_ = false;
   QuestUiSystem::pages_[0] =
       std::clamp(QuestUiSystem::pages_[0], 0,
                  std::max(0, static_cast<int>(rows_.size()) - kRows));
@@ -719,9 +721,8 @@ void BuildRows() {
 }
 
 void EnsureRows() {
-  const uint64_t now = Window::dt_now_;
-  if (rows_tab_ == QuestUiSystem::active_tab_ &&
-      rows_map_ == SceneSystemInstance::map_id_ && now < rows_built_ms_ + 500) {
+  if (!rows_dirty_ && rows_tab_ == QuestUiSystem::active_tab_ &&
+      rows_map_ == SceneSystemInstance::map_id_) {
     return;
   }
   BuildRows();
@@ -1095,6 +1096,8 @@ Block ImageBlock(std::u16string name) {
 }
 
 }  // namespace
+
+void QuestUiSystem::InvalidateRows() { rows_dirty_ = true; }
 
 // ---------------------------------------------------------------------------
 // Rows
@@ -1623,8 +1626,47 @@ bool QuestUiSystem::Render() {
 }
 
 void QuestUiSystem::Open() {
-  EnsureRows();
-  detail_ = detail_kept_ && !detail_quest_.empty();
+  // 每次打开都按最新状态重建列表（不再有 500ms 的“缓存时间”）。
+  rows_dirty_ = true;
+  // 关闭期间任务状态可能变了（比如刚在 NPC 处接下任务，它已经从 Available
+  // 挪到了 In Progress）：detail_kept_ 里保存的选中项要按它当前的状态切到
+  // 对应的页签，并滚到它所在的行（和 ShowQuestDetail 的规则一致）。
+  // 以前这里只是把 detail_ 直接置回 true：新开的页签里已经没有这个任务，
+  // 下一次 EnsureRows→BuildRows 判断「detail 不在本页签的列表里」又把它
+  // 关掉，表现就是面板闪一下、约 0.5 秒后消失。
+  if (detail_kept_ && !detail_quest_.empty()) {
+    const std::u16string id = detail_quest_;
+    if (QuestGameInstance::progress_quests_.contains(id)) {
+      active_tab_ = 1;
+    } else if (QuestGameInstance::complete_quests_.contains(id)) {
+      active_tab_ = 2;
+    } else {
+      active_tab_ = 0;
+    }
+    detail_ = true;
+    EnsureRows();
+    if (detail_) {
+      for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
+        if (!rows_[i].header && rows_[i].quest_id == id) {
+          pages_[0] = std::clamp(
+              i - kRows / 2, 0,
+              std::max(0, static_cast<int>(rows_.size()) - kRows));
+          break;
+        }
+      }
+    }
+  } else {
+    detail_ = false;
+    EnsureRows();
+  }
+  detail_ = detail_ && detail_kept_ && !detail_quest_.empty();
+  if (!detail_) {
+    // 任务已经不在任何页签里（或状态不再对应）：收起 detail，别在下次
+    // 重开时又把过期的选中项复活。
+    detail_quest_.clear();
+    detail_kept_ = false;
+    pages_[1] = 0;
+  }
   const bool was_open =
       std::ranges::contains(System::render_systems_, &Render);
   auto it =
@@ -1673,7 +1715,7 @@ void QuestUiSystem::Reset() {
   drag_.reset();
   rows_.clear();
   rows_tab_ = -1;
-  rows_built_ms_ = 0;
+  rows_dirty_ = true;
   detail_units_ = 0;
   sections_.clear();
   detail_kept_ = false;
@@ -1721,7 +1763,6 @@ void QuestUiSystem::EventFold(int area) {
   } else {
     disable_fold_.insert(area);
   }
-  rows_built_ms_ = 0;
   BuildRows();
   const int max_page =
       std::max(0, static_cast<int>(rows_.size()) - kRows);
@@ -1793,7 +1834,7 @@ bool QuestUiSystem::EventCheckbox(int row_index, float y) {
   } else {
     QuestAlarmUiSystem::AddQuest(row.quest_id, false);
   }
-  rows_built_ms_ = 0;
+  rows_dirty_ = true;
   (void)y;
   return true;
 }
@@ -1844,7 +1885,6 @@ bool QuestUiSystem::EventUI(SDL_Event* event) {
           pages_ = {0, 0};
           detail_ = false;
           detail_quest_.clear();
-          rows_built_ms_ = 0;
           BuildRows();
           return true;
         }

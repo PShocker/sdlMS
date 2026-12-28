@@ -112,14 +112,15 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   // 否则"取消"与"成交"两个包交叉时会变成「我东西回来了、对方也收到了」的复制。
   static inline bool pending_return_ = false;
   static inline uint64_t pending_until_ = 0;
+  // 自己点了取消、正在等服务端的撤单回执（step 5）。收到后立刻退押金；
+  // 回执一直没来就由 pending_until_ 的兜底宽限期收尾。
+  static inline bool self_cancel_ = false;
 
   // 交易留言（右半面板）：对方发来的消息 + 本机发出去的消息。
   static inline std::vector<std::u16string> messages_;
   // 留言列表滚动位置（顶部行号）与拖动状态
   static inline int chat_scroll_ = 0;
   static inline bool chat_drag_ = false;
-  static inline int chat_drag_scroll0_ = 0;
-  static inline float chat_drag_y0_ = 0.0f;
   // 交易留言输入框。
   static inline TextInput chat_input_;
   // 拖动中的光标偏移（nullopt = 没在拖）：点和窗口左上角的差。

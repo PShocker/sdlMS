@@ -8,6 +8,8 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
+#include "src/client/system/logic/character_logic_system.h"
+#include "src/client/system/ui/quest_ui_system.h"
 #include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/flatbuffers/client.h"
@@ -798,6 +800,11 @@ bool CharacterStatGameInstance::Upgrade() {
     exp_point_ -= exp_point_max_;
     auto& sf = CharacterGameInstance::self_;
     sf.level += 1;
+    // 可接任务按等级过滤：升级后任务列表立即重建（不再等 500ms 的时间缓存）。
+    QuestUiSystem::InvalidateRows();
+    // 等级也是整份 Character 的一部分：发给服务端并广播给其他人，否则服务端
+    // 保存的 player_t.character.level 和 party 数据仍是升级前的值。
+    CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
 
     remain_ap_ += 5;
     JobSkillGameInstance::RecalculateRemainSp();

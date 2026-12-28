@@ -39,8 +39,6 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static bool EventChatTargetMenu(SDL_Event* event);
   static bool HitChatTargetButton(float x, float y);
   static void SetChatTarget(GameChatEnum target);
-  // 往聊天记录里塞一条系统提示（不带发送者）。
-  static void PushSystemChat(const std::u16string& text);
 
   static bool EventUI(SDL_Event* event);
   // 目标下拉开着时吃掉按键/点击。
@@ -75,6 +73,8 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   // 鼠标悬停在 EXP 槽上时显示 "EXP: 当前 / 升级所需"（maplegd StatusBar）。
   static void RenderExpTooltip();
   static bool Event(SDL_Event* event);
+  // 往主聊天栏的聊天记录里塞一条系统提示（不带发送者）。
+  static void PushSystemChat(const std::u16string& text);
 
   static bool CursorIn();
   // maplegd UiSounds：鼠标进入状态栏按钮时播放 BtMouseOver。

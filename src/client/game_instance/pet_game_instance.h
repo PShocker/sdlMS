@@ -243,6 +243,8 @@ class PetGameInstance {
 
   // 按当前激活状态重建宠物列表；在场宠物保留位置/动作状态。
   static void Refresh();
+  // 背包里的道具增删/数量变化后调用：取代原来的 1000ms 轮询 Refresh。
+  static void OnInventoryChanged();
   static void Clear();
 
   // 8 位道具 id 是否是宠物道具（Item.wz/Pet/<7 位 id>.img）。
@@ -276,7 +278,7 @@ class PetGameInstance {
   // 当前激活的宠物是不是娃娃。
   static bool ActivePetDead();
   // 在场宠物到期的检查（095 SP 432）：到期就收回并返回 true。
-  // PetLogicSystem::Run 每秒调一次。
+  // 只在人物登录进图的 SceneSystemInstance::Enter 里调一次（不轮询）。
   static bool ValidateExpire();
 
   static GamePet* FindPet(int32_t index);

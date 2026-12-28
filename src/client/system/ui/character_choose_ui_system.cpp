@@ -340,8 +340,7 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   CharacterLogicSystem::ccp_.random_id = 0;
   CharacterLogicSystem::ccp_.pet_index = 0;
   CharacterLogicSystem::ccp_time_ = 0;
-  CharacterLogicSystem::cct_.map_id = 0;
-  CharacterLogicSystem::cct_.payload.reset();
+  CharacterLogicSystem::ClearCharacterSync();
   // 下面这些是 SceneSystemInstance::EnterPrepare() 不重置的运行时状态；
   // fh/lr/速度/泳态/座位/recovery 已由 EnterPrepare 统一复位，这里不重复。
   CharacterLogicSystem::self_hforce_ = 0.0f;
@@ -430,6 +429,8 @@ void CharacterChooseUiSystem::EventButtonSelect() {
   OptionUiSystem::Load();
   // 登录后检查过期道具。
   ItemGameInstance::CheckExpire();
+  // 宠物寿命只在登录进图后检查一次（SceneSystemInstance::Enter 消费）。
+  SceneSystemInstance::login_pet_expire_check_ = true;
   SceneSystemInstance::EnterPrepare(map_id, u"sp", portal_id);
   // notice login
   auto NoticeType = LoginNoticeSystemInstance::NoticeType::kLogining;

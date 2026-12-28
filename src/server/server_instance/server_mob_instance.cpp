@@ -13,6 +13,7 @@
 #include "src/client/game_instance/item_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/party_game_instance.h"
 #include "src/client/game_instance/quest_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
@@ -1153,7 +1154,19 @@ void ApplyMobDeathRewards(
     CharacterStatGameInstance::AddExp(exp + bonus);
     break;
   }
-  if (killer_id == ServerMain::local_addr_) {
+  // 同图队伍成员的击杀也会计入自己的“击杀怪物”任务（ServerMobLifeState
+  // 只发给同图玩家，所以这里能收到就代表击杀者和自己在同一张图）。
+  bool party_member_kill = false;
+  if (killer_id != ServerMain::local_addr_ &&
+      PartyGameInstance::data_.has_value()) {
+    for (const auto& member : PartyGameInstance::data_->members) {
+      if (member.player.client_id == killer_id) {
+        party_member_kill = true;
+        break;
+      }
+    }
+  }
+  if (killer_id == ServerMain::local_addr_ || party_member_kill) {
     QuestGameInstance::UpdateCheckMob(mob.id, 1);
   }
 }

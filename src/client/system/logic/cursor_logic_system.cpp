@@ -1033,6 +1033,9 @@ void ConfirmBeautySalon(std::u16string npc_id, bool hair) {
   } else {
     CharacterGameInstance::AddFace(CharacterGameInstance::self_, next);
   }
+  // 发型/脸型只改了本地数据；标一次 cct_，下一帧 RunNetworkSyncSelf 会发
+  // ClientCharacter，服务端 HandleCharacter 再广播 ServerCharacter 给同图玩家。
+  CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
 
   AvatarResultUiSystem::Open(
       before, CharacterGameInstance::self_,
@@ -1062,6 +1065,8 @@ void ApplySkinSalon(std::u16string npc_id) {
   };
   const GameCharacter before = CharacterGameInstance::self_;
   CharacterGameInstance::SetSkin(static_cast<uint8_t>(select));
+  // 肤色编码在 body/head 里，也属于 Character.appearance，同样要整份同步。
+  CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
   AvatarResultUiSystem::Open(
       before, CharacterGameInstance::self_, label(before_skin), label(select),
       npc_id, WzResource::LoadMSString(u"cursor/t1", u"肤色结果"));

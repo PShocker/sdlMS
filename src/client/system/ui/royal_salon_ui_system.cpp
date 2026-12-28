@@ -15,6 +15,7 @@
 #include "src/client/system/system.h"
 #include "src/client/system/ui/component/button.h"
 #include "src/client/system/ui/component/ui_component.h"
+#include "src/client/system_instance/scene_system_instance.h"
 #include "src/client/window/window.h"
 #include "src/common/freetype/freetype.h"
 #include "src/common/wz/wz_resource.h"
@@ -578,6 +579,9 @@ void EventConfirmOk() {
   } else {
     CharacterGameInstance::AddFace(CharacterGameInstance::self_, id);
   }
+  // 和普通美容券一样：造型改动要重新上报整份角色数据，服务端才会广播
+  // ServerCharacter 给同图其他人（见 HandleCharacter）。
+  CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
   CloseWindow();
 }
 

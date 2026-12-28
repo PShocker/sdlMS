@@ -1669,6 +1669,13 @@ fbs::ClientCharacterSkillT SkillGameInstance::CreateSkillPayload(
   skill_payload.y = INT32_MAX;
 
   for (const auto& a : attack_payload.payload) {
+    // MISS（num == 0）不产生技能 hit 特效：maplegd 只在 damage > 0 时才
+    // _show_hit_effect，和 HandleServerAtk 里 ct->effect 的 is_miss 判断
+    // 一致。以前这里把 MISS 线也放进了技能包，HandleSki 收到后照常给
+    // s->mob 加 kSkillHit，于是飞行道具没打中也会闪一下命中特效。
+    if (a == nullptr || a->attack == nullptr || a->attack->num == 0) {
+      continue;
+    }
     fbs::CharacterSkillT c;
     c.delay = a->attack->delay;
     c.mob = a->mob_index;

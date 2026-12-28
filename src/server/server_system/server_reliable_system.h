@@ -44,6 +44,10 @@ class ServerReliableSystem {
     // ServerCharacterTrade：一条交易事件，key = event_seq（服务端全局单调，
     // 每条事件一个号，重传时号不变）。客户端回 ClientTradeEventAck 才停。
     kTradeEvent = 8,
+    // ServerCharacter：发送者的整份角色数据更新（外观/装备等），
+    // key = 发送者 client_id，version = ClientCharacter.request_id。
+    // 客户端回 ClientCharacterAck 才停。
+    kCharacterSync = 9,
   };
 
   // 序列化一次，再给每个收件人各登记一份重传。

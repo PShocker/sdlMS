@@ -8,6 +8,7 @@
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/popup_tip_game_instance.h"
 #include "src/client/game_instance/weather_game_instance.h"
+#include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/ui/character_info_ui_system.h"
 #include "src/client/system/ui/screen_notice_ui_system.h"
 #include "src/client/system_instance/fade_system_instance.h"
@@ -432,6 +433,15 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
                                       ack.event_seq, 0);
       break;
     }
+    case fbs::NetPayload_ClientCharacterAck: {
+      auto payload = packet->payload_as_ClientCharacterAck();
+      fbs::ClientCharacterAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCharacterSync, ack.map_id,
+          ack.client_id, ack.request_id);
+      break;
+    }
     case fbs::NetPayload_ServerCharacterIn: {
       auto payload = packet->payload_as_ServerCharacterIn();
       fbs::ServerCharacterInT r;
@@ -554,10 +564,28 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       auto payload = packet->payload_as_ServerCharacter();
       fbs::ServerCharacterT r;
       payload->UnPackTo(&r);
-      if (CharacterGameInstance::others_.contains(r.client_id)) {
-        auto& g = CharacterGameInstance::others_[r.client_id].g_character;
-        ServerCharacterInstance::LoadGCharacter(g, r.payload);
+      auto it = CharacterGameInstance::others_.find(r.client_id);
+      if (it != CharacterGameInstance::others_.end()) {
+        auto& other = it->second;
+        // ServerCharacter 走 ServerReliableSystem 重传：同一版本重复到达只补
+        // ACK，不能再次 LoadGCharacter，否则会把对方后来的位置/动作拉回旧快照。
+        if (r.request_id == 0 ||
+            r.request_id > other.character_sync_request_id) {
+          ServerCharacterInstance::LoadGCharacter(other.g_character, r.payload);
+          other.character_sync_request_id = r.request_id;
+        }
+        if (r.request_id != 0) {
+          ClientRequest::SendCharacterSyncAck(SceneSystemInstance::map_id_,
+                                               r.client_id, r.request_id);
+        }
       }
+      break;
+    }
+    case fbs::NetPayload_ServerCharacterAck: {
+      auto payload = packet->payload_as_ServerCharacterAck();
+      fbs::ServerCharacterAckT r;
+      payload->UnPackTo(&r);
+      CharacterLogicSystem::HandleCharacterSyncAck(r.map_id, r.request_id);
       break;
     }
     case fbs::NetPayload_ServerCharacterPick: {

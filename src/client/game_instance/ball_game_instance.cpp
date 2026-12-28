@@ -6,6 +6,7 @@
 #include "src/client/game_instance/package_game_instance.h"
 #include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/logic/mob_logic_system.h"
+#include "src/client/window/window.h"
 #include "src/common/flatbuffers/common.h"
 #include "src/common/physic/physic.h"
 
@@ -51,6 +52,14 @@ fbs::ClientCharacterBallT BallGameInstance::CreateBallPayload(
     float speed, const std::u16string& path) {
   fbs::ClientCharacterBallT ccb;
 
+  // 协议里的 Ball.delay 是相对延迟（收到消息后还要等多久），不是绝对时间戳。
+  // 调用方传进来的 delay 是本地 LoadSkiTime 算出的绝对出手时间；这里减掉当前
+  // 本地时间。远端收到后由 HandleServerB 加上它自己的 Window::dt_time_，
+  // 这样弹道从“远端开始播放施法动作”的那一刻起算，而不是从发送方的时间线起算
+  //（远端动作包和弹道包同时到，差的就是网络/服务端排队时间）。
+  const uint64_t now = Window::dt_time_;
+  const uint64_t relative_delay = delay > now ? delay - now : 0;
+
   // 1. 直接构造BallT，避免unique_ptr的单独分配
   auto ball = std::make_unique<fbs::BallT>(fbs::BallT{
       .x1 = pos.x,
@@ -59,7 +68,7 @@ fbs::ClientCharacterBallT BallGameInstance::CreateBallPayload(
       .y2 = goal.y,  // 默认值
       .speed = (float)speed,
       .mob_index = UINT32_MAX,
-      .delay = delay,
+      .delay = relative_delay,
       .page = (uint8_t)page,
   });
 
@@ -181,7 +190,8 @@ uint64_t BallGameInstance::LoadBallTime(fbs::ClientCharacterBallT& cct) {
 
   // 统一转 double 计算，最后四舍五入，避免截断误差
   const double dt = (static_cast<double>(length) * 1000.0) / b->speed;
-  return static_cast<uint64_t>(dt + 0.5) + b->delay;
+  // b->delay 是相对延迟，命中时间是相对“现在”的飞行时间 + 剩余出手延迟。
+  return Window::dt_time_ + static_cast<uint64_t>(dt + 0.5) + b->delay;
 }
 
 std::u16string BallGameInstance::LoadBallPath(const std::u16string& id) {

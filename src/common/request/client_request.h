@@ -70,6 +70,18 @@ class ClientRequest {
     SendToHost(ack);
   }
 
+  // ServerCharacter（同图玩家的整份角色数据更新）的可靠回执：
+  // client_id 是该角色所属的玩家，request_id 是 ServerCharacter.request_id。
+  static void SendCharacterSyncAck(uint32_t map_id, uint64_t client_id,
+                                   uint64_t request_id) {
+    fbs::ClientCharacterAckT ack{
+        .map_id = map_id,
+        .client_id = client_id,
+        .request_id = request_id,
+    };
+    SendToHost(ack);
+  }
+
   // 中途造怪的一整批（ServerCreateMob）。
   static void SendCreateMobAck(uint32_t map_id, uint32_t mob_index) {
     fbs::ClientCreateMobAckT ack{.map_id = map_id, .mob_index = mob_index};

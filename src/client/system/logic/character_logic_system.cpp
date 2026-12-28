@@ -2446,6 +2446,16 @@ void CharacterLogicSystem::RunNetworkSyncFace() {
   }
 }
 
+namespace {
+
+// ClientCharacter 是客户端 -> 服务端的 UDP 一次性请求：丢了服务端就一直是
+// 旧角色数据（外观/装备等）。发出后保留同一份 payload/request_id 补发，
+// 直到收到 ServerCharacterAck；30s 还收不到就放弃（服务端可能已掉线）。
+constexpr uint64_t kCharacterSyncRetryMs = 200;
+constexpr uint64_t kCharacterSyncDeadlineMs = 30000;
+
+}  // namespace
+
 void CharacterLogicSystem::RunNetworkSyncSelf() {
   const auto& sf = CharacterGameInstance::self_;
   // 攻速（Booster 等）属于角色数据的一部分：变化时自动触发 CharacterT 同步，
@@ -2460,9 +2470,37 @@ void CharacterLogicSystem::RunNetworkSyncSelf() {
     cct_.map_id = SceneSystemInstance::map_id_;
   }
 
+  const uint64_t now = Window::dt_now_;
   if (cct_.map_id != 0) {
     auto c = ServerCharacterInstance::LoadCharactert(sf);
     cct_.payload = std::make_unique<fbs::CharacterT>(std::move(c));
+    // 每次真实改动都换新的 request_id：旧的待确认请求被覆盖，迟到的旧 ACK
+    // 也不会把新请求的补发停掉。
+    cct_.request_id = ClientRequest::NextRequestId();
+    cct_pending_map_id_ = cct_.map_id;
+    cct_retry_at_ = now + kCharacterSyncRetryMs;
+    cct_deadline_ = now + kCharacterSyncDeadlineMs;
+    ClientRequest::SendToHost(cct_);
+    cct_.map_id = 0;
+    return;
+  }
+  if (cct_.request_id == 0 || cct_.payload == nullptr) {
+    return;
+  }
+  if (now >= cct_deadline_) {
+    // 一直收不到回执（服务端掉线等）：停止补发，等下一次角色改动再发新请求。
+    cct_.request_id = 0;
+    cct_.payload.reset();
+    cct_pending_map_id_ = 0;
+    cct_retry_at_ = 0;
+    cct_deadline_ = 0;
+    return;
+  }
+  if (now >= cct_retry_at_) {
+    cct_retry_at_ = now + kCharacterSyncRetryMs;
+    // 原样补发同一份 payload 与 request_id；cct_.map_id 只是“待发送”标记，
+    // 发完立刻恢复 0，避免下一帧又当成新改动。
+    cct_.map_id = cct_pending_map_id_;
     ClientRequest::SendToHost(cct_);
     cct_.map_id = 0;
   }
@@ -2532,6 +2570,40 @@ void CharacterLogicSystem::QueueFullStateSync() {
 
 void CharacterLogicSystem::ResetNetworkSyncState() {
   ++network_sync_generation_;
+  // 换图后旧 map_id 的 ClientCharacter 重发已经不该再落到旧场景。如果还有
+  // 未确认（或还没发出去）的角色数据，按新图重新排一次；新的 request_id
+  // 会让旧请求的迟到 ACK 失效。
+  if (cct_.map_id != 0 || cct_.request_id != 0) {
+    cct_.map_id = SceneSystemInstance::map_id_;
+    cct_.request_id = 0;
+    cct_.payload.reset();
+    cct_pending_map_id_ = 0;
+    cct_retry_at_ = 0;
+    cct_deadline_ = 0;
+  }
+}
+
+void CharacterLogicSystem::HandleCharacterSyncAck(uint32_t map_id,
+                                                   uint64_t request_id) {
+  // 只认当前待确认请求号的回执；旧请求的迟到 ACK 不能停掉新请求。
+  if (request_id == 0 || cct_.request_id != request_id ||
+      cct_pending_map_id_ != map_id) {
+    return;
+  }
+  cct_.request_id = 0;
+  cct_.payload.reset();
+  cct_pending_map_id_ = 0;
+  cct_retry_at_ = 0;
+  cct_deadline_ = 0;
+}
+
+void CharacterLogicSystem::ClearCharacterSync() {
+  cct_.map_id = 0;
+  cct_.request_id = 0;
+  cct_.payload.reset();
+  cct_pending_map_id_ = 0;
+  cct_retry_at_ = 0;
+  cct_deadline_ = 0;
 }
 
 void CharacterLogicSystem::RunNetworkSync() {
@@ -3093,8 +3165,21 @@ void CharacterLogicSystem::RunOthersStateMachine() {
     // 远端无动作技能（如 Teleport）不会经过下面的 kAttack/kSkill
     // 收尾清 skill；留着会让该角色之后一直被视为“技能中”，影响
     // 魔法师技能 afterimage 隐藏等状态。无动作时立即清掉。
+    // 但魔法师的普通技能包会比携带新动作的 MovePath 先到（ServerCharacterSkill
+    // 在本地 RunSkill 里先发，动作状态在帧末才随 RunNetworkSync 发）：这时
+    // g_character.action 还是 stand/walk，不能把它误当成“无动作技能”清掉，
+    // 否则 RenderAfterimage 看不到 skill，会错误地画武器残影。等下一帧
+    // MovePath 应用攻击动作后，动画收尾会正常清 skill。只有 IsMovementSkill
+    // 这种确实不换动作的技能（Teleport）才立即清。
+    const bool is_magician =
+        !g_character.job.empty() && g_character.job[0] == u'2';
+    const bool waiting_skill_action =
+        is_magician && g_character.skill.has_value() &&
+        !IsMovementSkill(*g_character.skill);
     if (g_action != ActionEnum::kAttack && g_action != ActionEnum::kSkill) {
-      g_character.skill = std::nullopt;
+      if (!waiting_skill_action) {
+        g_character.skill = std::nullopt;
+      }
     }
     switch (g_action) {
       case ActionEnum::kStand:
@@ -3135,8 +3220,11 @@ void CharacterLogicSystem::RunOthersStateMachine() {
 }
 
 void CharacterLogicSystem::RunOthers() {
-  RunOthersStateMachine();
   RunOthersMv();
+  // 先应用收到的 MovePath（可能切换动作），再推进动作动画。否则命令包和携带
+  // 新动作的 MovePath 同批到达时，本帧会先按旧动作跑一次动画，新动作要晚一帧
+  // 才开始，弹道等按动作起点算的延迟就会和动作错开一帧。
+  RunOthersStateMachine();
 }
 
 void CharacterLogicSystem::RunColor() {

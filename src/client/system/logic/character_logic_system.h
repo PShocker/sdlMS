@@ -138,6 +138,11 @@ class CharacterLogicSystem {
   // 进入新场景后调用：重建移动起点，并重新同步脸部状态。
   // 同一张地图、同一个角色重新登录也必须走这里，所以不能只比较 map_id/id。
   static void ResetNetworkSyncState();
+  // 收到服务端对 ClientCharacter 的回执（ServerCharacterAck）后停止补发。
+  // request_id 不匹配的迟到回执直接忽略。
+  static void HandleCharacterSyncAck(uint32_t map_id, uint64_t request_id);
+  // 切角色/回登录页：丢弃还没确认的 ClientCharacter 请求和补发状态。
+  static void ClearCharacterSync();
 
   // 脸部 idle/blink 动画（095 立绘也会眨眼）。
   static void RunFaceAnimate(GameCharacter& g_character);
@@ -183,6 +188,11 @@ class CharacterLogicSystem {
   // 就被一条丢包永久卡住。
   static inline int ccp_retry_ = 0;
   static inline fbs::ClientCharacterT cct_;
+  // ClientCharacter 发出后 request_id != 0，cct_.payload 保留同一份待确认数据；
+  // 每 kCharacterSyncRetryMs 重发，直到 ServerCharacterAck 或 30s 死线。
+  static inline uint32_t cct_pending_map_id_ = 0;
+  static inline uint64_t cct_retry_at_ = 0;
+  static inline uint64_t cct_deadline_ = 0;
 
   static bool RunHarvest(GameCharacter& g_character);  // or npc talk
 

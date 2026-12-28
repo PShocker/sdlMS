@@ -110,11 +110,13 @@ enum NetPayload : uint8_t {
   NetPayload_ClientCreateDropAck = 84,
   NetPayload_ClientDropFadeAck = 85,
   NetPayload_ClientTradeEventAck = 86,
+  NetPayload_ServerCharacterAck = 87,
+  NetPayload_ClientCharacterAck = 88,
   NetPayload_MIN = NetPayload_NONE,
-  NetPayload_MAX = NetPayload_ClientTradeEventAck
+  NetPayload_MAX = NetPayload_ClientCharacterAck
 };
 
-inline const NetPayload (&EnumValuesNetPayload())[87] {
+inline const NetPayload (&EnumValuesNetPayload())[89] {
   static const NetPayload values[] = {
     NetPayload_NONE,
     NetPayload_ClientHeartbeat,
@@ -202,13 +204,15 @@ inline const NetPayload (&EnumValuesNetPayload())[87] {
     NetPayload_ClientCreateMobAck,
     NetPayload_ClientCreateDropAck,
     NetPayload_ClientDropFadeAck,
-    NetPayload_ClientTradeEventAck
+    NetPayload_ClientTradeEventAck,
+    NetPayload_ServerCharacterAck,
+    NetPayload_ClientCharacterAck
   };
   return values;
 }
 
 inline const char * const *EnumNamesNetPayload() {
-  static const char * const names[88] = {
+  static const char * const names[90] = {
     "NONE",
     "ClientHeartbeat",
     "ClientScene",
@@ -296,13 +300,15 @@ inline const char * const *EnumNamesNetPayload() {
     "ClientCreateDropAck",
     "ClientDropFadeAck",
     "ClientTradeEventAck",
+    "ServerCharacterAck",
+    "ClientCharacterAck",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameNetPayload(NetPayload e) {
-  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ClientTradeEventAck)) return "";
+  if (::flatbuffers::IsOutRange(e, NetPayload_NONE, NetPayload_ClientCharacterAck)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesNetPayload()[index];
 }
@@ -655,6 +661,14 @@ template<> struct NetPayloadTraits<fbs::ClientTradeEventAck> {
   static const NetPayload enum_value = NetPayload_ClientTradeEventAck;
 };
 
+template<> struct NetPayloadTraits<fbs::ServerCharacterAck> {
+  static const NetPayload enum_value = NetPayload_ServerCharacterAck;
+};
+
+template<> struct NetPayloadTraits<fbs::ClientCharacterAck> {
+  static const NetPayload enum_value = NetPayload_ClientCharacterAck;
+};
+
 template<typename T> struct NetPayloadUnionTraits {
   static const NetPayload enum_value = NetPayload_NONE;
 };
@@ -1001,6 +1015,14 @@ template<> struct NetPayloadUnionTraits<fbs::ClientDropFadeAckT> {
 
 template<> struct NetPayloadUnionTraits<fbs::ClientTradeEventAckT> {
   static const NetPayload enum_value = NetPayload_ClientTradeEventAck;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ServerCharacterAckT> {
+  static const NetPayload enum_value = NetPayload_ServerCharacterAck;
+};
+
+template<> struct NetPayloadUnionTraits<fbs::ClientCharacterAckT> {
+  static const NetPayload enum_value = NetPayload_ClientCharacterAck;
 };
 
 struct NetPayloadUnion {
@@ -1721,6 +1743,22 @@ struct NetPayloadUnion {
     return type == NetPayload_ClientTradeEventAck ?
       reinterpret_cast<const fbs::ClientTradeEventAckT *>(value) : nullptr;
   }
+  fbs::ServerCharacterAckT *AsServerCharacterAck() {
+    return type == NetPayload_ServerCharacterAck ?
+      reinterpret_cast<fbs::ServerCharacterAckT *>(value) : nullptr;
+  }
+  const fbs::ServerCharacterAckT *AsServerCharacterAck() const {
+    return type == NetPayload_ServerCharacterAck ?
+      reinterpret_cast<const fbs::ServerCharacterAckT *>(value) : nullptr;
+  }
+  fbs::ClientCharacterAckT *AsClientCharacterAck() {
+    return type == NetPayload_ClientCharacterAck ?
+      reinterpret_cast<fbs::ClientCharacterAckT *>(value) : nullptr;
+  }
+  const fbs::ClientCharacterAckT *AsClientCharacterAck() const {
+    return type == NetPayload_ClientCharacterAck ?
+      reinterpret_cast<const fbs::ClientCharacterAckT *>(value) : nullptr;
+  }
 };
 
 template <bool B = false>
@@ -2005,6 +2043,12 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const fbs::ClientTradeEventAck *payload_as_ClientTradeEventAck() const {
     return payload_type() == fbs::NetPayload_ClientTradeEventAck ? static_cast<const fbs::ClientTradeEventAck *>(payload()) : nullptr;
   }
+  const fbs::ServerCharacterAck *payload_as_ServerCharacterAck() const {
+    return payload_type() == fbs::NetPayload_ServerCharacterAck ? static_cast<const fbs::ServerCharacterAck *>(payload()) : nullptr;
+  }
+  const fbs::ClientCharacterAck *payload_as_ClientCharacterAck() const {
+    return payload_type() == fbs::NetPayload_ClientCharacterAck ? static_cast<const fbs::ClientCharacterAck *>(payload()) : nullptr;
+  }
   template<typename T> T *mutable_payload_as();
   fbs::ClientHeartbeat *mutable_payload_as_ClientHeartbeat() {
     return payload_type() == fbs::NetPayload_ClientHeartbeat ? static_cast<fbs::ClientHeartbeat *>(mutable_payload()) : nullptr;
@@ -2263,6 +2307,12 @@ struct NetPacket FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   fbs::ClientTradeEventAck *mutable_payload_as_ClientTradeEventAck() {
     return payload_type() == fbs::NetPayload_ClientTradeEventAck ? static_cast<fbs::ClientTradeEventAck *>(mutable_payload()) : nullptr;
+  }
+  fbs::ServerCharacterAck *mutable_payload_as_ServerCharacterAck() {
+    return payload_type() == fbs::NetPayload_ServerCharacterAck ? static_cast<fbs::ServerCharacterAck *>(mutable_payload()) : nullptr;
+  }
+  fbs::ClientCharacterAck *mutable_payload_as_ClientCharacterAck() {
+    return payload_type() == fbs::NetPayload_ClientCharacterAck ? static_cast<fbs::ClientCharacterAck *>(mutable_payload()) : nullptr;
   }
   void *mutable_payload() {
     return GetPointer<void *>(VT_PAYLOAD);
@@ -2968,6 +3018,22 @@ template<> inline fbs::ClientTradeEventAck *NetPacket::mutable_payload_as<fbs::C
   return mutable_payload_as_ClientTradeEventAck();
 }
 
+template<> inline const fbs::ServerCharacterAck *NetPacket::payload_as<fbs::ServerCharacterAck>() const {
+  return payload_as_ServerCharacterAck();
+}
+
+template<> inline fbs::ServerCharacterAck *NetPacket::mutable_payload_as<fbs::ServerCharacterAck>() {
+  return mutable_payload_as_ServerCharacterAck();
+}
+
+template<> inline const fbs::ClientCharacterAck *NetPacket::payload_as<fbs::ClientCharacterAck>() const {
+  return payload_as_ClientCharacterAck();
+}
+
+template<> inline fbs::ClientCharacterAck *NetPacket::mutable_payload_as<fbs::ClientCharacterAck>() {
+  return mutable_payload_as_ClientCharacterAck();
+}
+
 struct NetPacketBuilder {
   typedef NetPacket Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
@@ -3380,6 +3446,14 @@ inline bool VerifyNetPayload(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const fbs::ClientTradeEventAck *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case NetPayload_ServerCharacterAck: {
+      auto ptr = reinterpret_cast<const fbs::ServerCharacterAck *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case NetPayload_ClientCharacterAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientCharacterAck *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -3744,6 +3818,14 @@ inline void *NetPayloadUnion::UnPack(const void *obj, NetPayload type, const ::f
       auto ptr = reinterpret_cast<const fbs::ClientTradeEventAck *>(obj);
       return ptr->UnPack(resolver);
     }
+    case NetPayload_ServerCharacterAck: {
+      auto ptr = reinterpret_cast<const fbs::ServerCharacterAck *>(obj);
+      return ptr->UnPack(resolver);
+    }
+    case NetPayload_ClientCharacterAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientCharacterAck *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -4095,6 +4177,14 @@ inline ::flatbuffers::Offset<void> NetPayloadUnion::Pack(::flatbuffers::FlatBuff
       auto ptr = reinterpret_cast<const fbs::ClientTradeEventAckT *>(value);
       return CreateClientTradeEventAck(_fbb, ptr, _rehasher).Union();
     }
+    case NetPayload_ServerCharacterAck: {
+      auto ptr = reinterpret_cast<const fbs::ServerCharacterAckT *>(value);
+      return CreateServerCharacterAck(_fbb, ptr, _rehasher).Union();
+    }
+    case NetPayload_ClientCharacterAck: {
+      auto ptr = reinterpret_cast<const fbs::ClientCharacterAckT *>(value);
+      return CreateClientCharacterAck(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -4443,6 +4533,14 @@ inline NetPayloadUnion::NetPayloadUnion(const NetPayloadUnion &u) : type(u.type)
     }
     case NetPayload_ClientTradeEventAck: {
       value = new fbs::ClientTradeEventAckT(*reinterpret_cast<fbs::ClientTradeEventAckT *>(u.value));
+      break;
+    }
+    case NetPayload_ServerCharacterAck: {
+      value = new fbs::ServerCharacterAckT(*reinterpret_cast<fbs::ServerCharacterAckT *>(u.value));
+      break;
+    }
+    case NetPayload_ClientCharacterAck: {
+      value = new fbs::ClientCharacterAckT(*reinterpret_cast<fbs::ClientCharacterAckT *>(u.value));
       break;
     }
     default:
@@ -4879,6 +4977,16 @@ inline void NetPayloadUnion::Reset() {
     }
     case NetPayload_ClientTradeEventAck: {
       auto ptr = reinterpret_cast<fbs::ClientTradeEventAckT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ServerCharacterAck: {
+      auto ptr = reinterpret_cast<fbs::ServerCharacterAckT *>(value);
+      delete ptr;
+      break;
+    }
+    case NetPayload_ClientCharacterAck: {
+      auto ptr = reinterpret_cast<fbs::ClientCharacterAckT *>(value);
       delete ptr;
       break;
     }

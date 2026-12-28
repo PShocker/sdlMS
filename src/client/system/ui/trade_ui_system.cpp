@@ -30,6 +30,7 @@
 #include "src/common/wz/wz_resource.h"
 
 #include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_render.h>
 #include <wz/Node.h>
 #include <wz/Property.h>
@@ -427,13 +428,25 @@ bool TradeUiSystem::CursorIn() {
   auto [w, h] = LoadWh();
   auto& mouse = Window::mouse_pos_;
   SDL_FRect pos_rect{pos_.x, pos_.y, w, h};
-  return SDL_PointInRectFloat(&mouse, &pos_rect);
+  if (!SDL_PointInRectFloat(&mouse, &pos_rect)) {
+    return false;
+  }
+  // maplegd TradeWindow._has_point：警告区右下那块是透空的（不在窗口的处理
+  // 范围内），鼠标要能穿过去点到压在下面的背包等窗口，并把它们抬到最上面。
+  // 之前这里按整块 567×422 算，交易窗开着就把下面的窗口全挡住了。
+  if (mouse.x - pos_.x >= kWarnX + kWarnW - 1.0f &&
+      mouse.y - pos_.y >= kWarnY) {
+    return false;
+  }
+  return true;
 }
 
 void TradeUiSystem::CloseVisual() {
   const bool was_open = std::ranges::contains(System::render_systems_, &Render);
   std::erase(System::render_systems_, Render);
   std::erase(System::event_systems_, Event);
+  // 关窗时还停在留言框里：结束输入法会话，别把 IME 留在开着的状态。
+  chat_input_.Close();
   if (was_open) {
     // 交易窗口不是模态框：它只锁「人物输入」，关窗时把锁还回去（其它界面
     // 一直是能用的，这里不用动）。
@@ -463,6 +476,8 @@ void TradeUiSystem::Close() {
   // 关窗 = 这单作废：押在交易里的东西全部还回去（离身模型的回滚点）。
   ReturnOffers();
   pending_return_ = false;
+  pending_until_ = 0;
+  self_cancel_ = false;
   CloseVisual();
 }
 
@@ -493,6 +508,8 @@ void TradeUiSystem::Open() {
 
     // Open() 也可能直接盖掉一单还没关干净的交易：先把东西还回去再清状态。
     pending_return_ = false;
+    pending_until_ = 0;
+    self_cancel_ = false;
     ReturnOffers();
     SetOtherPayload({});
     other_meso_ = 0;
@@ -519,11 +536,11 @@ void TradeUiSystem::Open() {
     // 光标改成黑色，方便在白色输入框里看清
     chat_input_.cur_color = {0, 0, 0, 255};
     chat_input_.y_offset = -4;  // 素材输入条比 r 高，整体上移 4px 居中
-    chat_input_.active = false;
+    chat_input_.Close();
     chat_input_.disable = false;
-    chat_input_.type.set(TextInput::kLetter);
-    chat_input_.type.set(TextInput::kDigit);
-    chat_input_.type.set(TextInput::kSymbol);
+    // 和状态栏 / 聊天室的输入框一样只开 IME：Active() 会调 SDL_StartTextInput，
+    // 字符（含中文）走 SDL 的 TEXT_INPUT；同时开 kLetter 等会让按键兜底再插一遍。
+    chat_input_.type.reset();
     chat_input_.type.set(TextInput::kIme);
     UpdateChatInputRect();
 
@@ -748,7 +765,10 @@ void TradeUiSystem::RenderWarning() {
 void TradeUiSystem::RenderChatScroll() {
   const int total = static_cast<int>(messages_.size());
   const int max_scroll = std::max(0, total - kChatMaxLines);
-  Scroll scroll(static_cast<uint32_t>(max_scroll - chat_scroll_),
+  chat_scroll_ = std::clamp(chat_scroll_, 0, max_scroll);
+  // Scroll 的 val 就是第一行可见行（0 = 最旧）。之前传的是
+  // max_scroll - chat_scroll_（反的），画出来的拇指和聊天内容对不上。
+  Scroll scroll(static_cast<uint32_t>(chat_scroll_),
                 static_cast<uint32_t>(std::max(total, kChatMaxLines)),
                 kScrollLen, static_cast<uint32_t>(kChatMaxLines));
   scroll.pos = {std::floor(pos_.x + kScrollX), std::floor(pos_.y + kScrollY)};
@@ -1072,15 +1092,19 @@ void TradeUiSystem::CancelAndClose() {
   }
   // 先不把押金还回去：取消包和"对方成交"包在 UDP 上可能交叉，
   // 若这里就退还，对方那边又照常收下我的报价 → 复制。
-  // 留 3 秒宽限：期间真收到 step 4 就照常结算（认服务端的结论），
-  // 没收到再由 Run() 把东西还回来。
+  // 等服务端对这条取消的回执（step 5，见 server_trade_instance 的 case 3）：
+  // 收到就立刻退（HandleServer case 5），不用等宽限期；回执丢了才由
+  // Run() 的 1.5 秒兜底把东西还回来。
   const bool hold = !my_offers_.empty() || my_meso_ > 0;
   const uint64_t keep_trade_id = trade_id_;
   CloseVisual();
+  self_cancel_ = true;
+  pending_until_ = Window::dt_now_ + 1500;
+  // 单号留到宽限期结束：服务端回执/重复事件靠它去重（见 HandleServer 的
+  // event_seq 检查）。
+  trade_id_ = keep_trade_id;
   if (hold) {
     pending_return_ = true;
-    pending_until_ = Window::dt_now_ + 1500;
-    trade_id_ = keep_trade_id;  // 留着让迟到的 step 4 还能对上单号
   } else {
     ReturnOffers();
   }
@@ -1091,18 +1115,17 @@ void TradeUiSystem::CloseOnPartnerCancel() {
   if (settled_) {
     return;
   }
-  // 和 CancelAndClose 一样留宽限期退回押金：取消与成交两个包可能交叉，
-  // 宽限期里真收到 step 4 仍然照常结算（认服务端的结论）。
-  const bool hold = !my_offers_.empty() || my_meso_ > 0;
+  // 这是服务端发来的取消通知（step 5）：服务端已经把房间撤了，不会再成交。
+  // 押金直接退回，不用再等宽限期（之前要白等 1.5 秒，感觉东西回来得很慢）。
   const uint64_t keep_trade_id = trade_id_;
   CloseVisual();
-  if (hold) {
-    pending_return_ = true;
-    pending_until_ = Window::dt_now_ + 1500;
-    trade_id_ = keep_trade_id;
-  } else {
-    ReturnOffers();
-  }
+  ReturnOffers();
+  pending_return_ = false;
+  self_cancel_ = false;
+  // 单号留到宽限期结束：这段时间里重复/迟到的 step 4 / step 5 还要靠它
+  // 走 HandleServer 的 event_seq 去重，不能被当成新事件再弹一次提示。
+  trade_id_ = keep_trade_id;
+  pending_until_ = Window::dt_now_ + 1500;
 }
 
 void TradeUiSystem::RunGuards() {
@@ -1139,10 +1162,14 @@ void TradeUiSystem::RunGuards() {
 
 bool TradeUiSystem::Run() {
   const uint64_t now = Window::dt_now_;
-  // 取消宽限期到了：确认服务端没把这单做成，把押金还回去。
-  if (pending_return_ && now > pending_until_) {
-    pending_return_ = false;
-    ReturnOffers();
+  // 取消后的宽限期到了：服务端回执一直没来，把押金退回去并清掉等待状态。
+  if (pending_until_ != 0 && now > pending_until_) {
+    pending_until_ = 0;
+    self_cancel_ = false;
+    if (pending_return_) {
+      pending_return_ = false;
+      ReturnOffers();
+    }
     trade_id_ = 0;
   }
   if (IsOpen()) {
@@ -1251,6 +1278,10 @@ void TradeUiSystem::UpdateChatInputRect() {
       static_cast<int>(kEditW),
       static_cast<int>(kEditH),
   };
+  // 窗口拖动后输入法候选框也要跟着走。
+  if (chat_input_.active) {
+    SDL_SetTextInputArea(SDL_GetKeyboardFocus(), &chat_input_.r, 0);
+  }
 }
 
 void TradeUiSystem::EventDragStart(SDL_Event* event) {
@@ -1437,10 +1468,12 @@ bool TradeUiSystem::EventUI(SDL_Event* event) {
 
 bool TradeUiSystem::Event(SDL_Event* event) {
   switch (event->type) {
-    case SDL_EVENT_TEXT_INPUT: {
+    case SDL_EVENT_TEXT_INPUT:
+    case SDL_EVENT_TEXT_EDITING: {
       if (chat_input_.active) {
         chat_input_.Event(event);
-        return true;
+        // 已由留言框吃下：别再让状态栏聊天等别的输入框也收到同一段文字。
+        return false;
       }
       break;
     }
@@ -1448,7 +1481,7 @@ bool TradeUiSystem::Event(SDL_Event* event) {
       if (event->key.scancode == SDL_SCANCODE_ESCAPE) {
         // 正在留言框里打字：ESC 只是退出输入，别一按就把整笔交易取消掉。
         if (chat_input_.active) {
-          chat_input_.active = false;
+          chat_input_.Close();
           chat_input_.composition.clear();
           return false;
         }
@@ -1467,7 +1500,7 @@ bool TradeUiSystem::Event(SDL_Event* event) {
         // 只有交易窗是光标所在的那扇窗时才抢 Enter 去聚焦留言框；不在自己身上
         // 就让给别的处理器（状态栏的场景聊天等）。
         if (CursorGameInstance::cursor_ui_ == Render) {
-          chat_input_.active = true;
+          chat_input_.Active();
           return false;
         }
         break;
@@ -1481,12 +1514,25 @@ bool TradeUiSystem::Event(SDL_Event* event) {
     case SDL_EVENT_MOUSE_WHEEL: {
       const SDL_FPoint mouse{event->wheel.mouse_x, event->wheel.mouse_y};
       const SDL_FRect chat{pos_.x + kChatX, pos_.y + kChatY, kChatW, kChatH};
-      if (SDL_PointInRectFloat(&mouse, &chat)) {
+      const SDL_FRect bar{pos_.x + kScrollX, pos_.y + kScrollY, 15.0f,
+                          static_cast<float>(kScrollLen)};
+      // 光标在聊天记录上，或者直接悬在滚动条上滚轮都算；同时只在自己是
+      // 光标下最上层窗口时处理（别越权去滚被别的窗口盖住的聊天）。
+      if (CursorGameInstance::cursor_ui_ == Render &&
+          (SDL_PointInRectFloat(&mouse, &chat) ||
+           SDL_PointInRectFloat(&mouse, &bar))) {
         const int total = static_cast<int>(messages_.size());
         const int max_scroll = std::max(0, total - kChatMaxLines);
-        chat_scroll_ = std::clamp(chat_scroll_ - (event->wheel.y > 0 ? 1 : -1),
-                                  0, max_scroll);
-        return true;
+        // 3.2.12+ 的 integer_y 是整格滚动量；没有时退回 y 的符号。
+        const float wheel = event->wheel.integer_y != 0
+                                ? static_cast<float>(event->wheel.integer_y)
+                                : event->wheel.y;
+        if (wheel != 0.0f) {
+          // 向上滚 = 看更早的行（chat_scroll_ 是首行下标）。
+          const int step = wheel > 0 ? -1 : 1;
+          chat_scroll_ = std::clamp(chat_scroll_ + step, 0, max_scroll);
+          return true;
+        }
       }
       break;
     }
@@ -1496,12 +1542,18 @@ bool TradeUiSystem::Event(SDL_Event* event) {
       if (chat_drag_) {
         const int total = static_cast<int>(messages_.size());
         const int max_scroll = std::max(0, total - kChatMaxLines);
-        const float dy = event->motion.y - chat_drag_y0_;
-        const float rows_per_px =
-            static_cast<float>(max_scroll) / static_cast<float>(kScrollLen);
-        chat_scroll_ =
-            std::clamp(chat_drag_scroll0_ - static_cast<int>(dy * rows_per_px),
-                       0, max_scroll);
+        // 按 Scroll 自己的几何拖（和画出来的拇指一致）；之前用的
+        // max_scroll / kScrollLen 取整后经常是 0，拖了半天也不动。
+        Scroll scroll(static_cast<uint32_t>(chat_scroll_),
+                      static_cast<uint32_t>(std::max(total, kChatMaxLines)),
+                      kScrollLen, static_cast<uint32_t>(kChatMaxLines));
+        scroll.pos = {std::floor(pos_.x + kScrollX),
+                      std::floor(pos_.y + kScrollY)};
+        scroll.top = true;
+        chat_scroll_ = std::clamp(
+            static_cast<int>(scroll.Drag(
+                SDL_FPoint{event->motion.x, event->motion.y})),
+            0, max_scroll);
         return true;
       }
       break;
@@ -1543,56 +1595,38 @@ bool TradeUiSystem::Event(SDL_Event* event) {
         if (SDL_PointInRectFloat(&mouse, &track)) {
           const int total = static_cast<int>(messages_.size());
           const int max_scroll = std::max(0, total - kChatMaxLines);
-          Scroll scroll(static_cast<uint32_t>(max_scroll - chat_scroll_),
+          chat_scroll_ = std::clamp(chat_scroll_, 0, max_scroll);
+          Scroll scroll(static_cast<uint32_t>(chat_scroll_),
                         static_cast<uint32_t>(std::max(total, kChatMaxLines)),
                         kScrollLen, static_cast<uint32_t>(kChatMaxLines));
           scroll.pos = {std::floor(pos_.x + kScrollX),
                         std::floor(pos_.y + kScrollY)};
-          // 分页（参考背包）：
-          //  · 点上/下箭头 → 翻 1 行
-          //  · 点滑块上方/下方 → 翻一页（kChatMaxLines 行）
-          //  · 点/拖滑块本身 → 定位并进入拖动
-          const float rel = (mouse.y - track.y) / track.h;
-          const bool on_arrow_up = rel < 0.02f;
-          const bool on_arrow_down = rel > 0.98f;
-          const int thumb_rows = std::max(1, kChatMaxLines);
-          const int thumb_h = std::max(
-              8, static_cast<int>(static_cast<float>(kScrollLen) *
-                                  std::min(1.0f, static_cast<float>(kChatMaxLines) /
-                                                     std::max(1, total))));
-          const float thumb_top =
-              static_cast<float>(kScrollY) +
-              (max_scroll == 0 ? 0.0f
-                               : static_cast<float>(kScrollLen - thumb_h) *
-                                     static_cast<float>(chat_scroll_) /
-                                     static_cast<float>(max_scroll));
-          // thumb_top is measured from pos_.y (it already includes kScrollY).
-          const float rel_y = mouse.y - pos_.y;
-          if (on_arrow_up) {
-            chat_scroll_ = std::clamp(chat_scroll_ - 1, 0, max_scroll);
-          } else if (on_arrow_down) {
-            chat_scroll_ = std::clamp(chat_scroll_ + 1, 0, max_scroll);
-          } else if (rel_y < thumb_top && thumb_top > 0.0f) {
-            // 滑块上方：上翻一页
-            chat_scroll_ = std::clamp(chat_scroll_ - thumb_rows, 0, max_scroll);
-          } else if (rel_y > thumb_top + static_cast<float>(thumb_h)) {
-            // 滑块下方：下翻一页
-            chat_scroll_ = std::clamp(chat_scroll_ + thumb_rows, 0, max_scroll);
-          } else {
-            const uint32_t page = scroll.Click(mouse);
-            chat_scroll_ =
-                std::clamp(max_scroll - static_cast<int>(page), 0, max_scroll);
+          // 用 Scroll 自己的命中：上/下箭头翻一行，轨道按拇指位置跳转。
+          // 之前手算的 thumb_top 和真正画出来的拇指是反的，而且没置
+          // top=true 的 Scroll::Click 直接原样返回当前页 → 点了没反应。
+          scroll.top = true;
+          chat_scroll_ = std::clamp(static_cast<int>(scroll.Click(mouse)), 0,
+                                    max_scroll);
+          if (scroll.InTrack(mouse)) {
             chat_drag_ = true;
-            chat_drag_scroll0_ = chat_scroll_;
-            chat_drag_y0_ = mouse.y;
           }
           return true;
         }
         // 点留言输入框 → 聚焦；点窗口别处 → 失焦
         const SDL_FRect edit{pos_.x + kEditX, pos_.y + kEditY, kEditW, kEditH};
-        chat_input_.active = SDL_PointInRectFloat(&mouse, &edit);
+        if (SDL_PointInRectFloat(&mouse, &edit)) {
+          // 走 Active()（SDL_StartTextInput + 输入法区域），中文才能上屏；
+          // 再让 TextInput 自己按点击位置放置光标。
+          Window::mouse_pos_ = mouse;
+          chat_input_.Active();
+          chat_input_.Event(event);
+          // 消费这次点击：状态栏聊天框的 TextInput 会把「点在外面」的按下
+          // 当成失焦并 SDL_StopTextInput，接着往下传就会把我们刚打开的
+          // 输入法立刻关掉（字一个都打不进去）。
+          return false;
+        }
         if (chat_input_.active) {
-          return true;
+          chat_input_.Close();
         }
         // 自己的 3x3 物品格：
         //  · 有物品 → **不能单件取回**（放进去就只能靠取消整笔交易拿回来）

@@ -1112,6 +1112,7 @@ void StatusbarUiSystem::EventChatSend() {
       JobSkillGameInstance::ResetSp();
       SkillUiSystem::ResetJobTab();
       CharacterStatGameInstance::Update();
+      CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
     }
     Reset();
     return;
@@ -1129,6 +1130,7 @@ void StatusbarUiSystem::EventChatSend() {
         // 全部还回，并按新等级重算总 AP（与 AP 重置卷轴同一语义）。
         CharacterStatGameInstance::ResetAp();
         JobSkillGameInstance::RecalculateRemainSp();
+        CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
       } catch (...) {
       }
     }
