@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include "SDL3/SDL_rect.h"
 
 namespace sdlms {
 
