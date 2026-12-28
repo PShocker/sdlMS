@@ -997,6 +997,7 @@ struct MovementT : public ::flatbuffers::NativeTable {
   bool flip = false;
   float vx = 0.0f;
   float vy = 0.0f;
+  uint32_t skill = 0;
 };
 
 struct Movement FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1014,7 +1015,8 @@ struct Movement FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ACTION_ANIMATE = 20,
     VT_FLIP = 22,
     VT_VX = 24,
-    VT_VY = 26
+    VT_VY = 26,
+    VT_SKILL = 28
   };
   float x1() const {
     return GetField<float>(VT_X1, 0.0f);
@@ -1088,6 +1090,12 @@ struct Movement FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool mutate_vy(float _vy = 0.0f) {
     return SetField<float>(VT_VY, _vy, 0.0f);
   }
+  uint32_t skill() const {
+    return GetField<uint32_t>(VT_SKILL, 0);
+  }
+  bool mutate_skill(uint32_t _skill = 0) {
+    return SetField<uint32_t>(VT_SKILL, _skill, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -1104,6 +1112,7 @@ struct Movement FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_FLIP, 1) &&
            VerifyField<float>(verifier, VT_VX, 4) &&
            VerifyField<float>(verifier, VT_VY, 4) &&
+           VerifyField<uint32_t>(verifier, VT_SKILL, 4) &&
            verifier.EndTable();
   }
   MovementT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1151,6 +1160,9 @@ struct MovementBuilder {
   void add_vy(float vy) {
     fbb_.AddElement<float>(Movement::VT_VY, vy, 0.0f);
   }
+  void add_skill(uint32_t skill) {
+    fbb_.AddElement<uint32_t>(Movement::VT_SKILL, skill, 0);
+  }
   explicit MovementBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1175,8 +1187,10 @@ inline ::flatbuffers::Offset<Movement> CreateMovement(
     bool action_animate = false,
     bool flip = false,
     float vx = 0.0f,
-    float vy = 0.0f) {
+    float vy = 0.0f,
+    uint32_t skill = 0) {
   MovementBuilder builder_(_fbb);
+  builder_.add_skill(skill);
   builder_.add_vy(vy);
   builder_.add_vx(vx);
   builder_.add_action_index(action_index);
@@ -1205,7 +1219,8 @@ inline ::flatbuffers::Offset<Movement> CreateMovementDirect(
     bool action_animate = false,
     bool flip = false,
     float vx = 0.0f,
-    float vy = 0.0f) {
+    float vy = 0.0f,
+    uint32_t skill = 0) {
   auto action__ = action ? _fbb.CreateString(action) : 0;
   return fbs::CreateMovement(
       _fbb,
@@ -1220,7 +1235,8 @@ inline ::flatbuffers::Offset<Movement> CreateMovementDirect(
       action_animate,
       flip,
       vx,
-      vy);
+      vy,
+      skill);
 }
 
 ::flatbuffers::Offset<Movement> CreateMovement(::flatbuffers::FlatBufferBuilder &_fbb, const MovementT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -6335,6 +6351,7 @@ inline void Movement::UnPackTo(MovementT *_o, const ::flatbuffers::resolver_func
   { auto _e = flip(); _o->flip = _e; }
   { auto _e = vx(); _o->vx = _e; }
   { auto _e = vy(); _o->vy = _e; }
+  { auto _e = skill(); _o->skill = _e; }
 }
 
 inline ::flatbuffers::Offset<Movement> CreateMovement(::flatbuffers::FlatBufferBuilder &_fbb, const MovementT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -6357,6 +6374,7 @@ inline ::flatbuffers::Offset<Movement> Movement::Pack(::flatbuffers::FlatBufferB
   auto _flip = _o->flip;
   auto _vx = _o->vx;
   auto _vy = _o->vy;
+  auto _skill = _o->skill;
   return fbs::CreateMovement(
       _fbb,
       _x1,
@@ -6370,7 +6388,8 @@ inline ::flatbuffers::Offset<Movement> Movement::Pack(::flatbuffers::FlatBufferB
       _action_animate,
       _flip,
       _vx,
-      _vy);
+      _vy,
+      _skill);
 }
 
 inline MovePathT::MovePathT(const MovePathT &o)

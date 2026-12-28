@@ -46,6 +46,34 @@
 
 namespace sdlms {
 
+namespace {
+
+// Movement.skill（人物动作段携带的技能 id）与 g_character.skill 文本互转。
+std::optional<std::u16string> SkillTextFromId(uint32_t id) {
+  if (id == 0) {
+    return std::nullopt;
+  }
+  auto text = std::to_string(id);
+  if (text.size() < 7) {
+    text.insert(0, 7 - text.size(), '0');
+  }
+  return std::u16string{text.begin(), text.end()};
+}
+
+uint32_t SkillIdFromText(const std::optional<std::u16string>& skill) {
+  if (!skill.has_value() || skill->empty()) {
+    return 0;
+  }
+  try {
+    return static_cast<uint32_t>(
+        std::stoul(std::string{skill->begin(), skill->end()}));
+  } catch (...) {
+    return 0;
+  }
+}
+
+}  // namespace
+
 void ServerCharacterInstance::HandleMv(uint64_t client_id,
                                        fbs::ClientCharacterMvT& m) {
   if (!ServerClientInstance::clients_.contains(client_id)) {
@@ -176,6 +204,7 @@ void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
     std::u16string predicted_action = other.g_character.action;
     bool predicted_flip = other.g_character.flip;
     bool predicted_animate = other.g_character.action_animate;
+    std::u16string predicted_skill = other.g_character.skill.value_or(u"");
     if (!other.mvs.empty()) {
       const auto& last = other.mvs.back();
       predicted_x = last.x2;
@@ -184,6 +213,7 @@ void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
         predicted_action.assign(last.action.begin(), last.action.end());
         predicted_flip = last.flip;
         predicted_animate = last.action_animate;
+        predicted_skill = SkillTextFromId(last.skill).value_or(u"");
       }
     }
     const float dx = predicted_x - snap.x2;
@@ -191,7 +221,8 @@ void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
     const bool state_diff =
         !snap.action.empty() &&
         (predicted_action != snap_action || predicted_flip != snap.flip ||
-         predicted_animate != snap.action_animate);
+         predicted_animate != snap.action_animate ||
+         predicted_skill != SkillTextFromId(snap.skill).value_or(u""));
     constexpr float kSnapshotPositionEpsilonSq = 0.25f;
     if (dx * dx + dy * dy <= kSnapshotPositionEpsilonSq && !state_diff) {
       // 正常插值队列已经收敛到快照状态，不打断平滑回放。
@@ -221,6 +252,7 @@ void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
       catch_up.action_index = c.action_index;
       catch_up.action_animate = c.action_animate;
       catch_up.flip = c.flip;
+      catch_up.skill = SkillIdFromText(c.skill);
       catch_up.vx = snap.vx;
       catch_up.vy = snap.vy;
       other.mvs.push_back(std::move(catch_up));
@@ -236,6 +268,7 @@ void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
     tail.action_index = snap.action_index;
     tail.action_animate = snap.action_animate;
     tail.flip = snap.flip;
+    tail.skill = snap.skill;
     tail.vx = snap.vx;
     tail.vy = snap.vy;
     other.mvs.push_back(std::move(tail));
@@ -258,6 +291,10 @@ void ServerCharacterInstance::ApplyServerMoveState(
   auto& c = other.g_character;
   const std::u16string action{movement.action.begin(), movement.action.end()};
   c.flip = movement.flip;
+  // 技能 id 和 action 同一段到达：远端 g_character.skill 由 Movement 维护，
+  // 不再等独立的 ServerCharacterSkill 包（它的到达顺序/丢包会让 afterimage
+  // 隐藏判断失准）。
+  c.skill = SkillTextFromId(movement.skill);
   if (c.action == action) {
     // 同一动作的纯状态元素（例如梯子上停住时 action_animate 变 false）：
     // 只跟随动画开关，不要像换动作/Normal 位移段那样每段都重置动作帧。
@@ -1299,15 +1336,6 @@ void ServerCharacterInstance::HandleSki(
     uint32_t ski_id, uint8_t ski_lv,
     const std::vector<std::unique_ptr<fbs::CharacterSkillT>>& v,
     uint64_t client_id) {
-  if (CharacterGameInstance::others_.contains(client_id)) {
-    auto g_character = &CharacterGameInstance::others_[client_id].g_character;
-    auto ski_id2 = std::to_string(ski_id);
-    auto ski_id3 = std::u16string{ski_id2.begin(), ski_id2.end()};
-    if (ski_id3.length() < 7) {
-      ski_id3.insert(0, 7 - ski_id3.length(), u'0');
-    }
-    g_character->skill = ski_id3;
-  }
   HandleSki(ski_id, ski_lv, v, client_id, INT32_MAX, INT32_MAX, false);
 }
 
@@ -1334,7 +1362,12 @@ void ServerCharacterInstance::HandleSki(
   const uint64_t caster_id =
       client_id == 0 ? ServerMain::local_addr_ : client_id;
 
-  g_character->skill = ski_id3;
+  // 本地施法者在这里记 skill；远端角色的 skill 跟动作状态一起走
+  // Movement.skill（ApplyServerMoveState），不再依赖这个独立技能包的
+  // 到达顺序（它可能比 MovePath 先到/后到甚至丢包）。
+  if (client_id == 0) {
+    g_character->skill = ski_id3;
+  }
   auto skills = SkillGameInstance::Skis();
 
   auto ski_it = skills.find(ski_id3);

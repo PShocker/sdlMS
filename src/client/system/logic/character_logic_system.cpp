@@ -96,6 +96,19 @@ uint64_t teleport_lock_until_ = 0;
 // 上一角色或上一次登录留下的“已发送”状态（同一张图重新登录也要重置）。
 uint64_t network_sync_generation_ = 0;
 
+// Movement.skill 的编码：技能 id 转 uint32（0 = 没有技能，普通攻击/非技能动作）。
+uint32_t SkillIdValue(const std::optional<std::u16string>& skill) {
+  if (!skill.has_value() || skill->empty()) {
+    return 0;
+  }
+  try {
+    return static_cast<uint32_t>(
+        std::stoul(std::string{skill->begin(), skill->end()}));
+  } catch (...) {
+    return 0;
+  }
+}
+
 // maplegd Mob.is_hit_by：帧的 lt/rb 或帧里任何一个 rect/<n> 附加矩形与判定区
 // 相交就算命中（多部位怪的长矛 / 尾巴伸出画布才算得到）。
 bool AnyHitRectIntersects(const std::vector<SDL_FRect>& rects,
@@ -2220,6 +2233,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
   static uint32_t last_action_index = 0;
   static bool last_action_animate = false;
   static bool last_flip = false;
+  static uint32_t last_skill = 0;
   static float last_vx = 0.0f;
   static float last_vy = 0.0f;
   static std::vector<fbs::MovementT> outbox;
@@ -2254,7 +2268,8 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
   auto append_movement = [&](float x1, float y1, float x2, float y2,
                              uint32_t time_ms, const std::u16string& action,
                              uint32_t action_index, bool action_animate,
-                             bool flip, float vx, float vy, uint8_t page) {
+                             bool flip, float vx, float vy, uint8_t page,
+                             uint32_t skill) {
     fbs::MovementT mv;
     mv.x1 = x1;
     mv.y1 = y1;
@@ -2268,6 +2283,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
     mv.flip = flip;
     mv.vx = vx;
     mv.vy = vy;
+    mv.skill = skill;
     if (outbox.empty()) {
       outbox_first_ms = Window::dt_now_;
     }
@@ -2294,7 +2310,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
       append_movement(sent_pos.x, sent_pos.y, sf.pos.x, sf.pos.y,
                       static_cast<uint32_t>(pending_ms), sf.action,
                       sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
-                      self_vspeed_, sf.page);
+                      self_vspeed_, sf.page, SkillIdValue(sf.skill));
       sent_pos = sf.pos;
       pending_ms = 0;
     }
@@ -2305,12 +2321,13 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
     // 80ms 追帧纠偏，一致就忽略，不会打断正常插值。
     append_movement(sf.pos.x, sf.pos.y, sf.pos.x, sf.pos.y, 0, sf.action,
                     sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
-                    self_vspeed_, sf.page);
+                    self_vspeed_, sf.page, SkillIdValue(sf.skill));
     flush_path(true);
     last_action = sf.action;
     last_action_index = sf.action_index;
     last_action_animate = sf.action_animate;
     last_flip = sf.flip;
+    last_skill = SkillIdValue(sf.skill);
     last_vx = self_hspeed_;
     last_vy = self_vspeed_;
   };
@@ -2329,6 +2346,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
     last_action_index = sf.action_index;
     last_action_animate = sf.action_animate;
     last_flip = sf.flip;
+    last_skill = SkillIdValue(sf.skill);
     last_vx = self_hspeed_;
     last_vy = self_vspeed_;
     outbox.clear();
@@ -2346,6 +2364,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
     last_action_index = sf.action_index;
     last_action_animate = sf.action_animate;
     last_flip = sf.flip;
+    last_skill = SkillIdValue(sf.skill);
     last_vx = 0.0f;
     last_vy = 0.0f;
     outbox.clear();
@@ -2355,7 +2374,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
 
   const bool state_changed =
       sf.action != last_action || sf.action_animate != last_action_animate ||
-      sf.flip != last_flip;
+      sf.flip != last_flip || SkillIdValue(sf.skill) != last_skill;
   if (state_changed) {
     pending_ms += frame_ms;
     if (sf.pos.x != sent_pos.x || sf.pos.y != sent_pos.y) {
@@ -2363,12 +2382,12 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
       append_movement(sent_pos.x, sent_pos.y, sf.pos.x, sf.pos.y,
                       static_cast<uint32_t>(pending_ms), last_action,
                       last_action_index, last_action_animate, last_flip,
-                      last_vx, last_vy, sf.page);
+                      last_vx, last_vy, sf.page, last_skill);
     }
     // 零时长状态元素：远端在队列里到此元素时精确切换动作/朝向。
     append_movement(sf.pos.x, sf.pos.y, sf.pos.x, sf.pos.y, 0, sf.action,
                     sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
-                    self_vspeed_, sf.page);
+                    self_vspeed_, sf.page, SkillIdValue(sf.skill));
     // 动作边界不等待批量窗口：旧状态位移和零时长状态元素同一包立即发出。
     flush_path();
     sent_pos = sf.pos;
@@ -2377,6 +2396,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
     last_action_index = sf.action_index;
     last_action_animate = sf.action_animate;
     last_flip = sf.flip;
+    last_skill = SkillIdValue(sf.skill);
     last_vx = self_hspeed_;
     last_vy = self_vspeed_;
     maybe_send_keyframe();
@@ -2410,7 +2430,7 @@ void CharacterLogicSystem::RunNetworkSyncPos() {
   append_movement(sent_pos.x, sent_pos.y, sf.pos.x, sf.pos.y,
                   static_cast<uint32_t>(pending_ms), sf.action,
                   sf.action_index, sf.action_animate, sf.flip, self_hspeed_,
-                  self_vspeed_, sf.page);
+                  self_vspeed_, sf.page, SkillIdValue(sf.skill));
   sent_pos = sf.pos;
   pending_ms = 0;
   // 连续移动时通常两个元素装一包；动作边界走上面的立即 flush。
@@ -3030,6 +3050,7 @@ void CharacterLogicSystem::RunOthersMv() {
           catch_up.action_index = first_state.action_index;
           catch_up.action_animate = first_state.action_animate;
           catch_up.flip = first_state.flip;
+          catch_up.skill = first_state.skill;
           catch_up.vx = latest.vx;
           catch_up.vy = latest.vy;
           mvs.push_back(catch_up);
@@ -3048,6 +3069,7 @@ void CharacterLogicSystem::RunOthersMv() {
         tail.action_index = latest.action_index;
         tail.action_animate = latest.action_animate;
         tail.flip = latest.flip;
+        tail.skill = latest.skill;
         tail.vx = latest.vx;
         tail.vy = latest.vy;
         mvs.push_back(std::move(tail));
@@ -3162,24 +3184,11 @@ void CharacterLogicSystem::RunOthersStateMachine() {
     auto& g_character = c.g_character;
     RunFaceAnimate(g_character);
     auto g_action = LoadActionType(g_character);
-    // 远端无动作技能（如 Teleport）不会经过下面的 kAttack/kSkill
-    // 收尾清 skill；留着会让该角色之后一直被视为“技能中”，影响
-    // 魔法师技能 afterimage 隐藏等状态。无动作时立即清掉。
-    // 但魔法师的普通技能包会比携带新动作的 MovePath 先到（ServerCharacterSkill
-    // 在本地 RunSkill 里先发，动作状态在帧末才随 RunNetworkSync 发）：这时
-    // g_character.action 还是 stand/walk，不能把它误当成“无动作技能”清掉，
-    // 否则 RenderAfterimage 看不到 skill，会错误地画武器残影。等下一帧
-    // MovePath 应用攻击动作后，动画收尾会正常清 skill。只有 IsMovementSkill
-    // 这种确实不换动作的技能（Teleport）才立即清。
-    const bool is_magician =
-        !g_character.job.empty() && g_character.job[0] == u'2';
-    const bool waiting_skill_action =
-        is_magician && g_character.skill.has_value() &&
-        !IsMovementSkill(*g_character.skill);
+    // skill 现在跟 action 同段走 Movement.skill（ApplyServerMoveState），
+    // 不再靠独立 ServerCharacterSkill 包与动作抢先后：动作不是攻击/技能时
+    // 直接清 skill（无动作技能如 Teleport 走这里，不会再残留）。
     if (g_action != ActionEnum::kAttack && g_action != ActionEnum::kSkill) {
-      if (!waiting_skill_action) {
-        g_character.skill = std::nullopt;
-      }
+      g_character.skill = std::nullopt;
     }
     switch (g_action) {
       case ActionEnum::kStand:

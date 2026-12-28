@@ -74,6 +74,12 @@ table Movement{
     // 远端用上一段终点速度作为本段起点速度，做 Hermite 插值。
     vx:float;
     vy:float;
+
+    // 这段动作状态所属的技能 id（0 = 没有技能，普通攻击/非技能动作）。
+    // 跟 action/action_index 同段下发：远端据此知道这是技能动作（魔法师
+    // 技能不画武器 afterimage），不再依赖独立的 ServerCharacterSkill 包
+    // 与 MovePath 的到达顺序（它可能先到、后到甚至丢包）。
+    skill:uint32;
 }
 
 // 一条消息里的连续移动路径元素（095 CMovePath）。
