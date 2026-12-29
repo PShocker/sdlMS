@@ -11,7 +11,7 @@
 
 namespace sdlms {
 
-bool SkillLogicSystem::Run() {
+bool SkillLogicSystem::RunBuffExpiry() {
   auto& v = SkillGameInstance::ski_;
   std::vector<std::function<void()>> ends;
   for (const auto& sk : v) {
@@ -22,6 +22,12 @@ bool SkillLogicSystem::Run() {
   for (auto fn : ends) {
     fn();
   }
+  return true;
+}
+
+bool SkillLogicSystem::Run() {
+  RunBuffExpiry();
+  auto& v = SkillGameInstance::ski_;
   std::vector<std::function<void()>> frames;
   for (const auto& sk : v) {
     if (sk.frame) {

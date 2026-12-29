@@ -17,6 +17,8 @@
 #include "src/client/system/logic/audio_logic_system.h"
 #include "src/client/system/logic/character_logic_system.h"
 #include "src/client/system/logic/cursor_logic_system.h"
+#include "src/client/system/logic/item_logic_system.h"
+#include "src/client/system/logic/skill_logic_system.h"
 #include "src/client/game/game_chatballoon.h"
 #include "src/client/system/render/character_render_system.h"
 #include "src/client/system/render/chatballoon_render_system.h"
@@ -102,6 +104,12 @@ uint8_t g_phys_page = 0;
 // 进店前的 self.page：预览台的假 foothold 只有 page 0，这里强制 0，
 // 退出时还原（地图按 foothold 的 page 分层渲染，强行留着 0 会串层）。
 uint8_t g_saved_self_page = 0;
+// 进店前的站位 / 朝向：预览台会把 self.pos 挪到试穿小人脚下（312,250）、把
+// 朝向归 0。这两样都会进存档（LoadCharactert 写 state.x/y/flip，SaveGame 还
+// 拿 pos 算「离哪个 sp 传送门最近」→ portal_id），不还原就会把预览台坐标当成
+// 真实站位存下去，下次登录出生点跑到别的传送门。
+SDL_FPoint g_saved_self_pos = {0, 0};
+uint8_t g_saved_self_flip = 0;
 
 
 // 试穿场景：preview/layer:preview_back0 的 lt (183,121)、尺寸 243x171。
@@ -4071,6 +4079,10 @@ void OpenImmediate() {
   // 假地面只有 page 0，人物和宠物都按这一页算（退出时还原 self.page）。
   g_saved_self_page = self.page;
   self.page = 0;
+  // 站位和朝向也要留着：存盘（商城里 Alt+F4）会拿它们算 portal_id / 写
+  // state.x,y,flip，不还原就等于把预览台的坐标当成真实站位存进存档。
+  g_saved_self_pos = self.pos;
+  g_saved_self_flip = self.flip;
   // RunFollow 对"自己的宠物"读这两个（is_self 分支）：主人在梯子上 / 在空中的状态。
   CharacterLogicSystem::self_fh_ = static_cast<int32_t>(g_fh);
   CharacterLogicSystem::self_lr_ = 0;
@@ -4107,8 +4119,16 @@ void OpenImmediate() {
 
   // 商城的逻辑系统：自己 + 光标；AudioLogicSystem 必须留着，否则
   // RunBackgrnd 不跑、BGM 流没有数据也不会淡出，商城音乐听不到。
+  //
+  // 再挂两个「只做到期结算」的：buff 的到期时刻是绝对时间戳，在店里逛着照样
+  // 会到期。不结算的话道具 buff 的 item_* 加减要攒到出商城才做（属性虚高一整
+  // 段时间），技能 buff 的 end()（booster 攻速还原、Chakra 冷却、变身解除…）
+  // 同样推迟。SkillLogicSystem 只挂 RunBuffExpiry：整个 Run 的 frame 回调、
+  // 终结技队列和武器 proc 会对着已经被冻住的地图开火（人已离场，怪还在内存里）。
   System::logic_systems_ = {CashShopUiSystem::Run, CursorLogicSystem::Run,
-                            AudioLogicSystem::Run};
+                            AudioLogicSystem::Run,
+                            SkillLogicSystem::RunBuffExpiry,
+                            ItemLogicSystem::Run};
   System::render_systems_ = {CashShopUiSystem::Render,
                              CursorRenderSystem::Render};
   System::event_systems_ = {CashShopUiSystem::Event,
@@ -4848,7 +4868,11 @@ void CashShopUiSystem::RestoreTrialLook() {
     return;
   }
   RestoreDecoSnapshot();
+  // 预览台改的站位/朝向/页号一并还原：存盘拿它们算 portal_id 并存
+  // state.x/y/flip，留着预览台的值会让下次登录出生的传送门变成错的。
   CharacterGameInstance::self_.page = g_saved_self_page;
+  CharacterGameInstance::self_.pos = g_saved_self_pos;
+  CharacterGameInstance::self_.flip = g_saved_self_flip;
 }
 
 void CashShopUiSystem::Toggle() {

@@ -385,6 +385,13 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
   buff_mp_cost_rate_ = 0;
   std::flat_set<std::u16string> applied;  // 同一技能只算一次
   for (auto& buff : SkillGameInstance::ski_) {
+    // 已经到期的 buff 不算加成：结算（SkillLogicSystem::Run 调 end()）每帧才
+    // 跑一次，而商城里 logic_systems_ 里根本没有它，buff 只能等出商城后的第一
+    // 帧才被收掉；那一帧 SceneSystemInstance::Enter 比 Run 更早调这里的
+    // Update()，不过滤就会把过期 buff 的加成也算进去。destroy == 0 是无时限。
+    if (buff.destroy != 0 && buff.destroy <= Window::dt_now_) {
+      continue;
+    }
     if (!applied.insert(buff.id).second) {
       continue;
     }

@@ -323,6 +323,9 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
     cs.character.face.index = 0;
     cs.character.face.time = 0;
     cs.character.face.destroy = Window::dt_now_ + 4000;
+    // 旧存档里可能已经写进了带 Booster 的攻速（见 SaveGame 里的说明）：读档
+    // 一律清零，否则那股加成会永久留在角色身上。
+    cs.character.attack_speed = 0;
     std::u16string name{c->character->name.begin(), c->character->name.end()};
     cs.character.name = name;
     for (auto& item : c->package) {
@@ -532,6 +535,13 @@ bool GameSaveSystemInstance::SaveGame(bool logging_out) {
     cs.character.face.index = 0;
     cs.character.face.time = 0;
     cs.character.face.destroy = 0;
+    // 攻速是运行期派生值（基础 0 + Weapon Booster 的档位），不能落盘：带着
+    // Booster 退出时会把「-2 档」写进存档，重新登录 buff 没了但
+    // LoadAttackSpeed 在没有 booster 生效时直接读这个字段（CharacterLogicSystem
+    // 的 *_BoosterAttackSpeed 全返回 g_character.attack_speed），于是白送两档
+    // 攻速，而且把「基准」带偏、再上 buff 还会叠加。存档一律写 0，进图按武器
+    // WZ 的 attackSpeed 重算。
+    cs.character.attack_speed = 0;
     cs.ap.hp_ap = CharacterStatGameInstance::GetHpAp();
     cs.ap.mp_ap = CharacterStatGameInstance::GetMpAp();
     cs.ap.str_ap = CharacterStatGameInstance::GetStrAp();
