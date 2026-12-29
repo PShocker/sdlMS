@@ -251,6 +251,12 @@ bool BuffUiSystem::RenderUiInfo() {
   if (!mouse_ski.has_value()) {
     return true;
   }
+  // 有模态窗（NPC 对话框/Esc 菜单…）压在 buff 栏上面时不出技能提示：
+  // cursor_ui_ 只在光标落在模态窗内时非空，光标停在右上角的 buff 图标上
+  // 仍然会漏出来。
+  if (CursorGameInstance::modal_overlay_) {
+    return true;
+  }
   if (CursorGameInstance::cursor_ui_ != nullptr) {
     return true;
   }

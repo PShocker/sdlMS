@@ -855,6 +855,11 @@ void NpcDlgUiSystem::RenderList() {
   Freetype::LoadSize(12);
   Freetype::LoadColor(128, 0, 128, 255);
   auto lh = Freetype::LoadLh();
+  // 行盒高度和「select」选项列表（Freetype::DrawRstr）保持一致：文字顶对齐、
+  // 基线落在盒内 lh 处，下划线压在盒底（= 基线往下 0.3×lh，和 select 一样）。
+  // 原来是行距 = lh、下划线画在 text_y + lh，正好压在基线上，贴着字底、还会
+  // 穿过 g/p/y 这些下伸部分。
+  const float row_h = lh * kTextLineHeight;
   const auto render_q = [&](SDL_Texture* t, std::vector<std::u16string>& q,
                             float& y, std::u16string type) {
     if (q.empty()) {
@@ -879,15 +884,15 @@ void NpcDlgUiSystem::RenderList() {
           text_x,
           text_y,
           text_w,
-          lh,
+          row_h,
       };
       if (SDL_PointInRectFloat(&mouse_pos, &r)) {
         SDL_SetRenderDrawColor(Window::renderer_, 128, 0, 128, 255);
-        Window::DrawLine(text_x, text_y + lh, text_x + text_w,
-                       text_y + lh);
+        Window::DrawLine(text_x, text_y + row_h, text_x + text_w,
+                       text_y + row_h);
         selected = q[i];
       }
-      y += lh;
+      y += row_h;
     }
     y += 12;
   };
@@ -926,12 +931,12 @@ void NpcDlgUiSystem::RenderList() {
         text_x,
         text_y,
         text_w,
-        lh,
+        row_h,
     };
     if (SDL_PointInRectFloat(&mouse_pos, &r)) {
       SDL_SetRenderDrawColor(Window::renderer_, 128, 0, 128, 255);
-      Window::DrawLine(text_x, text_y + lh, text_x + text_w,
-                     text_y + lh);
+      Window::DrawLine(text_x, text_y + row_h, text_x + text_w,
+                     text_y + row_h);
       script_id_ = scp_id;
     }
   }
@@ -1074,6 +1079,8 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     progress_quest = result;
     Freetype::LoadSize(12);
     auto lh = Freetype::LoadLh();
+    // 与 RenderList 一致的行盒高度（见那边的 row_h：和 select 的行盒对齐）。
+    const float row_h = lh * kTextLineHeight;
     // 文本列从对话框左边 177px 开始，逐行取最长的一行算出需要的宽度。
     // 文本起点 165 + 12 缩进；白色面板右边缘在对话框右边 - 22px，
     // 所以需要：width >= 177 + 文字宽 + 22 + 10（内边距）。
@@ -1099,17 +1106,17 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     for (const auto& v :
          {avaliable_quest, progress_quest, progress_complete_quest}) {
       if (!v.empty()) {
-        h += v.size() * lh;
+        h += v.size() * row_h;
         h += 18;
-        // RenderList: header +20, each line lh, then 12px gap.
-        list_height += 20.0f + static_cast<float>(v.size()) * lh + 12.0f;
+        // RenderList: header +20, each line row_h, then 12px gap.
+        list_height += 20.0f + static_cast<float>(v.size()) * row_h + 12.0f;
       }
     }
     auto scp_id = NpcGameInstance::LoadNpcScript(npc_id_);
     if (!scp_id.empty()) {
       h += 36;
-      // RenderList: 10px gap, 23x16 list2 header, text at +16 with lh.
-      list_height += 10.0f + 16.0f + lh;
+      // RenderList: 10px gap, 23x16 list2 header, text at +16 with row_h.
+      list_height += 10.0f + 16.0f + row_h;
       std::u16string str =
           u"(" + scp_id + u")" +
           WzResource::LoadMSString(u"talkTo", u"  Talk to ") +

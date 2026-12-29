@@ -117,7 +117,13 @@ class TradeUiSystem : public UiComponentHost<TradeUiSystem> {
   static inline bool self_cancel_ = false;
 
   // 交易留言（右半面板）：对方发来的消息 + 本机发出去的消息。
+  // 每条 = 显示的一行（长留言已经被 PushChatMessage 按栏宽折过行），所以
+  // 可见行数 kChatMaxLines 和滚动位置都直接按这个列表的长度算。
   static inline std::vector<std::u16string> messages_;
+  // 追加一条留言：按聊天栏宽度折成若干显示行写进 messages_。不折行的话
+  // 长留言会直接冲出 240px 的栏（输入框上限 kChatMaxChars = 70 个半角字符）。
+  static void PushChatMessage(const std::u16string& name,
+                              const std::u16string& text);
   // 留言列表滚动位置（顶部行号）与拖动状态
   static inline int chat_scroll_ = 0;
   static inline bool chat_drag_ = false;

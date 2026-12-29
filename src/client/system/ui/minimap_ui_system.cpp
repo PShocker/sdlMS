@@ -221,6 +221,9 @@ UIComponents& MinimapUiSystem::GetComponent() {
       SDL_FRect{backgrnd_max_wh.x - 72, 6, 12, 12},
       SDL_FRect{backgrnd_max_wh.x - 58, 6, 12, 12},
   };
+  // 小地图是常驻界面：任何模态窗（NPC 对话框/Esc 菜单/背包…）打开时它的按钮都
+  // 不该再有 hover 高亮，否则鼠标划过时后层会亮起来（095 的模态窗会挡住下层）。
+  const bool focused = !CursorGameInstance::modal_overlay_;
   if (disable_) {
     auto wh = LoadWh();
     const bool enable = LoadCanvasTexture() != nullptr;
@@ -229,32 +232,38 @@ UIComponents& MinimapUiSystem::GetComponent() {
         Button{.node = buttons_nodes[0],
                .rect = SDL_FRect{wh.x - 42 + pos_.x, 6 + pos_.y, 36, 12},
                .callback = EventWorldMap,
-               .enable = enable});
+               .enable = enable,
+               .focused = focused});
     components_.push_back(
         Button{.node = buttons_nodes[1],
                .rect = SDL_FRect{wh.x - 72 + pos_.x, 6 + pos_.y, 12, 12},
                .callback = EventMin,
-               .enable = enable});
+               .enable = enable,
+               .focused = focused});
     components_.push_back(
         Button{.node = buttons_nodes[2],
                .rect = SDL_FRect{wh.x - 58 + pos_.x, 6 + pos_.y, 12, 12},
                .callback = EventMax,
-               .enable = enable});
+               .enable = enable,
+               .focused = focused});
   } else {
     components_.push_back(Button{
         .node = buttons_nodes[0],
         .rect = SDL_FRect{backgrnd_max_wh.x - 42 + pos_.x, 6 + pos_.y, 36, 12},
-        .callback = EventWorldMap});
+        .callback = EventWorldMap,
+        .focused = focused});
     components_.push_back(
         Button{.node = buttons_nodes[1],
                .rect = SDL_FRect{buttons_rect[0].x + pos_.x,
                                  buttons_rect[0].y + pos_.y, 12, 12},
-               .callback = EventMin});
+               .callback = EventMin,
+               .focused = focused});
     components_.push_back(
         Button{.node = buttons_nodes[2],
                .rect = SDL_FRect{buttons_rect[1].x + pos_.x,
                                  buttons_rect[1].y + pos_.y, 12, 12},
-               .callback = EventMax});
+               .callback = EventMax,
+               .focused = focused});
   }
   return components_;
 }

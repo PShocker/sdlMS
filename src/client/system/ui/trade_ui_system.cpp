@@ -782,6 +782,38 @@ std::u16string TradeUiSystem::DecodeChat(const std::string& utf8) {
   return TextGameInstance::LoadU16str(utf8.c_str());
 }
 
+void TradeUiSystem::PushChatMessage(const std::u16string& name,
+                                    const std::u16string& text) {
+  // 折行宽度按 12px 字号量（和 Render 里聊天文字同一档），右边留 6px：
+  // 聊天栏是 kChatX..kChatX+kChatW，文字起点还要 +2 缩进，再往右就是滚动条。
+  Freetype::LoadSize(12);
+  const float max_w = kChatW - 6.0f;
+  const std::u16string full =
+      name.empty() ? text : name + u" : " + text;
+  std::u16string line;
+  for (const char16_t c : full) {
+    if (c == u'\n') {
+      messages_.push_back(line);
+      line.clear();
+      continue;
+    }
+    // 逐字加进来量整行宽度（Freetype::LoadCharW 是私有的，LoadW 有宽度缓存，
+    // 一条留言百来个字也就几千次查表）。
+    // line 为空时不判宽：单个超宽字符也得放下，否则会丢掉或被卡死。
+    if (!line.empty() && Freetype::LoadW(line + c) > max_w) {
+      messages_.push_back(line);
+      line.clear();
+    }
+    line.push_back(c);
+  }
+  if (!line.empty()) {
+    messages_.push_back(line);
+  }
+  // 折行后一条留言可能占好几行：不跟到底的话，对方发来的长留言会整个藏在
+  // 可见区下面（滚动位置还停在上一屏），看起来像"没收到"。
+  chat_scroll_ = std::max(0, static_cast<int>(messages_.size()) - kChatMaxLines);
+}
+
 std::string TradeUiSystem::EncodeChat(const std::u16string& text) {
   return TextGameInstance::LoadU8str(text);
 }
@@ -989,9 +1021,8 @@ void TradeUiSystem::SendSay() {
   // 留言走 UTF-8（逐字节截断会把中文/韩文变成乱码）
   ct.msg = EncodeChat(text);
   ClientRequest::SendToHost(ct);
-  messages_.push_back(CharacterGameInstance::self_.name + u" : " + text);
-  chat_scroll_ =
-      std::max(0, static_cast<int>(messages_.size()) - kChatMaxLines);
+  // PushChatMessage 会按栏宽折行并把滚动位置跟到底部。
+  PushChatMessage(CharacterGameInstance::self_.name, text);
   chat_input_.text.clear();
   chat_input_.composition.clear();
   chat_input_.cur = 0;

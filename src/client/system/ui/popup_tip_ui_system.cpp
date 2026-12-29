@@ -115,7 +115,9 @@ void DrawCanvas(wz::Node* node, SDL_FPoint p, float alpha) {
 
 // 画 O / X 按钮（有 hover 态）
 void DrawButton(const char16_t* base, SDL_FRect r, float alpha) {
-  const bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &r);
+  // 模态窗（NPC 对话框/Esc 菜单…）打开时提示条在后层，按钮不该 hover 起来。
+  const bool hover = !CursorGameInstance::modal_overlay_ &&
+                     SDL_PointInRectFloat(&Window::mouse_pos_, &r);
   const std::u16string path =
       std::u16string(base) + (hover ? u"/mouseOver/0" : u"/normal/0");
   auto* node = WzResource::ui_->find(path);

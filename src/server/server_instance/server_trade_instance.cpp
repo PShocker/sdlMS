@@ -588,11 +588,11 @@ void ServerTradeInstance::HandleServer(uint64_t client_id,
       break;
     }
     case 7: {
-      // 对方发来的交易留言。
+      // 对方发来的交易留言（PushChatMessage 会按聊天栏宽度折行，长留言不再
+      // 冲出聊天栏）。
       if (!r.msg.empty()) {
-        TradeUiSystem::messages_.push_back(
-            TradeUiSystem::other_.name + u" : " +
-            TradeUiSystem::DecodeChat(r.msg));
+        TradeUiSystem::PushChatMessage(TradeUiSystem::other_.name,
+                                       TradeUiSystem::DecodeChat(r.msg));
       }
       break;
     }

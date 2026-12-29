@@ -889,8 +889,23 @@ void TextInput::Close() {
     CloseInputContextMenu();
   }
   active = false;
+  // 没上屏的组合串（输入法里正在拼的那段）留在本对象上，关掉输入框后它还在：
+  // 下一次事件处理会把它当成还在输入（TextInput::Event 不看 active）。
+  composition.clear();
   if (type.test(kIme)) {
-    SDL_StopTextInput(SDL_GetKeyboardFocus());
+    // SDL_GetKeyboardFocus() 在没有键盘焦点时是 NULL，而 SDL3 的
+    // SDL_StopTextInput(NULL) 直接返回失败 —— 输入法就一直开着（交易成功/失败
+    // 时交易窗是网络包悄悄关掉的，这一点尤其容易踩到）。退回主窗口。
+    SDL_Window* window = SDL_GetKeyboardFocus();
+    if (window == nullptr) {
+      window = Window::win_;
+    }
+    // 先撤掉组合串（SDL_ClearComposition：把候选框/未上屏的串一起收掉）和
+    // 输入区域，再停文本输入。只调 SDL_StopTextInput 时，正在拼字的输入法会
+    // 把候选框留在屏幕上，看着就是"输入法没关"。
+    SDL_ClearComposition(window);
+    SDL_SetTextInputArea(window, nullptr, 0);
+    SDL_StopTextInput(window);
   }
 }
 

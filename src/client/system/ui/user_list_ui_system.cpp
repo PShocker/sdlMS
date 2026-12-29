@@ -290,7 +290,9 @@ void RenderButton(const u16string& page, const u16string& name, bool enabled,
   box.x += wx;
   box.y += wy;
   const u16string base = u"UserList.img/" + page + u"/" + name;
-  const bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &box);
+  // 有模态窗（NPC 对话框/Esc 菜单…）时这扇窗是后层：按钮不再 hover 高亮。
+  const bool hover = !CursorGameInstance::modal_overlay_ &&
+                     SDL_PointInRectFloat(&Window::mouse_pos_, &box);
   const bool pressed = UserListUiSystem::pressed_ == name && hover;
   const char16_t* state = !enabled ? u"disabled/0"
                             : pressed ? u"pressed/0"
@@ -690,7 +692,8 @@ void RenderCloseBtn(float wx, float wy, float w) {
   }
   SDL_FRect r{wx + w - kCloseFromRight, wy + kCloseTop, static_cast<float>(tex->w),
               static_cast<float>(tex->h)};
-  const bool hover = SDL_PointInRectFloat(&Window::mouse_pos_, &r);
+  const bool hover = !CursorGameInstance::modal_overlay_ &&
+                     SDL_PointInRectFloat(&Window::mouse_pos_, &r);
   const bool pressed = UserListUiSystem::close_pressed_ && hover;
   const char16_t* state =
       pressed ? u"pressed/0" : hover ? u"mouseOver/0" : u"normal/0";
