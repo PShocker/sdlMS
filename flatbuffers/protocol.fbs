@@ -109,6 +109,9 @@ union NetPayload {
     ClientCharacterAck,
     // 升级广播（ServerCharacterLvUp）的回执（追加在末尾，避免已有 union 编号变化）
     ClientCharacterLvUpAck,
+    // 死亡同步的可靠回执（追加在末尾，避免已有 union 编号变化）
+    ClientCharacterDieAck,
+    ServerCharacterDieAck,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

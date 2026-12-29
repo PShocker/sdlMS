@@ -65,6 +65,9 @@ struct CharacterOtherData {
   // 已应用的最近一次 ServerCharacterLvUp.seq（同样用于可靠广播重传去重：
   // 重复到达只补 ClientCharacterLvUpAck，不能把升级特效和音效再播一遍）。
   uint64_t lvup_seq = 0;
+  // 已应用的最近一次 ServerCharacterDie.request_id（可靠广播重传去重：
+  // 重复到达只补 ClientCharacterDieAck，不能重新造墓碑或重播死亡音效）。
+  uint64_t die_request_id = 0;
 };
 
 struct CharacterBoneData {

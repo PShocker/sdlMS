@@ -135,6 +135,9 @@ table ClientCharacterMv {
 table ClientCharacterDie {
     map_id:uint32;
     payload:Die;
+    // 客户端请求号：丢包时用同一个号重发；服务端按它幂等处理，并回同号的
+    // ServerCharacterDieAck。
+    request_id:uint64;
 }
 
 table ClientCharacterFc {
@@ -358,4 +361,13 @@ table ClientCharacterLvUpAck {
     map_id:uint32;
     client_id:uint64;
     seq:uint64;
+}
+
+// 回执 ServerCharacterDie（同图有人死亡）：client_id 是死亡者，request_id 是
+// ServerCharacterDie.request_id（也是死亡者 ClientCharacterDie 的请求号）。
+// 重复/迟到的同一条也要回，否则服务端会一直重发到死线。
+table ClientCharacterDieAck {
+    map_id:uint32;
+    client_id:uint64;
+    request_id:uint64;
 }

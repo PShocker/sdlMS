@@ -451,6 +451,15 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
           ack.client_id, ack.seq);
       break;
     }
+    case fbs::NetPayload_ClientCharacterDieAck: {
+      auto payload = packet->payload_as_ClientCharacterDieAck();
+      fbs::ClientCharacterDieAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCharacterDie, ack.map_id,
+          ack.client_id, ack.request_id);
+      break;
+    }
     case fbs::NetPayload_ServerCharacterIn: {
       auto payload = packet->payload_as_ServerCharacterIn();
       fbs::ServerCharacterInT r;
@@ -475,7 +484,23 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       auto payload = packet->payload_as_ServerCharacterDie();
       fbs::ServerCharacterDieT r;
       payload->UnPackTo(&r);
-      ServerCharacterInstance::HandleServerDie(client_id, r);
+      // 死亡广播走可靠投递：同一 request_id 重传时只补回执，不能重建墓碑或
+      // 重播死亡音效。request_id 是死亡者的 ClientCharacterDie 请求号。
+      auto it = CharacterGameInstance::others_.find(r.client_id);
+      if (it != CharacterGameInstance::others_.end() &&
+          r.payload != nullptr &&
+          (r.request_id == 0 || r.request_id > it->second.die_request_id)) {
+        if (r.request_id != 0) {
+          it->second.die_request_id = r.request_id;
+        }
+        ServerCharacterInstance::HandleServerDie(client_id, r);
+      }
+      // 即使角色已经不在 others_ 里（进图包还没到或已离场）也要回执，否则
+      // 服务端会一直重发到 30s 死线。
+      if (r.request_id != 0) {
+        ClientRequest::SendCharacterDieAck(SceneSystemInstance::map_id_,
+                                            r.client_id, r.request_id);
+      }
       break;
     }
     case fbs::NetPayload_ServerCharacterFc: {
@@ -595,6 +620,13 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       fbs::ServerCharacterAckT r;
       payload->UnPackTo(&r);
       CharacterLogicSystem::HandleCharacterSyncAck(r.map_id, r.request_id);
+      break;
+    }
+    case fbs::NetPayload_ServerCharacterDieAck: {
+      auto payload = packet->payload_as_ServerCharacterDieAck();
+      fbs::ServerCharacterDieAckT r;
+      payload->UnPackTo(&r);
+      CharacterLogicSystem::HandleCharacterDieAck(r.map_id, r.request_id);
       break;
     }
     case fbs::NetPayload_ServerCharacterPick: {

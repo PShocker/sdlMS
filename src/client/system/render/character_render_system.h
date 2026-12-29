@@ -33,8 +33,8 @@ class CharacterRenderSystem {
   // 队伍成员头顶的 GaugeBar2 小血条（095 CUser::DrawPartyHP）
   static void RenderPartyHpBar(GameCharacter& g_character,
                                const GamePartyMember& member);
-  // 遍历队伍成员，在所有队友头顶画 GaugeBar2（每帧调用一次）
-  static void RenderPartyHpBars();
+  // 若 g_character 是当前地图中的队友，就在它的名字牌之后画它的头顶血条。
+  static void RenderPartyHpBarFor(GameCharacter& g_character);
   static void RenderNametag(GameCharacter& g_character);
   // 影分身（4111001）：用 Skill/411.img/skill/4111001/special 里的分身素材，
   // 按角色当前动作/帧同步绘制。

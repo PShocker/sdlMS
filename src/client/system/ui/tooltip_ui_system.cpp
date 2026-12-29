@@ -45,6 +45,44 @@ static int LoadEquipReqInt(wz::Node* info, const char16_t* key) {
   return static_cast<wz::Property<int>*>(node)->get();
 }
 
+// 带性别限制的装备（id 千位 0/5 男、1/6 女，和 FitsGender 同一条规则）
+// 在名字后加 "(男)"/"(女)"，对应 095 GetItemName 的性别后缀。
+static std::u16string EquipGenderSuffix(const std::u16string& id) {
+  int value = 0;
+  try {
+    value = std::stoi(std::string{id.begin(), id.end()});
+  } catch (...) {
+    return {};
+  }
+  if (value <= 0) {
+    return {};
+  }
+  const int digit = (value / 1000) % 10;
+  int gender = -1;
+  if (digit == 0 || digit == 5) {
+    gender = 0;
+  } else if (digit == 1 || digit == 6) {
+    gender = 1;
+  }
+  if (gender < 0) {
+    return {};
+  }
+  if (WzResource::GetLanguage() == WzLanguage::kEnglish) {
+    return gender == 0 ? u"(M)" : u"(F)";
+  }
+  return gender == 0 ? u"(男)" : u"(女)";
+}
+
+// 装备 tooltip 的标题：名字后面带性别标签。强化后缀 "(+n)" 由调用方
+// 在这个结果之后追加（maplegd：性别后缀在强化后缀之前）。
+static std::u16string LoadEquipTooltipName(const std::u16string& id) {
+  auto name = EquipGameInstance::LoadEquipName(id);
+  if (name.empty()) {
+    return name;
+  }
+  return name + EquipGenderSuffix(id);
+}
+
 static std::u16string FormatUtcDateTime(uint64_t unix_ms) {
   std::time_t seconds = static_cast<std::time_t>(unix_ms / 1000);
   std::tm tm{};
@@ -316,7 +354,7 @@ static std::u16string CombineItemText(std::u16string desc,
 
 int TooltipUiSystem::LoadEquipWidth(const std::u16string& id) {
   Freetype::LoadSize(15);
-  auto equip_name = EquipGameInstance::LoadEquipName(id);
+  auto equip_name = LoadEquipTooltipName(id);
   int w = Freetype::LoadW(equip_name);
   return std::max(w + 60, 238);
 }
@@ -645,7 +683,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   };
   Window::Render(dot0, nullptr, &pos_rect);
 
-  auto equip_name = EquipGameInstance::LoadEquipName(deco.id);
+  auto equip_name = LoadEquipTooltipName(deco.id);
   Freetype::LoadBold(true);
   Freetype::LoadSize(15);
   Freetype::DrawLine(equip_name, x + 20, y + 10);
@@ -763,7 +801,7 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
               static_cast<float>(dot0->h)};
   Window::Render(dot0, nullptr, &pos_rect);
 
-  auto equip_name = EquipGameInstance::LoadEquipName(equip.id);
+  auto equip_name = LoadEquipTooltipName(equip.id);
   int scroll_num = 0;
   for (auto& scroll : equip.scroll) {
     if (scroll.success) {

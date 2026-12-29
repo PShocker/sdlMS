@@ -7,7 +7,6 @@
 #include "src/client/game_instance/party_game_instance.h"
 #include "src/client/system/logic/cursor_logic_system.h"
 #include "src/client/system/render/cursor_render_system.h"
-#include "src/client/system/render/character_render_system.h"
 #include "src/client/system/ui/user_list_ui_system.h"
 #include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system/system.h"
@@ -31,18 +30,23 @@ namespace {
 
 using std::u16string;
 
-// 版式常量全部照 maplegd（src/ui/party_hp_window.gd）：
-//   窗口 = max(150, 最宽名字 + 100) × (成员数 × 17 + 5)，最多 6 行。
-//   一行的坐标都相对行顶（rowY = 行号 × 17）：
-//     名字 (22, 5)、队长图标 (4, 4)、队员图标 (8, 8)、
+// 版式基准照 maplegd（src/ui/party_hp_window.gd），按实机效果微调：
+//   窗口 = max(150, 最宽名字 + 100) × (成员数 × 20 + 2)，最多 6 行。
+//   一行的坐标都相对行顶（rowY = 行号 × 20）：
+//     名字 (22, 1)、队长图标 (4, 4)、队员图标 (8, 8)、
 //     血条 GaugeBar/bar (W-72, 8) 63x7、填充 gauge 同位置最多 64 宽、
 //     外框 GaugeBar/graduation (W-75, 5) 69x13。
-constexpr float kRowH = 17.0f;
-constexpr float kRowGap = 5.0f;  // 窗口高 = 行数 × 17 + 5
+// 行高从 17 增加到 20，给 12 号字的上下留一点空隙。
+constexpr float kRowH = 20.0f;
+// 首行最上面的内容距窗口顶 4px（队长图标 y=4），末行最下面的内容距
+// 行顶 18px；末尾只留 2px，使最后一行距窗口底也正好是 4px。
+constexpr float kRowGap = 2.0f;  // 窗口高 = 行数 × 20 + 2
 constexpr float kMinW = 150.0f;
 constexpr float kNameMargin = 100.0f;
 constexpr float kNameX = 22.0f;
-constexpr float kNameY = 5.0f;
+// 12 号字（宋体）的字形可见区域中心在 DrawLine 的 y + 10 处；y=1 时
+// 文字中心是 11，与左侧队长图标（4..18，中心 11）垂直居中对齐。
+constexpr float kNameY = 1.0f;
 constexpr float kLeaderX = 4.0f;
 constexpr float kLeaderY = 4.0f;
 constexpr float kMemberX = 8.0f;
@@ -215,8 +219,6 @@ bool PartyHpUiSystem::Render() {
   if (!ServerHeartbeatInstance::client_started) {
     return true;
   }
-  // 队友头顶的 GaugeBar2 血条（实现在 CharacterRenderSystem 里）
-  CharacterRenderSystem::RenderPartyHpBars();
   if (!PartyGameInstance::data_.has_value() ||
       PartyGameInstance::data_->members.empty()) {
     return true;

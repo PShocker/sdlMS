@@ -121,12 +121,26 @@ void ServerCharacterInstance::HandleMv(uint64_t client_id,
 
 void ServerCharacterInstance::HandleDie(uint64_t client_id,
                                         fbs::ClientCharacterDieT& m) {
-  if (!ServerClientInstance::clients_.contains(client_id)) {
+  auto client_it = ServerClientInstance::clients_.find(client_id);
+  if (client_it == ServerClientInstance::clients_.end()) {
     return;
   }
-  auto& client = ServerClientInstance::clients_.at(client_id);
+  auto& client = client_it->second;
   auto& character = client.player_t.character;
   if (m.payload == nullptr) {
+    return;
+  }
+  // 客户端没收到 ServerCharacterDieAck 会用同一个请求号重发；已经处理过的请求
+  // 只补 ACK，不再重复改状态/广播（否则别人会重听死亡音效、重建墓碑）。
+  if (m.request_id != 0 && m.request_id <= client.die_request_id) {
+    fbs::ServerCharacterDieAckT ack;
+    ack.map_id = m.map_id;
+    ack.request_id = m.request_id;
+    ServerResponse::SendToClient(client_id, ack);
+    return;
+  }
+  // 已换图后迟到的死亡请求不能把新地图里的角色再设为 dead。
+  if (client.map_id != m.map_id) {
     return;
   }
 
@@ -147,9 +161,26 @@ void ServerCharacterInstance::HandleDie(uint64_t client_id,
   fbs::ServerCharacterDieT t;
   t.client_id = client_id;
   t.payload = std::move(m.payload);
-  // 广播给其他所有客户端
-  for (const auto c : clients) {
-    ServerResponse::SendToClient(c, t);
+  t.request_id = m.request_id;
+  if (m.request_id != 0) {
+    // 死亡是必须一致的状态：广播也走可靠投递，收件人回 ClientCharacterDieAck
+    // 才停止重传；客户端按 request_id 去重，不会重播死亡音效。
+    std::vector<uint64_t> client_ids(clients.begin(), clients.end());
+    ServerReliableSystem::Publish(ServerReliableSystem::kCharacterDie,
+                                   client_map_id, client_id, m.request_id, t,
+                                   client_ids);
+  } else {
+    // 旧客户端不带请求号时仍按普通 UDP 广播。
+    for (const auto c : clients) {
+      ServerResponse::SendToClient(c, t);
+    }
+  }
+  if (m.request_id != 0) {
+    client.die_request_id = m.request_id;
+    fbs::ServerCharacterDieAckT ack;
+    ack.map_id = client_map_id;
+    ack.request_id = m.request_id;
+    ServerResponse::SendToClient(client_id, ack);
   }
 }
 
@@ -188,6 +219,11 @@ void ServerCharacterInstance::HandleServerMv(uint64_t client_id,
     return;
   }
   auto& other = CharacterGameInstance::others_[m.client_id];
+  // 死亡后迟到的 MovePath 是死亡前发出的，带着旧 action/位置；应用后会把
+  // dead 状态覆盖掉，让 RunTomb 停止推进，墓碑卡在半空。直接丢弃。
+  if (other.g_character.action == u"dead") {
+    return;
+  }
   const uint64_t seq = m.payload->seq;
   if (seq != 0 && seq <= other.last_move_seq) {
     return;
@@ -338,13 +374,15 @@ void ServerCharacterInstance::ApplyServerMoveState(
 
 void ServerCharacterInstance::HandleServerDie(uint64_t client_id,
                                               fbs::ServerCharacterDieT& m) {
-  if (!CharacterGameInstance::others_.contains(m.client_id)) {
+  auto it = CharacterGameInstance::others_.find(m.client_id);
+  if (it == CharacterGameInstance::others_.end()) {
     return;
   }
-  auto& c = CharacterGameInstance::others_[m.client_id].g_character;
   if (m.payload == nullptr) {
     return;
   }
+  auto& other = it->second;
+  auto& c = other.g_character;
   const auto& d = m.payload;
   c.pos.x = d->x;
   c.pos.y = d->y;
@@ -353,6 +391,16 @@ void ServerCharacterInstance::HandleServerDie(uint64_t client_id,
   c.action_index = 0;
   c.action_time = 0;
   c.action_step = 1;
+  c.skill = std::nullopt;
+  // 死亡前已经排队的移动回放段带着旧的 action（walk/jump 等）。死亡后
+  // RunOthersMv 仍会把它们应用上去，把 action 从 dead 改掉，随后
+  // RunOthersStateMachine 不再调用 RunTomb，墓碑就卡在半空掉不下来。
+  other.mvs.clear();
+  other.move_elapsed_ms = 0.0;
+  other.move_wait_ms = 0.0;
+  other.move_started = false;
+  other.move_vx = 0.0f;
+  other.move_vy = 0.0f;
   GameTomb t{
       .ani_type = u"fall",
       .ani_index = 0,

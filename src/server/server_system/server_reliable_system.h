@@ -53,6 +53,10 @@ class ServerReliableSystem {
     // version = ServerCharacterLvUp.seq（服务端全局单调，重传不变）。
     // 客户端回 ClientCharacterLvUpAck 才停。
     kCharacterLvUp = 10,
+    // ServerCharacterDie：同图有人死亡，key = 死亡者 client_id，
+    // version = ServerCharacterDie.request_id（死亡请求号，重传不变）。
+    // 客户端回 ClientCharacterDieAck 才停。
+    kCharacterDie = 11,
   };
 
   // 序列化一次，再给每个收件人各登记一份重传。

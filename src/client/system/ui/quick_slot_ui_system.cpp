@@ -647,7 +647,8 @@ void QuickSlotUiSystem::DropAtCursor() {
   }
   auto input = KeyboardGameInstance::LoadCursorInput();
   if (!input.has_value()) {
-    // 快捷栏只收药水、食物、椅子、技能，以及从其它键位拖来的绑定。
+    // 道具是否可绑定由 KeyboardGameInstance::LoadCursorInput 按
+    // maplegd KeyDrag.item_binding 判断（Use 道具、椅子、部分现金道具、技能）。
     CursorGameInstance::cursor_hand_ = std::nullopt;
     AudioGameInstance::PlayNow(u"UI.img/DragEnd");
     return;

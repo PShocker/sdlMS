@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL_scancode.h>
 
+#include <algorithm>
 #include <format>
 #include <optional>
 #include <string>
@@ -308,18 +309,38 @@ std::optional<GameInput> KeyboardGameInstance::LoadCursorInput() {
       auto& item =
           PackageGameInstance::data_[cursor_hand.val][cursor_hand.sub_val];
       id = std::string{item->id.begin(), item->id.end()};
-      // 快捷栏/键位接受药水、食物和椅子：消耗栏 0200/0201，安装栏 0301。
-      // 背包里可能保存 7 位 ID，先补零再判断前缀。
+      // 按 maplegd KeyDrag.item_binding：Use 栏（2xxxxxx）除卷轴 204、
+      // 箭矢 206、飞镖 207、技能书 228/229 和制作材料 2002005~2002010 外
+      // 都能放上快捷键（回城卷轴 203xxxx 也在内）；椅子 0301 以及现金
+      // 道具 0513/0516/0501/0568 也能放。背包里可能保存 7 位 ID，先补零
+      // 再按数值段判断。
       std::string norm = id;
       if (norm.size() < 8) {
         norm.insert(0, 8 - norm.size(), '0');
       }
-      const bool potion =
-          item->type == ItemEnum::kConsume &&
-          (norm.starts_with("0200") || norm.starts_with("0201"));
-      const bool chair =
-          item->type == ItemEnum::kInstall && norm.starts_with("0301");
-      if (potion || chair) {
+      int item_id = 0;
+      try {
+        item_id = std::stoi(norm);
+      } catch (...) {
+        break;
+      }
+      const int family = item_id / 10000;
+      const int tab = item_id / 1000000;
+      static constexpr int kUnbindableUse[] = {204, 206, 207, 228, 229};
+      static constexpr int kUnbindableItems[] = {
+          2002005, 2002006, 2002007, 2002008, 2002009, 2002010};
+      const bool unbindable_use =
+          std::find(std::begin(kUnbindableUse), std::end(kUnbindableUse),
+                    family) != std::end(kUnbindableUse);
+      const bool unbindable_item =
+          std::find(std::begin(kUnbindableItems), std::end(kUnbindableItems),
+                    item_id) != std::end(kUnbindableItems);
+      const bool use_item =
+          tab == 2 && !unbindable_use && !unbindable_item;
+      const bool cash_or_chair = family == 301 || family == 513 ||
+                                 family == 516 || family == 501 ||
+                                 family == 568;
+      if (use_item || cash_or_chair) {
         GameInput input{
             .type = "item",
             .val = id,

@@ -247,6 +247,9 @@ table ServerCharacterMv {
 table ServerCharacterDie {
     client_id:uint64;
     payload:Die;
+    // 死亡请求号（来自死亡者的 ClientCharacterDie.request_id，重传时不变）：
+    // 客户端按它去重，并据此回 ClientCharacterDieAck。
+    request_id:uint64;
 }
 
 table ServerCharacterFc {
@@ -326,6 +329,12 @@ table ServerMobDebuff {
     payload:[MobDebuff];
     // DoT 列表：新增/刷新，或 ticks=0 表示移除。
     dots:[MobDotSet];
+}
+
+// 回执 ClientCharacterDie：服务端已经收到并处理这个死亡请求，客户端可停止补发。
+table ServerCharacterDieAck {
+    map_id:uint32;
+    request_id:uint64;
 }
 
 table ServerCreateDrop {

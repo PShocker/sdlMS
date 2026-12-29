@@ -94,6 +94,18 @@ class ClientRequest {
     SendToHost(ack);
   }
 
+  // ServerCharacterDie（同图有人死亡）的可靠回执：client_id 是死亡者，
+  // request_id 是 ServerCharacterDie.request_id（重传时不变）。
+  static void SendCharacterDieAck(uint32_t map_id, uint64_t client_id,
+                                  uint64_t request_id) {
+    fbs::ClientCharacterDieAckT ack{
+        .map_id = map_id,
+        .client_id = client_id,
+        .request_id = request_id,
+    };
+    SendToHost(ack);
+  }
+
   // 中途造怪的一整批（ServerCreateMob）。
   static void SendCreateMobAck(uint32_t map_id, uint32_t mob_index) {
     fbs::ClientCreateMobAckT ack{.map_id = map_id, .mob_index = mob_index};

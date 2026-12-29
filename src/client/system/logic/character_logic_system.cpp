@@ -1416,11 +1416,18 @@ bool CharacterLogicSystem::RunClimbing(GameCharacter& g_character) {
 }
 
 bool CharacterLogicSystem::RunSitting(GameCharacter& g_character) {
-  // 095 IsImmovable：坐便携椅时输入被清零（走/跳/攻击不响应、不因此
-  // 起身）；起身只有再次使用椅子道具（UseItem 的 0301 分支，由
-  // self_sit_cooldown_ 防抖）。
   if (self_alert_cooldown_ > Window::dt_now_) {
     RunAction(g_character, u"alert");
+    return false;
+  }
+  // 坐在便携椅上时按左/右方向键起身（maplegd Player.tick：坐着时按住
+  // move_left / move_right 会 stand_up；上/下方向键不取消）。
+  const bool direction =
+      character_action_input_.contains("left") ||
+      character_action_input_.contains("right");
+  if (direction && self_sit_cooldown_ <= Window::dt_now_) {
+    self_sit_cooldown_ = Window::dt_now_ + 300;
+    RunUnsitChair(g_character);
     return false;
   }
   return true;
@@ -2473,6 +2480,10 @@ namespace {
 // 直到收到 ServerCharacterAck；30s 还收不到就放弃（服务端可能已掉线）。
 constexpr uint64_t kCharacterSyncRetryMs = 200;
 constexpr uint64_t kCharacterSyncDeadlineMs = 30000;
+// ClientCharacterDie 也改成请求-应答：丢失后原样补发，直到收到
+// ServerCharacterDieAck；服务端按 request_id 幂等，重复只补 ACK。
+constexpr uint64_t kCharacterDieRetryMs = 200;
+constexpr uint64_t kCharacterDieDeadlineMs = 30000;
 
 }  // namespace
 
@@ -2601,6 +2612,12 @@ void CharacterLogicSystem::ResetNetworkSyncState() {
     cct_retry_at_ = 0;
     cct_deadline_ = 0;
   }
+  // 换图/复活后旧地图的死亡请求不再补发；新的死亡会分配新的请求号。
+  death_request_.map_id = 0;
+  death_request_.request_id = 0;
+  death_request_.payload.reset();
+  death_retry_at_ = 0;
+  death_deadline_ = 0;
 }
 
 void CharacterLogicSystem::HandleCharacterSyncAck(uint32_t map_id,
@@ -2617,6 +2634,20 @@ void CharacterLogicSystem::HandleCharacterSyncAck(uint32_t map_id,
   cct_deadline_ = 0;
 }
 
+void CharacterLogicSystem::HandleCharacterDieAck(uint32_t map_id,
+                                                 uint64_t request_id) {
+  // 只认当前待确认的死亡请求号；旧请求的迟到 ACK 不能停掉新请求。
+  if (request_id == 0 || death_request_.request_id != request_id ||
+      death_request_.map_id != map_id) {
+    return;
+  }
+  death_request_.map_id = 0;
+  death_request_.request_id = 0;
+  death_request_.payload.reset();
+  death_retry_at_ = 0;
+  death_deadline_ = 0;
+}
+
 void CharacterLogicSystem::ClearCharacterSync() {
   cct_.map_id = 0;
   cct_.request_id = 0;
@@ -2624,9 +2655,15 @@ void CharacterLogicSystem::ClearCharacterSync() {
   cct_pending_map_id_ = 0;
   cct_retry_at_ = 0;
   cct_deadline_ = 0;
+  death_request_.map_id = 0;
+  death_request_.request_id = 0;
+  death_request_.payload.reset();
+  death_retry_at_ = 0;
+  death_deadline_ = 0;
 }
 
 void CharacterLogicSystem::RunNetworkSync() {
+  RunNetworkDieRetry();
   // 动作/朝向已经并进 Movement 路径；这里只调度位置状态、角色数据和脸部同步。
   RunNetworkSyncPos();
   RunNetworkSyncSelf();
@@ -2646,11 +2683,35 @@ void CharacterLogicSystem::RunNetworkDieSync(GameCharacter& g_character) {
   fbs::DieT d;
   d.x = g_character.pos.x;
   d.y = g_character.pos.y;
-  fbs::ClientCharacterDieT req;
-  req.map_id = SceneSystemInstance::map_id_;
-  req.payload = std::make_unique<fbs::DieT>(d);
-  ClientRequest::SendToHost(req);
+  death_request_.map_id = SceneSystemInstance::map_id_;
+  death_request_.request_id = ClientRequest::NextRequestId();
+  death_request_.payload = std::make_unique<fbs::DieT>(d);
+  const uint64_t now = Window::dt_now_;
+  death_retry_at_ = now + kCharacterDieRetryMs;
+  death_deadline_ = now + kCharacterDieDeadlineMs;
+  ClientRequest::SendToHost(death_request_);
   return;
+}
+
+void CharacterLogicSystem::RunNetworkDieRetry() {
+  if (death_request_.request_id == 0 || death_request_.payload == nullptr) {
+    return;
+  }
+  const uint64_t now = Window::dt_now_;
+  if (now >= death_deadline_) {
+    // 一直收不到回执（服务端掉线等）：停止补发，等下一次死亡再发新请求。
+    death_request_.map_id = 0;
+    death_request_.request_id = 0;
+    death_request_.payload.reset();
+    death_retry_at_ = 0;
+    death_deadline_ = 0;
+    return;
+  }
+  if (now >= death_retry_at_) {
+    death_retry_at_ = now + kCharacterDieRetryMs;
+    // 原样补发同一份坐标和 request_id；服务端已经收到时只补 ACK。
+    ClientRequest::SendToHost(death_request_);
+  }
 }
 
 CharacterLogicSystem::ActionEnum CharacterLogicSystem::LoadActionType(

@@ -883,12 +883,11 @@ void CharacterRenderSystem::RenderEffectItemSpectrumGhosts(
   }
 }
 
-void CharacterRenderSystem::RenderPartyHpBars() {
+void CharacterRenderSystem::RenderPartyHpBarFor(GameCharacter& g_character) {
   // 队伍窗口里 Display HP 未勾选时不画（095 的复选框）
   if (!UserListUiSystem::show_hp_) {
     return;
   }
-  // 用队伍数据 + others_ 逐个队友画，避免依赖 RenderCharacter 的调用顺序
   auto& party = PartyGameInstance::data_;
   if (!party.has_value()) {
     return;
@@ -904,7 +903,11 @@ void CharacterRenderSystem::RenderPartyHpBars() {
     if (it == CharacterGameInstance::others_.end()) {
       continue;  // 不同地图
     }
-    RenderPartyHpBar(it->second.g_character, m);
+    if (&it->second.g_character != &g_character) {
+      continue;
+    }
+    RenderPartyHpBar(g_character, m);
+    return;
   }
 }
 
@@ -1303,6 +1306,10 @@ bool CharacterRenderSystem::Render(GameCharacter& g_character) {
     RenderEffectBack(g_character);
   }
   RenderNametag(g_character);
+  // maplegd 的 PartyHpBar 是 RemoteCharacter 的子节点，排在 NameTag 之后，
+  // 跟着所属角色一起排遮挡；不能等整个场景画完再统一画，否则血条会盖住
+  // 更靠前的角色、传送门和前景。
+  RenderPartyHpBarFor(g_character);
   if (&g_character == &CharacterGameInstance::self_ &&
       (CraftUiSystem::Crafting() || CraftUiSystem::CraftSuccess())) {
     RenderCraftGauge(g_character);

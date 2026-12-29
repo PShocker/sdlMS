@@ -338,21 +338,27 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kApInc: {
       // maplegd StatWindow._ask_amount：提示语里带上是哪一个属性
       // （SID_MSCW_ASK_STATUP_AP_AMOUNT，%s 换成 HP/MP/STR/DEX/INT/LUK）。
-      static const char16_t* const kStatNames[] = {u"HP",  u"MP",  u"STR",
-                                                   u"DEX", u"INT", u"LUK"};
+      // 中文界面和 CharacterStat.img 的标签一致：HP/MP 保留原样，STR..LUK
+      // 用 力量/敏捷/智力/运气（与 String_cn.img 的 str/dex/int/luk 同词）。
+      const bool english = WzResource::GetLanguage() == WzLanguage::kEnglish;
+      static const char16_t* const kStatNamesZh[] = {
+          u"HP", u"MP", u"力量", u"敏捷", u"智力", u"运气"};
+      static const char16_t* const kStatNamesEn[] = {
+          u"HP", u"MP", u"STR", u"DEX", u"INT", u"LUK"};
+      const char16_t* const* stat_names = english ? kStatNamesEn : kStatNamesZh;
       std::u16string format = WzResource::LoadMSString(
           u"apAddPrompt", u"要为 %s 使用多少能力点？");
       std::u16string name;
       if (const auto* index = std::any_cast<int>(&data_);
           index != nullptr && *index >= 0 && *index < 6) {
-        name = kStatNames[*index];
+        name = stat_names[*index];
       }
       const auto placeholder = format.find(u"%s");
       if (placeholder != std::u16string::npos) {
         format.replace(placeholder, 2, name);
       } else if (!name.empty()) {
         // 数据里的文案没有 %s 占位时，把属性名放前面（"STR: 请输入要添加的…"）。
-        format = name + u": " + format;
+        format = name + (english ? u": " : u"：") + format;
       }
       text = std::move(format);
       p = {20, 20};
