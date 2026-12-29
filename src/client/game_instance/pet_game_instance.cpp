@@ -1,8 +1,10 @@
 #include "src/client/game_instance/pet_game_instance.h"
 
+#include "src/client/game/game_chat.h"
 #include "src/client/game/game_item.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
+#include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/gain_log_game_instance.h"
 #include "src/client/game_instance/item_game_instance.h"
@@ -534,6 +536,35 @@ uint32_t PetGameInstance::LoadTemplateSkill(const std::u16string& pet_id) {
   return flags;
 }
 
+void PetGameInstance::SetItemPouch(bool on) {
+  if (item_pouch_ == on) {
+    return;
+  }
+  item_pouch_ = on;
+  // maplegd pet_client.gd:399-402：玩家自己切的时候在聊天栏打一行系统提示
+  //（POUCH_ON / POUCH_OFF）；sync 那种（进游戏同步）不打。
+  GameChat chat{};
+  chat.type = GameChatEnum::kSystem;
+  chat.text = WzResource::LoadMSString(
+      on ? u"pet2/t15" : u"pet2/t16",
+      on ? u"The Item Pouch skill will be enabled for all pets."
+         : u"The Item Pouch skill will be disabled for all pets.");
+  chat.time = Window::dt_time_;
+  ChatGameInstance::chats_.push_back(std::move(chat));
+}
+
+void PetGameInstance::EnsurePetSkill(PetSaveData& state,
+                                     const std::u16string& pet_id) {
+  // 模板位是"天生就有"的（maplegd make_pet 建档时直接写进去），所以这里并
+  // 一次就是对的，重复调用也无副作用：
+  //   · 技能位是后加的字段，老存档读回来是 0 —— 自动拾取靠 LoadPetAbility
+  //     的模板兜底还能用，但 CanTakeSkill 判「Auto Move 要先有 Item Pouch」
+  //     不成立，技能道具 05190002/05190003 直接吃不上；
+  //   · 只有道具位没有模板位（例如 0x4 缺 0x1）也会让能力判定少掉
+  //     pickupItem。
+  state.skill |= LoadTemplateSkill(pet_id);
+}
+
 uint32_t PetGameInstance::LoadTemplateDefaultSkills(
     const std::u16string& pet_id) {
   // maplegd Pets.get_template_skills：模板 info 的全部技能键，只用于 tooltip
@@ -926,6 +957,8 @@ void PetGameInstance::Load(const CharacterSaveData& cs) {
   };
   pet_potion_[0] = potion_text(cs.pet_potion_hp);
   pet_potion_[1] = potion_text(cs.pet_potion_mp);
+  // Item Pouch 总开关随角色存档走（maplegd character.item_pouch）。
+  item_pouch_ = cs.item_pouch;
   if (cs.pet_slot >= 0) {
     const auto& cash =
         PackageGameInstance::data_[static_cast<int>(ItemEnum::kCash)];
@@ -959,6 +992,8 @@ void PetGameInstance::Save(CharacterSaveData& cs) {
   };
   cs.pet_potion_hp = potion_id(pet_potion_[0]);
   cs.pet_potion_mp = potion_id(pet_potion_[1]);
+  // Item Pouch 总开关。
+  cs.item_pouch = item_pouch_;
   // 在场宠物只记格子号（maplegd ServerCharacter.pet_slot）；宠物状态已经随
   // 道具（PackageSave.data.pet）落盘了。
   cs.pet_slot = active_ && pet_slot_ >= 0 ? pet_slot_ : -1;

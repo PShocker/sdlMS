@@ -84,6 +84,11 @@ class PetGameInstance {
   // 只有 pickupItem → Item Pouch(0x1)、sweepForDrop → Auto Move(0x4)。
   // 其他模板 info 键（consumeHP 等）不写进 record，必须用技能道具加。
   static uint32_t LoadTemplateSkill(const std::u16string& pet_id);
+  // 把记录里的技能位规范成「模板默认位 | 已吃进去的技能道具位」。读到技能位
+  // 为 0 的记录（这个字段是后加的，老存档里只有 0、坏档也可能少位）时补一次：
+  // 少 0x1 会让 CanTakeSkill 的「Auto Move 要求已有 Item Pouch」判不过，
+  // 宠物技能道具直接吃不上。重复调用没有副作用。
+  static void EnsurePetSkill(PetSaveData& state, const std::u16string& pet_id);
   // 模板 info 里 *显示用* 的默认技能位（maplegd Pets.get_template_skills）：
   // pickupItem/longRange/sweepForDrop(/dropSweep)/ignorePickup/pickupAll/
   // consumeHP/consumeMP/autoBuff/smartPet/giantPet/shop。只给 tooltip 的
@@ -127,12 +132,21 @@ class PetGameInstance {
                            const PetSaveData& state, uint32_t flag);
   // 当前激活宠物的技能位（没有宠物时 0）。
   static uint32_t ActivePetSkill();
+  // Item Pouch 总开关（maplegd PetClient.item_pouch / character.item_pouch）：
+  // 关掉后宠物什么都不捡（道具、金币都不捡，也不会为捡东西走位）。随角色存档，
+  // 缺省开。门控只在客户端做，服务端不校验这个开关。
+  static bool ItemPouch() { return item_pouch_; }
+  // 切换总开关：写存档标记，并在聊天栏打一行系统提示（maplegd POUCH_ON /
+  // POUCH_OFF）。从存档恢复走 Load(cs)，不打提示。
+  static void SetItemPouch(bool on);
   // 095 consumeHP/consumeMP：主人 HP/MP 低时用宠物药剂槽里的药。
   static bool UseAutoPotion(bool need_hp, bool need_mp);
 
   // 宠物药剂槽（maplegd EquipmentWindow.pet_potions / KeySettings.pet_potions）：
   // [0] = HP 药、[1] = MP 药的道具 id（空 = 没设置）。存档随角色走。
   static inline std::array<std::u16string, 2> pet_potion_{};
+  // Item Pouch 总开关的当前值（见 ItemPouch() / SetItemPouch()）。
+  static inline bool item_pouch_ = true;
   // 设置/清空药剂槽（kind：0 = HP、1 = MP；空 id = 清空）。
   // 返回 false 表示这种道具不能当该槽的药。
   static bool SetPetPotion(int kind, const std::u16string& item_id);

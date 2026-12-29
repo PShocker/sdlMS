@@ -347,14 +347,47 @@ std::optional<SDL_FRect> LoadBorder() {
   return border;
 }
 
+// maplegd PhysicalSpace.floor_below(x, y)：([at.x], [at.y]) 正下方（含该高度）
+// 最近的一段可站地形；只认 x1 < x2 的地面（墙/天花板 x2 < x1 不算），同高取
+// id 小的那条。掉落物的落点是地面点，用它查出"这件掉落物踩在哪块地形上"。
+const GameFoothold* FindFloorBelow(SDL_FPoint at) {
+  const GameFoothold* best = nullptr;
+  float best_y = 0.0f;
+  for (const auto& fh : FootholdGameInstance::data_ | std::views::values) {
+    if (fh.x1 >= fh.x2) {
+      continue;
+    }
+    if (at.x < static_cast<float>(fh.x1) || at.x > static_cast<float>(fh.x2)) {
+      continue;
+    }
+    const float y = fh.k.has_value()
+                        ? fh.k.value() * at.x + fh.intercept.value()
+                        : static_cast<float>(fh.y1);
+    if (y < at.y) {
+      continue;  // 在查询点上方
+    }
+    if (best == nullptr || y < best_y ||
+        (y == best_y && fh.id < best->id)) {
+      best = &fh;
+      best_y = y;
+    }
+  }
+  return best;
+}
+
 // Auto Move（技能位 0x4，maplegd PetClient._pick_drop_target）：在宠物附近找一件
 // 它自己能捡的掉落物，把 drop_x 设成它的 x，RunFollow 就会先走过去。
 // 搜索框用 longRange 的 275 / 普通 125，纵向 -50..+10（maplegd 口径）；
-// 只考虑宠物脚下这块 foothold 上的掉落物（本工程没有 maplegd 的 foothold group，
-// 用"同一段 foothold"代替，避免宠物走下平台）。
+// 只考虑与宠物脚下**同一 foothold group**（collision group = WZ
+// foothold/<layer>/<group>/<id> 的中间那一级，GameFoothold::zmass）上的掉落物，
+// 与 maplegd pet_client.gd:874-877 的 `under.group != foothold.group` 一致。
 void FindDropTarget(GamePet& pet) {
   pet.drop_x = std::numeric_limits<float>::quiet_NaN();
   if (pet.hang_back || pet.fh == 0 || pet.fall) {
+    return;
+  }
+  // Item Pouch 总开关关掉时整只宠物什么都不捡（连走位也不做）。
+  if (!PetGameInstance::ItemPouch()) {
     return;
   }
   const auto ability = PetGameInstance::LoadPetAbility(pet);
@@ -376,8 +409,7 @@ void FindDropTarget(GamePet& pet) {
     return;
   }
   const auto& fh = fh_it->second;
-  const float left = static_cast<float>(std::min(fh.x1, fh.x2));
-  const float right = static_cast<float>(std::max(fh.x1, fh.x2));
+  const uint32_t group = fh.zmass;
   float best = std::numeric_limits<float>::infinity();
   for (auto& drop : DropGameInstance::data_ | std::views::values) {
     // 玩家扔出来的物品留给玩家手动捡，宠物不主动去捡。
@@ -401,7 +433,12 @@ void FindDropTarget(GamePet& pet) {
         std::abs(dx) >= best) {
       continue;
     }
-    if (drop.goal.x < left || drop.goal.x > right) {
+    // 同一 collision group 才走：maplegd 查掉落物正下方的地形，group 不同就
+    // 不去（会走下平台 / 走到够不到的隔层）。查询点抬高 1px 与 maplegd
+    // find_foothold_below(at.x, at.y - 1) 一致。
+    const GameFoothold* under =
+        FindFloorBelow(SDL_FPoint{drop.goal.x, drop.goal.y - 1.0f});
+    if (under == nullptr || under->zmass != group) {
       continue;
     }
     best = std::abs(dx);
@@ -887,6 +924,10 @@ void PetLogicSystem::RunPick(GamePet& pet) {
   }
   // 空中不捡东西（095 里宠物在落地后才拾取）；挂在主人背上、或饿到 0 时也不捡。
   if (pet.hang_back || pet.fh == 0 || pet.fall || pet.fullness == 0) {
+    return;
+  }
+  // Item Pouch 总开关（maplegd PetClient.item_pouch）：关掉后整只宠物什么都不捡。
+  if (!PetGameInstance::ItemPouch()) {
     return;
   }
   // 095 CDropPool::TryPickUpDropByPet：金币要 pickupMeso，道具要 pickupItem 且

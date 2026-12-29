@@ -1745,6 +1745,9 @@ fbs::CharacterT ServerCharacterInstance::LoadCharactert(
   c.attack_speed = g.attack_speed;
   c.gender = g.gender;
   c.effect_item_id = g.effect_item_id;
+  // Item Pouch 总开关：跟着整份角色数据落盘（CharacterSave.character）。
+  // 门控只在客户端做（RunPick / FindDropTarget），服务端不校验这个开关。
+  c.item_pouch = PetGameInstance::ItemPouch();
 
   return c;
 }

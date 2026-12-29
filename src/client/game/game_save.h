@@ -74,6 +74,9 @@ struct CharacterSaveData {
   uint32_t house_town = 0;
   // 当前激活的效果道具 id（0 = 无），存档恢复用。
   uint32_t effect_item_id = 0;
+  // Item Pouch 总开关（maplegd character.item_pouch）：关掉后宠物不捡掉落物。
+  // 随角色存档，缺省开。
+  bool item_pouch = true;
   // 宠物药剂槽（装备窗口 pethp / petmp，maplegd KeySettings.pet_potions）：
   // HP / MP 药的道具 id；0 = 没设置。
   uint32_t pet_potion_hp = 0;

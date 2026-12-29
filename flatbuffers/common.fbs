@@ -50,6 +50,11 @@ table Character{
     // 已启用的效果道具 id（501xxxx，0 = 无）。随角色数据同步，远端据此绘制
     // Item/Cash/0501.img/<id>/effect 的环绕特效。
     effect_item_id:uint32;
+
+    // Item Pouch 总开关（maplegd character.item_pouch）：关掉后宠物不捡任何
+    // 掉落物（道具和金币都不捡）。缺省 true —— 老存档没有这个字段时按开处理，
+    // 与 maplegd 的 `data.get("item_pouch", true)` 一致。
+    item_pouch:bool = true;
 }
 
 table Movement{

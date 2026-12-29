@@ -164,6 +164,10 @@ std::polymorphic<GameItem> LoadSaveItem(const fbs::ItemUnionUnion& data,
         pet.skill = itm->pet->skill;
         pet.expire = itm->pet->expire;
         pet.serial = itm->pet->serial;
+        // 技能位（Item Pouch / Auto Move 等）是后加进 PetSave 的字段：老存档
+        // 读回来是 0，补上模板默认位，否则宠物技能道具会因"先要有 Item Pouch"
+        // 的前置判不过而吃不上。
+        PetGameInstance::EnsurePetSkill(pet, item->id);
         static_cast<GameCashItem&>(*item).pet = std::move(pet);
       }
       return item;
@@ -318,6 +322,9 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
       }
     }
     cs.character = ServerCharacterInstance::LoadGCharacter(c->character);
+    // Item Pouch 总开关：老存档没有这个字段时 flatbuffers 的 schema 默认值就是
+    // true（按开处理），和 maplegd 的 data.get("item_pouch", true) 一致。
+    cs.item_pouch = c->character->item_pouch;
     // 存档/读档都从默认表情开始显示。
     cs.character.face.action = u"default";
     cs.character.face.index = 0;
@@ -493,6 +500,8 @@ GameSaveSystemInstance::LoadResult GameSaveSystemInstance::LoadSave(
       pet.skill = slot->pet->skill;
       pet.expire = slot->pet->expire;
       pet.serial = slot->pet->serial;
+      // 同上：老存档的现金仓库宠物记录技能位是 0，补上模板默认位。
+      PetGameInstance::EnsurePetSkill(pet, item.id);
       item.pet = std::move(pet);
     }
     save_.cash_locker.push_back(std::move(item));
