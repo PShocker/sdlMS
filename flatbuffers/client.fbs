@@ -350,3 +350,12 @@ table ClientCharacterAck {
     client_id:uint64;
     request_id:uint64;
 }
+
+// 回执 ServerCharacterLvUp（同图有人升级）：client_id 是升级的那个人，
+// seq 是 ServerCharacterLvUp.seq（服务端全局单调）。重复/迟到的同一条也要回，
+// 否则服务端会一直重发到死线。
+table ClientCharacterLvUpAck {
+    map_id:uint32;
+    client_id:uint64;
+    seq:uint64;
+}

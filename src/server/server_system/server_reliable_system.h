@@ -22,8 +22,9 @@ namespace sdlms {
 // 不重复结算经验/掉落/入包。
 class ServerReliableSystem {
  public:
-  // 消息种类：待确认表内部按它归类（线上的回执已经按种类拆成 8 张表，
-  // 由 request_handler 把字段摊成 (kind, map_id, key, version) 再交进来）。
+  // 消息种类：待确认表内部按它归类（线上的回执已经按种类拆成一一对应的
+  // Client*Ack 表，由 request_handler 把字段摊成 (kind, map_id, key, version)
+  // 再交进来）。
   enum Kind : uint8_t {
     // ServerMobLifeState：key = mob_index，version = life_version。
     kMobLife = 0,
@@ -48,6 +49,10 @@ class ServerReliableSystem {
     // key = 发送者 client_id，version = ClientCharacter.request_id。
     // 客户端回 ClientCharacterAck 才停。
     kCharacterSync = 9,
+    // ServerCharacterLvUp：同图有人升级，key = 升级者 client_id，
+    // version = ServerCharacterLvUp.seq（服务端全局单调，重传不变）。
+    // 客户端回 ClientCharacterLvUpAck 才停。
+    kCharacterLvUp = 10,
   };
 
   // 序列化一次，再给每个收件人各登记一份重传。

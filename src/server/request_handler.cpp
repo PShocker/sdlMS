@@ -442,6 +442,15 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
           ack.client_id, ack.request_id);
       break;
     }
+    case fbs::NetPayload_ClientCharacterLvUpAck: {
+      auto payload = packet->payload_as_ClientCharacterLvUpAck();
+      fbs::ClientCharacterLvUpAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kCharacterLvUp, ack.map_id,
+          ack.client_id, ack.seq);
+      break;
+    }
     case fbs::NetPayload_ServerCharacterIn: {
       auto payload = packet->payload_as_ServerCharacterIn();
       fbs::ServerCharacterInT r;
@@ -728,10 +737,19 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       auto payload = packet->payload_as_ServerCharacterLvUp();
       fbs::ServerCharacterLvUpT r;
       payload->UnPackTo(&r);
-      if (CharacterGameInstance::others_.contains(r.client_id)) {
-        auto& g = CharacterGameInstance::others_[r.client_id].g_character;
-        ServerCharacterInstance::HandleLvUp(g);
+      // 升级是可靠投递的：没等到回执服务端会每 200 ms 补一份。按 seq 去重，
+      // 重复/迟到的只补回执，不把升级特效和音效再播一遍。seq 为 0（对端没带
+      // 序号）时照旧直接播。
+      auto it = CharacterGameInstance::others_.find(r.client_id);
+      if (it != CharacterGameInstance::others_.end() &&
+          (r.seq == 0 || r.seq > it->second.lvup_seq)) {
+        it->second.lvup_seq = r.seq;
+        ServerCharacterInstance::HandleLvUp(it->second.g_character);
       }
+      // 即使这个角色已经不在 others_ 里（比进图包早到、或已经离场）也要回执，
+      // 否则服务端会一直重发到 30 s 死线。
+      ClientRequest::SendCharacterLvUpAck(SceneSystemInstance::map_id_,
+                                          r.client_id, r.seq);
       break;
     }
     case fbs::NetPayload_ServerCreateMob: {

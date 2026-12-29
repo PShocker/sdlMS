@@ -72,6 +72,10 @@ uint32_t SkillIdFromText(const std::optional<std::u16string>& skill) {
   }
 }
 
+// 升级事件序号：每广播一次升级 +1（全局单调，不复用）。既是可靠投递的待确认
+// 版本键，也是客户端丢弃迟到/重复事件的依据（照交易事件的 event_seq）。
+uint64_t g_next_lvup_seq = 1;
+
 }  // namespace
 
 void ServerCharacterInstance::HandleMv(uint64_t client_id,
@@ -2263,12 +2267,18 @@ void ServerCharacterInstance::HandleLvUp(uint64_t client_id,
       return;
     }
     auto scenes = ServerSceneInstance::scenes_[map_id].clients;
+    // 升级者本人的特效在客户端本地就播了（CharacterStatGameInstance::Upgrade
+    // 直接调 HandleLvUp(sf)），这里只广播给同图的其他人，别让他看两遍。
     scenes.erase(client_id);
     fbs::ServerCharacterLvUpT t;
     t.client_id = client_id;
-    for (auto c : scenes) {
-      ServerResponse::SendToClient(c, t);
-    }
+    // 每一条升级事件一个全局单调的序号，重传时不变；客户端按它去重。
+    t.seq = g_next_lvup_seq++;
+    std::vector<uint64_t> client_ids(scenes.begin(), scenes.end());
+    // 升级特效是一次性结论：丢了同图的其他人就永远看不到那次升级。可靠投递，
+    // 收到 ClientCharacterLvUpAck 才停止重传。
+    ServerReliableSystem::Publish(ServerReliableSystem::kCharacterLvUp, map_id,
+                                  client_id, t.seq, t, client_ids);
   }
 }
 

@@ -193,6 +193,10 @@ struct ClientCharacterAck;
 struct ClientCharacterAckBuilder;
 struct ClientCharacterAckT;
 
+struct ClientCharacterLvUpAck;
+struct ClientCharacterLvUpAckBuilder;
+struct ClientCharacterLvUpAckT;
+
 struct ClientHeartbeatT : public ::flatbuffers::NativeTable {
   typedef ClientHeartbeat TableType;
 };
@@ -4135,6 +4139,90 @@ inline ::flatbuffers::Offset<ClientCharacterAck> CreateClientCharacterAck(
 
 ::flatbuffers::Offset<ClientCharacterAck> CreateClientCharacterAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct ClientCharacterLvUpAckT : public ::flatbuffers::NativeTable {
+  typedef ClientCharacterLvUpAck TableType;
+  uint32_t map_id = 0;
+  uint64_t client_id = 0;
+  uint64_t seq = 0;
+};
+
+struct ClientCharacterLvUpAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ClientCharacterLvUpAckT NativeTableType;
+  typedef ClientCharacterLvUpAckBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MAP_ID = 4,
+    VT_CLIENT_ID = 6,
+    VT_SEQ = 8
+  };
+  uint32_t map_id() const {
+    return GetField<uint32_t>(VT_MAP_ID, 0);
+  }
+  bool mutate_map_id(uint32_t _map_id = 0) {
+    return SetField<uint32_t>(VT_MAP_ID, _map_id, 0);
+  }
+  uint64_t client_id() const {
+    return GetField<uint64_t>(VT_CLIENT_ID, 0);
+  }
+  bool mutate_client_id(uint64_t _client_id = 0) {
+    return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
+  }
+  uint64_t seq() const {
+    return GetField<uint64_t>(VT_SEQ, 0);
+  }
+  bool mutate_seq(uint64_t _seq = 0) {
+    return SetField<uint64_t>(VT_SEQ, _seq, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_MAP_ID, 4) &&
+           VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
+           verifier.EndTable();
+  }
+  ClientCharacterLvUpAckT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ClientCharacterLvUpAckT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ClientCharacterLvUpAck> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterLvUpAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ClientCharacterLvUpAckBuilder {
+  typedef ClientCharacterLvUpAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_map_id(uint32_t map_id) {
+    fbb_.AddElement<uint32_t>(ClientCharacterLvUpAck::VT_MAP_ID, map_id, 0);
+  }
+  void add_client_id(uint64_t client_id) {
+    fbb_.AddElement<uint64_t>(ClientCharacterLvUpAck::VT_CLIENT_ID, client_id, 0);
+  }
+  void add_seq(uint64_t seq) {
+    fbb_.AddElement<uint64_t>(ClientCharacterLvUpAck::VT_SEQ, seq, 0);
+  }
+  explicit ClientCharacterLvUpAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ClientCharacterLvUpAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ClientCharacterLvUpAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ClientCharacterLvUpAck> CreateClientCharacterLvUpAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t map_id = 0,
+    uint64_t client_id = 0,
+    uint64_t seq = 0) {
+  ClientCharacterLvUpAckBuilder builder_(_fbb);
+  builder_.add_seq(seq);
+  builder_.add_client_id(client_id);
+  builder_.add_map_id(map_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<ClientCharacterLvUpAck> CreateClientCharacterLvUpAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterLvUpAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 inline ClientHeartbeatT *ClientHeartbeat::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ClientHeartbeatT>(new ClientHeartbeatT());
   UnPackTo(_o.get(), _resolver);
@@ -5795,6 +5883,38 @@ inline ::flatbuffers::Offset<ClientCharacterAck> ClientCharacterAck::Pack(::flat
       _map_id,
       _client_id,
       _request_id);
+}
+
+inline ClientCharacterLvUpAckT *ClientCharacterLvUpAck::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ClientCharacterLvUpAckT>(new ClientCharacterLvUpAckT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ClientCharacterLvUpAck::UnPackTo(ClientCharacterLvUpAckT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = map_id(); _o->map_id = _e; }
+  { auto _e = client_id(); _o->client_id = _e; }
+  { auto _e = seq(); _o->seq = _e; }
+}
+
+inline ::flatbuffers::Offset<ClientCharacterLvUpAck> CreateClientCharacterLvUpAck(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterLvUpAckT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ClientCharacterLvUpAck::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ClientCharacterLvUpAck> ClientCharacterLvUpAck::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ClientCharacterLvUpAckT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ClientCharacterLvUpAckT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _map_id = _o->map_id;
+  auto _client_id = _o->client_id;
+  auto _seq = _o->seq;
+  return fbs::CreateClientCharacterLvUpAck(
+      _fbb,
+      _map_id,
+      _client_id,
+      _seq);
 }
 
 }  // namespace fbs

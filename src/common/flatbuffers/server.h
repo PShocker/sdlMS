@@ -4154,13 +4154,15 @@ inline ::flatbuffers::Offset<ServerReactorDrop> CreateServerReactorDropDirect(
 struct ServerCharacterLvUpT : public ::flatbuffers::NativeTable {
   typedef ServerCharacterLvUp TableType;
   uint64_t client_id = 0;
+  uint64_t seq = 0;
 };
 
 struct ServerCharacterLvUp FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ServerCharacterLvUpT NativeTableType;
   typedef ServerCharacterLvUpBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_CLIENT_ID = 4
+    VT_CLIENT_ID = 4,
+    VT_SEQ = 6
   };
   uint64_t client_id() const {
     return GetField<uint64_t>(VT_CLIENT_ID, 0);
@@ -4168,10 +4170,17 @@ struct ServerCharacterLvUp FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   bool mutate_client_id(uint64_t _client_id = 0) {
     return SetField<uint64_t>(VT_CLIENT_ID, _client_id, 0);
   }
+  uint64_t seq() const {
+    return GetField<uint64_t>(VT_SEQ, 0);
+  }
+  bool mutate_seq(uint64_t _seq = 0) {
+    return SetField<uint64_t>(VT_SEQ, _seq, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_CLIENT_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            verifier.EndTable();
   }
   ServerCharacterLvUpT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -4186,6 +4195,9 @@ struct ServerCharacterLvUpBuilder {
   void add_client_id(uint64_t client_id) {
     fbb_.AddElement<uint64_t>(ServerCharacterLvUp::VT_CLIENT_ID, client_id, 0);
   }
+  void add_seq(uint64_t seq) {
+    fbb_.AddElement<uint64_t>(ServerCharacterLvUp::VT_SEQ, seq, 0);
+  }
   explicit ServerCharacterLvUpBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4199,8 +4211,10 @@ struct ServerCharacterLvUpBuilder {
 
 inline ::flatbuffers::Offset<ServerCharacterLvUp> CreateServerCharacterLvUp(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t client_id = 0) {
+    uint64_t client_id = 0,
+    uint64_t seq = 0) {
   ServerCharacterLvUpBuilder builder_(_fbb);
+  builder_.add_seq(seq);
   builder_.add_client_id(client_id);
   return builder_.Finish();
 }
@@ -7468,6 +7482,7 @@ inline void ServerCharacterLvUp::UnPackTo(ServerCharacterLvUpT *_o, const ::flat
   (void)_o;
   (void)_resolver;
   { auto _e = client_id(); _o->client_id = _e; }
+  { auto _e = seq(); _o->seq = _e; }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterLvUp> CreateServerCharacterLvUp(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterLvUpT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7479,9 +7494,11 @@ inline ::flatbuffers::Offset<ServerCharacterLvUp> ServerCharacterLvUp::Pack(::fl
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ServerCharacterLvUpT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _client_id = _o->client_id;
+  auto _seq = _o->seq;
   return fbs::CreateServerCharacterLvUp(
       _fbb,
-      _client_id);
+      _client_id,
+      _seq);
 }
 
 inline ServerCreateMobT::ServerCreateMobT(const ServerCreateMobT &o) {

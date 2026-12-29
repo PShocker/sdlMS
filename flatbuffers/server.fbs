@@ -304,6 +304,9 @@ table ServerReactorDrop {
 
 table ServerCharacterLvUp {
     client_id:uint64;
+    // 升级事件的序号（服务端全局单调，重传时不变）。服务端按它重传、客户端按
+    // 它去重：可靠投递补发的同一条不再把升级特效/音效播第二遍。
+    seq:uint64;
 }
 
 table ServerCreateMob {

@@ -62,6 +62,9 @@ struct CharacterOtherData {
   // 已应用的最近一次 ServerCharacter.request_id（可靠广播重传去重用：
   // 重复到达只补 ClientCharacterAck，不能再次 LoadGCharacter 把位置拉回旧快照）。
   uint64_t character_sync_request_id = 0;
+  // 已应用的最近一次 ServerCharacterLvUp.seq（同样用于可靠广播重传去重：
+  // 重复到达只补 ClientCharacterLvUpAck，不能把升级特效和音效再播一遍）。
+  uint64_t lvup_seq = 0;
 };
 
 struct CharacterBoneData {

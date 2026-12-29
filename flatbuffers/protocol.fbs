@@ -107,6 +107,8 @@ union NetPayload {
     // ClientCharacterAck 是其他客户端收到可靠 ServerCharacter 广播后的回执。
     ServerCharacterAck,
     ClientCharacterAck,
+    // 升级广播（ServerCharacterLvUp）的回执（追加在末尾，避免已有 union 编号变化）
+    ClientCharacterLvUpAck,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

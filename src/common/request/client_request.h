@@ -82,6 +82,18 @@ class ClientRequest {
     SendToHost(ack);
   }
 
+  // ServerCharacterLvUp（同图有人升级）的可靠回执：client_id 是升级的那个人，
+  // seq 是 ServerCharacterLvUp.seq（重传时号不变，重复/迟到的也要回）。
+  static void SendCharacterLvUpAck(uint32_t map_id, uint64_t client_id,
+                                   uint64_t seq) {
+    fbs::ClientCharacterLvUpAckT ack{
+        .map_id = map_id,
+        .client_id = client_id,
+        .seq = seq,
+    };
+    SendToHost(ack);
+  }
+
   // 中途造怪的一整批（ServerCreateMob）。
   static void SendCreateMobAck(uint32_t map_id, uint32_t mob_index) {
     fbs::ClientCreateMobAckT ack{.map_id = map_id, .mob_index = mob_index};
