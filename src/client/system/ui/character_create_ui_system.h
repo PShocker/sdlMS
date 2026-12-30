@@ -21,6 +21,9 @@ class CharacterCreateUiSystem : public UiComponentHost<CharacterCreateUiSystem> 
   static std::vector<std::u16string> LoadDefaultWeapon();
 
   static std::vector<std::u16string> LoadHaircolors();
+  // 可选皮肤号（Etc/MakeCharInfo.img/0/info/skin 的 id − 12000，maplegd
+  // CreationRules.skins）：本数据是 0,1,2,3,7,8。
+  static std::vector<char16_t> LoadSkinColors();
   static bool BackAnimate();
 
   static SDL_FPoint LoadPos();

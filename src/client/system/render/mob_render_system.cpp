@@ -76,6 +76,10 @@ bool IsMobLevelVisible(wz::Node* info, const std::u16string& id) {
 }  // namespace
 
 bool MobRenderSystem::RenderMob(GameMob& g_mob) {
+  // 召唤出场：还没到现身时刻就完全不画（maplegd _summon 的 hold）。
+  if (g_mob.appear_at != 0 && Window::dt_now_ < g_mob.appear_at) {
+    return false;
+  }
   auto action_type = MobLogicSystem::LoadActionType(g_mob.action);
   if (action_type == MobLogicSystem::ActionEnum::kRevive) {
     return false;
@@ -409,6 +413,10 @@ void MobRenderSystem::RenderNametag(const std::u16string& text, int32_t level,
 }
 
 bool MobRenderSystem::RenderNametag(GameMob& g_mob) {
+  // 召唤出场：现身之前不画名签（和身体一起 hold）。
+  if (g_mob.appear_at != 0 && Window::dt_now_ < g_mob.appear_at) {
+    return false;
+  }
   // Enemy Info: 0 = No Labels, 1 = Name Only, 2 = HP Only, 3 = Name and HP
   const auto enemy_info = OptionUiSystem::EnemyInfo();
   if (enemy_info == 0 || enemy_info == 2) {

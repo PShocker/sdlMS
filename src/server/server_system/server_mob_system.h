@@ -31,6 +31,9 @@ class ServerMobSystem {
     uint8_t page = 0;
     int32_t fh = 0;
     std::vector<int32_t> mob_ids;
+    // 出场方式（技能 level 的 summonEffect）：>= 0 → 客户端播
+    // Effect/Summon.img/<值> 并延迟现身。-1 = 普通出场。
+    int32_t appear_type = -1;
   };
   static inline std::vector<PendingSummon> pending_summons_;
 

@@ -312,6 +312,16 @@ table ServerCharacterLvUp {
     seq:uint64;
 }
 
+// 角色身上的一次性特效（095 CUser::OnEffect 的 USER_EFFECT type 8；maplegd
+// character_client.gd 的 `_on_user_effect` 那一支 → quest_client.gd::
+// show_quest_effect）：Effect/Quest.img/<effect> 在角色身上播一次。
+// 数据里只有 "0" / "1" 两段；< 0 = 不放。
+table ServerCharacterEffect {
+    client_id:uint64;
+    // Effect/Quest.img 的动画名。
+    effect:int32 = -1;
+}
+
 table ServerCreateMob {
     mobs:[Mob];
 }

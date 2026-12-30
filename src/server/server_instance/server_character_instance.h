@@ -134,6 +134,13 @@ class ServerCharacterInstance {
   static void HandleScrollUse(GameCharacter& g_character, bool success);
   // 转职：BasicEff.img/JobChanged（人物身后）+ Game/JobChanged 音效。
   static void HandleJobChanged(GameCharacter& g_character);
+
+  // 095 CUser::OnEffect 的 USER_EFFECT type 8（maplegd quest_client.gd::
+  // show_quest_effect）：Effect/Quest.img/<effect> 在角色身上播一次。
+  static void HandleCharacterEffect(const fbs::ServerCharacterEffectT& r);
+  // 把这条提示发给该角色自己的客户端（effect < 0 = 不发）。
+  static void SendCharacterEffect(const GameCharacter& g_character,
+                                  int32_t effect);
   static void HandleItemUse(GameCharacter& g_character, const fbs::StateT& st);
 
   // 095 CField::OnBlowWeather：校验天气道具后向同图（含自己）广播。

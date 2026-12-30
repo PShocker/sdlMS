@@ -580,6 +580,9 @@ MobSkillLevel ServerMobInstance::LoadMobSkillLevel(int32_t skill_id,
     }
   }
   out.limit = ReadInt(lv, u"limit", 0);
+  // 召唤类技能（200）的出场方式：被召出来的怪用 Effect/Summon.img/<summonEffect>
+  // 出场（095 CMob::Init default 分支 / maplegd MobSkillData.summon_effect）。
+  out.summon_effect = ReadInt(lv, u"summonEffect", -1);
   auto lt = ReadPoint(lv, u"lt");
   auto rb = ReadPoint(lv, u"rb");
   out.area = SDL_FRect{
@@ -1541,6 +1544,37 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
   g_mob.ani_time = 0;
   g_mob.ani_animate = true;
 
+  // 召唤出场（095 CMob::Init 的 default 分支 / maplegd field_mobs.gd::_summon）：
+  // appear_type >= 0 表示这只怪是被召出来的 —— Effect/Summon.img/<appear_type>
+  // 在出生点播一次（不翻转），怪物在 appear_option + 该动画的 "delay" 毫秒之后
+  // 才现身；在这之前不画、不动。
+  std::u16string summon_effect_path;
+  uint64_t summon_appear_at = 0;
+  if (m->appear_type >= 0) {
+    auto text = std::to_string(m->appear_type);
+    summon_effect_path = u"Summon.img/" + std::u16string(text.begin(), text.end());
+    auto* node = WzResource::effect_ == nullptr
+                     ? nullptr
+                     : WzResource::effect_->find(summon_effect_path);
+    if (node != nullptr) {
+      const uint64_t option =
+          m->appear_option > 0 ? static_cast<uint64_t>(m->appear_option) : 0u;
+      // 动画节点自己的 "delay"（maplegd effect.properties["delay"]，缺省 0）。
+      uint64_t delay = 0;
+      if (auto* dn = node->get_child(u"delay");
+          dn != nullptr && dn->type == wz::Type::Int) {
+        const auto v = static_cast<wz::Property<int32_t>*>(dn)->get();
+        delay = v > 0 ? static_cast<uint64_t>(v) : 0u;
+      }
+      if (option + delay > 0) {
+        g_mob.appear_at = Window::dt_now_ + option + delay;
+      }
+      summon_appear_at = option;
+    } else {
+      summon_effect_path.clear();
+    }
+  }
+
   // 095：进图补发的怪物状态（服务端 scene 同步的 states）。
   // DEBUFF 的 time 是服务端绝对时间；BUFF_SKILL 的 time 是剩余持续时间。
   for (const auto& s : m->states) {
@@ -1585,6 +1619,13 @@ void ServerMobInstance::HanleServerMob(const std::unique_ptr<fbs::MobT>& m) {
   }
 
   data[g_mob.index] = {g_mob, {}};
+  // 召唤出场特效：在出生点播一次（不翻转）。要放在 data[g_mob.index] 之后 ——
+  // AddEffect 用怪物的位置算相对偏移。
+  if (!summon_effect_path.empty()) {
+    MobGameInstance::AddEffect(g_mob.index, 2, summon_effect_path, g_mob.pos.x,
+                               g_mob.pos.y, g_mob.pos.x, g_mob.pos.y, 0, false,
+                               summon_appear_at);
+  }
   return;
 }
 

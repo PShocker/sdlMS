@@ -53,7 +53,11 @@ std::u16string ToU16(uint32_t value) {
 }
 
 wz::Node* FindEffectRoot(uint8_t kind, const std::u16string& path) {
-  wz::Files* files = kind == 1 ? WzResource::skill_ : WzResource::mob_;
+  // kind 0 = Mob.wz（怪物自己的特效），1 = Skill.wz（MobSkill），
+  // 2 = Effect.wz（召唤出场 Effect/Summon.img/<type> 等）。
+  wz::Files* files = kind == 1   ? WzResource::skill_
+                     : kind == 2 ? WzResource::effect_
+                                 : WzResource::mob_;
   if (files == nullptr) {
     return nullptr;
   }

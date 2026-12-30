@@ -172,6 +172,15 @@ table Mob{
     // 迟到的旧死亡通知，并只在第一次应用新版本时结算经验/掉落。
     life_version:uint64;
     dead:bool;
+
+    // 出场方式（095 CMob::Init 的 appear type；maplegd MobPackets.APPEAR_*）：
+    //   -1 普通刷怪（APPEAR_NORMAL）   -2 重新生成、淡入（APPEAR_REGEN）
+    //   -3 被复活（APPEAR_REVIVED，appear_option = 原怪 index）
+    //   >= 0 被召唤：Effect/Summon.img/<appear_type> 播一次，怪物在
+    //        appear_option + 该动画 delay 毫秒之后才现身
+    //        （095 的 Effect/Summon.img/%d + dwOption；maplegd _summon）。
+    appear_type:int8 = -1;
+    appear_option:int32;
 }
 
 table Face{

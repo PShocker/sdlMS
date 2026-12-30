@@ -1788,6 +1788,7 @@ void ServerMobSystem::RunSkillHit(ServerMob& mob) {
       summon.page = mob.page;
       summon.fh = mob.fh;
       summon.mob_ids = level.summon_ids;
+      summon.appear_type = level.summon_effect;
       pending_summons_.push_back(std::move(summon));
     }
     return;
@@ -3899,6 +3900,8 @@ void ServerMobSystem::RunPendingSummons() {
     for (size_t i = 0; i < summon.mob_ids.size(); ++i) {
       fbs::MobT m;
       m.mob_id = summon.mob_ids[i];
+      // 出场方式随怪物一起下发（maplegd _summon 的 appear_type = skill.summon_effect）。
+      m.appear_type = static_cast<int8_t>(summon.appear_type);
       m.state = std::make_unique<fbs::LifeStateT>(fbs::LifeStateT{
           .x = summon.x + static_cast<float>(i) * 30.0f - 15.0f,
           .y = summon.y,

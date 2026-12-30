@@ -795,6 +795,13 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
       }
       break;
     }
+    case fbs::NetPayload_ServerCharacterEffect: {
+      auto payload = packet->payload_as_ServerCharacterEffect();
+      fbs::ServerCharacterEffectT r;
+      payload->UnPackTo(&r);
+      ServerCharacterInstance::HandleCharacterEffect(r);
+      break;
+    }
     case fbs::NetPayload_ServerTrapAttack: {
       auto payload = packet->payload_as_ServerTrapAttack();
       fbs::ServerTrapAttackT r;

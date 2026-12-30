@@ -630,6 +630,11 @@ void MobLogicSystem::RunDebuff(GameMob& g_mob) {
 }
 
 void MobLogicSystem::RunStateMachine(GameMob& g_mob) {
+  // 召唤出场：现身之前这只怪是 hold 住的 —— 不走状态机（不动、不放技能、
+  // 不结算碰撞），maplegd _summon 的 "hidden, harmless, untargetable and still"。
+  if (g_mob.appear_at != 0 && Window::dt_now_ < g_mob.appear_at) {
+    return;
+  }
   auto action_type = LoadActionType(g_mob.action);
   if (action_type == ActionEnum::kDie) {
     g_mob.gauge.reset();

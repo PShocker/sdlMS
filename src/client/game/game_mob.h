@@ -84,6 +84,11 @@ struct GameMob {
   // 复活开始时刻；非 0 时 alpha 在 1 秒内由 0 渐显到 255。
   uint64_t revive_time = 0;
 
+  // 召唤出场（095 CMob::Init / maplegd _summon）：这只怪是被召出来的时，
+  // 到这一刻才现身；在此之前完全不画、不动（Effect/Summon.img/<type> 在
+  // 出生点播一次）。0 = 已经现身。
+  uint64_t appear_at = 0;
+
   uint32_t ani_index = 0;
   uint32_t ani_time = 0;
   bool ani_animate = true;

@@ -1906,6 +1906,40 @@ void ServerCharacterInstance::HandleJobChanged(GameCharacter& g_character) {
   AudioGameInstance::PlayNow(u"Game.img/JobChanged", g_character.pos);
 }
 
+// 095 CUser::OnEffect 的 USER_EFFECT type 8（maplegd character_client.gd 的
+// `_on_user_effect` → quest_client.gd::show_quest_effect）：Effect/Quest.img/
+// <effect> 在角色身上播一次，跟随角色、无音效、画在人物前面
+// （maplegd 的 free effect 层 z 398500：气球之上、伤害数字之下）。
+void ServerCharacterInstance::HandleCharacterEffect(
+    const fbs::ServerCharacterEffectT& r) {
+  auto& self = CharacterGameInstance::self_;
+  if (self.id != r.client_id || r.effect < 0) {
+    return;
+  }
+  const auto name = std::to_string(r.effect);
+  GameEffect e = {
+      .id = u"Quest.img/" + std::u16string(name.begin(), name.end()),
+      .index = 0,
+      .time = 0,
+      .delay = 0,
+      .lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect),
+      .type = GameEffect::EffectType::kEffect,
+      .pos = SDL_FPoint{0, 0},
+      .z = true,
+  };
+  self.effect.emplace_back(e);
+}
+
+void ServerCharacterInstance::SendCharacterEffect(
+    const GameCharacter& g_character, int32_t effect) {
+  fbs::ServerCharacterEffectT r;
+  r.client_id = g_character.id;
+  r.effect = effect;
+  // 一次性特效：丢了就是没看见，可以重发；这里丢消息即可（和 095 的
+  // USER_EFFECT 一样不走可靠通道）。
+  ServerResponse::SendToClient(g_character.id, r);
+}
+
 void ServerCharacterInstance::HandleScrollUse(GameCharacter& g_character,
                                               bool success) {
   GameEffect e = {

@@ -538,6 +538,52 @@ std::vector<std::u16string> CharacterCreateUiSystem::LoadHaircolors() {
   return r;
 }
 
+// 可选皮肤号：Etc/MakeCharInfo.img/0/info/skin/<n>/id 减 12000（maplegd
+// login.py 的 CreationRules.skins = id − 12000，按子节点序号排）。本数据是
+// 0,1,2,3,7,8 —— 7「白皙」和 8「土色」之前硬编码 0..3 时选不到。
+// 皮肤号直接写在 head / body id 的末位（00012000 / 00002000），所以这里返回
+// 的是一位数字。取不到数据时退回 0..3。
+std::vector<char16_t> CharacterCreateUiSystem::LoadSkinColors() {
+  std::vector<char16_t> skins;
+  if (WzResource::etc_ != nullptr) {
+    auto* root = WzResource::etc_->find(u"MakeCharInfo.img/0/info/skin");
+    if (root != nullptr && root->get_children() != nullptr) {
+      std::vector<std::pair<int, char16_t>> found;
+      int fallback_index = 0;
+      for (const auto& [key, nodes] : *root->get_children()) {
+        if (nodes.empty() || nodes[0] == nullptr) {
+          continue;
+        }
+        auto* id_node = nodes[0]->get_child(u"id");
+        if (id_node == nullptr || id_node->type != wz::Type::Int) {
+          continue;
+        }
+        const int id = static_cast<wz::Property<int32_t>*>(id_node)->get();
+        const int skin = id - 12000;
+        if (skin < 0 || skin > 9) {
+          continue;
+        }
+        int index = fallback_index;
+        try {
+          index = std::stoi(std::string(key.begin(), key.end()));
+        } catch (...) {
+          // 子节点名不是数字时按出现顺序排。
+        }
+        found.emplace_back(index, static_cast<char16_t>(u'0' + skin));
+        ++fallback_index;
+      }
+      std::ranges::sort(found, {}, &std::pair<int, char16_t>::first);
+      for (const auto& entry : found) {
+        skins.push_back(entry.second);
+      }
+    }
+  }
+  if (skins.empty()) {
+    skins = {u'0', u'1', u'2', u'3'};
+  }
+  return skins;
+}
+
 void CharacterCreateUiSystem::ResetCharacter(bool g) {
   gender_ = g;
 
@@ -648,31 +694,40 @@ void CharacterCreateUiSystem::EventButtonHairColorNext() {
 }
 
 void CharacterCreateUiSystem::EventButtonSkinColorPrev() {
+  auto skins = LoadSkinColors();
   auto head_id = g_character_.head;
   auto body_id = g_character_.body;
-  auto back = head_id.back();
-  if (back > u'0') {
-    back -= 1;
+  auto it = std::ranges::find(skins, head_id.back());
+  // 当前皮肤不在表里时落到表的最后一项；否则上一项（到头回绕）。
+  if (it == skins.end()) {
+    it = skins.end() - 1;
+  } else if (it == skins.begin()) {
+    it = skins.end() - 1;
   } else {
-    back = u'3';
+    --it;
   }
-  head_id.back() = back;
-  body_id.back() = back;
+  head_id.back() = *it;
+  body_id.back() = *it;
   CharacterGameInstance::AddBody(g_character_, body_id);
   CharacterGameInstance::AddHead(g_character_, head_id);
 }
 
 void CharacterCreateUiSystem::EventButtonSkinColorNext() {
+  auto skins = LoadSkinColors();
   auto head_id = g_character_.head;
   auto body_id = g_character_.body;
-  auto back = head_id.back();
-  if (back < u'3') {
-    back += 1;
+  auto it = std::ranges::find(skins, head_id.back());
+  // 当前皮肤不在表里时落到表的第一项；否则下一项（到尾回绕）。
+  if (it == skins.end()) {
+    it = skins.begin();
   } else {
-    back = u'0';
+    ++it;
+    if (it == skins.end()) {
+      it = skins.begin();
+    }
   }
-  head_id.back() = back;
-  body_id.back() = back;
+  head_id.back() = *it;
+  body_id.back() = *it;
   CharacterGameInstance::AddBody(g_character_, body_id);
   CharacterGameInstance::AddHead(g_character_, head_id);
 }
