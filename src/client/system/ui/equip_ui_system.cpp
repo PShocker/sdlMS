@@ -69,9 +69,11 @@ constexpr float kBeautyAlbumW = 109.0f;
 constexpr float kBeautyAlbumH = 27.0f;
 constexpr const char16_t* kBeautyLayers[] = {u"hair", u"face", u"skin"};
 
-// 装饰页底部的 EFFECTS 按钮（Equipment.img/button:effects，42x16，位置 (6,286)）。
+// 装饰页底部的特效按钮（Equipment.img/button:effects，42x16，位置 (6,289)）。
+// 本地化背景的白色下边线在 y=287；从蓝灰色底栏起始行 y=289 放下按钮，
+// 既露出完整的白色背景，也让 16px 高的按钮正好落在底栏内。
 constexpr float kEffectsX = 6.0f;
-constexpr float kEffectsY = 286.0f;
+constexpr float kEffectsY = 289.0f;
 constexpr float kEffectsW = 42.0f;
 constexpr float kEffectsH = 16.0f;
 
@@ -202,7 +204,7 @@ int EquipUiSystem::RingOrdinal(const std::optional<EquipMouseIndex>& index) {
 SDL_FPoint EquipUiSystem::LoadWh() {
   // 窗口尺寸按 UI.wz 的 backgrnd（174 x 308）算。sdlMS.wz 里的本地化
   // 覆盖背景只有 175 x 289（少了 EFFECTS 所在的底部条），不能拿它当窗口
-  // 尺寸，否则 (6,286) 的按钮会掉到背景外面。
+  // 尺寸，否则 (6,289) 的按钮会掉到背景外面。
   static const SDL_FPoint wh = [] {
     auto* node = WzResource::ui_->find_fallback(u"Equipment.img/backgrnd");
     if (node == nullptr) {
@@ -236,7 +238,7 @@ void EquipUiSystem::RenderBackgrnd() {
     Window::Render(texture, nullptr, &pos_rect);
   };
   // 先画 WZ 原本的 174x308（带底部条），再叠本地化覆盖的 175x289：
-  // 中文字保留，EFFECTS 按钮仍按 (6,286) 落在底部条里。
+  // 中文字保留，特效按钮按 (6,289) 落在底部条里，不遮住白色下边线。
   draw(backgrnd);
   if (localized_node != base_node) {
     draw(localized);
@@ -896,7 +898,7 @@ bool EquipUiSystem::CursorIn() {
   if (SDL_PointInRectFloat(&mouse, &pos_rect)) {
     return true;
   }
-  // 装饰页底部的 EFFECTS 按钮（位置 (6,286)，42x16）也算进窗口命中。
+  // 装饰页底部的特效按钮（位置 (6,289)，42x16）也算进窗口命中。
   if (active_tab_ == 1) {
     SDL_FRect effects_rect{pos_.x + kEffectsX, pos_.y + kEffectsY, kEffectsW,
                            kEffectsH};

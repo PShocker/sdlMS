@@ -86,7 +86,8 @@ class CharacterLogicSystem {
   static bool RunFlip(GameCharacter& g_character);
   static void RunPick(GameCharacter& g_character);
   static bool RunWalk(GameCharacter& g_character);
-  static bool RunFall(GameCharacter& g_character);
+  // hard_landing 非空时回报本次落地是否实际触发了坠落伤害并接管了动作。
+  static bool RunFall(GameCharacter& g_character, bool* hard_landing = nullptr);
   static bool RunJump(GameCharacter& g_character);
   static bool RunProne(GameCharacter& g_character);
   static bool RunClimb(GameCharacter& g_character);
@@ -102,6 +103,9 @@ class CharacterLogicSystem {
   static bool RunSeat(GameCharacter& g_character);
   static bool RunFace(GameCharacter& g_character);
   static void RunTomb(GameCharacter& g_character);
+  // maplegd FaceExpression.HIT：受击表情持续到本次无敌窗口结束（不是表情动画
+  // 四秒的默认播放时长）。同表情再次受击也必须从第一帧重播并重算截止时间。
+  static void ShowHitFace(GameCharacter& g_character, uint64_t duration_ms);
 
   static void RunItem(GameCharacter& g_character);
   static void RunRecovery(GameCharacter& g_character);
@@ -213,6 +217,13 @@ class CharacterLogicSystem {
   static void RunBeingHit(float x, uint64_t num,
                           std::optional<uint32_t> attacker_mob_index =
                               std::nullopt);
+  // maplegd player_hits.on_landed_hard / CVecCtrlUser 0x140A55500：
+  // 落地时若已连续高速下落超过 44 个 update，按 update 数算伤并走统一的
+  // 受击表现（受击表情、紫色伤害数字、闪灰、5 秒 alert、朝面向方向击退）。
+  // 返回 true 表示实际受伤并接管了动作/速度，RunFall 的调用方应结束本次落地。
+  static bool RunFallDamage(uint32_t fast_falling_updates);
+  // max(1, 36 - 336 / (updates - 18))；仅对 updates > 44 调用。
+  static uint32_t CalcFallDamage(uint32_t fast_falling_updates);
   // 本地角色回复 HP 的蓝色数字（对齐 maplegd user_effect_heal /
   // ServerPassives 的 Drain 与 Critical Recovery 反馈）。
   static void ShowHealNumber(int32_t amount);
@@ -341,6 +352,11 @@ class CharacterLogicSystem {
   static inline uint64_t self_recovery_time_;
   static inline uint64_t self_mp_recovery_time_;
   static inline uint64_t self_invincible_cooldown_;
+  // 真正的受击命中无敌绝对时间（maplegd body_attack.timer_ms > 0）。
+  // self_invincible_cooldown_ 同时被 Dark Sight / Rush / 换图淡入淡出复用，
+  // 不能用来判断是否在受击无敌中（否则隐身或 Rush 下坠落永远不掉血）。
+  // 回避无敌仍单独记在 self_miss_invincible_cooldown_（对应 timer_ms < 0）。
+  static inline uint64_t self_hit_invincible_cooldown_ = 0;
   // 回避后的无敌窗口（maplegd BodyAttack：命中写正计时 +1500ms、回避写负计时
   // −1500ms；两者都不受"触碰伤害"检测，但只有命中会挡"怪物主动攻击"）。
   // 这里用绝对时间表示：只在 mob_logic_system 的触碰判定里被检查。
@@ -353,6 +369,10 @@ class CharacterLogicSystem {
 
   static inline float self_fall_min_;
   static inline int32_t self_fall_fh_;
+  // maplegd PlayerMovementController.fall_updates：只累计“更新开始时
+  // vy >= 500”的下落时段。sdlMS 是可变的帧间隔，因此按 30ms 一个逻辑
+  // update 累积（最后一个高速下落并落地的 update 也计入）。
+  static inline uint64_t self_fall_fast_ms_ = 0;
   // 最近一次上报给服务端的 HP/MAX_HP（用于增量同步；进图时会被强制重置）。
   static inline int32_t self_hp_synced_ = 0;
   static inline int32_t self_max_hp_synced_ = 0;

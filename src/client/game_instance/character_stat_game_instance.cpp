@@ -1366,9 +1366,11 @@ uint64_t CharacterStatGameInstance::ApplyDamageAbsorb(uint64_t damage) {
   if (absorb <= 0 || damage == 0) {
     return damage;
   }
-  const uint64_t taken =
-      damage * static_cast<uint64_t>(100 - absorb) / 100;
-  return std::max<uint64_t>(1, taken);
+  // maplegd DamageFormulas.get_bless_absorbed → player_hits._take_damage：
+  // max(1, damage - floor(damage * y / 100))。先算吸收量再减，不能把
+  // (100 - y)% 先相乘后取整（例如 24 点伤害、5% 时结果是 23 而不是 22）。
+  const uint64_t absorbed = damage * static_cast<uint64_t>(absorb) / 100;
+  return std::max<uint64_t>(1, damage - absorbed);
 }
 
 uint32_t CharacterStatGameInstance::CalcHitChance(uint32_t mob_eva,

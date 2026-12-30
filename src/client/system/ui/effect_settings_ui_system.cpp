@@ -16,6 +16,8 @@
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
+#include <wz/Node.h>
+#include <wz/Property.h>
 
 #include <algorithm>
 #include <array>
@@ -27,8 +29,9 @@ namespace sdlms {
 
 namespace {
 
-// 窗口 229x255；标题 "EFFECTS SETTINGS" 已经画在背景里，客户端只补
-// "WEAPON" 小标题、五行标签、说明文字、勾选框和按钮。
+// 窗口 229x255；标题已由 sdlMS.wz 的本地化背景画成“特效设置”，客户端只补
+// "WEAPON" 小标题、五行标签、说明文字、勾选框和按钮。按钮图同样来自
+// sdlMS.wz 的本地化覆盖。
 // 行顺序 = EffectOptions 位序（maplegd EffectSettingsWindow.ROWS）。
 // 文案都在 sdlMS.wz（effectset/*），首次使用时读取，避免静态初始化早于 WZ
 // 加载。
@@ -78,9 +81,28 @@ inline const char16_t* EffectNote() {
       u"them.");
   return note.c_str();
 }
-constexpr float kNoteX = 10.0f;
+
+// 说明文字字号以 UI.wz 的 font:desc 为准；sdlMS.wz 将它覆盖为 12 号。
+inline int EffectNoteFontSize() {
+  static const int size = [] {
+    auto* node = WzResource::ui_->find(
+        u"Equipment.img/effects/font:desc/fontSize");
+    if (node != nullptr && node->type == wz::Type::Int) {
+      const int value = static_cast<wz::Property<int>*>(node)->get();
+      if (value > 0) {
+        return value;
+      }
+    }
+    return 12;
+  }();
+  return size;
+}
+
+// 12 号时整行中文宽 216px；左移 1px，右边仍留在背景的白色内容区内
+// （x=4..224），不会压到 x=225 的边框。
+constexpr float kNoteX = 9.0f;
 constexpr float kNoteY = 182.0f;
-constexpr float kNoteW = 211.0f;
+constexpr float kNoteW = 216.0f;
 constexpr float kNoteLine = 14.0f;
 
 }  // namespace
@@ -116,7 +138,7 @@ void EffectSettingsUiSystem::RenderTexts() {
   }
 
   // 说明文字按词换行（maplegd UiRichText.wrap），行距 14。
-  Freetype::LoadSize(11);
+  Freetype::LoadSize(static_cast<uint8_t>(EffectNoteFontSize()));
   Freetype::LoadColor(0, 0, 0, 255);
   std::vector<std::u16string> lines;
   std::u16string line;

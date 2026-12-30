@@ -198,8 +198,11 @@ void StatusbarMenuUiSystem::RenderTitle() {
     }
   }
   SDL_SetTextureAlphaMod(t, alpha_);
-  SDL_FRect pos{x + 6, y + 8, static_cast<float>(t->w),
-                static_cast<float>(t->h)};
+  // 中文标题素材是 4x 超采样的 216x56 画布（Microsoft YaHei Regular 12，
+  // 不加粗），仍按 54x14 的逻辑尺寸显示。y+5 与白色标题带 y=5..18 完全
+  // 同高，字形 alpha 包围盒在其中按上下等距居中（高分辨率下各留约半像素）。
+  SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+  SDL_FRect pos{x + 6, y + 5, 54.0F, 14.0F};
   Window::Render(t, nullptr, &pos);
 }
 

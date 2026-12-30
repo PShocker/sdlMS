@@ -526,8 +526,10 @@ UIComponents& StatusbarUiSystem::GetComponent() {
       stat,          //
       skill,         //
       key,           //
-      // 快捷栏显示时是 QuickSlot（点了收起），收起时换成 QuickSlotD（点了展开）。
-      QuickSlotUiSystem::shown_ ? quick_slot : quick_slot_d,  //
+      // QuickSlot 是向上箭头（点击展开），QuickSlotD 是向下箭头（点击收起）。
+      // 快捷栏展开时显示 QuickSlotD，收起时显示 QuickSlot，与 maplegd 的
+      // _show_quick_slot_buttons 一致。
+      QuickSlotUiSystem::shown_ ? quick_slot_d : quick_slot,  //
       // 聊天记录窗收起时换成 ChatLogMax（＋，点了展开），展开时是 ChatLogMin
       // （－，点了收起）——和 maplegd 的 CHAT_COLLAPSED / CHAT_EXPANDED 一致。
       // chat_type_ 有值就是展开态（RenderChat 也按它画白条）。

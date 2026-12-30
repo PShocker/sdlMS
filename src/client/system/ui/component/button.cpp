@@ -53,6 +53,9 @@ void Button::Render() {
   if (texture == nullptr) {
     return;
   }
+  // 本地化 StatusBar 底栏按钮的素材以 4x 超采样保存，最终仍按 rect 的
+  // 73x34 逻辑尺寸显示；显式使用线性采样让高分辨率字形平滑缩回 1x。
+  SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
   if (disabled_fallback) {
     SDL_SetTextureColorMod(texture, 128, 128, 128);
   }

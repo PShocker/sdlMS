@@ -228,9 +228,12 @@ UIComponents& MinimapUiSystem::GetComponent() {
     auto wh = LoadWh();
     const bool enable = LoadCanvasTexture() != nullptr;
     // 最小化标题条与最大化使用同一组按钮布局。
+    // BtMap 的 WORLD 已汉化为宋体 12 号“大地图”：原 36x12 放不下 35x12 的
+    // 字面及 1px 边框，橙色按钮右边缘不动、向左扩 2px，上下各扩 1px
+    // 为 38x14，恰好占满标题白带 y=5..18；点击矩形同步。
     components_.push_back(
         Button{.node = buttons_nodes[0],
-               .rect = SDL_FRect{wh.x - 42 + pos_.x, 6 + pos_.y, 36, 12},
+               .rect = SDL_FRect{wh.x - 44 + pos_.x, 5 + pos_.y, 38, 14},
                .callback = EventWorldMap,
                .enable = enable,
                .focused = focused});
@@ -249,7 +252,7 @@ UIComponents& MinimapUiSystem::GetComponent() {
   } else {
     components_.push_back(Button{
         .node = buttons_nodes[0],
-        .rect = SDL_FRect{backgrnd_max_wh.x - 42 + pos_.x, 6 + pos_.y, 36, 12},
+        .rect = SDL_FRect{backgrnd_max_wh.x - 44 + pos_.x, 5 + pos_.y, 38, 14},
         .callback = EventWorldMap,
         .focused = focused});
     components_.push_back(

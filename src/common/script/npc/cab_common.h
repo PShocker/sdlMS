@@ -252,20 +252,4 @@ inline void RegularSelect(const RegularCab* cab) {
   NpcDlgUiSystem::Open();
 }
 
-// 对话入口：开场白后进入目的地选择。
-inline void RegularStart(const RegularCab* cab) {
-  if (cab == nullptr) {
-    return;
-  }
-  const std::u16string npc_id = cab->npc_id;
-  // 095 "Hello, I drive the Regular Cab. ..."
-  ShowScript(
-      npc_id,
-      WzResource::LoadMSString(
-          u"RegularStart/t0",
-          u"你好，我是普通出租车的司机。\n想又快又安全地在城镇之间移动的话，"
-          u"就来坐我的出租车吧，价格公道。"),
-      NpcDlgUiSystem::NpcDlgButton::kOk, [cab] { RegularSelect(cab); });
-}
-
 }  // namespace sdlms::cab

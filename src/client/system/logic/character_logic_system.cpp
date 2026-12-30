@@ -80,6 +80,18 @@ namespace sdlms {
 
 namespace {
 
+// maplegd PlayerMovementController / PlayerHits：
+//   FAST_FALL_SPEED = 500 px/s
+//   FALL_DAMAGE_UPDATES = 44（用 30ms 的逻辑 update 计数，落地那一次也计入）
+//   MapInfoData.FieldLimit.NO_FALL_DAMAGE = 1 << 20
+constexpr float kFallDamageSpeed = 500.0f;
+constexpr uint32_t kFallDamageUpdates = 44;
+constexpr uint32_t kFallUpdateMs = 30;
+constexpr int32_t kNoFallDamageFieldLimit = 1 << 20;
+constexpr uint64_t kHitInvulnerableMs = 1500;
+constexpr uint64_t kHitAlertMs = 5000;
+constexpr float kHitKnockbackSpeed = 270.0f;
+
 int32_t LoadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
   if (node == nullptr) {
     return def;
@@ -709,6 +721,14 @@ bool CharacterLogicSystem::RunFaceAction(GameCharacter& g_character,
   return true;
 }
 
+void CharacterLogicSystem::ShowHitFace(GameCharacter& g_character,
+                                       uint64_t duration_ms) {
+  g_character.face.action = u"hit";
+  g_character.face.index = 0;
+  g_character.face.time = 0;
+  g_character.face.destroy = Window::dt_now_ + duration_ms;
+}
+
 void CharacterLogicSystem::ResetUiPreview(GameCharacter& g_character) {
   g_character.color = {255, 255, 255, 255};
   g_character.face.action = u"default";
@@ -1227,9 +1247,23 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
   return r;
 }
 
-bool CharacterLogicSystem::RunFall(GameCharacter& g_character) {
+bool CharacterLogicSystem::RunFall(GameCharacter& g_character,
+                                   bool* hard_landing) {
+  if (hard_landing != nullptr) {
+    *hard_landing = false;
+  }
   if (self_fh_ != 0) {
+    self_fall_fast_ms_ = 0;
     return false;
+  }
+  // maplegd PlayerMovementController.prepare_update（0x140A43890）：
+  // update 开始时 vy >= 500 才计入连续高速下落；不足 500 立即清零。
+  // sdlMS 一帧的物理时长不固定，以 30ms 为一个逻辑 update 累积，使
+  // 60/120/144Hz 下的判伤高度与地图表现不随帧率改变。
+  if (self_vspeed_ >= kFallDamageSpeed) {
+    self_fall_fast_ms_ += static_cast<uint64_t>(Window::delta_time_);
+  } else {
+    self_fall_fast_ms_ = 0;
   }
   // 095 nFreeze：冰冻期间不能改变水平速度（相当于定身在空中）。
   const bool frozen =
@@ -1258,10 +1292,152 @@ bool CharacterLogicSystem::RunFall(GameCharacter& g_character) {
                         fall_collide, true, self_fh_, g_character.page,
                         FootholdGameInstance::data_, self_fall_fh_);
   if (!r) {
+    // 落地这次 update 也参与计数；先取走计数并清零，避免下一次普通
+    // 行走/起跳沿用上一次的下落累计。
+    const uint32_t fall_updates =
+        static_cast<uint32_t>(self_fall_fast_ms_ / kFallUpdateMs);
+    self_fall_fast_ms_ = 0;
     self_two_jump_cooldown_ = 0;
     self_fall_fh_ = self_fh_;
+    if (fall_updates > kFallDamageUpdates && RunFallDamage(fall_updates)) {
+      if (hard_landing != nullptr) {
+        *hard_landing = true;
+      }
+      // 物理上已经落地，但受击击退已把角色重新设为腾空动作；告诉调用方
+      // 不要再用普通的“落地→站立”覆盖受击动作与速度。
+      return true;
+    }
   }
   return r;
+}
+
+uint32_t CharacterLogicSystem::CalcFallDamage(
+    uint32_t fast_falling_updates) {
+  if (fast_falling_updates <= 18) {
+    return 0;
+  }
+  // maplegd PlayerHits.on_landed_hard（CVecCtrlUser 0x140A55500）：
+  // max(1, 36 - 336 / (fast_falling_updates - 18))，整数除法向零取整。
+  return static_cast<uint32_t>(std::max<int32_t>(
+      1, 36 - 336 / static_cast<int32_t>(fast_falling_updates - 18)));
+}
+
+bool CharacterLogicSystem::RunFallDamage(uint32_t fast_falling_updates) {
+  auto& sf = CharacterGameInstance::self_;
+  const uint64_t now = Window::dt_now_;
+  // maplegd on_landed_hard：仅在受击计时器正好为 0（未处于命中/闪避后的
+  // 无敌窗口）、未死亡且地图没有 fieldLimit.NO_FALL_DAMAGE 时生效。
+  // 这里不能拿共享的 self_invincible_cooldown_ 代替受击计时器：Dark Sight
+  // 每帧把它续到 now+100，Rush 期间也会续 100ms，它们都不是 body_attack
+  // 的无敌窗口。用专门的 self_hit_invincible_cooldown_ 与回避窗口判断。
+  if (self_hit_invincible_cooldown_ > now ||
+      self_miss_invincible_cooldown_ > now || sf.action == u"dead" ||
+      (MapInfoGameInstance::LoadFieldLimit(SceneSystemInstance::map_id_) &
+       kNoFallDamageFieldLimit) != 0) {
+    return false;
+  }
+
+  // 不掷命中/回避，不经过防御、等级减伤或 Stance：maplegd 明言坠落伤只走
+  // “同一次受击”的后半段。Bless 吸收与其它承伤被动按 sdlMS 已有受击入口
+  // 的次序列入：先 Bless，再处理 Magic Guard 等承伤技能。
+  const uint64_t damage_after_bless = CharacterStatGameInstance::ApplyDamageAbsorb(
+      CalcFallDamage(fast_falling_updates));
+  uint64_t hp_damage = damage_after_bless;
+  // 受击处理期间技能可能结束自己（例如 4111000 Meso Saver 在致命伤时
+  // 会 erase 当前 buff）；先复制回调再调用，避免遍历中删除元素造成 UB。
+  std::vector<std::function<uint64_t(GameMob*, uint64_t)>> hit_handlers;
+  hit_handlers.reserve(SkillGameInstance::ski_.size());
+  for (const auto& buff : SkillGameInstance::ski_) {
+    if (buff.hit) {
+      hit_handlers.push_back(buff.hit);
+    }
+  }
+  for (auto& hit : hit_handlers) {
+    hp_damage = hit(nullptr, hp_damage);
+  }
+
+  // 受击会把坐着的人站起（maplegd _take_damage）；坠落时通常已经在空中，
+  // 这里仍按共用受击规则处理。
+  const ActionEnum action_type = LoadActionType(sf);
+  // maplegd _take_damage 不打断一次性攻击/技能动作。保留当前动作，让
+  // kAttack/kSkill 分支继续推进 RunAnimate，只施加伤害和移动冲量。
+  const bool keep_once_action =
+      action_type == ActionEnum::kAttack || action_type == ActionEnum::kSkill;
+  if (action_type == ActionEnum::kSit) {
+    RunUnsitChair(sf);
+  }
+
+  // _take_damage 的命中分支：+1500ms 无敌（不是回避），并启动 5 秒 alert。
+  self_invincible_cooldown_ = now + kHitInvulnerableMs;
+  self_hit_invincible_cooldown_ = now + kHitInvulnerableMs;
+  self_miss_invincible_cooldown_ = 0;
+  self_alert_cooldown_ = std::max(self_alert_cooldown_, now + kHitAlertMs);
+
+  // add_impact(±KNOCKBACK_SPEED, -KNOCKBACK_SPEED)：朝角色当前面向的方向
+  // 弹开（maplegd on_landed_hard：面向左 → -270，面向右 → +270）。
+  // maplegd 在下一 update 读取该冲量；落在同一次 update 末尾时等价于这里
+  // 离开落脚点并应用冲量。普通下落/跳跃时角色切到 jump；若正在播一次性
+  // 攻击/技能动作，则保留该动作继续播。速度合并和取整顺序按
+  // MovementController._merge_impulse → _apply_impact 保留。
+  const bool facing_left = sf.flip == 0;
+  const float impulse_x = facing_left ? -kHitKnockbackSpeed : kHitKnockbackSpeed;
+  if (impulse_x < 0.0f) {
+    if (self_hspeed_ > impulse_x) {
+      self_hspeed_ = std::max(self_hspeed_ + impulse_x, impulse_x);
+    }
+  } else if (self_hspeed_ < impulse_x) {
+    self_hspeed_ = std::min(self_hspeed_ + impulse_x, impulse_x);
+  }
+  if (self_vspeed_ > -kHitKnockbackSpeed) {
+    self_vspeed_ =
+        std::max(self_vspeed_ - kHitKnockbackSpeed, -kHitKnockbackSpeed);
+  }
+  self_hspeed_ = static_cast<float>(static_cast<int32_t>(self_hspeed_));
+  self_vspeed_ = static_cast<float>(static_cast<int32_t>(self_vspeed_));
+
+  if (!keep_once_action) {
+    // 从落地跳跃帧重新开始播 jump，而不是沿用空中已经播到一半的帧序。
+    // 先用 RunStandAction 选当前武器实际存在的 stand1/stand2 作过渡，
+    // 不能写死 stand1（部分武器只有 stand2）。
+    RunStandAction(sf);
+    RunAction(sf, u"jump");
+    sf.action_animate = true;
+  }
+  self_fall_fh_ = self_fh_;
+  self_fh_ = 0;
+  self_lr_ = 0;
+
+  const int32_t hp = CharacterStatGameInstance::GetHp();
+  const int64_t hp_loss = static_cast<int64_t>(std::min<uint64_t>(
+      hp_damage, static_cast<uint64_t>(std::max<int32_t>(0, hp))));
+  const int32_t new_hp =
+      std::max<int32_t>(0, hp - static_cast<int32_t>(hp_loss));
+  if (new_hp == 0) {
+    CharacterStatGameInstance::SetHp(0);
+    RunDieAction(sf);
+  } else {
+    CharacterStatGameInstance::SetHp(new_hp);
+    // maplegd avatar.set_expression(FaceExpression.HIT, invulnerable_ms)。
+    ShowHitFace(sf, kHitInvulnerableMs);
+  }
+
+  // 紫色受伤数字：maplegd 显示 Bless 后、Magic Guard 分摊前的本次伤害值
+  // （_take_damage 的 damage 实参），并让同图其他玩家也看到。
+  if (damage_after_bless > 0) {
+    fbs::AttackT at{
+        .delay = Window::dt_time_,
+        .num = damage_after_bless,
+        .x = sf.pos.x,
+        .y = sf.pos.y - 30,
+        .type = static_cast<uint8_t>(DamageData::DamageColor::kPurple),
+    };
+    ServerMobInstance::HandleSAttack(0, at);
+    fbs::ClientMobAttackT cma;
+    cma.map_id = SceneSystemInstance::map_id_;
+    cma.payload = std::make_unique<fbs::AttackT>(at);
+    ClientRequest::SendToHost(cma);
+  }
+  return true;
 }
 
 bool CharacterLogicSystem::RunProne(GameCharacter& g_character) {
@@ -3034,10 +3210,16 @@ void CharacterLogicSystem::RunStateMachine() {
     }
     case ActionEnum::kJump: {
       RunFlip(g_character);
-      if (!RunFall(g_character)) {
+      bool hard_landing = false;
+      if (!RunFall(g_character, &hard_landing)) {
         // 刚落地后，瞬间动作不一定是stand，需要再进行一次状态机
         RunStandAction(g_character);
         RunStateMachine();
+        break;
+      }
+      if (hard_landing) {
+        // 坠落伤害已经把动作设为受击 jump、清空 foothold 并设置好面向方向
+        // 击退速度；不要在本帧继续执行攻击/技能/跳跃/传送输入。
         break;
       }
       if (RunAttack(g_character)) {
@@ -3095,7 +3277,13 @@ void CharacterLogicSystem::RunStateMachine() {
         }
         break;
       }
-      bool fall = RunFall(g_character);
+      bool hard_landing = false;
+      bool fall = RunFall(g_character, &hard_landing);
+      if (hard_landing) {
+        // 落地重伤已扣血并施加击退；正播的一次性攻击/技能动作按照
+        // maplegd 的 avatar.is_playing_once 语义继续播完，不能在这里清掉 skill。
+        break;
+      }
       if (RunAnimate(g_character)) {
         // 冷却
         self_flip_cooldown_ = Window::dt_now_ + 33;
@@ -3588,7 +3776,9 @@ void CharacterLogicSystem::RunDieAction(GameCharacter& g_character) {
   g_character.tomb = MakeTomb(g_character.pos.x, g_character.pos.y, false);
 
   self_invincible_cooldown_ = 0;
+  self_hit_invincible_cooldown_ = 0;
   self_miss_invincible_cooldown_ = 0;
+  self_fall_fast_ms_ = 0;
   self_vspeed_ = 0;
   self_hspeed_ = 0;
   self_alert_cooldown_ = 0;
@@ -4025,6 +4215,7 @@ void CharacterLogicSystem::RunBeingHit(
       // A guarded hit must still consume the 1500 ms invulnerable window,
       // otherwise the touch check re-rolls every frame.
       self_invincible_cooldown_ = Window::dt_now_ + 1500;
+      self_hit_invincible_cooldown_ = self_invincible_cooldown_;
       return;
     }
   }
@@ -4055,6 +4246,8 @@ void CharacterLogicSystem::RunBeingHit(
   // 命中后的无敌 1500ms（maplegd BodyAttack.INVULNERABLE_MS，CWvsContext
   // +0x33B8 的默认值）。
   CharacterLogicSystem::self_invincible_cooldown_ = Window::dt_now_ + 1500;
+  CharacterLogicSystem::self_hit_invincible_cooldown_ =
+      CharacterLogicSystem::self_invincible_cooldown_;
   CharacterLogicSystem::self_alert_cooldown_ = Window::dt_now_ + 5000;
 
   // Stance（免疫击退）：1301004 Iron Will buff 生效期间的 prop，或 4200000
@@ -4129,7 +4322,7 @@ void CharacterLogicSystem::RunBeingHit(
     CharacterLogicSystem::RunDieAction(sf);
   } else {
     CharacterStatGameInstance::SetHp(sf_hp);
-    CharacterLogicSystem::RunFaceAction(sf, u"hit");
+    CharacterLogicSystem::ShowHitFace(sf, kHitInvulnerableMs);
   }
   return;
 }

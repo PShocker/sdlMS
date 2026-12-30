@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <flat_map>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -417,11 +418,17 @@ void MobLogicSystem::RunCollision() {
     // 2301003 Bless：一切受到的伤害再按 y% 削减（maplegd get_bless_absorbed
     // 在 _take_damage 里对触碰/攻击/陷阱统一生效），地板 1 点。
     hit_num = CharacterStatGameInstance::ApplyDamageAbsorb(hit_num);
-    auto& buff = SkillGameInstance::ski_;
-    for (auto& buf : buff) {
+    // 承伤回调可能结束当前 buff（Meso Saver 的致命伤分支会 erase 自己）；
+    // 先快照回调，避免遍历 vector 时被 erase 导致迭代器失效。
+    std::vector<std::function<uint64_t(GameMob*, uint64_t)>> hit_handlers;
+    hit_handlers.reserve(SkillGameInstance::ski_.size());
+    for (const auto& buf : SkillGameInstance::ski_) {
       if (buf.hit) {
-        hit_num = buf.hit(&mob, hit_num);
+        hit_handlers.push_back(buf.hit);
       }
+    }
+    for (auto& hit : hit_handlers) {
+      hit_num = hit(&mob, hit_num);
     }
     // maplegd player_hits.gd：触碰（bodyAttack）伤害不播 Mob/<id>/CharDam；
     // CharDam 只用于怪物主动攻击命中（ServerMobInstance::HandleSAttack 那条路径），

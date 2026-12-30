@@ -2325,7 +2325,6 @@ void ServerMobSystem::RunInterruptGround(ServerMob& mob, uint32_t t_elapse) {
       mob.pos.x = cur_axis.ox + pos * cur_axis.uvx;
       mob.pos.y = cur_axis.oy + pos * cur_axis.uvy;
     }
-    mob.pos.x = std::clamp(mob.pos.x, (float)mob.rx0, (float)mob.rx1);
   }
 }
 
@@ -2421,14 +2420,11 @@ void ServerMobSystem::RunTryJump(ServerMob& mob) {
 }
 
 void ServerMobSystem::RunWalk(ServerMob& mob) {
-  SDL_FRect border;
-  // rx0/rx1 是地图 life 里给的巡游范围，取绝对值防止 wz 里写反；
-  // 同时夹进地图 border，避免巡游范围本身越界。
-  const auto map_border = MapInfoGameInstance::LoadMrBorder(map_id_);
-  border.x = std::clamp(static_cast<float>(std::min(mob.rx0, mob.rx1)),
-                        map_border.x, map_border.w);
-  border.w = std::clamp(static_cast<float>(std::max(mob.rx0, mob.rx1)),
-                        map_border.x, map_border.w);
+  // maplegd MobMovementController 不读取 life 的 rx0/rx1（那是 NPC 的巡游
+  // 范围；LifePlacement 保留给地图，怪物移动控制器不使用）。地面怪无论
+  // 巡游还是追击，都只受地图 border 和落脚点链约束。此前把 input_x 的
+  // 移动夹在 rx0..rx1 内，会让怪追到该范围边缘后原地停住。
+  const auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
 
   const float delta_time = static_cast<float>(delta_time_) / 1000.0f;
   const float max_speed = mob.hspeed_max * MobSpeedScale(mob);
@@ -2455,7 +2451,7 @@ void ServerMobSystem::RunWalk(ServerMob& mob) {
     return;
   }
 
-  // 走不动（巡逻范围 rx0/rx1 边缘、cantThrough 竖墙等）：
+  // 走不动（foothold 链尽头、cantThrough 竖墙等）：
   // 跳跃怪先探测落点（can_jump_toward），前方真有落脚点才起跳；其余情况只停下，
   // 不再立刻反向掉头，等 RunInput 的 think 到点后重新选方向。
   // 受击 / 一次性动作期间不能起跳：RunWalk 是物理层每帧调用的，起跳会把正在播的
@@ -2484,18 +2480,8 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
     return false;
   }
   auto border = MapInfoGameInstance::LoadMrBorder(map_id_);
-  // 跳跃/被击退时允许越过巡逻范围：跳跃的落点可以是相邻平台的 foothold。
-  // 走路仍然受 rx0/rx1 限制（见 RunWalk），只有空中这段放宽一点。
-  constexpr float kJumpMargin = 140.0f;
-  const float map_x = border.x;
-  const float map_w = border.w;
-  const int32_t rx_lo = std::min(mob.rx0, mob.rx1);
-  const int32_t rx_hi = std::max(mob.rx0, mob.rx1);
-  if (rx_hi > rx_lo) {
-    // 放宽后的范围仍然要夹在地图 border 内，怪物不能跳出地图。
-    border.x = std::clamp(static_cast<float>(rx_lo) - kJumpMargin, map_x, map_w);
-    border.w = std::clamp(static_cast<float>(rx_hi) + kJumpMargin, map_x, map_w);
-  }
+  // 和 maplegd 一样，空中只受地图 border 限制，不读取 rx0/rx1；跳跃/被击退
+  // 的落点可以是当前落脚点链之外的相邻 foothold。
 
   // 重力：与人物一致的 2000 px/s^2
   mob.vspeed += static_cast<float>(delta_time_) * 2.0f;
@@ -2508,15 +2494,6 @@ bool ServerMobSystem::RunFall(ServerMob& mob) {
     // 落地
     mob.vspeed = 0;
     mob.hspeed = 0;
-    // 落在巡逻范围之外（跳到了相邻 foothold）：把巡逻范围扩到落点，
-    // 否则下一帧 RunWalk 会把怪夹回旧边缘、直接从新平台掉下去。
-    const int32_t lo = std::min(mob.rx0, mob.rx1);
-    const int32_t hi = std::max(mob.rx0, mob.rx1);
-    const int32_t nx = static_cast<int32_t>(mob.pos.x);
-    if (nx < lo || nx > hi) {
-      mob.rx0 = std::min(lo, nx);
-      mob.rx1 = std::max(hi, nx);
-    }
     // 死亡动作不能因为落地切回 stand，否则尸体会停在死亡帧；
     // 受击动作（hit1）也不能被落地打断，交给 RunHitCheck 按动画时长结束。
     if (!mob.dead && !mob.action.starts_with(u"hit") && !IsMobFrozen(mob)) {

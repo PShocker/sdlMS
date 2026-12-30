@@ -4,9 +4,10 @@
 namespace sdlms {
 
 // 095 1022001.js：勇士部落（NPC 500）的普通出租车。
+// 点击司机直接进入目的地选择页，不再先显示开场白。
 
 static void CabPerion(std::any) {
-  cab::RegularStart(cab::FindRegularCab(u"cab_perion_500"));
+  cab::RegularSelect(cab::FindRegularCab(u"cab_perion_500"));
 }
 
 [[maybe_unused]] static const bool r = [] {
