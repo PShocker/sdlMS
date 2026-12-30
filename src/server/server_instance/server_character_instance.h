@@ -132,6 +132,8 @@ class ServerCharacterInstance {
 
   static void HandleMorphUse(GameCharacter& g_character, bool success);
   static void HandleScrollUse(GameCharacter& g_character, bool success);
+  // 转职：BasicEff.img/JobChanged（人物身后）+ Game/JobChanged 音效。
+  static void HandleJobChanged(GameCharacter& g_character);
   static void HandleItemUse(GameCharacter& g_character, const fbs::StateT& st);
 
   // 095 CField::OnBlowWeather：校验天气道具后向同图（含自己）广播。

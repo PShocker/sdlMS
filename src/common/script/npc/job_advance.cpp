@@ -9,6 +9,7 @@
 #include "src/client/window/window.h"
 #include "src/common/script/script.h"
 #include "src/common/wz/wz_resource.h"
+#include "src/server/server_instance/server_character_instance.h"
 
 #include <cstdint>
 #include <string>
@@ -57,7 +58,9 @@ void AdvanceJob() {
   SkillUiSystem::SelectFirstJobTab();
   // 下一帧把新职业同步给服务器和同地图玩家。
   CharacterLogicSystem::cct_.map_id = SceneSystemInstance::map_id_;
-  AudioGameInstance::PlayNow(u"Game.img/JobChanged");
+  // maplegd character_view.gd::play_job_change_effect：BasicEff.img/JobChanged
+  // 画在人物身后 + Game/JobChanged 音效。
+  ServerCharacterInstance::HandleJobChanged(self);
 
   NpcDlgUiSystem::text_ =
       WzResource::LoadMSString(u"job_advance/t0", u"恭喜你成为") +

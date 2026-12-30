@@ -15,6 +15,7 @@
 #include <wz/Property.h>
 #include <wz/Wz.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <flat_map>
@@ -243,6 +244,16 @@ void PetRenderSystem::RenderNametag(const GamePet& pet) {
   if (pet.name.empty()) {
     return;
   }
+  // 095 里宠物和人物走的是**同一个** CLife::MakeNameTag（CPet::OnNameChanged /
+  // UpdatePetAbility 都调它），maplegd 的 PetView 也直接复用同一个 NameTag 节点，
+  // 只把 style_prefix 换成 "pet/"。所以这里的几何规则和
+  // CharacterRenderSystem::RenderNametag 完全一致，改一处要同步另一处：
+  //   * 名签顶边 = 宠物脚底 + kNameTagTop(2)（maplegd NameTag.TOP）；
+  //   * 三片 w/c/e 各按自己的 origin 摆，文字锚在「三片 origin.y 的最大值」处；
+  //   * 文字整体上移 2 px（STYLED_TEXT_SHIFT.y / 095 的 DrawTextA(..., y - 2, ...)），
+  //     **不是**在名签高度里垂直居中。
+  constexpr float kNameTagTop = 2.0f;
+  constexpr float kNameTagTextShiftY = -2.0f;
   const auto& camera = CameraGameInstance::camera_;
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(pet.name);
@@ -250,11 +261,11 @@ void PetRenderSystem::RenderNametag(const GamePet& pet) {
 
   // 095 MakeNameTag：名签在宠物脚下（和怪物名签的位置一致）。
   auto x = pet.pos.x;
-  auto y = pet.pos.y + 4.0f;
+  auto y = pet.pos.y;
 
   // 095 CPet::OnNameChanged -> CLife::MakeNameTag（maplegd PetView.setup）：
   // 模板 info/nameTag 有值时用 UI/NameTag.img/pet/<n> 的 w/c/e 三段拼彩色
-  // 名签，文字仍是白色（本数据集的 pet 名签没有 clr 段）。
+  // 名签（本数据集只有 pet/3..5，三片 origin.y 都是 5、clr 都是白色）。
   const auto style = PetGameInstance::LoadPetNameTagIndex(pet.id);
   if (style > 0) {
     auto style_name = std::to_string(style);
@@ -267,60 +278,79 @@ void PetRenderSystem::RenderNametag(const GamePet& pet) {
       auto left = WzResource::LoadTexture(left_node);
       auto mid = WzResource::LoadTexture(mid_node);
       auto right = WzResource::LoadTexture(right_node);
-      const float total = static_cast<float>(left->w) + w +
-                          static_cast<float>(right->w);
-      SDL_FRect rect{
-          x - total / 2,
-          y,
-          static_cast<float>(left->w),
-          static_cast<float>(left->h),
-      };
-      if (SDL_HasRectIntersectionFloat(
-              &rect, &camera)) {
-        SDL_FRect dst = rect;
-        dst.x -= camera.x;
-        dst.y -= camera.y;
-        Window::Render(left, nullptr, &dst);
+      if (left != nullptr && mid != nullptr && right != nullptr) {
+        // 三片各自的 origin（不能只读一片再互相抵消）。
+        auto ol = WzResource::LoadFpoint(left_node->get_child(u"origin"));
+        auto om = WzResource::LoadFpoint(mid_node->get_child(u"origin"));
+        auto orr = WzResource::LoadFpoint(right_node->get_child(u"origin"));
+        // 文字区的锚点 = 三片 origin.y 的最大值（maplegd 的
+        // text_at.y = TOP - plaque_top，plaque_top = min(0, -origin.y)）。
+        const float max_oy = std::max({ol.y, om.y, orr.y});
+        const float text_at_y = y + kNameTagTop + max_oy;
+        // 095：中间片按整片向上取整（CharacterRenderSystem 那条路径同一个取整）。
+        const float a = static_cast<float>(mid->w);
+        const float result = a * ((w + a - 1) / a);
+        const float plaque_w = static_cast<float>(left->w) + result +
+                               static_cast<float>(right->w);
+        SDL_FRect plaque{x - plaque_w / 2, text_at_y - max_oy, plaque_w,
+                         static_cast<float>(mid->h)};
+        if (SDL_HasRectIntersectionFloat(&plaque, &camera)) {
+          const float plaque_x = static_cast<float>((int)(plaque.x - camera.x));
+          const float text_x0 = plaque_x + static_cast<float>(left->w);
+          SDL_FRect dst{plaque_x,
+                        static_cast<float>((int)(text_at_y - ol.y - camera.y)),
+                        static_cast<float>(left->w),
+                        static_cast<float>(left->h)};
+          Window::Render(left, nullptr, &dst);
+          // 中间段按整片平铺铺满 result 宽。
+          dst = {text_x0,
+                 static_cast<float>((int)(text_at_y - om.y - camera.y)),
+                 result,
+                 static_cast<float>(mid->h)};
+          Window::RenderTiled(mid, nullptr, 1, &dst);
+          dst = {text_x0 + result,
+                 static_cast<float>((int)(text_at_y - orr.y - camera.y)),
+                 static_cast<float>(right->w),
+                 static_cast<float>(right->h)};
+          Window::Render(right, nullptr, &dst);
+          // 本数据集的 pet 名签 clr 全是 -1（白），和人物那条路径读 clr 等价。
+          Freetype::LoadColor(255, 255, 255, 255);
+          // 水平：文字在文字区里居中（095 的 x + (区域宽 - 文字宽) / 2）。
+          // 垂直：**不**在名签高度里居中，而是文字区顶 + kNameTagTextShiftY；
+          // DrawLine 的 y 是行框顶、基线在 y + LoadLh()，所以换算成
+          // 「基线 = 文字区顶 + LoadAscent()」。
+          Freetype::DrawLine(pet.name, text_x0 + (result - w) / 2,
+                             text_at_y - camera.y + kNameTagTextShiftY +
+                                 Freetype::LoadAscent() - Freetype::LoadLh());
+        }
+        return;
       }
-      // 中间段平铺到文字宽度上。
-      SDL_FRect mid_rect{rect.x + left->w, y, w, static_cast<float>(mid->h)};
-      if (SDL_HasRectIntersectionFloat(&mid_rect, &camera)) {
-        SDL_FRect dst = mid_rect;
-        dst.x -= camera.x;
-        dst.y -= camera.y;
-        Window::RenderTiled(mid, nullptr, 1, &dst);
-      }
-      SDL_FRect right_rect{rect.x + left->w + w, y,
-                           static_cast<float>(right->w),
-                           static_cast<float>(right->h)};
-      if (SDL_HasRectIntersectionFloat(&right_rect, &camera)) {
-        SDL_FRect dst = right_rect;
-        dst.x -= camera.x;
-        dst.y -= camera.y;
-        Window::Render(right, nullptr, &dst);
-      }
-      Freetype::LoadColor(255, 255, 255, 255);
-      Freetype::DrawLine(pet.name,
-                         rect.x + left->w - camera.x,
-                         y + (left->h - h) / 2 - camera.y);
-      return;
     }
   }
 
-  // 没有配色信息时用普通黑底白字（和怪物/NPC 名签一致）。
+  // 没有配色信息时用普通黑底白字（和人物用同一个 NameTag 黑底条：
+  // 文字宽 + 4 × 字体行高 + 1、#000000 @ alpha 160、四角各空 1 px、
+  // 文字的字面框顶贴着条顶）。
   SDL_FRect rect;
   rect.w = w + 4;
-  rect.h = h + 4;
+  rect.h = h + 1;
   rect.x = x - rect.w / 2;
-  rect.y = y;
+  rect.y = y + kNameTagTop;
   if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-    rect.x -= camera.x;
-    rect.y -= camera.y;
+    const float box_x = rect.x - camera.x;
+    const float box_y = rect.y - camera.y;
     SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-    Window::FillRect(&rect);
+    SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
+    SDL_FRect row;
+    row = {box_x + 1.0f, box_y, rect.w - 2.0f, 1.0f};
+    Window::FillRect(&row);
+    row = {box_x, box_y + 1.0f, rect.w, rect.h - 2.0f};
+    Window::FillRect(&row);
+    row = {box_x + 1.0f, box_y + rect.h - 1.0f, rect.w - 2.0f, 1.0f};
+    Window::FillRect(&row);
     Freetype::LoadColor(255, 255, 255, 255);
-    Freetype::DrawLine(pet.name, x - camera.x - w / 2, y - camera.y);
+    Freetype::DrawLine(pet.name, x - camera.x - w / 2,
+                       box_y - (Freetype::LoadLh() - Freetype::LoadAscent()));
   }
 }
 

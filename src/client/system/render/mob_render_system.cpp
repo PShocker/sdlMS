@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace sdlms {
 
@@ -34,6 +35,42 @@ int32_t CountFrameChildren(wz::Node* action_node) {
     }
   }
   return count;
+}
+
+// 怪物模板 info 的整型字段（缺键或类型不对时给默认值）。
+int32_t MobInfoInt(wz::Node* info, const char16_t* key, int32_t def) {
+  if (info == nullptr) {
+    return def;
+  }
+  auto* node = info->get_child(key);
+  if (node == nullptr || node->type != wz::Type::Int) {
+    return def;
+  }
+  return static_cast<wz::Property<int32_t>*>(node)->get();
+}
+
+// 095 CMobTemplate::IsLevelVisible：名签上的等级徽章什么时候画
+// （IsLevelVisible_659140.c）。hideLevel / hideHP / hideName / boss 任一非 0 都不画；
+// 模板 id ≥ 9000000 也不画，但 94xxxxx / 96xxxxx 例外（id / 100000 == 94 或 96）。
+bool IsMobLevelVisible(wz::Node* info, const std::u16string& id) {
+  if (MobInfoInt(info, u"hideLevel", 0) != 0 ||
+      MobInfoInt(info, u"hideHP", 0) != 0 ||
+      MobInfoInt(info, u"hideName", 0) != 0 ||
+      MobInfoInt(info, u"boss", 0) != 0) {
+    return false;
+  }
+  int32_t template_id = 0;
+  for (auto c : id) {
+    if (c < u'0' || c > u'9') {
+      return true;  // 非纯数字 id 不套这条规则
+    }
+    template_id = template_id * 10 + static_cast<int32_t>(c - u'0');
+  }
+  if (template_id / 1000000 != 9) {
+    return true;
+  }
+  const int32_t prefix = template_id / 100000;
+  return prefix == 94 || prefix == 96;
 }
 
 }  // namespace
@@ -143,6 +180,10 @@ bool MobRenderSystem::RenderGauge(GameMob& g_mob) {
   // Enemy Info: 0 = No Labels, 1 = Name Only, 2 = HP Only, 3 = Name and HP
   auto enemy_info = OptionUiSystem::EnemyInfo();
   if (enemy_info == 0 || enemy_info == 1) {
+    return false;
+  }
+  // maplegd MobInfoView._show_mob_info：hideHP 的怪物不显示血条。
+  if (MobInfoInt(MobGameInstance::LoadMobInfo(g_mob.id), u"hideHP", 0) != 0) {
     return false;
   }
   if (g_mob.gauge.has_value()) {
@@ -277,29 +318,94 @@ bool MobRenderSystem::Render(GameMob& g_mob) {
   return true;
 }
 
-void MobRenderSystem::RenderNametag(const std::u16string& text, SDL_FPoint p) {
+void MobRenderSystem::RenderNametag(const std::u16string& text, int32_t level,
+                                    SDL_FPoint p) {
+  if (text.empty()) {
+    return;
+  }
+  // maplegd MobNameTag（decomp/spec/ui-drawing.md "Mobs"；095 CMob::MakeNameTag）：
+  //   * 等级徽章 = Basic.img/ShowLevel/0 的 left("Lv.") + 各位数字 +
+  //     ShowLevel/Bracket/right，首尾相接，宽度再 +1（levelW）；
+  //   * 框宽 = 文字宽 + 5、框高 = 文字高 + 4、#000000 @ alpha 160，
+  //     四个角各空 1 px；
+  //   * 文字在 (框左 + 2, 框顶 + 2)；
+  //   * 框在怪物 x 上居中，徽章往左挑出去，顶边在脚底下方 2 px。
+  constexpr float kNameTagTop = 2.0f;
+  constexpr float kTextInset = 2.0f;
   const auto& camera = CameraGameInstance::camera_;
+  // 字号沿用 sdlMS 全局名牌字号 13（SimSun，LoadLh() = 13、LoadAscent() = 11），
+  // 对应 maplegd 的 Arial 12。
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(text);
   auto h = Freetype::LoadLh();
 
-  auto x = p.x;
-  auto y = p.y;
-  SDL_FRect rect;
-  rect.w = w + 4;
-  rect.h = h + 4;
-  rect.x = x - rect.w / 2;
-  rect.y = y;
-  if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-    rect.x -= camera.x;
-    rect.y -= camera.y;
-    SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-    Window::FillRect(&rect);
-    Freetype::LoadColor(255, 255, 255, 255);
-    Freetype::DrawLine(text, x - camera.x - w / 2, y - camera.y);
+  // 徽章：level > 0 才有；任何一片取不到图就整枚不画（框退回纯文字宽）。
+  std::vector<SDL_Texture*> badge;
+  float level_w = 0.0f;
+  if (level > 0) {
+    auto add = [&](const std::u16string& key) {
+      auto* texture = WzResource::LoadTexture(WzResource::ui_->find(key));
+      if (texture == nullptr) {
+        return false;
+      }
+      badge.push_back(texture);
+      level_w += static_cast<float>(texture->w);
+      return true;
+    };
+    bool ok = add(u"Basic.img/ShowLevel/0/left");
+    for (auto c : std::to_string(level)) {
+      ok = ok && add(u"Basic.img/ShowLevel/0/" +
+                     std::u16string(1, static_cast<char16_t>(c)));
+    }
+    ok = ok && add(u"Basic.img/ShowLevel/Bracket/right");
+    if (ok) {
+      level_w += 1.0f;  // maplegd：levelW = 各片宽度之和 + 1
+    } else {
+      badge.clear();
+      level_w = 0.0f;
+    }
   }
-  return;
+
+  // 框高：maplegd 的 H = FONT_SIZE + 4 = 16（它的 Arial 12）。这里字号 13 → 17，
+  // 而 SimSun 13 px 的 LoadLh() 恰好也等于 13（upem 256 / ascender 220 /
+  // descender -36），所以 h + 4 与「字号 + 4」等价，且正好是
+  // 2（上）+ 13（字）+ 2（下）上下对称。
+  const float box_w = w + 5.0f;
+  const float box_h = h + 4.0f;
+  SDL_FRect plaque{
+      p.x - box_w / 2 - level_w,
+      p.y + kNameTagTop,
+      box_w + level_w,
+      box_h,
+  };
+  if (!SDL_HasRectIntersectionFloat(&plaque, &camera)) {
+    return;
+  }
+  const float box_x = static_cast<float>((int)(p.x - box_w / 2 - camera.x));
+  const float box_y = static_cast<float>((int)(p.y + kNameTagTop - camera.y));
+  // 徽章贴在框左边往左排，纵坐标和框一致（maplegd 里徽章贴 (0, 2)）。
+  float badge_x = box_x - level_w;
+  for (auto* texture : badge) {
+    SDL_FRect dst{badge_x, box_y, static_cast<float>(texture->w),
+                  static_cast<float>(texture->h)};
+    Window::Render(texture, nullptr, &dst);
+    badge_x += static_cast<float>(texture->w);
+  }
+  // 框体：顶行/底行左右各缩 1 px、中间行满宽 → 四个角各空 1 px。
+  SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
+  SDL_FRect row;
+  row = {box_x + 1.0f, box_y, box_w - 2.0f, 1.0f};
+  Window::FillRect(&row);
+  row = {box_x, box_y + 1.0f, box_w, box_h - 2.0f};
+  Window::FillRect(&row);
+  row = {box_x + 1.0f, box_y + box_h - 1.0f, box_w - 2.0f, 1.0f};
+  Window::FillRect(&row);
+  // 文字的字面框顶部在 框顶 + 2；DrawLine 的 y 是行框顶、基线在 y + LoadLh()，
+  // 所以再换算成「基线 = 框顶 + 2 + LoadAscent()」。
+  Freetype::LoadColor(255, 255, 255, 255);
+  Freetype::DrawLine(text, box_x + kTextInset,
+                     box_y + kTextInset + Freetype::LoadAscent() - h);
 }
 
 bool MobRenderSystem::RenderNametag(GameMob& g_mob) {
@@ -315,8 +421,16 @@ bool MobRenderSystem::RenderNametag(GameMob& g_mob) {
   if (!r.has_value()) {
     return false;
   }
+  auto* info = MobGameInstance::LoadMobInfo(g_mob.id);
+  // maplegd MobInfoView：hideName 的怪物整条名签都不建。
+  if (MobInfoInt(info, u"hideName", 0) != 0) {
+    return false;
+  }
+  // 徽章等级：IsLevelVisible 为假时不画徽章（传 0）。
+  const int32_t level =
+      IsMobLevelVisible(info, g_mob.id) ? MobInfoInt(info, u"level", 0) : 0;
   auto mob_name = MobGameInstance::LoadMobName(g_mob.id);
-  RenderNametag(mob_name, {g_mob.pos.x, g_mob.pos.y + 5});
+  RenderNametag(mob_name, level, {g_mob.pos.x, g_mob.pos.y});
   return true;
 }
 

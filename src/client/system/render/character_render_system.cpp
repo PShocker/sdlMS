@@ -130,10 +130,17 @@ const std::vector<int>& ItemEffectDelays(wz::Node* state) {
 void DrawItemEffect(GameCharacter& g, const std::u16string& id, int gate,
                     const std::u16string& action, uint32_t action_index,
                     bool front) {
-  if (id.empty() || (gate >= 0 && (g.effect_options & (1 << gate)) == 0)) {
+  if (id.empty()) {
     return;
   }
-  auto* state = ItemEffectState(ItemEffectRoot(id), action);
+  auto* root = ItemEffectRoot(id);
+  // maplegd ItemEffects.IGNORE_OPTION：效果节点带 ignoreEffectOption 时无视
+  // Effects Settings 的开关。本数据集的三个道具都没有这个字段，只是照规则留的例外。
+  if (gate >= 0 && (g.effect_options & (1 << gate)) == 0 &&
+      EffectInt(root, u"ignoreEffectOption", 0) == 0) {
+    return;
+  }
+  auto* state = ItemEffectState(root, action);
   if (state == nullptr) {
     return;
   }
@@ -995,6 +1002,13 @@ bool CharacterRenderSystem::RenderAfterimage(GameCharacter& g_character) {
 }
 
 void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
+  // 095 CLife::MakeNameTag / maplegd NameTag.TOP：名牌顶边一律在脚底下方 2 px。
+  constexpr float kNameTagTop = 2.0f;
+  // 名片戒指（info/nameTag）的文字锚在「文字区」左上角，再整体上移 2 px
+  // （maplegd NameTag.STYLED_TEXT_SHIFT.y、095 MakeNameTag 的
+  // DrawTextA(..., y - 2, ...)）。注意它**不是**垂直居中——按 origin 锚定和
+  // 按名片高度均分在样式 6/7/10/11/13/14 上会差 1~2 px。
+  constexpr float kNameTagTextShiftY = -2.0f;
   const auto& camera = CameraGameInstance::camera_;
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(g_character.name);
@@ -1011,19 +1025,32 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
     nametag = {tmp2.begin(), tmp2.end()};
   }
   auto render_plain = [&] {
+    // maplegd NameTag._repaint / _add_box：普通黑底条 = 文字宽 + 4 × 字体行高 + 1，
+    // #000000 @ alpha 160，四个角各空 1 px，文字的字面框顶贴着条顶（0 px on top）。
     SDL_FRect rect;
     rect.w = w + 4;
-    rect.h = h + 4;
+    rect.h = h + 1;
     rect.x = x - rect.w / 2;
-    rect.y = y;
+    rect.y = y + kNameTagTop;
     if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-      rect.x -= camera.x;
-      rect.y -= camera.y;
+      const float box_x = rect.x - camera.x;
+      const float box_y = rect.y - camera.y;
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-      SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 178);
-      Window::FillRect(&rect);
+      SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
+      // 顶行/底行左右各缩 1 px、中间行满宽 → 四个角各空 1 px。
+      SDL_FRect row;
+      row = {box_x + 1.0f, box_y, rect.w - 2.0f, 1.0f};
+      Window::FillRect(&row);
+      row = {box_x, box_y + 1.0f, rect.w, rect.h - 2.0f};
+      Window::FillRect(&row);
+      row = {box_x + 1.0f, box_y + rect.h - 1.0f, rect.w - 2.0f, 1.0f};
+      Window::FillRect(&row);
       Freetype::LoadColor(255, 255, 255, 255);
-      Freetype::DrawLine(g_character.name, x - camera.x - w / 2, y - camera.y);
+      // 字面框顶 = 条顶：DrawLine 的 y 是行框顶、基线在 y + LoadLh()，而字面框顶
+      // 在 y + (LoadLh() - LoadAscent())，所以要上移这段。
+      Freetype::DrawLine(
+          g_character.name, x - camera.x - w / 2,
+          box_y - (Freetype::LoadLh() - Freetype::LoadAscent()));
     }
   };
   if (nametag.empty()) {
@@ -1050,33 +1077,47 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
     return;
   }
 
+  // maplegd NameTag._add_styled：w/c/e 三片**各按自己的 origin** 摆，三片的
+  // origin 并不相同（样式 19 是 w=10 / c=4 / e=6，样式 11/18 的 w 和 c 也不同），
+  // 所以不能只读 w、c 再互相抵消。
   auto ow = WzResource::LoadFpoint(texture_node->find(u"w/origin"));
   auto oc = WzResource::LoadFpoint(texture_node->find(u"c/origin"));
+  auto oe = WzResource::LoadFpoint(texture_node->find(u"e/origin"));
+  // 文字区的锚点 = 三片 origin.y 的最大值：maplegd 的
+  //   text_at.y = TOP - plaque_top，而 plaque_top = min(0, -origin.y)
+  //   ⇒ text_at.y = TOP + max(origin.y)
+  const float max_oy = std::max({ow.y, oc.y, oe.y});
+  const float text_at_y = y + kNameTagTop + max_oy;
 
   auto a = (float)texture_c->w;
   auto b = w;
-  auto result = a * ((b + a - 1) / a);  // 整数向上取整技巧
+  auto result = a * ((b + a - 1) / a);  // 095：中间片按整片向上取整
 
   SDL_FRect rect;
   rect.w = result + texture_w->w + texture_e->w;
   rect.h = texture_c->h;
-  rect.x = x - rect.w / 2;
-  rect.y = y;
+  rect.x = x - rect.w / 2;      // 名片在人物 x 上居中
+  rect.y = text_at_y - max_oy;  // 名片顶边 = 脚底 + kNameTagTop
   if (SDL_HasRectIntersectionFloat(&rect, &camera)) {
-    rect.x -= camera.x;
-    rect.y -= camera.y;
-    rect.x = (int)rect.x;
-    rect.y = (int)(rect.y - (ow.y - oc.y));
-    rect.w = texture_w->w;
-    rect.h = texture_w->h;
+    const float plaque_x = (float)(int)(rect.x - camera.x);
+    const float text_x0 = plaque_x + (float)texture_w->w;  // 文字区左边缘
+    // 左片 w：数据里 origin.x 恒等于片宽，右边缘正好贴文字区左边缘。
+    rect = {plaque_x,
+            (float)(int)(text_at_y - ow.y - camera.y),
+            (float)texture_w->w,
+            (float)texture_w->h};
     Window::Render(texture_w, nullptr, &rect);
-    rect.x += (int)texture_w->w;
-    rect.y = (int)(y - camera.y);
-    rect.w = result;
-    rect.h = texture_c->h;
+    // 中间片 c：按整片平铺铺满 result 宽。
+    rect = {text_x0,
+            (float)(int)(text_at_y - oc.y - camera.y),
+            result,
+            (float)texture_c->h};
     Window::RenderTiled(texture_c, nullptr, 1, &rect);
-    rect.x += result;
-    rect.w = texture_e->w;
+    // 右片 e：用它自己的 origin（和 w/c 经常不一致）。
+    rect = {text_x0 + result,
+            (float)(int)(text_at_y - oe.y - camera.y),
+            (float)texture_e->w,
+            (float)texture_e->h};
     Window::Render(texture_e, nullptr, &rect);
     int32_t clr = -1;
     if (auto* clr_node = texture_node->get_child(u"clr");
@@ -1089,7 +1130,15 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
     g = (clr >> 8) & 0xFF;
     b = clr & 0xFF;
     Freetype::LoadColor(r, g, b, a);
-    Freetype::DrawLine(g_character.name, rect.x - result, y - camera.y);
+    // 水平：095 的 x + (区域宽 - 文字宽) / 2。区域宽被向上取整过，这一步正好把
+    // 文字拉回"名片在人物 x 上居中"，和 maplegd 的
+    // text_at.x - textWidth/2 完全等价。
+    // 垂直：**不**在名片高度里居中，而是文字区顶 + kNameTagTextShiftY；
+    // DrawLine 的 y 是行框顶、基线在 y + LoadLh()，所以再换算成
+    // 「基线 = 文字区顶 + LoadAscent()」。
+    Freetype::DrawLine(g_character.name, text_x0 + (result - w) / 2,
+                       text_at_y - camera.y + kNameTagTextShiftY +
+                           Freetype::LoadAscent() - Freetype::LoadLh());
   }
   return;
 }

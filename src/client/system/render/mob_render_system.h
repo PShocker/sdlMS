@@ -6,7 +6,9 @@ namespace sdlms {
 
 class MobRenderSystem {
  private:
-  static void RenderNametag(const std::u16string& text, SDL_FPoint p);
+  // level > 0 时在名签左侧画等级徽章（maplegd MobNameTag）。
+  static void RenderNametag(const std::u16string& text, int32_t level,
+                            SDL_FPoint p);
   static bool RenderMob(GameMob& g_mob);
   static bool RenderGauge(GameMob& g_mob);
   static bool RenderNametag(GameMob& g_mob);

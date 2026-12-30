@@ -874,6 +874,8 @@ bool CraftUiSystem::IsNearCraftTool(uint8_t profession) {
 // 特效挂在角色身上，由角色渲染系统按帧播放一次。
 void CraftUiSystem::PlayCraftEffect(const char16_t* effect,
                                     const char16_t* sound) {
+  // maplegd crafting_client.gd：制作类 BasicEff 传 in_front = true
+  // （character_view.play_basic_effect → FRONT_EFFECT_Z = 1，画在人物前面）。
   GameEffect e = {
       .id = effect,
       .index = 0,
@@ -882,7 +884,7 @@ void CraftUiSystem::PlayCraftEffect(const char16_t* effect,
       .lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect),
       .type = GameEffect::EffectType::kEffect,
       .pos = SDL_FPoint{0, 0},
-      .z = false,
+      .z = true,
   };
   CharacterGameInstance::self_.effect.emplace_back(e);
   if (sound != nullptr) {

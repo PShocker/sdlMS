@@ -2,6 +2,7 @@
 
 #include "src/client/game/game_chat.h"
 #include "src/client/game/game_item.h"
+#include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/chat_game_instance.h"
@@ -86,6 +87,29 @@ int32_t PetLevelByCloseness(int32_t closeness) {
     ++level;
   }
   return level;
+}
+
+// 095 / maplegd pet_client.gd 的 Pets.Event.LEVEL_UP：宠物升级时在它身上播
+// Effect/PetEff.img/Basic/LevelUp（所有宠物共用这一段，不按宠物 id 分），
+// 并播 Sound/Pet.img/<宠物 id>/levelup（数据里有的宠物才有）。
+void PlayLevelUpEffect(GamePet& pet) {
+  constexpr const char16_t* kPath = u"PetEff.img/Basic/LevelUp";
+  if (WzResource::effect_ != nullptr &&
+      WzResource::effect_->find(kPath) != nullptr) {
+    GameEffect e{};
+    e.id = kPath;
+    e.type = GameEffect::EffectType::kEffect;
+    e.lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect);
+    // EffectRenderSystem::Render(pet.pos, e, …) 以宠物脚底为基准，特效贴脚底。
+    e.pos = SDL_FPoint{0.0f, 0.0f};
+    e.z = false;
+    e.flip = pet.flip;
+    e.delay = 0;
+    pet.effect.push_back(std::move(e));
+  }
+  if (auto key = PetImageKey(pet.id); !key.empty()) {
+    AudioGameInstance::PlayNow(u"Pet.img/" + key + u"/levelup", pet.pos);
+  }
 }
 
 // String.wz/Pet.img 的子节点就是数据里实际存在的宠物模板 id；用它来判断
@@ -893,11 +917,17 @@ void PetGameInstance::HandleRemote(uint64_t client_id, uint32_t item_id,
     // 同一只宠物：保留移动/动画状态，只更新状态值。
     pet = old->second;
     pet.name = state.name;
+    const uint8_t old_level = pet.level;
     pet.level = state.level == 0 ? 1 : state.level;
     pet.fullness = state.fullness;
     pet.closeness = state.closeness;
     pet.equip_id = state.equip_id;
     pet.skill = state.skill;
+    // 别人家的宠物升级了 —— 同样播 Effect/PetEff.img/Basic/LevelUp
+    // （maplegd pet_client.gd 的 Pets.Event.LEVEL_UP 对本地/远端一视同仁）。
+    if (pet.level > old_level) {
+      PlayLevelUpEffect(pet);
+    }
   } else {
     if (auto it = CharacterGameInstance::others_.find(client_id);
         it != CharacterGameInstance::others_.end()) {
@@ -1202,6 +1232,7 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
   }
 
   const auto old_closeness = state->closeness;
+  const uint8_t old_level = state->level;
   const int32_t delta = success ? tameness : -1;
   state->closeness = std::clamp<int32_t>(state->closeness + delta, 0, 30000);
   state->level = static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
@@ -1215,6 +1246,10 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
     pet->fullness = state->fullness;
     pet->closeness = state->closeness;
     pet->level = state->level;
+    // 亲密度涨到升级线 —— 播升级特效 + 音效（maplegd Pets.Event.LEVEL_UP）。
+    if (state->level > old_level) {
+      PlayLevelUpEffect(*pet);
+    }
     if (has_reaction && !act.empty() && LoadPetNode(pet_id_) != nullptr &&
         LoadPetNode(pet_id_)->get_child(act) != nullptr) {
       pet->action = act;
@@ -1712,6 +1747,7 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
       if (success && inc > 0) {
         if (auto* state = ActivePet(); state != nullptr) {
           const auto old_closeness = state->closeness;
+          const uint8_t old_level = state->level;
           state->closeness = std::min<int32_t>(30000, state->closeness + inc);
           state->level =
               static_cast<uint8_t>(PetLevelByCloseness(state->closeness));
@@ -1724,6 +1760,10 @@ bool PetGameInstance::RunCommand(const std::u16string& raw) {
           if (auto* self_pet = FindPet(0); self_pet != nullptr) {
             self_pet->closeness = state->closeness;
             self_pet->level = state->level;
+            // 亲密度涨到升级线 —— 播升级特效 + 音效（maplegd Pets.Event.LEVEL_UP）。
+            if (state->level > old_level) {
+              PlayLevelUpEffect(*self_pet);
+            }
           }
         }
       }

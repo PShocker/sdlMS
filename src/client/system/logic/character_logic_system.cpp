@@ -118,6 +118,61 @@ bool AnyHitRectIntersects(const std::vector<SDL_FRect>& rects,
   });
 }
 
+// ---- 墓碑（Effect/Tomb.img；maplegd life/tombstone.gd）------------------------
+// 下落：从落点正上方 600 px 线性落到落点，耗时 880 ms（FALL_HEIGHT / FALL_MS）。
+// 落点：从 (x, y - 20) 起往下找最近的一块可站立地面，允许比脚底低 80 px；
+// 找不到就在 x±15 各再试一次；还是找不到就当作落在地图外（不显示墓碑）。
+// Fly / swim 地图不搜索，直接落在脚底。
+constexpr float kTombFallHeight = 600.0f;
+constexpr float kTombFallMs = 880.0f;
+constexpr float kTombSearchRaise = 20.0f;
+constexpr float kTombSearchDepth = 80.0f;
+constexpr float kTombSearchSide = 15.0f;
+
+// 从 [x],[from_y] 往下（不限深度）找最近的可站立地面，返回它的 y。
+std::optional<float> FindTombGroundBelow(float x, float from_y) {
+  auto& fhs = FootholdGameInstance::data_;
+  if (fhs.empty()) {
+    return std::nullopt;
+  }
+  const SDL_FPoint from{x, from_y};
+  const SDL_FPoint to{x, from_y + 100000.0f};
+  auto inter = Physic::FallIntersectPos(from, to, fhs);
+  for (const auto& [y, hit] : inter) {
+    // 只有带斜率的 foothold 才算可站立地面（竖直墙不算）。
+    if (hit.fh.k.has_value()) {
+      return hit.pos.y;
+    }
+  }
+  return std::nullopt;
+}
+
+// maplegd Tombstone.find_landing：返回 {落点, 是否显示}。
+std::pair<SDL_FPoint, bool> FindTombLanding(float x, float y) {
+  if (MapInfoGameInstance::IsFlyingMap(SceneSystemInstance::map_id_)) {
+    return {SDL_FPoint{x, y}, true};
+  }
+  auto below = FindTombGroundBelow(x, y - kTombSearchRaise);
+  if (!below.has_value()) {
+    return {SDL_FPoint{x, y}, true};
+  }
+  if (*below <= y + kTombSearchDepth) {
+    return {SDL_FPoint{x, *below}, true};
+  }
+  below = FindTombGroundBelow(x + kTombSearchSide, y - kTombSearchRaise);
+  if (!below.has_value()) {
+    return {SDL_FPoint{x, y}, false};
+  }
+  if (*below <= y + kTombSearchDepth) {
+    return {SDL_FPoint{x + kTombSearchSide, *below}, true};
+  }
+  below = FindTombGroundBelow(x - kTombSearchSide, y - kTombSearchRaise);
+  if (!below.has_value()) {
+    return {SDL_FPoint{x + kTombSearchSide, y}, false};
+  }
+  return {SDL_FPoint{x - kTombSearchSide, *below}, true};
+}
+
 }  // namespace
 
 static const std::flat_set<EquipGameInstance::WeaponType> shoot_weapons = {
@@ -2768,12 +2823,29 @@ CharacterLogicSystem::ActionEnum CharacterLogicSystem::LoadActionType(
   return action;
 };
 
+std::optional<GameTomb> CharacterLogicSystem::MakeTomb(float x, float y,
+                                                       bool landed) {
+  const auto [landing, shown] = FindTombLanding(x, y);
+  if (!shown) {
+    return std::nullopt;
+  }
+  GameTomb t{};
+  t.ani_type = landed ? u"land" : u"fall";
+  // landed 时直接停在落点，否则从落点正上方 FALL_HEIGHT 开始落。
+  t.pos = landed ? landing
+                 : SDL_FPoint{landing.x, landing.y - kTombFallHeight};
+  t.b = landing;
+  return t;
+}
+
 void CharacterLogicSystem::RunTomb(GameCharacter& g_character) {
   if (!g_character.tomb.has_value()) {
     return;
   }
   auto& tomb = g_character.tomb.value();
-  tomb.pos.y += Window::delta_time_ * 0.4;
+  // maplegd Tombstone._show：落点正上方 600 px 线性落到落点，耗时 880 ms
+  // （600 / 880 px 每毫秒），到点后停在落点。
+  tomb.pos.y += Window::delta_time_ * (kTombFallHeight / kTombFallMs);
   tomb.pos.y = std::min(tomb.b.y, tomb.pos.y);
   tomb.ani_time += Window::delta_time_;
   auto node = WzResource::effect_->find(u"Tomb.img/" + tomb.ani_type);
@@ -3511,12 +3583,9 @@ void CharacterLogicSystem::RunDieAction(GameCharacter& g_character) {
                                               FootholdGameInstance::data_);
     g_character.pos = inter_pos.begin()->second.pos;
   }
-  GameTomb t{
-      .ani_type = u"fall",
-      .pos = {g_character.pos.x, g_character.pos.y - 300},
-      .b = g_character.pos,
-  };
-  g_character.tomb = t;
+  // maplegd Tombstone：落点按 find_landing 的三级搜索决定，落下从落点正上方
+  // 600 px 开始（FALL_HEIGHT）；搜不到地面的（墓碑落到地图外）直接不显示。
+  g_character.tomb = MakeTomb(g_character.pos.x, g_character.pos.y, false);
 
   self_invincible_cooldown_ = 0;
   self_miss_invincible_cooldown_ = 0;

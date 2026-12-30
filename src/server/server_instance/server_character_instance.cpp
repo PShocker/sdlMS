@@ -1805,14 +1805,10 @@ void ServerCharacterInstance::HandleServerPlayert(
   auto g_character = LoadGCharacter(c->character);
 
   if (g_character.action == u"dead") {
-    GameTomb t{
-        .ani_type = u"land",
-        .ani_index = 0,
-        .ani_time = 0,
-        .pos = {g_character.pos.x, g_character.pos.y},
-        .b = g_character.pos,
-    };
-    g_character.tomb = t;
+    // maplegd Tombstone.drop(..., landed=true)：进场时已经躺好的墓碑，落点同样走
+    // find_landing 的三级搜索（搜不到地面就不显示）。
+    g_character.tomb =
+        CharacterLogicSystem::MakeTomb(g_character.pos.x, g_character.pos.y, true);
   }
   CharacterOtherData cod;
   cod.g_character = g_character;
@@ -1890,6 +1886,24 @@ void ServerCharacterInstance::HandleBuffItem(GameCharacter& g_character,
     }
   }
   return;
+}
+
+// maplegd character_view.gd::play_job_change_effect：转职时 BasicEff 的
+// "JobChanged" 画在人物**身后**（JOB_CHANGED_Z = -1，即 z = false 那一趟）+
+// Game/JobChanged 音效。095 也是同一条（CLife::MakeNameTag 一侧的音效 + 特效）。
+void ServerCharacterInstance::HandleJobChanged(GameCharacter& g_character) {
+  GameEffect e = {
+      .id = u"BasicEff.img/JobChanged",
+      .index = 0,
+      .time = 0,
+      .delay = 0,
+      .lv = static_cast<uint8_t>(GameEffect::EffectSubType::kEffect),
+      .type = GameEffect::EffectType::kEffect,
+      .pos = SDL_FPoint{0, 0},
+      .z = false,
+  };
+  g_character.effect.emplace_back(e);
+  AudioGameInstance::PlayNow(u"Game.img/JobChanged", g_character.pos);
 }
 
 void ServerCharacterInstance::HandleScrollUse(GameCharacter& g_character,

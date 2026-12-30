@@ -135,6 +135,11 @@ class CharacterLogicSystem {
   static void RunAnimateChair(GameCharacter& g_character);
 
  public:
+  // 墓碑（Effect/Tomb.img；maplegd Tombstone.drop）：按 find_landing 的三级搜索
+  // 定落点；`landed` = 进来就已经躺好（远程玩家进场时已经是死的）。
+  // 落点在地图外（搜不到地面）时返回 nullopt —— 不显示墓碑。
+  static std::optional<GameTomb> MakeTomb(float x, float y, bool landed);
+
   // 进入新场景后调用：重建移动起点，并重新同步脸部状态。
   // 同一张地图、同一个角色重新登录也必须走这里，所以不能只比较 map_id/id。
   static void ResetNetworkSyncState();
