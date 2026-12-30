@@ -1009,6 +1009,11 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
   // DrawTextA(..., y - 2, ...)）。注意它**不是**垂直居中——按 origin 锚定和
   // 按名片高度均分在样式 6/7/10/11/13/14 上会差 1~2 px。
   constexpr float kNameTagTextShiftY = -2.0f;
+  // 白色名牌戒指（info/nameTag = 1）：数据里 NameTag.img 没有编号 1 的素材
+  //（只有 3..19 + pet），它走的是**白底黑字**的专门分支 —— maplegd 的
+  // NameTag.WHITE_LABEL_STYLE / 095 MakeNameTag 的 bWhiteNameTagRing
+  //（`nType == 1000 && nIdx == 1`，画 0xB2FFFFFF 的白色底）。
+  constexpr int32_t kWhiteLabelStyle = 1;
   const auto& camera = CameraGameInstance::camera_;
   Freetype::LoadSize(13);
   auto w = Freetype::LoadW(g_character.name);
@@ -1024,9 +1029,11 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
     auto tmp2 = std::to_string(style);
     nametag = {tmp2.begin(), tmp2.end()};
   }
-  auto render_plain = [&] {
-    // maplegd NameTag._repaint / _add_box：普通黑底条 = 文字宽 + 4 × 字体行高 + 1，
-    // #000000 @ alpha 160，四个角各空 1 px，文字的字面框顶贴着条顶（0 px on top）。
+  auto render_plain = [&](bool white_label) {
+    // maplegd NameTag._repaint / _add_box：普通条 = 文字宽 + 4 × 字体行高 + 1，
+    // 四个角各空 1 px，文字的字面框顶贴着条顶（0 px on top）。
+    // 颜色两支：普通 = #000000 @ alpha 160 + 白字；白色名牌（style 1）=
+    // #FFFFFF @ alpha 0xB2 + **黑字**（maplegd WHITE_LABEL_COLOR / Color.BLACK）。
     SDL_FRect rect;
     rect.w = w + 4;
     rect.h = h + 1;
@@ -1036,7 +1043,11 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
       const float box_x = rect.x - camera.x;
       const float box_y = rect.y - camera.y;
       SDL_SetRenderDrawBlendMode(Window::renderer_, SDL_BLENDMODE_BLEND);
-      SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
+      if (white_label) {
+        SDL_SetRenderDrawColor(Window::renderer_, 255, 255, 255, 0xB2);
+      } else {
+        SDL_SetRenderDrawColor(Window::renderer_, 0, 0, 0, 160);
+      }
       // 顶行/底行左右各缩 1 px、中间行满宽 → 四个角各空 1 px。
       SDL_FRect row;
       row = {box_x + 1.0f, box_y, rect.w - 2.0f, 1.0f};
@@ -1045,7 +1056,11 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
       Window::FillRect(&row);
       row = {box_x + 1.0f, box_y + rect.h - 1.0f, rect.w - 2.0f, 1.0f};
       Window::FillRect(&row);
-      Freetype::LoadColor(255, 255, 255, 255);
+      if (white_label) {
+        Freetype::LoadColor(0, 0, 0, 255);
+      } else {
+        Freetype::LoadColor(255, 255, 255, 255);
+      }
       // 字面框顶 = 条顶：DrawLine 的 y 是行框顶、基线在 y + LoadLh()，而字面框顶
       // 在 y + (LoadLh() - LoadAscent())，所以要上移这段。
       Freetype::DrawLine(
@@ -1054,7 +1069,7 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
     }
   };
   if (nametag.empty()) {
-    render_plain();
+    render_plain(false);
     return;
   }
   static auto nametag_node = WzResource::ui_->find(u"NameTag.img");
@@ -1072,8 +1087,9 @@ void CharacterRenderSystem::RenderNametag(GameCharacter& g_character) {
   auto texture_e = WzResource::LoadTexture(e_node);
   if (texture_w == nullptr || texture_c == nullptr || texture_e == nullptr) {
     // 数据包的 NameTag.img 不一定有这个编号（例如 190）：按 maplegd 的规则
-    // 退回普通黑框，不能对空节点解引用。
-    render_plain();
+    // 退回普通条，不能对空节点解引用。白色名牌（style 1）本来就没有素材，
+    // 走的是白底黑字那一支。
+    render_plain(style == kWhiteLabelStyle);
     return;
   }
 

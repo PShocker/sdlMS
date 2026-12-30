@@ -334,6 +334,8 @@ void MobRenderSystem::RenderNametag(const std::u16string& text, int32_t level,
   //     四个角各空 1 px；
   //   * 文字在 (框左 + 2, 框顶 + 2)；
   //   * 框在怪物 x 上居中，徽章往左挑出去，顶边在脚底下方 2 px。
+  // 唯一有意与 maplegd 不同的地方：徽章**贴框顶**画（maplegd 的 BADGE_TOP 是
+  // 框顶下方 2 px、把 12 px 的徽章居中在 16 px 的框里）。这里按需求保持顶部对齐。
   constexpr float kNameTagTop = 2.0f;
   constexpr float kTextInset = 2.0f;
   const auto& camera = CameraGameInstance::camera_;
@@ -387,7 +389,8 @@ void MobRenderSystem::RenderNametag(const std::u16string& text, int32_t level,
   }
   const float box_x = static_cast<float>((int)(p.x - box_w / 2 - camera.x));
   const float box_y = static_cast<float>((int)(p.y + kNameTagTop - camera.y));
-  // 徽章贴在框左边往左排，纵坐标和框一致（maplegd 里徽章贴 (0, 2)）。
+  // 徽章从框左边往左排（右边缘贴框左缘，只隔 maplegd 那 1 px 的 levelW），
+  // 纵坐标与框顶对齐（徽章顶部对齐，见上）。
   float badge_x = box_x - level_w;
   for (auto* texture : badge) {
     SDL_FRect dst{badge_x, box_y, static_cast<float>(texture->w),
