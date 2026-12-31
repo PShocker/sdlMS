@@ -144,6 +144,13 @@ inline void SendReactorDrops(const SDL_FPoint& pos,
   }
 }
 
+// 反应堆掉落的金币数量乘全局金币倍率（sdlMS.wz/Game.img/meso_ac，基础值
+// 100 = 1 倍、200 = 2 倍）。只放大数量，掉不掉金币由 chance 那一层管。
+inline int ReactorMesoAmount(int amount) {
+  const int32_t ac = std::max(0, WzResource::LoadGameInt(u"meso_ac", 100));
+  return amount * ac / 100;
+}
+
 // 反应堆掉落概率：掉落表里的 1/chance（chance=1 必掉）再乘全局掉落倍率
 // （sdlMS.wz/Game.img/drop_ac，基础值 100 = 1 倍、200 = 2 倍），放大到
 // 100% 以上按必掉处理。
@@ -229,15 +236,19 @@ inline void DropReactorLoot(ServerReactorState& r,
   if (data->meso_chance > 0) {
     std::bernoulli_distribution hit(ReactorDropChance(data->meso_chance));
     if (hit(RandomGameInstance::gen_)) {
-      fbs::DropT dt;
-      dt.x1 = r.pos.x;
-      dt.y1 = r.pos.y;
-      fbs::ItemT it;
-      it.item_id = 0;
       std::uniform_int_distribution<int> meso(data->meso_min, data->meso_max);
-      it.item_num = static_cast<uint32_t>(meso(RandomGameInstance::gen_));
-      dt.drop.Set(it);
-      dts.push_back(dt);
+      // 全局金币倍率（meso_ac）：0 倍就不掉这枚金币。
+      const int amount = ReactorMesoAmount(meso(RandomGameInstance::gen_));
+      if (amount > 0) {
+        fbs::DropT dt;
+        dt.x1 = r.pos.x;
+        dt.y1 = r.pos.y;
+        fbs::ItemT it;
+        it.item_id = 0;
+        it.item_num = static_cast<uint32_t>(amount);
+        dt.drop.Set(it);
+        dts.push_back(dt);
+      }
     }
   }
 
@@ -271,13 +282,17 @@ inline void DropReactorLoot(ServerReactorState& r,
 
   // min_items 补齐（maplegd: 不足用金币补齐）。
   while (item_count < data->min_items && data->meso_min > 0) {
+    std::uniform_int_distribution<int> meso(data->meso_min, data->meso_max);
+    const int amount = ReactorMesoAmount(meso(RandomGameInstance::gen_));
+    if (amount <= 0) {
+      break;  // 金币倍率是 0：没法用金币补齐
+    }
     fbs::DropT dt;
     dt.x1 = r.pos.x;
     dt.y1 = r.pos.y;
     fbs::ItemT it;
     it.item_id = 0;
-    std::uniform_int_distribution<int> meso(data->meso_min, data->meso_max);
-    it.item_num = static_cast<uint32_t>(meso(RandomGameInstance::gen_));
+    it.item_num = static_cast<uint32_t>(amount);
     dt.drop.Set(it);
     dts.push_back(dt);
     ++item_count;

@@ -92,6 +92,109 @@ constexpr uint64_t kHitInvulnerableMs = 1500;
 constexpr uint64_t kHitAlertMs = 5000;
 constexpr float kHitKnockbackSpeed = 270.0f;
 
+// ---- 跳跃 / 空中横向控制（maplegd PhysicsConstants）--------------------------
+// Physics.img：walk_speed 125、walk_force 140000、float_drag2 10000、mass 100。
+// 空中横向控制的力是 2×float_drag2（→ 200 px/s²），但 air_control_limit =
+// walk_speed / walk_force × float_drag2 ≈ 8.93 px/s —— 滞空时只能把横向速度
+// 补到 8.93，再快就补不动了，速度靠起跳带上去。
+constexpr float kPhysicsWalkSpeed = 125.0f;
+constexpr float kPhysicsWalkForce = 140000.0f;
+constexpr float kPhysicsFloatDrag2 = 10000.0f;
+constexpr float kPhysicsMass = 100.0f;
+constexpr float kAirControlLimit =
+    kPhysicsWalkSpeed / kPhysicsWalkForce * kPhysicsFloatDrag2;
+constexpr float kAirControlAccel = 2.0f * kPhysicsFloatDrag2 / kPhysicsMass;
+// maplegd JUMP_BOOST_FACTOR：起跳时按方向把横向速度顶到走路上限的 80%。
+constexpr float kJumpBoostFactor = 0.8f;
+// 095 CVecCtrl::JustJump 的绳/梯分支（0x993EA0）：跳离时横向 = 走路上限 × 1.3
+//（100% 速度时 162.5 px/s）、纵向 = 普通起跳初速度 × 0.5（游泳/飞行地图 0.3）。
+constexpr float kLadderJumpSpeedFactor = 1.3f;
+constexpr float kLadderJumpFactor = 0.5f;
+
+// 095 CStaticFoothold::m_uvy：落脚点方向的 y 分量（dy / 长度，平地 = 0）。
+// 可走地面在数据里都是 x1 < x2，所以它和几何坡度同号：> 0 表示向右下坡。
+float FootholdDirectionY(int32_t fh) {
+  if (fh == 0) {
+    return 0.0f;
+  }
+  auto it = FootholdGameInstance::data_.find(fh);
+  if (it == FootholdGameInstance::data_.end()) {
+    return 0.0f;
+  }
+  const auto& f = it->second;
+  const float dx = static_cast<float>(f.x2 - f.x1);
+  const float dy = static_cast<float>(f.y2 - f.y1);
+  const float len = std::sqrt(dx * dx + dy * dy);
+  if (len <= 0.0f) {
+    return 0.0f;
+  }
+  return dy / len;
+}
+
+// 这一段落脚点是"向右下坡"吗（几何坡度，与数据 x1→x2 的存储方向无关）。
+// FootholdDirectionY 是沿数据链方向的 y 分量，x1 > x2 的段（墙/天花板，以及
+// 极少数反向存的斜坡）符号和几何坡度相反，判断"哪边是下坡"不能用它。
+bool FootholdDescendsRight(int32_t fh) {
+  if (fh == 0) {
+    return false;
+  }
+  auto it = FootholdGameInstance::data_.find(fh);
+  if (it == FootholdGameInstance::data_.end()) {
+    return false;
+  }
+  const auto& f = it->second;
+  const int64_t dx = static_cast<int64_t>(f.x2) - static_cast<int64_t>(f.x1);
+  const int64_t dy = static_cast<int64_t>(f.y2) - static_cast<int64_t>(f.y1);
+  return dx != 0 && dx * dy > 0;
+}
+
+// 095 CAttrFoothold（落脚点的 walk / drag / force）与 095 nSlow（速度变 n%）。
+// RunWalk 用它算行走钳位与加速度，RunJump 用同一套数值算起跳横向加成。
+struct WalkMods {
+  float walk = 1.0f;
+  float drag = 1.0f;
+  float force = 0.0f;
+  float slow = 1.0f;
+};
+
+WalkMods LoadWalkMods(const GameCharacter& g_character, int32_t fh) {
+  WalkMods mods;
+  if (fh != 0) {
+    auto it = FootholdGameInstance::data_.find(fh);
+    if (it != FootholdGameInstance::data_.end()) {
+      mods.walk = it->second.walk;
+      mods.drag = it->second.drag;
+      mods.force = it->second.force;
+    }
+  }
+  // maplegd CharacterStats（TemporaryStats.SLOW）：n 是"速度变成 n%"（负数是在
+  // 现有速度上再加 n），不是"下降 n%"。游戏速度区间 30..140。
+  if (auto it = g_character.debuffs.find(GameDebuff::DebuffType::kSlow);
+      it != g_character.debuffs.end()) {
+    const int64_t n = it->second.val;
+    if (n >= 0) {
+      mods.slow = std::clamp(static_cast<float>(n), 30.0f, 140.0f) / 100.0f;
+    } else {
+      mods.slow = std::clamp(1.0f + static_cast<float>(n) / 100.0f, 0.1f, 1.4f);
+    }
+  }
+  return mods;
+}
+
+// 按住的方向：-1 左 / 1 右 / 0 没有。冰冻（nFreeze）期间不能改变横向速度，
+// 混乱（nDisorder）左右反转 —— RunWalk / RunJump / RunFall 共用同一套判定。
+int32_t InputDirection(const GameCharacter& g_character) {
+  if (g_character.debuffs.contains(GameDebuff::DebuffType::kFreeze)) {
+    return 0;
+  }
+  bool left = CharacterLogicSystem::character_action_input_.contains("left");
+  bool right = CharacterLogicSystem::character_action_input_.contains("right");
+  if (g_character.debuffs.contains(GameDebuff::DebuffType::kDisorder)) {
+    std::swap(left, right);
+  }
+  return left ? -1 : right ? 1 : 0;
+}
+
 int32_t LoadMobInfoInt(wz::Node* node, const char16_t* key, int32_t def) {
   if (node == nullptr) {
     return def;
@@ -1150,34 +1253,17 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
   // 095 SecondaryStat nFreeze：冰冻期间不能移动（攻击/技能不受限）。
   const bool frozen =
       g_character.debuffs.contains(GameDebuff::DebuffType::kFreeze);
-  // maplegd CharacterStats（TemporaryStats.SLOW）：n 是"速度变成 n%"（负数是在
-  // 现有速度上再加 n），不是"下降 n%"。游戏速度区间 30..140。
-  float slow = 1.0f;
-  if (auto it = g_character.debuffs.find(GameDebuff::DebuffType::kSlow);
-      it != g_character.debuffs.end()) {
-    const int64_t n = it->second.val;
-    if (n >= 0) {
-      slow = std::clamp(static_cast<float>(n), 30.0f, 140.0f) / 100.0f;
-    } else {
-      slow = std::clamp(1.0f + static_cast<float>(n) / 100.0f, 0.1f, 1.4f);
-    }
-  }
   // 095 SecondaryStat nDisorder：左右输入反转。
   const bool reverse =
       g_character.debuffs.contains(GameDebuff::DebuffType::kDisorder);
 
-  // 095 CAttrFoothold：当前落脚点的 walk/drag/force 影响行走。
-  float walk = 1.0f;
-  float drag = 1.0f;
-  float force = 0.0f;
-  if (self_fh_ != 0) {
-    auto it = FootholdGameInstance::data_.find(self_fh_);
-    if (it != FootholdGameInstance::data_.end()) {
-      walk = it->second.walk;
-      drag = it->second.drag;
-      force = it->second.force;
-    }
-  }
+  // 095 CAttrFoothold 的 walk/drag/force + nSlow：当前落脚点与减速 debuff 对
+  // 行走的影响（RunJump 的起跳加成用同一套数值，见 LoadWalkMods）。
+  const WalkMods mods = LoadWalkMods(g_character, self_fh_);
+  const float walk = mods.walk;
+  const float drag = mods.drag;
+  const float force = mods.force;
+  const float slow = mods.slow;
 
   bool input_left = character_action_input_.contains("left");
   bool input_right = character_action_input_.contains("right");
@@ -1228,6 +1314,19 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
     hspeed_min *= slow;
     hspeed_max *= slow;
   }
+  // 斜坡速度修正（095 CVecCtrl::CalcWalk / maplegd max_walk_speed + _calc_walk）：
+  //   上坡上限 = 原值，下坡上限 ×(1 + dir_y²)（dir_y = 落脚点方向的 y 分量）。
+  // 下坡方向按几何坡度判断：direction_y 是沿数据链的 y 分量，x1 > x2 的段
+  // 符号相反，用它会加错边。
+  const float direction_y = FootholdDirectionY(self_fh_);
+  const float slope_squared = direction_y * direction_y;
+  if (slope_squared > 0.0f) {
+    if (FootholdDescendsRight(self_fh_)) {
+      hspeed_max *= 1.0f + slope_squared;  // 向右下坡
+    } else {
+      hspeed_min *= 1.0f + slope_squared;  // 向左下坡
+    }
+  }
   if (force != 0.0f) {
     // 095 CVecCtrl::CalcWalk：force 为传送带恒力（WZ 百分数 /100）。
     auto input = input_left ? -1 : input_right ? 1 : 0;
@@ -1265,17 +1364,23 @@ bool CharacterLogicSystem::RunFall(GameCharacter& g_character,
   } else {
     self_fall_fast_ms_ = 0;
   }
+  auto delta_time = Window::delta_time_ / 1000.0;
   // 095 nFreeze：冰冻期间不能改变水平速度（相当于定身在空中）。
   const bool frozen =
       g_character.debuffs.contains(GameDebuff::DebuffType::kFreeze);
   if (!frozen && !g_character.debuffs.contains(GameDebuff::DebuffType::kDizz)) {
-    if (character_action_input_.contains("left")) {
-      self_hspeed_ -= 0.1 * Window::delta_time_;
-    } else if (character_action_input_.contains("right")) {
-      self_hspeed_ += 0.1 * Window::delta_time_;
+    // maplegd _calc_float 的空中横向控制：力是 2×float_drag2（200 px/s²），
+    // 但上限只有 air_control_limit ≈ 8.93 px/s，而且只在没到上限时加速
+    //（_accelerate 超过上限不减速）。原来是 ±0.1 px/s per ms（100 px/s²）
+    // 且没有上限，滞空 555ms 就能补 55 px/s，连点跳能跑到比走路上限还快。
+    const int32_t dir = InputDirection(g_character);
+    const float step = kAirControlAccel * static_cast<float>(delta_time);
+    if (dir > 0 && self_hspeed_ < kAirControlLimit) {
+      self_hspeed_ = std::min(kAirControlLimit, self_hspeed_ + step);
+    } else if (dir < 0 && self_hspeed_ > -kAirControlLimit) {
+      self_hspeed_ = std::max(-kAirControlLimit, self_hspeed_ - step);
     }
   }
-  auto delta_time = Window::delta_time_ / 1000.0;
   auto vspeed = self_vspeed_ + delta_time * 2000;
   if (self_vspeed_ <= 0 && vspeed > 0) {
     self_fall_min_ = g_character.pos.y;
@@ -1475,6 +1580,30 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
       case ActionEnum::kAlert:
       case ActionEnum::kWalk: {
         self_vspeed_ = CharacterStatGameInstance::GetVspeedMin() * 0.1f;
+        // maplegd _jump 的起跳横向加成：按着方向起跳时把 vx 顶到走路上限的
+        // JUMP_BOOST_FACTOR（80%），本来就快过上限的压回上限。少了这一段，
+        // 站着起跳 vx 还是 0，而空中控制只补得到 ~9 px/s、落地还要减半，
+        // 表现就是"按住方向+跳 一会儿就不往前走了"。
+        const int32_t dir = InputDirection(g_character);
+        if (dir != 0) {
+          const WalkMods mods = LoadWalkMods(g_character, self_fh_);
+          // 095 max_walk_speed(pfh, shoe, dir)：上限还要乘 (dir_y² × 坡向 + 1)，
+          // 下坡（+1）加成、上坡（-1）扣减。坡向按 input_x × dir_y ≥ 0 取 +1。
+          const float direction_y = FootholdDirectionY(self_fh_);
+          const float slope_dir =
+              (static_cast<float>(dir) * direction_y >= 0.0f) ? 1.0f : -1.0f;
+          const float limit = CharacterStatGameInstance::GetHspeedMax() *
+                              mods.walk * mods.slow *
+                              (direction_y * direction_y * slope_dir + 1.0f);
+          const float along = static_cast<float>(dir) * self_hspeed_;
+          if (limit * kJumpBoostFactor > along) {
+            self_hspeed_ +=
+                static_cast<float>(dir) * limit * kJumpBoostFactor;
+          }
+          if (static_cast<float>(dir) * self_hspeed_ > limit) {
+            self_hspeed_ = static_cast<float>(dir) * limit;
+          }
+        }
         break;
       }
       case ActionEnum::kProne: {
@@ -1521,12 +1650,18 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
       }
       case ActionEnum::kClimb: {
         // 左右键优先于上下键：正在向上/向下爬时也能主动跳离绳索/梯子。
-        if (character_action_input_.contains("left") ||
-            character_action_input_.contains("right")) {
-          self_hspeed_ = character_action_input_.contains("left") ? -140 : 140;
+        // 095 CVecCtrl::JustJump（m_pLadderOrRope != null）：横向 = 走路上限 × 1.3
+        //（100% 速度时 162.5 px/s）、纵向 = 普通起跳速度 × 0.5。原来是写死的
+        // ±140 / -310。
+        const int32_t dir = InputDirection(g_character);
+        if (dir != 0) {
+          self_hspeed_ = static_cast<float>(dir) *
+                         CharacterStatGameInstance::GetHspeedMax() *
+                         kLadderJumpSpeedFactor;
           g_character.flip = self_hspeed_ < 0 ? false : true;
           g_character.action_animate = true;
-          self_vspeed_ = -310;
+          self_vspeed_ = CharacterStatGameInstance::GetVspeedMin() * 0.1f *
+                         kLadderJumpFactor;
           self_lr_ = 0;
           self_ladderrope_cooldown_ = Window::dt_now_ + 120;
         } else if (character_action_input_.contains("up") ||
@@ -4072,10 +4207,13 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
         amount += static_cast<int32_t>(
             static_cast<int64_t>(mp_max) * percent / 100);
       }
-      int32_t mp_gain = static_cast<int32_t>(
-          std::trunc(static_cast<double>(amount) * recovery_rate()));
-      if (sitting) {
-        mp_gain += chair_recovery(u"recoveryMP");
+      // 095 CWvsContext::TryRecovery：椅子自带 recoveryMP 时用椅子数值
+      // **替代**基础量（不是叠加），和下面 HP 的 recoveryHP 同一套写法；
+      // maplegd 的 game_server._regenerate 是"基础量 + 椅子"，这里跟 095。
+      int32_t mp_gain = sitting ? chair_recovery(u"recoveryMP") : 0;
+      if (mp_gain <= 0) {
+        mp_gain = static_cast<int32_t>(
+            std::trunc(static_cast<double>(amount) * recovery_rate()));
       }
       const auto new_mp = std::min(mp_max, mp + mp_gain);
       if (new_mp > mp) {
@@ -4085,22 +4223,41 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
   }
 
   // ---- HP 自然恢复 ----
-  const bool standing =
-      action == ActionEnum::kStand || action == ActionEnum::kAlert;
+  // 095 is_stand_action：stand1/stand2 算站立；sit / ladder / rope 由下面两个
+  // 变量覆盖。**alert 不算**（095 的 is_stand_action 只有 2/3、48..54、125，
+  // maplegd regen_requests.ACTION_IDS 也只是 stand1/stand2/sit）。
+  const bool standing = action == ActionEnum::kStand;
   // 095 is_stand_action 包含绳/梯上的静止动作，绳子上也允许自然恢复。
   const bool climbing = action == ActionEnum::kClimb;
-  // 095 Improved HP Recovery：学会后不只在站立/坐下时自然恢复
-  //（maplegd regen_requests._has_warrior_exception 同一件事）。
-  const bool improved_hp_recovery =
-      JobSkillGameInstance::LoadSkiLevel(u"1000000") > 0;
+  // maplegd regen_requests._has_warrior_exception：战士系职业（100/110/111/112/
+  // 120/121/122/130/131/132）且 Improved HP Recovery（1000000）≥ 1 级——学了以后
+  // 连"站立不动"的判定一起跳过，走动中也能自然恢复。
+  const bool improved_hp_recovery = [&] {
+    if (JobSkillGameInstance::LoadSkiLevel(u"1000000") <= 0) {
+      return false;
+    }
+    static const std::flat_set<std::u16string> kWarriorJobs = {
+        u"100", u"110", u"111", u"112", u"120",
+        u"121", u"122", u"130", u"131", u"132"};
+    return kWarriorJobs.contains(g_character.job);
+  }();
   if (!standing && !sitting && !climbing && !improved_hp_recovery) {
     self_recovery_time_ = 0;
     return;
   }
+  // 满血就停表（095 TryRecovery 在 HP >= MHP 时把 m_tRestForHPDuration 归零，
+  // maplegd 的客户端也一样停表）；否则满血期间计时照跑，掉血后几秒内就会补一次。
+  auto hp = CharacterStatGameInstance::GetHp();
+  if (hp >= CharacterStatGameInstance::GetHpMax()) {
+    self_recovery_time_ = 0;
+    return;
+  }
   // 095 TryRecovery：位置变化的帧不恢复，重新累计 10 秒。
-  if (self_recovery_pos_.x != g_character.pos.x ||
-      self_recovery_pos_.y != g_character.pos.y) {
-    self_recovery_pos_ = g_character.pos;
+  // 战士例外（Improved HP Recovery）连这条一起跳过，所以位置每帧都要记。
+  const bool moved = self_recovery_pos_.x != g_character.pos.x ||
+                     self_recovery_pos_.y != g_character.pos.y;
+  self_recovery_pos_ = g_character.pos;
+  if (moved && !improved_hp_recovery) {
     self_recovery_time_ = now + 10000;
     return;
   }
@@ -4120,7 +4277,6 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
     hp_gain = static_cast<int32_t>(
         std::trunc(recovery_rate() * (sitting ? 15.0 : 10.0)));
   }
-  auto hp = CharacterStatGameInstance::GetHp();
   const auto new_hp =
       std::min(CharacterStatGameInstance::GetHpMax(), hp + hp_gain);
   CharacterStatGameInstance::SetHp(new_hp);

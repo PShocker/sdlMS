@@ -1787,6 +1787,10 @@ std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
   const int32_t drop_ac_percent =
       std::max(0, WzResource::LoadGameInt(u"drop_ac", 100));
   const float drop_ac = static_cast<float>(drop_ac_percent) / 100.0f;
+  // 全局金币倍率（sdlMS.wz/Game.img/meso_ac，基础值 100 = 1 倍、200 = 2 倍）：
+  // 只放大"掉出来的金币数量"，掉不掉金币仍然是上面 drop_ac 那层概率管。
+  const int64_t meso_ac =
+      std::max(0, WzResource::LoadGameInt(u"meso_ac", 100));
   std::vector<fbs::DropT> dts;
   for (const auto& drop : mob_drops) {
     // maplegd ServerField._can_drop_for：任务道具只在击杀者当前进行中的
@@ -1842,6 +1846,12 @@ std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
         meso = static_cast<int64_t>(base) * roll(gen_) / 100;
       }
       meso = std::max<int64_t>(meso, 1);
+      // 全局金币倍率（Game.img/meso_ac）：0 倍时这一条金币掉落干脆不生成，
+      // 免得地上躺着一枚 0 金币。
+      meso = meso * meso_ac / 100;
+      if (meso <= 0) {
+        continue;
+      }
       fbs::ItemT meso_item;
       meso_item.item_id = 0;
       meso_item.item_num = static_cast<uint32_t>(meso);

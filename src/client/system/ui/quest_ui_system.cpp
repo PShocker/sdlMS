@@ -967,12 +967,18 @@ std::u16string Substitute(const std::u16string& text) {
       i = end == std::u16string::npos ? src.size() : end + 1;
       continue;
     }
+    // 只有这几个码才是 "#<code><digits>[:]#" 引用；别的码后面跟数字时数字是正文，
+    // 例如 "#b10级#k"：'#b' 是蓝色、'10级' 要原样留给下文字（maplegd 的
+    // DialogText 也是把颜色码当成两个字符的 token）。
+    const bool ref_code = code == u'o' || code == u'p' || code == u'm' ||
+                          code == u't' || code == u'z' || code == u'c' ||
+                          code == u'a' || code == u'i';
     // #<code><digits>[:]#
     size_t digits_end = i + 2;
     while (digits_end < src.size() && IsDigit(src[digits_end])) {
       ++digits_end;
     }
-    if (digits_end > i + 2) {
+    if (ref_code && digits_end > i + 2) {
       size_t next = digits_end;
       if (next < src.size() && src[next] == u':') {
         ++next;
@@ -986,7 +992,6 @@ std::u16string Substitute(const std::u16string& text) {
       } catch (...) {
         value = 0;
       }
-      bool consumed = true;
       switch (code) {
         case u'o':
           out += MobGameInstance::LoadMobName(Pad(7, value));
@@ -1013,10 +1018,9 @@ std::u16string Substitute(const std::u16string& text) {
           out += u"#i" + Pad(7, value) + u"#";
           break;
         default:
-          consumed = false;
           break;
       }
-      i = consumed ? next : digits_end;
+      i = next;
       continue;
     }
     // 颜色 / 加粗等单字符控制码原样保留给 DrawRstr。
