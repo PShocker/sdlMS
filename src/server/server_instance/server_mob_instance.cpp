@@ -1146,13 +1146,19 @@ void ApplyMobDeathRewards(
       exp /= 2;
       bonus /= 2;
     }
+    // 提示显示的是真正入账的数值：先过一遍 AddExp 用的同一套经验倍率
+    //（全局获取经验倍率 × 技能经验加成），否则 2 倍经验服上提示还是原始值。
     if (exp > 0) {
-      GainLogGameInstance::Add(u"", exp, GainEnum::kExperience);
+      GainLogGameInstance::Add(
+          u"", CharacterStatGameInstance::ApplyExpRate(exp),
+          GainEnum::kExperience);
     }
     // 095 队伍加成经验单独一条（HeavenMS giveExpToCharacter 的 partyExp），
     // 客户端 gaintip 里用黄色显示（String[3805] "组队加经验(+%d)"）。
     if (bonus > 0) {
-      GainLogGameInstance::Add(u"", bonus, GainEnum::kPartyExperience);
+      GainLogGameInstance::Add(
+          u"", CharacterStatGameInstance::ApplyExpRate(bonus),
+          GainEnum::kPartyExperience);
     }
     CharacterStatGameInstance::AddExp(exp + bonus);
     break;
@@ -1776,6 +1782,11 @@ std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
     const std::u16string& mob_id, float x, float y, int page,
     uint64_t owner) {
   auto mob_drops = LoadMobDrops(mob_id);
+  // 全局掉落倍率（sdlMS.wz/Game.img/drop_ac，基础值 100 = 1 倍、200 = 2 倍）
+  // 直接乘在掉落表的每条概率上，放大到 100% 以上就是必掉。
+  const int32_t drop_ac_percent =
+      std::max(0, WzResource::LoadGameInt(u"drop_ac", 100));
+  const float drop_ac = static_cast<float>(drop_ac_percent) / 100.0f;
   std::vector<fbs::DropT> dts;
   for (const auto& drop : mob_drops) {
     // maplegd ServerField._can_drop_for：任务道具只在击杀者当前进行中的
@@ -1802,7 +1813,9 @@ std::vector<fbs::DropT> ServerMobInstance::CreateMobDts(
     }
     auto& gen_ = RandomGameInstance::gen_;
     std::uniform_real_distribution<float> dis(0.0f, 1.0f);
-    bool success = dis(gen_) <= drop.rate;
+    // 掉落概率按全局掉落倍率放大，超过 100% 按必掉处理。
+    const float rate = std::min(1.0f, drop.rate * drop_ac);
+    bool success = dis(gen_) <= rate;
     if (!success) {
       continue;
     }

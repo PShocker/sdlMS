@@ -15,6 +15,7 @@
 #include <SDL3/SDL_rect.h>
 #include <wz/Property.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
 #include <random>
@@ -143,12 +144,25 @@ inline void SendReactorDrops(const SDL_FPoint& pos,
   }
 }
 
+// 反应堆掉落概率：掉落表里的 1/chance（chance=1 必掉）再乘全局掉落倍率
+// （sdlMS.wz/Game.img/drop_ac，基础值 100 = 1 倍、200 = 2 倍），放大到
+// 100% 以上按必掉处理。
+inline double ReactorDropChance(int chance) {
+  if (chance <= 0) {
+    return 0.0;
+  }
+  const int32_t ac_percent =
+      std::max(0, WzResource::LoadGameInt(u"drop_ac", 100));
+  return std::min(1.0, static_cast<double>(ac_percent) /
+                           (100.0 * static_cast<double>(chance)));
+}
+
 // 按掉落表随机：每项独立按 1/chance 判定。
 inline void DropReactorItems(ServerReactorState& r,
                              std::span<const ReactorItem> items) {
   std::vector<fbs::DropT> dts;
   for (const auto& item : items) {
-    std::bernoulli_distribution hit(1.0 / item.chance);
+    std::bernoulli_distribution hit(ReactorDropChance(item.chance));
     if (!hit(RandomGameInstance::gen_)) {
       continue;
     }
@@ -213,7 +227,7 @@ inline void DropReactorLoot(ServerReactorState& r,
 
   // 金币掉落（maplegd: meso_chance 独立 roll）。
   if (data->meso_chance > 0) {
-    std::bernoulli_distribution hit(1.0 / data->meso_chance);
+    std::bernoulli_distribution hit(ReactorDropChance(data->meso_chance));
     if (hit(RandomGameInstance::gen_)) {
       fbs::DropT dt;
       dt.x1 = r.pos.x;
@@ -233,7 +247,7 @@ inline void DropReactorLoot(ServerReactorState& r,
     if (entry.chance <= 0) {
       continue;
     }
-    std::bernoulli_distribution hit(1.0 / entry.chance);
+    std::bernoulli_distribution hit(ReactorDropChance(entry.chance));
     if (!hit(RandomGameInstance::gen_)) {
       continue;
     }

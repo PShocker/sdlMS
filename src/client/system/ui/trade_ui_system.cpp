@@ -40,6 +40,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -313,9 +314,11 @@ bool TrialPlace(std::vector<std::polymorphic<GameItem>>& page, int slot_count,
   return need <= 0;
 }
 
-// 能不能把把 payload + meso 全收下（maplegd _check_receive）
+// 能不能把把 payload + meso 全收下（maplegd _check_receive）。
+// 失败时 `no_space_type` 填上"放不下的那一页"，调用方据此弹对应页签的
+// 「格子空间不足」；金币超上限 / 一物一件重复这类失败不填，仍走通用文案。
 bool CanReceive(const std::vector<fbs::ItemUnionUnion>& payload,
-                uint64_t meso) {
+                uint64_t meso, std::optional<ItemEnum>* no_space_type) {
   if (PackageGameInstance::meso_ + meso > kMesoMax) {
     return false;
   }
@@ -336,6 +339,9 @@ bool CanReceive(const std::vector<fbs::ItemUnionUnion>& payload,
     const int num = std::max(1, ItemGameInstance::LoadItemNum(item));
     if (!TrialPlace(trial[tab], PackageGameInstance::GetSlotCount(tab),
                     item->id, num)) {
+      if (no_space_type != nullptr) {
+        *no_space_type = static_cast<ItemEnum>(tab);
+      }
       return false;
     }
   }
@@ -1458,10 +1464,19 @@ void TradeUiSystem::EventButtonTrade() {
     // 干脆不确认（免得成交时把自己的东西白送出去）。
     const uint64_t recv =
         TradeUiSystem::other_meso_ - FeeOf(TradeUiSystem::other_meso_);
-    if (!CanReceive(TradeUiSystem::other_payload_, recv)) {
-      ShowNotice(WzResource::LoadMSString(u"tradeCannotReceive",
-                                          u"You cannot make the trade now."),
-                 false);
+    std::optional<ItemEnum> no_space_type;
+    if (!CanReceive(TradeUiSystem::other_payload_, recv, &no_space_type)) {
+      if (no_space_type.has_value()) {
+        // 格子放不下对方的报价：弹那一页的「格子空间不足」，不再用含糊的
+        // 「目前无法进行交易」——那条文案同时盖着金币超上限和一物一件，
+        // 玩家看不出到底是哪一种。确认窗已经被 EventButtonShopRecharge
+        // 关掉了，这里 OpenNoSpace 会重新开一个提示窗，交易栏保持开着。
+        NoticeUiSystem::OpenNoSpace(no_space_type.value());
+      } else {
+        ShowNotice(WzResource::LoadMSString(u"tradeCannotReceive",
+                                            u"You cannot make the trade now."),
+                   false);
+      }
       return;
     }
     TradeUiSystem::my_locked_ = true;

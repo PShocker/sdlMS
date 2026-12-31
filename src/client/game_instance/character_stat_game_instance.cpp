@@ -834,6 +834,21 @@ bool CharacterStatGameInstance::Upgrade() {
   return false;
 }
 
+uint32_t CharacterStatGameInstance::ApplyExpRate(uint32_t num) {
+  // 经验倍率按万分比一次整除：全局获取经验倍率
+  // （sdlMS.wz/Game.img/experience_ac，基础值 100 = 1 倍、200 = 2 倍）×
+  // 技能经验加成（Holy Symbol 的 buff + 被动 exp，+50% 即 150/100）。
+  const int64_t exp_ac =
+      std::max<int64_t>(0, WzResource::LoadGameInt(u"experience_ac", 100));
+  const int64_t exp_rate = std::max<int64_t>(0, ski_exp_ + buff_exp_rate_);
+  if (exp_ac == 100 && exp_rate == 0) {
+    return num;
+  }
+  const int64_t scaled =
+      static_cast<int64_t>(num) * exp_ac * (100 + exp_rate) / 10000;
+  return static_cast<uint32_t>(std::clamp<int64_t>(scaled, 0, UINT32_MAX));
+}
+
 void CharacterStatGameInstance::AddExp(uint32_t num) {
   if (num == 0)
     return;
@@ -844,12 +859,8 @@ void CharacterStatGameInstance::AddExp(uint32_t num) {
     Update();
     return;
   }
-  // 技能经验加成（Holy Symbol 的 buff + 被动 exp）。
-  const int64_t exp_rate = std::max<int64_t>(0, ski_exp_ + buff_exp_rate_);
-  if (exp_rate > 0) {
-    num = static_cast<uint32_t>(static_cast<int64_t>(num) * (100 + exp_rate) /
-                                100);
-  }
+  // 经验倍率：全局获取经验倍率 × 技能经验加成，见 ApplyExpRate。
+  num = ApplyExpRate(num);
   exp_point_ += num;
   // 每次获得经验最多只升一级：多出来的经验保留在 exp_point_ 里，等下一条经验
   // 再判断（Upgrade() 末尾已按新等级刷新 exp_point_max_，比较的是新阈值）。

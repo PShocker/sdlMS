@@ -146,7 +146,14 @@ std::vector<int> PackageGameInstance::LoadEmptyIndex(
   int num = std::max(1, ItemGameInstance::LoadItemNum(item));
 
   std::vector<int> blank;
-  const size_t n = r->size();
+  // 底层 data_[tab] 固定 150 格，但这一页真正可用的格数是 GetSlotCount(tab)
+  //（普通页 30 格，扩充券每张 +5）。必须按可用格数扫：否则第 31 格以后的
+  // 隐藏格会被当成"有空位"，于是满 30 格时 AddItem 照样成功、调用方的
+  // OpenNoSpace「格子空间不足」永远弹不出来，物品还落到背包窗口（按
+  // GetSlotCount 渲染）看不见的格子里，只有点「整理」才会被压回前排。
+  const size_t n = std::min<size_t>(
+      r->size(),
+      static_cast<size_t>(GetSlotCount(static_cast<int>(item->type))));
 
   // 第一遍：收集同 id 且未满的槽位
   for (size_t i = 0; i < n && num > 0; ++i) {

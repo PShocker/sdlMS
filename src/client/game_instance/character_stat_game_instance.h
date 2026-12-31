@@ -226,6 +226,10 @@ class CharacterStatGameInstance {
   // 释放技能时读取（元素增幅的 MP 额外消耗百分比）。
   static int32_t GetBuffMpCostRate() { return buff_mp_cost_rate_; }
   static void AddExp(uint32_t num);
+  // 经验倍率换算：全局获取经验倍率（sdlMS.wz/Game.img/experience_ac，基础值
+  // 100 = 1 倍）× 技能经验加成（ski_exp_ + buff_exp_rate_）。AddExp 入账和
+  // 屏幕上的获取经验提示共用，提示显示的才是真正入账的数值。
+  static uint32_t ApplyExpRate(uint32_t num);
   // 095 loseExp：死亡扣经验（下穿到 0 为止，不触发升级判断）。
   static void LoseExp(uint32_t num);
   static void Update();

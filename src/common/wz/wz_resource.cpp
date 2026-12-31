@@ -1,6 +1,7 @@
 #include "src/common/wz/wz_resource.h"
 
 #include "src/client/window/window.h"
+#include "src/common/wz/wz_value.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
@@ -430,6 +431,26 @@ std::u16string WzResource::LoadMSString(const std::u16string& key,
     return fallback;
   }
   return static_cast<wz::Property<std::u16string>*>(node)->get();
+}
+
+int32_t WzResource::LoadGameInt(const std::u16string& key, int32_t fallback) {
+  static std::flat_map<std::u16string, int32_t> cache;
+  if (auto it = cache.find(key); it != cache.end()) {
+    return it->second;
+  }
+  // WZ 还没初始化时不能把 fallback 记进缓存，等 Init 之后再读。
+  if (ms_ == nullptr) {
+    return fallback;
+  }
+  int32_t value = fallback;
+  if (auto* node = ms_->get_root()->find(u"Game.img/" + key);
+      node != nullptr) {
+    if (auto parsed = WzGetInt(node); parsed.has_value()) {
+      value = *parsed;
+    }
+  }
+  cache[key] = value;
+  return value;
 }
 
 }  // namespace sdlms

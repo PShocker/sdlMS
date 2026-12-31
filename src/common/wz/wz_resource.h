@@ -101,6 +101,10 @@ class WzResource {
   // 按当前语言读取界面文案，缺失时返回 fallback。
   static std::u16string LoadMSString(const std::u16string& key,
                                      const std::u16string& fallback = u"");
+  // sdlMS.wz/Game.img 里的整型配置项（key 形如 "experience_ac"）。这类倍率
+  // 字段的约定是基础值 100 = 1 倍、200 = 2 倍。结果按 key 缓存，节点缺失或
+  // 不是数值时返回 fallback。
+  static int32_t LoadGameInt(const std::u16string& key, int32_t fallback);
   // 语言切换不重建 WZ 文件；新读取的文案立即使用所选语言。
   static void SetLanguage(WzLanguage language);
   static WzLanguage GetLanguage();
