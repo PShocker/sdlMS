@@ -42,7 +42,7 @@ void WzResource::InitFiles() {
   map_ = new wz::Files("Data/", "Map/Map");
   ui_ = new UiFiles(new wz::Files("Data/", "UI/UI"));
   mob_ = new wz::Files("Data/", "Mob/Mob");
-  npc_ = new wz::Files("Data/", "Npc/Npc");
+  npc_ = new NpcFiles(new wz::Files("Data/", "Npc/Npc"));
   skill_ = new wz::Files("Data/", "Skill/Skill");
   effect_ = new wz::Files("Data/", "Effect/Effect");
   string_ = new wz::Files("Data/", "String/String");
@@ -108,6 +108,24 @@ wz::Node* WzResource::UiFiles::find(const std::u16string& path) const {
 }
 
 wz::Node* WzResource::UiFiles::find(const std::string& path) const {
+  return find(std::u16string{path.begin(), path.end()});
+}
+
+WzResource::NpcFiles::NpcFiles(wz::Files* fallback) : fallback_(fallback) {}
+
+wz::Node* WzResource::NpcFiles::find(const std::u16string& path) const {
+  // 优先使用 sdlMS.wz 的 Npc.img；这张图没有该资源时再回退原始
+  // Data/Npc/Npc*.wz，保持自定义 NPC 覆盖与原生 NPC 共存。
+  if (ms_ != nullptr) {
+    if (auto* node = ms_->get_root()->find(u"Npc.img/" + path);
+        node != nullptr) {
+      return node;
+    }
+  }
+  return fallback_ != nullptr ? fallback_->find(path) : nullptr;
+}
+
+wz::Node* WzResource::NpcFiles::find(const std::string& path) const {
   return find(std::u16string{path.begin(), path.end()});
 }
 
@@ -328,7 +346,6 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
         {u"Map", map_},
         {u"Mob", mob_},
         {u"Morph", morph_},
-        {u"Npc", npc_},
         {u"Quest", quest_},
         {u"Reactor", reactor_},
         {u"Skill", skill_},
@@ -348,6 +365,9 @@ wz::Node* WzResource::LoadRealNodeTexture(wz::Node* node) {
     } else if (first == u"Character") {
       // Character 的 outlink 走同一套 sdlMS.wz 覆盖 + 原 WZ 兜底。
       node = character_ != nullptr ? character_->find(second) : nullptr;
+    } else if (first == u"Npc") {
+      // NPC 的 outlink 同样优先读 sdlMS.wz 的 Npc.img，再回退原 Npc.wz。
+      node = npc_ != nullptr ? npc_->find(second) : nullptr;
     } else {
       node = root_map.at(first)->find(second);
     }

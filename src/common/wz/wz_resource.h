@@ -51,6 +51,19 @@ class WzResource {
     wz::Files* fallback_;
   };
 
+  // NPC 资源查找器：先查 sdlMS.wz 的 Npc.img，这条资源不存在时回退到原始
+  // Data/Npc/Npc*.wz。调用点保持 WzResource::npc_->find(...) 的写法即可。
+  class NpcFiles {
+   public:
+    explicit NpcFiles(wz::Files* fallback);
+
+    wz::Node* find(const std::u16string& path) const;
+    wz::Node* find(const std::string& path) const;
+
+   private:
+    wz::Files* fallback_;
+  };
+
   // Character 优先查 sdlMS.wz/Character.img，缺失时回退 Data/Character/Character*.wz。
   static inline CharacterFiles* character_;
   static inline wz::Files* effect_;
@@ -59,7 +72,9 @@ class WzResource {
   static inline wz::Files* map_;
   static inline wz::Files* mob_;
   static inline wz::Files* morph_;
-  static inline wz::Files* npc_;
+  // NPC 优先读 sdlMS.wz 的 Npc.img，缺失时回退 Data/Npc/Npc*.wz（查找规则见
+  // NpcFiles::find）。
+  static inline NpcFiles* npc_;
   static inline wz::Files* quest_;
   static inline wz::Files* reactor_;
   static inline wz::Files* skill_;

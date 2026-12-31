@@ -64,6 +64,11 @@ constexpr float kTextDrawWidth = kTextLayoutWidth;
 constexpr float kTextLineHeight = 1.3f;
 constexpr float kMaxTextHeight = 240.0f;
 constexpr float kScrollStep = 8.0f;
+// 左侧米色头像栏在对话框内的可用纵向范围：背景顶图从 y=13 开始是米色，
+// 距底边 44px 以内为底部边框。立绘和名牌作为整体在这个范围内居中。
+constexpr float kPortraitPaneTop = 13.0f;
+constexpr float kPortraitPaneBottomInset = 44.0f;
+constexpr float kPortraitTagOverlap = 4.0f;
 // White text panel: x 152..508.
 constexpr float kWhitePanelRight = 508.0f;
 constexpr float kScrollBarWidth = 15.0f;
@@ -247,21 +252,24 @@ void NpcDlgUiSystem::RenderNpc() {
       }
     }
   }
-  // maplegd 的说话人固定版式：立绘按文本区垂直居中（扣掉 9px 名牌余量），
-  // 立绘 + 名牌装不下时贴到窗口底部 71px 处。
+  // 立绘与下方名牌视为一个整体，在左侧头像栏内垂直居中。位置只取决于
+  // 对话框本身，不随对白、任务列表或奖励行的内容高度变化。
   float bottom = pos_.y + h / 2;
-  float tag_overlap = 4.0f;
+  float tag_overlap = kPortraitTagOverlap;
   if (portrait_h > 0.0f) {
-    if (portrait_h + static_cast<float>(bar->h) > speaker_height_) {
+    const float pane_top = pos_.y + kPortraitPaneTop;
+    const float pane_bottom = pos_.y + h - kPortraitPaneBottomInset;
+    const float portrait_group_h =
+        portrait_h + static_cast<float>(bar->h) - tag_overlap;
+    if (portrait_group_h <= pane_bottom - pane_top) {
+      // 用包含名牌在内的联合外框居中，避免只居中立绘导致整体偏上。
+      const float group_top =
+          pane_top + (pane_bottom - pane_top - portrait_group_h) / 2.0f;
+      bottom = group_top + portrait_h;
+    } else {
+      // 立绘与名牌比头像栏还高时仍贴底，避免顶部越出对话框。
       bottom = pos_.y + h - 71.0f;
       tag_overlap = 1.0f;
-    } else {
-      bottom = pos_.y + kTextY +
-               static_cast<float>(
-                   static_cast<int>((speaker_height_ -
-                                     (portrait_h + 9.0f)) /
-                                    2.0f)) +
-               portrait_h;
     }
   }
   const auto& camera = CameraGameInstance::camera_;
@@ -1060,7 +1068,6 @@ bool NpcDlgUiSystem::Render() {
 SDL_FPoint NpcDlgUiSystem::LoadWh() {
   Freetype::LoadSize(12);
   UpdateScrollLayout();
-  speaker_height_ = visible_text_height_;
   // 对话/任务/脚本文字放不下时把对话框加宽（最宽 900）。
   float need_w = 529.0f;
   auto h = visible_text_height_ +
@@ -1102,21 +1109,17 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     quest_w(avaliable_quest, available_text.c_str());
     quest_w(progress_quest, progress_text.c_str());
     quest_w(progress_complete_quest, complete_text.c_str());
-    float list_height = 0.0f;
     for (const auto& v :
          {avaliable_quest, progress_quest, progress_complete_quest}) {
       if (!v.empty()) {
         h += v.size() * row_h;
         h += 18;
-        // RenderList: header +20, each line row_h, then 12px gap.
-        list_height += 20.0f + static_cast<float>(v.size()) * row_h + 12.0f;
       }
     }
     auto scp_id = NpcGameInstance::LoadNpcScript(npc_id_);
     if (!scp_id.empty()) {
       h += 36;
       // RenderList: 10px gap, 23x16 list2 header, text at +16 with row_h.
-      list_height += 10.0f + 16.0f + row_h;
       std::u16string str =
           u"(" + scp_id + u")" +
           WzResource::LoadMSString(u"talkTo", u"  Talk to ") +
@@ -1124,41 +1127,22 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
       need_w =
           std::max(need_w, kTextLeft + Freetype::LoadW(str) + kTextPad);
     }
-    if (list_height > 0.0f) {
-      const float list_start =
-          (scrolled_ ? visible_text_height_
-                     : Freetype::LoadCh(text_, kTextLayoutWidth,
-                                        kTextLineHeight)) +
-          10.0f;
-      speaker_height_ = list_start + list_height;
-    }
   } else if (type_ == NpcDlgEnum::kQuestComplete && index_ == max_index_) {
     h += kQuestContentExtra;
-    float reward_height = 20.0f;  // 奖励标题图标 + 20px 行高
     if (act_exp_ != 0) {
       h += 22;
-      reward_height += 18.0f + 8.0f;
     }
     if (!act_random_item_.empty()) {
       h += 27;
-      reward_height += 27.0f + 8.0f;
     }
     for (auto [k, v] : act_item_) {
       if (v > 0) {
         h += 32;
-        reward_height += 32.0f;
       }
     }
     if (act_meso_ != 0) {
       h += 22;
-      reward_height += 3.0f + 17.0f + 8.0f;
     }
-    const float reward_start =
-        (scrolled_ ? visible_text_height_
-                   : Freetype::LoadRh(text_, kTextLayoutWidth,
-                                      kTextLineHeight, std::nullopt)) +
-        10.0f;
-    speaker_height_ = reward_start + reward_height;
   }
   h = std::max((int)h, 190);
   return {std::min(need_w, 900.0f), h};

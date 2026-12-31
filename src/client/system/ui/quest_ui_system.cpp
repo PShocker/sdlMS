@@ -86,6 +86,8 @@ constexpr int kDetailScrollX = 287;
 constexpr int kDetailScrollY = 122;
 constexpr int kDetailScrollH = 244;
 constexpr int kSectionGap = 14;
+// 进行中任务里，任务简述框与下方正文是同一块内容的两部分，间距收紧一些。
+constexpr float kSummaryDescriptionGap = 3.0f;
 constexpr int kDetailLine = 18;
 // Only whole scroll steps that fit in the 240 px viewport are visible.
 constexpr int kDetailPage = kDetailClipH / kDetailLine;
@@ -1040,6 +1042,17 @@ std::u16string Substitute(const std::u16string& text) {
   return out;
 }
 
+// WZ 里部分 QuestInfo 文本（例如 10303 的 demandSummary）以换行结尾。
+// DrawRstr 会把末尾换行后的空行也计入高度，导致摘要框底部多出一整行空白；
+// 这里只去掉结尾的排版换行，正文中间的换行保持不变。
+std::u16string TrimTrailingLineBreaks(std::u16string text) {
+  while (!text.empty() &&
+         (text.back() == u'\n' || text.back() == u'\r')) {
+    text.pop_back();
+  }
+  return text;
+}
+
 SDL_Texture* SummaryIcon(const std::u16string& name) {
   auto* node =
       WzResource::ui_->find(u"Quest.img/Quest/quest_info/summary_icon/" + name);
@@ -1387,10 +1400,14 @@ void QuestUiSystem::BuildDetail() {
 
   if (tab == 1) {
     std::vector<Block> blocks;
-    const auto summary = Substitute(ReadS(id, u"QuestInfo/summary"));
-    const auto demand = Substitute(ReadS(id, u"QuestInfo/demandSummary"));
-    const auto place = Substitute(ReadS(id, u"QuestInfo/placeSummary"));
-    const auto reward = Substitute(ReadS(id, u"QuestInfo/rewardSummary"));
+    const auto summary =
+        TrimTrailingLineBreaks(Substitute(ReadS(id, u"QuestInfo/summary")));
+    const auto demand = TrimTrailingLineBreaks(
+        Substitute(ReadS(id, u"QuestInfo/demandSummary")));
+    const auto place = TrimTrailingLineBreaks(
+        Substitute(ReadS(id, u"QuestInfo/placeSummary")));
+    const auto reward = TrimTrailingLineBreaks(
+        Substitute(ReadS(id, u"QuestInfo/rewardSummary")));
     if (!summary.empty() || !demand.empty()) {
       blocks.push_back(ImageBlock(u"summary"));
       if (!summary.empty()) {
@@ -1412,16 +1429,19 @@ void QuestUiSystem::BuildDetail() {
     }
     if (!blocks.empty()) {
       AddTextSection(std::move(blocks), 0x333333, true);
+      sections_.back().gap_after = kSummaryDescriptionGap;
     }
   }
 
-  const auto description = Substitute(ReadS(id, u"QuestInfo/" + Num(tab)));
+  const auto description = TrimTrailingLineBreaks(
+      Substitute(ReadS(id, u"QuestInfo/" + Num(tab))));
   if (!description.empty()) {
     AddTextSection({TextBlock(description)}, text_color, false);
   }
 
   if (tab == 2) {
-    const auto reward = Substitute(ReadS(id, u"QuestInfo/rewardSummary"));
+    const auto reward = TrimTrailingLineBreaks(
+        Substitute(ReadS(id, u"QuestInfo/rewardSummary")));
     if (!reward.empty()) {
       AddTextSection({TextBlock(reward)}, 0x333333, true);
     }

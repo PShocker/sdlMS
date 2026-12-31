@@ -159,9 +159,6 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   // 长文本滚动（maplegd：文本区最高 240px，VScr4 滚动条）。
   static inline float text_height_ = 0;
   static inline float visible_text_height_ = 0;
-  // 供说话人立绘居中使用的文本/列表内容总高度（含任务列表、奖励行，
-  // 不含按钮区和底部留白）。普通对话等于 visible_text_height_。
-  static inline float speaker_height_ = 0;
   static inline bool scrolled_ = false;
   static inline int32_t scroll_step_ = 0;
   static inline int32_t scroll_max_step_ = 0;
