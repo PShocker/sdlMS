@@ -185,12 +185,22 @@ bool IsDigits(const std::u16string& s) {
 // 对齐 maplegd 的 MobData：info（level/maxHP/exp/skill/attack 表）取自怪物
 // 自己的 img；link 目标只是同一套动作/动画的宿主。
 wz::Node* ServerMobInstance::LoadMobNode(const std::u16string& mob_id) {
-  return WzResource::mob_->find(mob_id + u".img");
+  static std::flat_map<std::u16string, wz::Node*> cache;
+  if (auto it = cache.find(mob_id); it != cache.end()) {
+    return it->second;
+  }
+  wz::Node* node = WzResource::mob_->find(mob_id + u".img");
+  cache.emplace(mob_id, node);
+  return node;
 }
 
 // 动作/动画层：沿 info/link 链走到提供动作的那只怪（对齐 maplegd 导出器，
 // animations 取自 link 目标 img）。095 的 link 链可能不止一层，限跳 8 层防环。
 wz::Node* ServerMobInstance::LoadMobActionNode(const std::u16string& mob_id) {
+  static std::flat_map<std::u16string, wz::Node*> cache;
+  if (auto it = cache.find(mob_id); it != cache.end()) {
+    return it->second;
+  }
   auto* node = LoadMobNode(mob_id);
   for (int depth = 0; node != nullptr && depth < 8; ++depth) {
     auto* info = node->get_child(u"info");
@@ -205,6 +215,7 @@ wz::Node* ServerMobInstance::LoadMobActionNode(const std::u16string& mob_id) {
     }
     node = next;
   }
+  cache.emplace(mob_id, node);
   return node;
 }
 
@@ -228,17 +239,22 @@ bool ServerMobInstance::HasMobAction(const std::u16string& mob_id,
 
 std::u16string ServerMobInstance::LoadFineAction(const std::u16string& mob_id,
                                                  const std::u16string& action) {
-  if (HasMobAction(mob_id, action)) {
-    return action;
+  static std::flat_map<std::u16string, std::u16string> cache;
+  std::u16string key = mob_id + u"/" + action;
+  if (auto it = cache.find(key); it != cache.end()) {
+    return it->second;
   }
-  // v95 CMob::GetFineAction：动作缺失时回退到 stand，再回退到 fly
-  if (HasMobAction(mob_id, u"stand")) {
-    return u"stand";
+  std::u16string result = action;
+  if (!HasMobAction(mob_id, action)) {
+    // v95 CMob::GetFineAction：动作缺失时回退到 stand，再回退到 fly
+    if (HasMobAction(mob_id, u"stand")) {
+      result = u"stand";
+    } else if (HasMobAction(mob_id, u"fly")) {
+      result = u"fly";
+    }
   }
-  if (HasMobAction(mob_id, u"fly")) {
-    return u"fly";
-  }
-  return action;
+  cache.emplace(key, result);
+  return result;
 }
 
 uint64_t ServerMobInstance::LoadActionDelay(const std::u16string& mob_id,
@@ -673,11 +689,12 @@ void ServerMobInstance::LoadDefaultMob(const std::u16string id,
   // maplegd MobData.create_movement_attributes：飞行怪的最大速度取
   // info/flySpeed（缺省 0 → 100%），不是 info/speed。Physics.img/flySpeed
   // 是全局 200px/s。
-  const int fly_speed =
+  const int fly_speed_pct =
       std::clamp(ReadInt(info_node, u"flySpeed", 0) + 100, 10, 140);
   const double physics_fly_speed = ReadPhysicsDouble(u"flySpeed", kFlySpeedBase);
-  mob.fly_speed = static_cast<float>(static_cast<double>(fly_speed) / 100.0 *
-                                   physics_fly_speed);
+  // maplegd 的飞行速度属性：百分比先加 speed_change 再夹 10..140，然后乘 200。
+  mob.fly_speed_pct = fly_speed_pct;
+  mob.fly_speed_per_pct = static_cast<float>(physics_fly_speed / 100.0);
 
   // maplegd MobMovementController：每只怪持有独立的 CRand32 实例，飞行追踪/
   // 巡游的随机落点必须从这只怪自己的生成器取，不共用全局 RNG。
@@ -753,11 +770,6 @@ void ServerMobInstance::LoadMob(ServerSceneState& scene) {
     mob.spawn_fh = mob.fh;
     mob.spawn_page = mob.page;
     LoadDefaultMob(mob.id, mob);
-    // maplegd 的飞行怪不站在 foothold 上：它从出生点起飞并穿过地形；否则
-    // 受击时会走地面击退分支（RunInterruptGround），被吸附回出生平台。
-    if (mob.move_ability == 4) {
-      mob.fh = 0;
-    }
     // 护送怪：v95 的路线由服务器用 opcode 0x130 下发，本工程没有地图脚本通道，
     // 因此沿 foothold 链把"站着的整条平台"取成航点（左端 → 右端），
     // 链太短时退回 life 的 rx0/rx1。
@@ -1666,9 +1678,6 @@ void ServerMobInstance::HandleCreateMob(fbs::ClientCreateMobT& r) {
     mob.spawn_page = mob.page;
     auto tmp = std::format("{:07d}", mb->mob_id);
     LoadDefaultMob({tmp.begin(), tmp.end()}, mob);
-    if (mob.move_ability == 4) {
-      mob.fh = 0;
-    }
     scene.mobs[mob.index] = mob;
 
     r.mobs[i]->mob_index = mob.index;

@@ -4,13 +4,17 @@
 
 #include <wz/Property.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace sdlms {
 
 std::flat_map<int32_t, GameFoothold> FootholdGameInstance::Load(
-    wz::Node* node) {
+    wz::Node* node, std::vector<int32_t>* group_order) {
   std::flat_map<int32_t, GameFoothold> data;
+  if (group_order != nullptr) {
+    group_order->clear();
+  }
   auto map_node = node;
   if (map_node == nullptr) {
     return data;
@@ -27,6 +31,12 @@ std::flat_map<int32_t, GameFoothold> FootholdGameInstance::Load(
       if (val1.empty() || val1[0] == nullptr) {
         continue;
       }
+      const int32_t group = std::stoi(std::string{zmass.begin(), zmass.end()});
+      if (group_order != nullptr &&
+          std::find(group_order->begin(), group_order->end(), group) ==
+              group_order->end()) {
+        group_order->push_back(group);
+      }
       for (auto [key, val2] : *val1[0]->get_children()) {
         if (val2.empty() || val2[0] == nullptr) {
           continue;
@@ -36,7 +46,7 @@ std::flat_map<int32_t, GameFoothold> FootholdGameInstance::Load(
 
         g_foothold.id = std::stoi(std::string{key.begin(), key.end()});
         g_foothold.page = std::stoi(std::string{page.begin(), page.end()});
-        g_foothold.zmass = std::stoi(std::string{zmass.begin(), zmass.end()});
+        g_foothold.zmass = static_cast<uint32_t>(group);
 
         g_foothold.next =
             static_cast<wz::Property<int>*>(foothold_node->get_child(u"next"))
@@ -91,9 +101,9 @@ std::flat_map<int32_t, GameFoothold> FootholdGameInstance::Load(
 }
 
 std::flat_map<int32_t, GameFoothold> FootholdGameInstance::Load(
-    uint32_t map_id) {
+    uint32_t map_id, std::vector<int32_t>* group_order) {
   auto map_node = WzResource::LoadMapNode(map_id);
-  return Load(map_node);
+  return Load(map_node, group_order);
 }
 
 }  // namespace sdlms

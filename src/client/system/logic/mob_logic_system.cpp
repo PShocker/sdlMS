@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <flat_map>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -310,16 +311,6 @@ std::optional<SDL_FPoint> MobLogicSystem::LoadHead(GameMob& g_mob) {
 }
 
 void MobLogicSystem::RunCollision() {
-  // 4001001 Dark Sight：隐身期间怪物看不到玩家，不产生触碰伤害。
-  // 不能只依赖 DarkSight 的 frame 每帧刷新 self_invincible_cooldown_：
-  // MobLogicSystem 在 SkillLogicSystem 之前运行，而进图淡入结束的最后一帧
-  // 会把无敌窗口写成当前时间；下一帧 SkillLogicSystem 还没刷新，碰撞判定
-  // 就已经先跑了一次，进图瞬间会被贴身的怪物碰到。这里直接按当前 buff 判定。
-  if (std::ranges::any_of(SkillGameInstance::ski_, [](const GameSkill& s) {
-        return s.id == u"4001001";
-      })) {
-    return;
-  }
   // 触碰伤害的无敌窗口：命中无敌（self_invincible_cooldown_）或回避无敌
   //（self_miss_invincible_cooldown_，maplegd 用负计时器实现，两者都 1500ms，
   // 区别是回避的无敌不挡"怪物主动攻击"）。
@@ -331,7 +322,9 @@ void MobLogicSystem::RunCollision() {
   if (self.action == u"dead") {
     return;
   }
-  std::flat_map<float, GameMob> Mobs;
+  const auto c_r = CharacterLogicSystem::LoadRect(self);
+  GameMob* nearest = nullptr;
+  float nearest_dis = std::numeric_limits<float>::max();
   for (auto& m : MobGameInstance::data_ | std::views::values) {
     // 复活渐显尚未结束时，怪物不产生碰撞伤害。
     if (m.mob.revive_time != 0 &&
@@ -361,16 +354,29 @@ void MobLogicSystem::RunCollision() {
         continue;
       }
     }
-    auto c_r = CharacterLogicSystem::LoadRect(self);
     if (SDL_HasRectIntersectionFloat(&m_r.value(), &c_r)) {
       auto dx = self.pos.x - m.mob.pos.x;
       auto dy = self.pos.y - m.mob.pos.y;
-      auto dis = dx * dx + dy * dy;
-      Mobs[dis] = m.mob;
+      const float dis = dx * dx + dy * dy;
+      if (nearest == nullptr || dis < nearest_dis) {
+        nearest = &m.mob;
+        nearest_dis = dis;
+      }
     }
   }
-  if (!Mobs.empty()) {
-    auto& mob = Mobs.begin()->second;
+  if (nearest != nullptr) {
+    // 4001001 Dark Sight：隐身期间怪物看不到玩家，不产生触碰伤害。
+    // 不能只依赖 DarkSight 的 frame 每帧刷新 self_invincible_cooldown_：
+    // MobLogicSystem 在 SkillLogicSystem 之前运行，而进图淡入结束的最后一帧
+    // 会把无敌窗口写成当前时间；下一帧 SkillLogicSystem 还没刷新，碰撞判定
+    // 就已经先跑了一次，进图瞬间会被贴身的怪物碰到。这里直接按当前 buff 判定。
+    // 只在真的碰到怪时才扫一遍 ski_（碰不到时每帧扫是白费）。
+    if (std::ranges::any_of(SkillGameInstance::ski_, [](const GameSkill& s) {
+          return s.id == u"4001001";
+        })) {
+      return;
+    }
+    GameMob& mob = *nearest;
 
     auto* info = MobGameInstance::LoadMobInfo(mob.id);
     auto& self = CharacterGameInstance::self_;

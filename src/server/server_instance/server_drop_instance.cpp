@@ -506,11 +506,7 @@ std::vector<std::unique_ptr<fbs::DropT>> ServerDropInstance::CreateDts(
   auto& gen_ = RandomGameInstance::gen_;
   std::uniform_int_distribution<uint64_t> dist(1, UINT64_MAX);
 
-  const auto& s_fhs = ServerSceneInstance::scenes_.at(map_id).fhs;
-  std::flat_map<int32_t, GameFoothold> g_fhs;
-  for (const auto& [key, value] : s_fhs) {
-    g_fhs.emplace(key, value.fh);
-  }
+  const auto& g_fhs = ServerSceneInstance::scenes_.at(map_id).fhs;
   auto border = MapInfoGameInstance::LoadMrBorder(map_id);
   border.w -= 80;
   auto dts_size = dts.size();

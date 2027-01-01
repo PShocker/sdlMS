@@ -297,7 +297,12 @@ struct ServerMob {
   uint64_t attack_cd = 0;   // 下次允许攻击的时刻
   uint64_t attack_hit = 0;  // 本次攻击的判定时刻，0 表示没有待结算攻击
   int32_t attack_index = 0;
-  float fly_speed = 0;
+  // maplegd MobData.create_movement_attributes：飞行最大速度是
+  // clamp(info/flySpeed + 100 + speed_change, 10, 140)% × Physics.img/flySpeed。
+  // fly_speed_pct 是未加 speed_change 的百分比（已夹 10..140），
+  // fly_speed_per_pct 是 1% 对应的 px/s（Physics.img/flySpeed / 100）。
+  int32_t fly_speed_pct = 0;
+  float fly_speed_per_pct = 0.0f;
   SDL_FPoint fly_target = {0.0f, 0.0f};
   // maplegd MobMovementController 的飞行状态（_think_flyer + _calc_float）。
   float fly_vx = 0.0f;
@@ -309,9 +314,6 @@ struct ServerMob {
   int32_t fly_counter = 0;    // maplegd fly_counter（剩余落点决策数）
   int32_t fly_ai_elapsed = 0;  // 距离下一次 90ms AI step 的累计时间
   bool fly_chase_given_up = false;  // 对应 maplegd set_target(null)
-  // 出生 / 复活后是否已经立刻选过首个落点并给过方向；否则第一次 RunFly
-  // 会在等待首个 AI step 时被 float 物理的向下加速度先拉下去。
-  bool fly_initialized = false;
   // maplegd 每只怪的独立 CRand32 实例（random / area / chase_x / chase_y /
   // foothold / offset / height）。
   MobRand32 fly_random;

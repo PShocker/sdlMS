@@ -93,12 +93,17 @@ wz::Node* MobGameInstance::LoadMobInfo(const std::u16string& id) {
 }
 
 wz::Node* MobGameInstance::LoadLinkMobNode(const std::u16string& id) {
+  static std::flat_map<std::u16string, wz::Node*> cache;
+  if (auto it = cache.find(id); it != cache.end()) {
+    return it->second;
+  }
   auto mob_node = WzResource::mob_->find(id + u".img");
   while (mob_node != nullptr && mob_node->find(u"info/link")) {
     auto link_node = mob_node->find(u"info/link");
     auto link = static_cast<wz::Property<std::u16string>*>(link_node)->get();
     mob_node = WzResource::mob_->find(link + u".img");
   }
+  cache.emplace(id, mob_node);
   return mob_node;
 }
 

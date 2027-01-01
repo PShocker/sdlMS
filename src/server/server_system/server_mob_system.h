@@ -18,7 +18,22 @@ class ServerMobSystem {
  private:
   static inline uint32_t map_id_ = 0;
   static inline uint32_t delta_time_ = 0;
-  static inline std::flat_map<int32_t, GameFoothold> g_fhs_;
+  // 当前场景的 MBR（Run() 切换场景时设一次，省得每帧每怪再查 LoadMrBorder）。
+  static inline SDL_FRect map_border_{};
+  // 指向当前场景的 foothold 表（Run() 里换成 sc.fhs）：不再每 tick 复制整张图。
+  static inline const std::flat_map<int32_t, GameFoothold>* g_fhs_ = nullptr;
+  // 飞行怪巡游用的 foothold 组表（每张图建一次）：maplegd PhysicalSpace 的
+  // group_order（WZ 存储序）、组 x 范围和组内 foothold 的缓存，避免每次
+  // 重新选组都全表扫描 g_fhs_ 并分配。
+  struct FlyGroupInfo {
+    int32_t group = 0;
+    int32_t min_x = 0;
+    int32_t max_x = 0;
+    std::vector<int32_t> foothold_ids;
+  };
+  static inline std::flat_map<uint32_t, std::vector<FlyGroupInfo>> g_fly_groups_;
+  static void EnsureFlyGroups(uint32_t map_id,
+                              const std::vector<int32_t>& group_order);
   static inline fbs::ServerMobEventT events_;
   // 当前正在处理的场景怪物表（迷惑怪互殴 / 技能召唤需要访问其他怪）
   static inline std::flat_map<uint32_t, ServerMob>* mobs_ = nullptr;
@@ -152,6 +167,8 @@ class ServerMobSystem {
   static void RunInterruptStep(ServerMob& mob, uint32_t t_elapse);
   static void RunInterruptGround(ServerMob& mob, uint32_t t_elapse);
   static void RunInterruptFlight(ServerMob& mob, uint32_t t_elapse);
+  // 飞行怪的 MBR 夹取（maplegd _keep_flyer_inside 的 right-1 / bottom-1）。
+  static void ClampFlyerToMapBorder(ServerMob& mob, const SDL_FRect& border);
 
   // ---- 受击 / 死亡 ----
   static bool RunHitting(ServerMob& mob);
@@ -164,12 +181,22 @@ class ServerMobSystem {
   static void DistributeMobExp(ServerMob& mob, fbs::ServerMobDieT& smd);
 
   // ---- 同步 ----
-  static void RunNetworkSyncPos(ServerMob& mob, ServerMob& o_mob);
-  static void RunNetworkSyncFlip(ServerMob& mob, ServerMob& o_mob,
+  // RunStateMachine 开头记下的上一帧字段（只用于比较发事件）。以前直接
+  // `ServerMob o_mob = mob;` 整份拷贝（1096 字节 + 容器），这里只留用到的 5 个。
+  struct MobNetSnapshot {
+    SDL_FPoint pos{};
+    bool flip = false;
+    std::u16string action;
+    int64_t hp = 0;
+    uint64_t life_version = 0;
+  };
+  static void RunNetworkSyncPos(ServerMob& mob, const MobNetSnapshot& o_mob);
+  static void RunNetworkSyncFlip(ServerMob& mob, const MobNetSnapshot& o_mob,
                                  bool force = false);
-  static void RunNetworkSyncAction(ServerMob& mob, ServerMob& o_mob);
-  static void RunNetworkSyncHp(ServerMob& mob, ServerMob& o_mob);
-  static void RunNetworkSync(ServerMob& mob, ServerMob& o_mob);
+  static void RunNetworkSyncAction(ServerMob& mob,
+                                  const MobNetSnapshot& o_mob);
+  static void RunNetworkSyncHp(ServerMob& mob, const MobNetSnapshot& o_mob);
+  static void RunNetworkSync(ServerMob& mob, const MobNetSnapshot& o_mob);
   static void RunSend();
 
   static void RunStateMachine(ServerMob& mob);
