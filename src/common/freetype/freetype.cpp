@@ -168,7 +168,13 @@ float Freetype::DrawChar(float x, float y, char16_t c) {
   // 纹理的顶部位置 = 基线位置 - bearingY
   auto pos_y = y + line_height - bearing_y;
 
-  auto pos_x = x + (advance - texture->w) / 2;
+  // 字形在自己的 advance 里居中，偏移可能带半个像素（advance - 位图宽 为
+  // 奇数）。若先把偏移加到小数 x 上再 floor，带 .5 的字形会比同行其它字形
+  // 早（或晚）一个像素换位，角色移动时字距就会一跳一跳。先把行起点 floor
+  // 到同一个像素网格，再取整字形在格子内的居中偏移，整行字形就同步移动。
+  auto pos_x =
+      std::floor(x) +
+      static_cast<float>(std::lround((advance - texture->w) / 2.0f));
   SDL_FRect pos_rect{
       pos_x,
       pos_y,
@@ -176,7 +182,6 @@ float Freetype::DrawChar(float x, float y, char16_t c) {
       static_cast<float>(texture->h),
   };
   // 所有文字都按整数像素对齐，避免亚像素位置让字发虚。
-  pos_rect.x = std::floor(pos_rect.x);
   pos_rect.y = std::floor(pos_rect.y);
   SDL_SetTextureColorMod(texture, color_.r, color_.g, color_.b);
   SDL_SetTextureAlphaMod(texture, color_.a);
