@@ -983,6 +983,8 @@ void OptionUiSystem::DrawTextBlock(const std::u16string& text,
   }
   Freetype::LoadSize(size);
   const float line_h = Freetype::LoadLh();
+  const float ascent = Freetype::LoadAscent();
+  const float descent = Freetype::LoadDescent();
   const float pitch = line_h + static_cast<float>(line_margin);
 
   std::vector<std::u16string> lines;
@@ -1006,10 +1008,17 @@ void OptionUiSystem::DrawTextBlock(const std::u16string& text,
   lines.insert(lines.end(), std::make_move_iterator(part.begin()),
                std::make_move_iterator(part.end()));
 
-  const float block = pitch * static_cast<float>(lines.size());
+  // 用字形实际占用的 ascender/descender 来算墨迹块，而不是整行行框：
+  // SimSun 12px 的行框下方留白比上方多，按 line_h 居中会让文字整体偏下。
+  // 单行时这与 DrawCombo/RenderComboList 用的 CenteredLineTop 完全一致；
+  // 多行时同样按整体墨迹块居中，行间距仍是 pitch。
+  const float block =
+      lines.empty() ? 0.0f
+                    : (static_cast<float>(lines.size() - 1) * pitch + ascent +
+                       descent);
   float top = rect.y;
   if (align_v == 1) {
-    top += std::floor((rect.h - block) / 2.0f);
+    top += (rect.h - block) / 2.0f;
   } else if (align_v == 2) {
     top += rect.h - block;
   }
@@ -1026,7 +1035,8 @@ void OptionUiSystem::DrawTextBlock(const std::u16string& text,
     } else if (align_h == 2) {
       x += std::floor((rect.w - width) / 2.0f);
     }
-    const float y = top + pitch * static_cast<float>(i);
+    const float y =
+        std::round(top + ascent - line_h + pitch * static_cast<float>(i));
     if (glow) {
       Freetype::LoadColor(0, 0, 51, 10);
       for (int dy = -1; dy <= 1; ++dy) {
@@ -1142,7 +1152,8 @@ void OptionUiSystem::DrawEdit(const Element& element) {
                  std::max(0.0f, element.rect.w), element.rect.h};
   Freetype::LoadSize(12);
   Freetype::LoadColor(0, 0, 0, 255);
-  Freetype::DrawLine(text, rect.x, rect.y);
+  // 数字/文本按字形墨迹垂直居中在 edit 的 lt-rb 框内。
+  Freetype::DrawLine(text, rect.x, CenteredLineTop(rect));
   Freetype::LoadColor(255, 255, 255, 255);
 }
 
