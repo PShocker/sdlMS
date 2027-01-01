@@ -62,19 +62,15 @@ namespace {
 constexpr float kTextX = 163.0f;
 constexpr float kTextY = 30.0f;
 constexpr float kTextLayoutWidth = 330.0f;
-constexpr float kTextDrawWidth = kTextLayoutWidth;
 constexpr float kTextLineHeight = 1.3f;
 constexpr float kMaxTextHeight = 240.0f;
 constexpr float kScrollStep = 8.0f;
+constexpr float kDialogBaseWidth = 529.0f;
 // 左侧米色头像栏在对话框内的可用纵向范围：背景顶图从 y=13 开始是米色，
 // 距底边 44px 以内为底部边框。立绘和名牌作为整体在这个范围内居中。
 constexpr float kPortraitPaneTop = 13.0f;
 constexpr float kPortraitPaneBottomInset = 44.0f;
 constexpr float kPortraitTagOverlap = 4.0f;
-// White text panel: x 152..508.
-constexpr float kWhitePanelRight = 508.0f;
-constexpr float kScrollBarWidth = 15.0f;
-constexpr float kScrollBarX = kWhitePanelRight - kScrollBarWidth;
 // The text viewport and scroll bar end at the same y; the white panel ends
 // there too.  Quest menu / reward rows keep an extra 42px for their content.
 // Text viewport + scroll bar end at kTextY + visible height.  The white panel
@@ -88,8 +84,6 @@ constexpr float kInputHeightExtra = 130.0f;
 constexpr float kInputWidth = 211.0f;
 constexpr float kInputHeight = 14.0f;
 constexpr int kMaxNumberDigits = 19;
-// maplegd NpcDialog: Say / YesNo / Accept / Menu 记住上次关闭的位置，输入框对话始终居中。
-std::optional<SDL_FPoint> saved_dialog_pos_;
 std::vector<SDL_FRect> dialog_select_rects_;
 
 bool SpeakerRight() {
@@ -102,11 +96,6 @@ float DialogTextX() {
 
 bool PlayerSpeaks() {
   return (NpcDlgUiSystem::param_ & NpcDlgUiSystem::kParamPlayerSpeaks) != 0;
-}
-
-bool IsPlacedBySave() {
-  return NpcDlgUiSystem::type_ != NpcDlgUiSystem::NpcDlgEnum::kAskText &&
-         NpcDlgUiSystem::type_ != NpcDlgUiSystem::NpcDlgEnum::kAskNumber;
 }
 
 bool IsPrintableAscii(char16_t c) {
@@ -268,20 +257,10 @@ bool RunScript(const std::u16string& name) {
 void NpcDlgUiSystem::ResetPos() {
   auto wh = LoadWh();
   auto& camera = CameraGameInstance::camera_;
-  // 和 maplegd 一样：上一页仍开着时先记住它当前的位置；Say / YesNo /
-  // Accept / Menu 的下一张对话框停在这里并 clamp 到屏幕内，输入框对话居中。
-  if (std::ranges::contains(System::render_systems_, &Render)) {
-    saved_dialog_pos_ = pos_;
-  }
-  if (IsPlacedBySave() && saved_dialog_pos_.has_value()) {
-    pos_.x = std::clamp(saved_dialog_pos_->x, 0.0f,
-                        std::max(0.0f, camera.w - wh.x));
-    pos_.y = std::clamp(saved_dialog_pos_->y, 0.0f,
-                        std::max(0.0f, camera.h - wh.y));
-  } else {
-    pos_.x = (camera.w - wh.x) / 2;
-    pos_.y = (camera.h - wh.y) / 2;
-  }
+  // 每次 Open（包括翻到下一页或换分辨率后重新打开）都按当前逻辑分辨率和
+  // 这张对话框的实际尺寸重新居中，不沿用上一次的位置。
+  pos_.x = (camera.w - wh.x) / 2;
+  pos_.y = (camera.h - wh.y) / 2;
 }
 
 void NpcDlgUiSystem::RenderBackgrnd() {
@@ -551,7 +530,8 @@ UIComponents& NpcDlgUiSystem::GetComponent() {
                   static_cast<uint32_t>(scroll_max_step_) + page,
                   static_cast<int32_t>(visible_text_height_), page);
     const float scroll_bar_x =
-        SpeakerRight() ? DialogTextX() + kTextLayoutWidth + 1.0f : kScrollBarX;
+        SpeakerRight() ? DialogTextX() + text_width_ + 1.0f
+                       : DialogTextX() + text_width_;
     scroll.pos = {std::floor(pos_.x + scroll_bar_x),
                   std::floor(pos_.y + kTextY)};
     scroll.top = CursorGameInstance::cursor_ui_ == Render;
@@ -742,7 +722,7 @@ bool NpcDlgUiSystem::IsInputDialog() {
 void NpcDlgUiSystem::UpdateScrollLayout() {
   Freetype::LoadSize(12);
   text_height_ =
-      Freetype::LoadRh(text_, kTextLayoutWidth, kTextLineHeight, std::nullopt);
+      Freetype::LoadRh(text_, text_width_, kTextLineHeight, std::nullopt);
   // maplegd NpcDialog：AskMenu 的文本高度在滚动判定前额外 +5px。
   if (type_ == NpcDlgEnum::kSelect) {
     text_height_ += 5.0f;
@@ -896,7 +876,7 @@ void NpcDlgUiSystem::RenderTip() {
   const SDL_FRect text_area{
       pos_.x + DialogTextX(),
       pos_.y + kTextY,
-      kTextDrawWidth,
+      text_width_,
       scrolled_ ? visible_text_height_ : text_height_,
   };
   const bool in_text_area = SDL_PointInRectFloat(&mouse, &text_area);
@@ -979,7 +959,7 @@ void NpcDlgUiSystem::RenderText() {
       SDL_Rect clip{
           static_cast<int>(std::floor(pos_.x + DialogTextX())),
           static_cast<int>(std::floor(pos_.y + kTextY)),
-          static_cast<int>(kTextDrawWidth),
+          static_cast<int>(text_width_),
           static_cast<int>(std::max(1.0f, visible_text_height_)),
       };
       if (scrolled_) {
@@ -987,7 +967,7 @@ void NpcDlgUiSystem::RenderText() {
       }
       auto draw = Freetype::DrawRstr(
           text_, pos_.x + DialogTextX(), pos_.y + kTextY - scroll,
-          kTextDrawWidth, kTextLineHeight, std::nullopt, select_, false,
+          text_width_, kTextLineHeight, std::nullopt, select_, false,
           visible_count, &text_pieces_);
       select_mouse_ = draw.select;
       dialog_select_rects_ = std::move(draw.select_rects);
@@ -1235,9 +1215,32 @@ bool NpcDlgUiSystem::Render() {
 
 SDL_FPoint NpcDlgUiSystem::LoadWh() {
   Freetype::LoadSize(12);
+  // 脚本用 LoadMSString / 自己拼接的文字不会经过 TextGameInstance::LoadRstr；
+  // 排版前先展开 #t4006000# / #p... / #m... 这类名字引用指令，否则
+  // DrawRstr 会把 # 当控制符吃掉，只留下 "t4006000" 这样的原文。
+  text_ = TextGameInstance::ReplaceR(std::move(text_));
+
+  // 选项（#L）要求整行显示：量出最宽的选项文字，对话框和文本区按同一
+  // 增量加宽。普通对白仍按原宽度自动换行。
+  text_width_ = kTextLayoutWidth;
+  if (text_.find(u"#L") != std::u16string::npos) {
+    auto measure = Freetype::DrawRstr(
+        text_, 0.0f, 0.0f, 100000.0f, kTextLineHeight, std::nullopt, -1, true,
+        std::numeric_limits<int>::max());
+    for (const auto& rect : measure.select_rects) {
+      text_width_ = std::max(text_width_, std::ceil(rect.x + rect.w));
+    }
+  }
+  // 对话框最大可以加宽到当前逻辑分辨率的宽度。
+  const float dialog_max_w =
+      std::max(kDialogBaseWidth, CameraGameInstance::camera_.w);
+  text_width_ =
+      std::min(text_width_,
+               kTextLayoutWidth + (dialog_max_w - kDialogBaseWidth));
   UpdateScrollLayout();
-  // 对话/任务/脚本文字放不下时把对话框加宽（最宽 900）。
-  float need_w = 529.0f;
+  // 对话/任务/脚本文字放不下时把对话框加宽，最宽到屏幕（逻辑分辨率）宽。
+  float need_w =
+      kDialogBaseWidth + std::max(0.0f, text_width_ - kTextLayoutWidth);
   auto h = visible_text_height_ +
            (IsInputDialogType() ? kInputHeightExtra : kHeightExtra);
   if (type_ == NpcDlgEnum::kQuest && index_ == 0) {
@@ -1313,7 +1316,7 @@ SDL_FPoint NpcDlgUiSystem::LoadWh() {
     }
   }
   h = std::max((int)h, 190);
-  return {std::min(need_w, 900.0f), h};
+  return {std::min(need_w, dialog_max_w), h};
 }
 
 void NpcDlgUiSystem::Open() {
@@ -1340,9 +1343,6 @@ void NpcDlgUiSystem::Open() {
 }
 
 void NpcDlgUiSystem::Close() {
-  if (std::ranges::contains(System::render_systems_, &Render)) {
-    saved_dialog_pos_ = pos_;
-  }
   input_text_.Close();
   focused_node_ = nullptr;
   select_pressed_ = -1;

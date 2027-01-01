@@ -280,6 +280,14 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
   std::vector<SDL_FPoint> select_dot;
   select_r.reserve(8);
   select_dot.reserve(8);
+  // 每个选项在每一视觉行上的文字矩形。选项自动换行后，下划线要逐行
+  // 画在每行文字下面，不能不画或只画第一行的一小段。
+  struct SelectLine {
+    int option;
+    SDL_FRect rect;
+  };
+  std::vector<SelectLine> select_lines;
+  float select_line_left = x;
 
   const bool typing = (visible_count >= 0) && !dry_run;
   size_t drawn = 0;
@@ -346,10 +354,24 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     return false;
   };
 
+  const auto finish_select_line = [&] {
+    if (select < 0 || l <= select_line_left) {
+      return;
+    }
+    // 首行沿用原来的宽度（l - x，含选项缩进的 19px）；折行后的续行
+    // 从 x 开始，按这一行实际画出的宽度记录。
+    select_lines.push_back(
+        SelectLine{select, SDL_FRect{select_line_left, t, l - x, line_height}});
+  };
+
   const auto newline = [&] {
+    finish_select_line();
     t += line_height;
     l = x;
     line_height = base_line_height;
+    if (select >= 0) {
+      select_line_left = l;
+    }
   };
 
   const auto find_placement = [&](float char_width) -> bool {
@@ -394,9 +416,6 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
     }
 
     if (c == u'\n') {
-      if (select >= 0) {
-        select_r[select].w = l - x;
-      }
       newline();
       line_checked = false;
       continue;
@@ -469,6 +488,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           // 否则第二行开始的选项会重新从 0 计数，导致第二个选项没有下划线。
           select = static_cast<int>(select_r.size());
           l = x + kBulletOffsetX;
+          select_line_left = l;
           in_option = true;
           // 当前选中项用深紫，其它选项浅蓝灰。
           LoadColor(kOptionColor.r, kOptionColor.g, kOptionColor.b,
@@ -562,9 +582,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           break;
         }
         case u'l': {
-          if (select >= 0) {
-            select_r[select].w = l - x;
-          }
+          finish_select_line();
           ++i;
           select = -1;
           in_option = false;
@@ -633,22 +651,34 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
       ++drawn;
   }
 
-  // 文本末尾的选项可能没有 #l 结束标记，补一次宽度。
-  if (select >= 0 && select < static_cast<int>(select_r.size())) {
-    select_r[select].w = l - x;
+  // 文本末尾的选项可能没有 #l 结束标记，先把最后一行记下来。
+  finish_select_line();
+
+  // 对外每个选项仍返回一个矩形（键盘滚动要能看到整个选项），这里用
+  // 该选项所有折行段拼出包围盒；下划线则逐行绘制。
+  for (const auto& line : select_lines) {
+    if (line.option < 0 ||
+        line.option >= static_cast<int>(select_r.size())) {
+      continue;
+    }
+    auto& rect = select_r[static_cast<size_t>(line.option)];
+    const float right = line.rect.x + line.rect.w;
+    rect.w = std::max(rect.w, right - rect.x);
+    rect.h = std::max(rect.h, line.rect.y + line.rect.h - rect.y);
   }
 
   // 悬停：用整行选项的矩形判断（含箭头和行尾空白），任何选项都能命中。
   if (!dry_run && !typing) {
-    for (size_t i = 0; i < select_r.size(); ++i) {
+    for (const auto& line : select_lines) {
+      const bool first_line = line.rect.x > x;
       SDL_FRect hit{
-          select_r[i].x - kBulletOffsetX,
-          select_r[i].y,
-          select_r[i].w + kBulletOffsetX,
-          std::max(select_r[i].h, base_line_height),
+          line.rect.x - (first_line ? kBulletOffsetX : 0.0f),
+          line.rect.y,
+          line.rect.w + (first_line ? kBulletOffsetX : 0.0f),
+          std::max(line.rect.h, base_line_height),
       };
       if (SDL_PointInRectFloat(&Window::mouse_pos_, &hit)) {
-        selected = static_cast<int>(i);
+        selected = line.option;
         break;
       }
     }
@@ -683,16 +713,19 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
   const auto draw_underline = [&](int idx, SDL_Color color, bool dashed) {
     if (idx < 0 || idx >= static_cast<int>(select_r.size()))
       return;
-    const auto& r = select_r[idx];
-    // 每个选项保存自己的行高，不能使用循环结束后的 line_height，
-    // 否则带图标/不同行高的选项下划线会画错位置。
-    const float y1 = r.y + r.h;
     SDL_SetRenderDrawColor(Window::renderer_, color.r, color.g, color.b,
                            color.a);
-    if (dashed) {
-      DrawDashLine(r.x, y1, r.x + r.w, y1, kDashOn, kDashOff);
-    } else {
-      Window::DrawLine(r.x, y1, r.x + r.w, y1);
+    for (const auto& line : select_lines) {
+      if (line.option != idx) {
+        continue;
+      }
+      const auto& r = line.rect;
+      const float y1 = r.y + r.h;
+      if (dashed) {
+        DrawDashLine(r.x, y1, r.x + r.w, y1, kDashOn, kDashOff);
+      } else {
+        Window::DrawLine(r.x, y1, r.x + r.w, y1);
+      }
     }
   };
 

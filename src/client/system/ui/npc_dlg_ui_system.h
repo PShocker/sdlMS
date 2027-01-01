@@ -23,6 +23,8 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   // DialogTextView 的 _pressed）。
   static inline int8_t select_pressed_ = -1;
   static void ResetPos();
+  // 当前对话框的文字区域宽度；选项放不下时会随对话框一起加宽。
+  static inline float text_width_ = 330.0f;
 
   static void RenderBackgrnd();
   static void RenderNpc();
