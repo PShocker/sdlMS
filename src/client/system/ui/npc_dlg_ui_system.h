@@ -143,10 +143,10 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   // 如 "stop/level" / "stop/item" / "lost"。
   static inline std::u16string stop_say_path_;
 
-  // ask 问答：问题页文本、已答错次数（对应 Say/<idx>/stop/<attempt>）、
-  // 以及当前是否停留在答错提示页。
+  // ask 问答：当前题面、当前题号（0-based，对应 Say/<idx>/<题号> 和
+  // stop/<题号>），以及是否停留在答错提示页。
   static inline std::u16string select_text_;
-  static inline int8_t select_attempt_ = 0;
+  static inline int8_t quiz_index_ = 0;
   static inline bool select_retry_ = false;
 
   // AskText / AskNumber（maplegd 4 / 5）：调用方在 Open 前设置默认值、上下限；

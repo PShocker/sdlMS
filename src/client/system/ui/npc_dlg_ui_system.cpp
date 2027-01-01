@@ -130,6 +130,18 @@ std::optional<int64_t> ParseNumber(const std::u16string& text) {
   return static_cast<int64_t>(value);
 }
 
+// ask 问答：Say/<idx> 的编号行 0..n-2 是题目，n-1 是全部答对后的完成对白。
+// 返回最后一题的题号。
+int LastQuizQuestion(wz::Node* say) {
+  int numbered = 0;
+  for (const auto& entry : say->children) {
+    if (AllDigits(entry.first)) {
+      ++numbered;
+    }
+  }
+  return std::max(0, numbered - 2);
+}
+
 bool IsYesNoDialog() {
   return NpcDlgUiSystem::type_ == NpcDlgUiSystem::NpcDlgEnum::kScript &&
          NpcDlgUiSystem::buttons_ == NpcDlgUiSystem::NpcDlgButton::kYesNo;
@@ -1500,10 +1512,11 @@ void NpcDlgUiSystem::EventButtonNext() {
 }
 
 // 095 CQuest::AskQuestion 的客户端实现：
-//   Say/<idx>/0            问题文本（含 #L0#..#Ln# 选项）
-//   Say/<idx>/stop/<n>/answer  正确选项（1-based，各组相同）
-//   Say/<idx>/stop/<n>/<sel>   第 n 次答错、选中 sel 时的提示
-// 答对进入 Say/<idx>/1 并结算，答错显示提示后可重新选择。
+//   Say/<idx>/<q>              第 q 题的题面（含 #L0#..#Ln# 选项）
+//   Say/<idx>/stop/<q>/answer  第 q 题的正确选项（1-based）
+//   Say/<idx>/stop/<q>/<sel>   第 q 题选中 sel 时的答错提示
+//   Say/<idx>/<last>           全部答完后的完成对白
+// 一题一页：答对进下一题，只有最后一题答对才进入 kQuestComplete 并加载奖励。
 void NpcDlgUiSystem::ConfirmSelect() {
   auto* qnode = QuestGameInstance::LoadQuestNode(quest_id_);
   if (qnode == nullptr) {
@@ -1517,71 +1530,86 @@ void NpcDlgUiSystem::ConfirmSelect() {
   if (select_mouse_ != -1) {
     st = select_mouse_;
   }
-  // 正确选项：从 stop/<n>/answer 取第一组（1-based）。
+  // 正确选项在 stop/<当前题号>/answer（1-based）；每题答案不同，不能总取第 0 组。
   int answer = 0;
   auto* stop = say->get_child(u"stop");
+  wz::Node* group = nullptr;
   if (stop != nullptr) {
-    for (auto [k, v] : *stop->get_children()) {
-      if (v.empty() || v[0] == nullptr) {
-        continue;
-      }
-      if (auto* a = v[0]->get_child(u"answer");
+    group = stop->get_child(std::to_string(quiz_index_));
+    if (group != nullptr) {
+      if (auto* a = group->get_child(u"answer");
           a != nullptr && a->type == wz::Type::Int) {
         answer = static_cast<wz::Property<int>*>(a)->get();
-        break;
       }
     }
   }
   if (answer > 0 && answer - 1 == st) {
-    // 答对：显示 Say/<idx>/1（下一项对白）并进入奖励结算页。
-    auto* next = say->get_child(u"1");
+    if (quiz_index_ < LastQuizQuestion(say)) {
+      // 还有下一题：只翻到下一题，不结算也不进入带奖励的完成页。
+      auto* next = say->get_child(std::to_string(quiz_index_ + 1));
+      if (next == nullptr) {
+        return;
+      }
+      ++quiz_index_;
+      text_ = TextGameInstance::LoadRstr(next);
+      select_text_ = text_;
+      select_ = 0;
+      select_mouse_ = -1;
+      max_select_ = -1;
+      for (size_t i = 0; i + 1 < text_.size(); ++i) {
+        if (text_[i] == u'#' && text_[i + 1] == u'L') {
+          ++max_select_;
+          i = i + 3;
+        }
+      }
+      select_retry_ = false;
+      time_ = Window::dt_now_;
+      ResetPos();
+      return;
+    }
+    // 最后一题答对：显示完成对白并进入奖励结算页。
     type_ = NpcDlgEnum::kQuestComplete;
-    if (next != nullptr) {
+    if (auto* next = say->get_child(std::to_string(quiz_index_ + 1));
+        next != nullptr) {
       text_ = TextGameInstance::LoadRstr(next);
     }
     time_ = Window::dt_now_;
     index_ = 0;
     max_index_ = 0;
+    quiz_index_ = 0;
+    select_ = 0;
+    select_mouse_ = -1;
+    max_select_ = -1;
     select_retry_ = false;
-    select_attempt_ = 0;
     act_meso_ = QuestGameInstance::LoadQuestActMeso(quest_id_);
     act_item_ = QuestGameInstance::LoadQuestActItem(quest_id_);
     act_exp_ = QuestGameInstance::LoadQuestActExp(quest_id_);
     act_random_item_ = QuestGameInstance::LoadQuestActRandomItem(quest_id_);
     act_pop_ = QuestGameInstance::LoadQuestActPop(quest_id_);
     act_skill_ = QuestGameInstance::LoadQuestActSkill(quest_id_);
+    ResetPos();
     return;
   }
-  // 答错：Say/<idx>/stop/<attempt>/<sel>，没有对应提示时退回第 0 组。
+  // 答错：Say/<idx>/stop/<当前题号>/<sel>，答完提示后回到同一题重选。
   wz::Node* page = nullptr;
-  if (stop != nullptr) {
-    if (auto* g = stop->get_child(std::to_string(select_attempt_));
-        g != nullptr) {
-      page = g->get_child(std::to_string(st));
-    }
-    if (page == nullptr) {
-      if (auto* g0 = stop->get_child(u"0"); g0 != nullptr) {
-        page = g0->get_child(std::to_string(st));
-      }
-    }
+  if (group != nullptr) {
+    page = group->get_child(std::to_string(st));
   }
   if (page != nullptr) {
     type_ = NpcDlgEnum::kTalk;
     text_ = TextGameInstance::LoadRstr(page);
     time_ = Window::dt_now_;
     select_retry_ = true;
-    ++select_attempt_;
-    index_ = 0;
-    max_index_ = 0;
+    ResetPos();
     return;
   }
-  // 没有提示对白：直接把问题页文本作为反馈，保持可重选。
+  // 没有提示对白：保持当前题面可重选。
   text_ = select_text_;
   time_ = Window::dt_now_;
   select_retry_ = true;
-  ++select_attempt_;
-  index_ = 0;
-  max_index_ = 0;
+  select_ = 0;
+  select_mouse_ = -1;
+  ResetPos();
 }
 
 void NpcDlgUiSystem::EventList() {
@@ -1603,7 +1631,6 @@ void NpcDlgUiSystem::EventList() {
   script_id_ = u"";
   stop_say_path_ = u"";
   select_retry_ = false;
-  select_attempt_ = 0;
   quest_id_ = selected;
   auto progress = QuestGameInstance::LoadQuestProgress(selected);
   auto tmp = std::to_string(progress);
@@ -1636,17 +1663,13 @@ void NpcDlgUiSystem::EventList() {
           i = i + 3;
         }
       }
-      auto n = node->find(u"Say/" + quest_index_);
-      auto m = n->children;
-      m.erase(u"ask");
-      m.erase(u"stop");
       index_ = 0;
-      max_index_ = m.size() - 1;
+      max_index_ = 0;
       time_ = Window::dt_now_;
       select_mouse_ = -1;
-      // ask 问答状态：记录问题页文本，答错次数从 0 起。
+      // ask 问答：记录题面，从第 0 题开始。
       select_text_ = text_;
-      select_attempt_ = 0;
+      quiz_index_ = 0;
       select_retry_ = false;
       return;
     }
