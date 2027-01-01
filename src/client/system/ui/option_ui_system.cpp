@@ -9,6 +9,7 @@
 #include "src/client/system/system.h"
 #include "src/client/system/ui/chat_log_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
+#include "src/client/system/ui/statusbar_ui_system.h"
 #include "src/client/system/ui/statusbar_menu_ui_system.h"
 #include "src/client/system/ui/window_position_memory.h"
 #include "src/client/system_instance/game_save_system_instance.h"
@@ -808,6 +809,9 @@ void OptionUiSystem::Apply() {
     CameraGameInstance::Load(camera.x, camera.y,
                              static_cast<float>(resolution.w),
                              static_cast<float>(resolution.h));
+    // 状态栏的聊天输入框把屏幕坐标缓存在 chat_.r 里；不重算的话，已经
+    // 输入的文字和光标会画在旧分辨率的坐标处（漂到游戏画面上）。
+    StatusbarUiSystem::UpdateChatInputRect();
   }
   Window::SetVSync(AppliedValue(graphic, u"vsync") != 0);
 

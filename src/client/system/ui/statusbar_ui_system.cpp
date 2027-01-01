@@ -92,6 +92,22 @@ SDL_FRect ChatTargetMenuRect() {
   return {button.x, button.y - height, kChatTargetW, height};
 }
 
+// 聊天输入文字区：maplegd 的 chat/vector:chatedit_lt (93,13) 到
+// chatedit_rb (513,27)，420x14，相对状态栏左上角。状态栏贴屏幕底边居中，
+// 所以分辨率一变这个矩形就必须按新的 camera_ 重算。
+SDL_Rect ChatInputRect() {
+  const float screen_w = CameraGameInstance::camera_.w;
+  const float screen_h = CameraGameInstance::camera_.h;
+  const float base_x = (screen_w - 808) / 2;
+  const float base_y = screen_h - 73;
+  return SDL_Rect{
+      static_cast<int>(base_x + 93),
+      static_cast<int>(base_y + 13),
+      420,
+      14,
+  };
+}
+
 std::u16string GroupDigits(uint64_t value) {
   std::u16string digits;
   do {
@@ -1390,25 +1406,13 @@ void StatusbarUiSystem::BrowseChatHistory(int step) {
 }
 
 void StatusbarUiSystem::Reset() {
-  auto screen_w = CameraGameInstance::camera_.w;
-  auto screen_h = CameraGameInstance::camera_.h;
-  auto base_x = (screen_w - 808) / 2;
-  auto base_y = (screen_h - 73);
   chat_ = {
       .max_size = 80,
       .text = u"",
       .composition = {},
       .disable = false,
       .active = false,
-      .r =
-          SDL_Rect{
-              // 输入文字区：maplegd 的 chat/vector:chatedit_lt (93,13) 到
-              // chatedit_rb (513,27)；字号跟聊天条统一用 12。
-              static_cast<int>(base_x + 93),
-              static_cast<int>(base_y + 13),
-              420,
-              14,
-          },
+      .r = ChatInputRect(),
       // TextInput 默认把文字再偏移 (5,5)；这里直接用 maplegd 的格子坐标。
       .pos = {0.0f, 0.0f},
       .font_color = {0, 0, 0, 255},
@@ -1418,6 +1422,14 @@ void StatusbarUiSystem::Reset() {
   chat_.type.set(TextInput::kIme);
   chat_type_ = std::nullopt;
   chat_target_menu_ = false;
+}
+
+void StatusbarUiSystem::UpdateChatInputRect() {
+  chat_.r = ChatInputRect();
+  // 输入框还在焦点上时，输入法候选框的位置也跟着换到新分辨率。
+  if (chat_.active) {
+    SDL_SetTextInputArea(SDL_GetKeyboardFocus(), &chat_.r, 0);
+  }
 }
 
 void StatusbarUiSystem::ResetForCharacter() {

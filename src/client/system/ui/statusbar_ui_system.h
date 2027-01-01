@@ -69,6 +69,9 @@ class StatusbarUiSystem : public UiComponentHost<StatusbarUiSystem> {
   static void Reset();
   // 切换角色时额外清掉聊天输入历史和聊天目标。
   static void ResetForCharacter();
+  // 聊天输入框的矩形缓存在 chat_.r：分辨率变化后按新的逻辑屏幕重算，
+  // 否则已经输入的文字和光标还会画在旧位置。
+  static void UpdateChatInputRect();
   static bool Render();
   // 鼠标悬停在 EXP 槽上时显示 "EXP: 当前 / 升级所需"（maplegd StatusBar）。
   static void RenderExpTooltip();
