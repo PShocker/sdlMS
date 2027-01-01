@@ -422,6 +422,18 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
           LoadColor(0, 0, 0, 255);
           ++i;
           break;
+        case u'g':
+          LoadColor(0, 255, 0, 255);
+          ++i;
+          break;
+        case u'd':
+          LoadColor(0x51, 0x37, 0x8C, 255);
+          ++i;
+          break;
+        case u'y':
+          LoadColor(0xAA, 0xAA, 0xAA, 255);
+          ++i;
+          break;
         case u'r':
           LoadColor(255, 0, 0, 255);
           ++i;
@@ -442,6 +454,11 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
         case u'Z':
           // 宠物 tooltip 的橙色 #FF8A18（maplegd ItemToolTip.PET_ORANGE）。
           LoadColor(255, 138, 24, 255);
+          ++i;
+          break;
+        case u'w':
+          // Silent marker (the client uses it to make the reward text show at
+          // once; the dialog's typewriter itself is handled outside).
           ++i;
           break;
         case u'L': {
@@ -689,6 +706,7 @@ Freetype::DrawData Freetype::DrawRstr(const std::u16string& str, float x,
   DrawData r;
   r.height = t - y + line_height;
   r.select = selected;
+  r.select_rects = std::move(select_r);
   return r;
 }
 

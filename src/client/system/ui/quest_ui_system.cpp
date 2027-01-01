@@ -87,7 +87,7 @@ constexpr int kDetailScrollY = 122;
 constexpr int kDetailScrollH = 244;
 constexpr int kSectionGap = 14;
 // 进行中任务里，任务简述框与下方正文是同一块内容的两部分，间距收紧一些。
-constexpr float kSummaryDescriptionGap = 3.0f;
+constexpr float kSummaryDescriptionGap = 0.5f;
 constexpr int kDetailLine = 18;
 // Only whole scroll steps that fit in the 240 px viewport are visible.
 constexpr int kDetailPage = kDetailClipH / kDetailLine;

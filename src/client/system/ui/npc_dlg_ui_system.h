@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <flat_map>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,9 @@ namespace sdlms {
 class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
  private:
   static inline int8_t select_mouse_ = -1;
+  // 鼠标按下时所在的菜单项；松开时必须是同一项才选择（maplegd
+  // DialogTextView 的 _pressed）。
+  static inline int8_t select_pressed_ = -1;
   static void ResetPos();
 
   static void RenderBackgrnd();
@@ -67,6 +71,9 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   static void EventButtonUpdate();
 
   static bool StartNextQuest();
+  static bool ShowRewardChoices();
+  static void CompleteRewardChoice();
+  static void CompleteAfterSettlement();
 
   // 发放 Act/<index> 的奖励。背包不足时会提示并返回 false。
   static bool SettleAct();
@@ -79,8 +86,8 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   static void Open();
   static void Close();
 
-  // 选项页（kSelect）当前选中项：优先鼠标悬停（渲染选项列表时更新），
-  // 没有悬停时退回键盘选择的 select_。脚本回调用它取玩家选的选项。
+  // 选项页（kSelect）当前选中的键盘项。鼠标点选项时先把 select_ 同步成
+  // 被点项；鼠标停在旧项上不覆盖键盘上下键的选择。
   static int8_t LoadSelect();
   // AskText / AskNumber 通过校验后的文本（数值型为十进制字符串）。
   static std::u16string LoadInput();
@@ -107,18 +114,28 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   //   kDefault: 上一页 / 下一页 / OK
   //   kYesNo:   只有 Yes / No（选择确认页）
   //   kOk:      只有 OK，且不允许关闭（不可回退的结果页）
+  //   kAccept: Accept / Decline（maplegd NpcDialogs.ACCEPT）
+  //   kAcceptPlayer: 玩家说话时的 Start / Later
   enum class NpcDlgButton {
     kDefault,
     kYesNo,
     kOk,
+    kAccept,
+    kAcceptPlayer,
   };
   static inline NpcDlgButton buttons_ = NpcDlgButton::kDefault;
 
   // maplegd NpcDialog 的 param 位：
-  //   0x01  不显示 End Chat 关闭按钮
-  //   0x400 菜单（AskMenu / kSelect）不显示 Next 按钮
+  //   0x01 不显示 End Chat 关闭按钮；0x02 玩家在右；0x04 NPC 在右；
+  //   0x08 立绘镜像；0x10 玩家在左；0x400 菜单不显示 Next 按钮。
   static constexpr uint32_t kParamNoEndChat = 0x01;
   static constexpr uint32_t kParamNoMenuNext = 0x400;
+  static constexpr uint32_t kParamPlayerRight = 0x02;
+  static constexpr uint32_t kParamNpcRight = 0x04;
+  static constexpr uint32_t kParamMirrored = 0x08;
+  static constexpr uint32_t kParamPlayerLeft = 0x10;
+  static constexpr uint32_t kParamSpeakerRight = kParamPlayerRight | kParamNpcRight;
+  static constexpr uint32_t kParamPlayerSpeaks = kParamPlayerLeft | kParamPlayerRight;
   static inline uint32_t param_ = 0;
 
   static inline std::function<void()> on_yes_;
@@ -147,7 +164,18 @@ class NpcDlgUiSystem : public UiComponentHost<NpcDlgUiSystem> {
   // stop/<题号>），以及是否停留在答错提示页。
   static inline std::u16string select_text_;
   static inline int8_t quiz_index_ = 0;
+  // 本组题是“接任务前”的 ask（Say/<idx>/ask），还是交任务后的 ask。
+  static inline bool quiz_start_ = false;
   static inline bool select_retry_ = false;
+
+  // 交任务时的可选奖励（Act/<idx>/item 里 prop < 0 的条目，已按职业/性别筛过）。
+  struct RewardChoice {
+    std::u16string id;
+    int32_t count = 1;
+  };
+  static inline std::vector<RewardChoice> reward_choices_;
+  // 完成对白的 yes 页显示完后是否接着弹 nextQuest。
+  static inline bool next_quest_after_yes_ = false;
 
   // AskText / AskNumber（maplegd 4 / 5）：调用方在 Open 前设置默认值、上下限；
   // 校验通过后从 input_ 或 LoadInput() 读取结果。

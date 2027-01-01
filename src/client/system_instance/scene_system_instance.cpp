@@ -69,6 +69,7 @@
 #include "src/client/system/ui/craft_ui_system.h"
 #include "src/client/system/ui/gain_log_ui_system.h"
 #include "src/client/system/ui/minimap_ui_system.h"
+#include "src/client/system/ui/npc_dlg_ui_system.h"
 #include "src/client/system/ui/notice_ui_system.h"
 #include "src/client/system/ui/party_hp_ui_system.h"
 #include "src/client/system/ui/pet_pick_dlg_ui_system.h"
@@ -295,6 +296,8 @@ void SceneSystemInstance::Enter(uint32_t map_id) {
   if (PetPickDlgUiSystem::IsOpen()) {
     PetPickDlgUiSystem::Close();
   }
+  // maplegd DialogHost.close_npc_dialog：换图时当前 NPC 对话直接关掉。
+  NpcDlgUiSystem::Close();
   SceneSystemInstance::map_id_ = map_id;
   // 同一张图、同一个角色重新登录时 map_id/id 都不变，不能只靠比较它们来
   // 重置移动/动作同步缓存；每次真正进入场景都强制下一代。

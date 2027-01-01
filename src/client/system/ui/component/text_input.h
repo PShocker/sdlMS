@@ -41,6 +41,7 @@ struct TextInput {
     kLetter = 1,  // 第1位：允许字母
     kSymbol = 2,  // 第2位：允许符号
     kIme = 3,     // 第3位：允许中文
+    kAscii = 4,   // 第4位：只允许可打印 ASCII（32..126，CW 的输入规则）
     kCount,
   };
   std::bitset<kCount> type;

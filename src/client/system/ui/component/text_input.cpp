@@ -422,6 +422,10 @@ bool FilterClipboardText(const TextInput& input, const std::u16string& source,
   filtered.clear();
   for (size_t i = 0; i < source.size(); ++i) {
     const char16_t c = source[i];
+    if (input.type.test(TextInput::kAscii) &&
+        (c < 0x20 || c > 0x7e)) {
+      continue;
+    }
     if (c == u'\r' || c == u'\n') {
       if (!input.type.test(TextInput::kIme)) return false;
       filtered.push_back(u' ');
@@ -1179,8 +1183,13 @@ bool TextInput::Event(SDL_Event* event) {
     }
     case SDL_EVENT_TEXT_INPUT: {
       if (event->edit.text != nullptr) {
-        InsertTextInput(*this, TextGameInstance::LoadU16str(event->edit.text),
-                        true);
+        std::u16string raw = TextGameInstance::LoadU16str(event->edit.text);
+        if (type.test(kAscii)) {
+          std::erase_if(raw, [](char16_t c) {
+            return c < 0x20 || c > 0x7e;
+          });
+        }
+        InsertTextInput(*this, raw, true);
       }
       break;
     }
@@ -1205,6 +1214,9 @@ bool TextInput::Event(SDL_Event* event) {
       bool digit = (key >= SDLK_0 && key <= SDLK_9);
       bool letter = (key >= SDLK_A && key <= SDLK_Z);
       bool symbol = !digit && !letter;
+      if (type.test(kAscii) && (key < 0x20 || key > 0x7e)) {
+        break;
+      }
       if (!type.test(kSymbol)) {
         if (symbol) {
           break;

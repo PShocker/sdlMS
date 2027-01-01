@@ -83,6 +83,9 @@ class Freetype {
   struct DrawData {
     float height;
     int select;
+    // 每个 #L 选项行在本次绘制坐标里的矩形，NpcDlgUiSystem 用它把键盘
+    // 选中的菜单项滚进可视区（maplegd DialogTextView.get_scroll_to）。
+    std::vector<SDL_FRect> select_rects;
   };
   static DrawData DrawRstr(const std::u16string& str, float x, float y, float w,
                            float h, std::optional<SDL_FRect> obstacle);

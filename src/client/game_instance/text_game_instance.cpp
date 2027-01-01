@@ -5,6 +5,9 @@
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/npc_game_instance.h"
 #include "src/client/game_instance/package_game_instance.h"
+#include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/quest_game_instance.h"
+#include "src/client/game_instance/skill_game_instance.h"
 #include "src/client/system/ui/minimap_ui_system.h"
 
 #include <SDL3/SDL_stdinc.h>
@@ -51,7 +54,9 @@ std::u16string TextGameInstance::ReplaceR(std::u16string text) {
       break;
 
     char type = result[start + 1];
-    if (type != u'm' && type != u'p' && type != u'o' && type != u't') {
+    if (type != u'm' && type != u'p' && type != u'o' && type != u't' &&
+        type != u'h' && type != u'q' && type != u'y' && type != u'z' &&
+        type != u'a' && type != u'u') {
       pos = start + 1;
       continue;
     }
@@ -113,6 +118,107 @@ std::u16string TextGameInstance::ReplaceR(std::u16string text) {
         replacement = item_name;
         break;
       }
+      case u'z': {
+        // #z is an item name with the full tooltip attached by the dialog
+        // renderer (#i/#v carries the tooltip hit area). Name text is the same.
+        std::u16string id_text = num_str;
+        if (id_text.length() < 8) {
+          id_text.insert(0, 8 - id_text.length(), u'0');
+        }
+        replacement = ItemGameInstance::LoadItemText(id_text, u"name");
+        if (replacement.empty()) {
+          replacement = EquipGameInstance::LoadEquipName(id_text);
+        }
+        break;
+      }
+      case u'h': {
+        replacement = CharacterGameInstance::self_.name;
+        break;
+      }
+      case u'q': {
+        auto id_text = num_str;
+        if (id_text.length() < 7) {
+          id_text.insert(0, 7 - id_text.length(), u'0');
+        }
+        replacement = SkillGameInstance::LoadSkiName(id_text).name;
+        break;
+      }
+      case u'y': {
+        auto id_text = num_str;
+        // QuestData keys are the decimal id followed by ".img".
+        auto* q = QuestGameInstance::LoadQuestNode(id_text + u".img");
+        if (q != nullptr) {
+          if (auto* name = q->find(u"QuestInfo/name");
+              name != nullptr && name->type == wz::Type::String) {
+            replacement =
+                static_cast<wz::Property<std::u16string>*>(name)->get();
+          }
+        }
+        break;
+      }
+      case u'a': {
+        // #a<quest id * 10 + entry> is "killed / need" for a quest's mob.
+        const auto token = std::stoll(std::string{num_str.begin(),
+                                                  num_str.end()});
+        if (token % 10 != 0) {
+          const auto qid =
+              std::to_string(token / 10) + ".img";
+          std::u16string qkey{qid.begin(), qid.end()};
+          auto* q = QuestGameInstance::LoadQuestNode(qkey);
+          if (q != nullptr) {
+            const auto entry = (token % 10) - 1;
+            const auto entry_text = std::to_string(entry);
+            std::u16string entry16(entry_text.begin(), entry_text.end());
+            auto* mob = q->find(u"Check/1/mob/" + entry16);
+            if (mob != nullptr) {
+              int mob_id = 0;
+              int need = 0;
+              if (auto* id_node = mob->get_child(u"id");
+                  id_node != nullptr && id_node->type == wz::Type::Int) {
+                mob_id =
+                    static_cast<wz::Property<int>*>(id_node)->get();
+              }
+              if (auto* count_node = mob->get_child(u"count");
+                  count_node != nullptr &&
+                  count_node->type == wz::Type::Int) {
+                need =
+                    static_cast<wz::Property<int>*>(count_node)->get();
+              }
+              unsigned killed = 0;
+              if (auto it = QuestGameInstance::progress_quests_.find(qkey);
+                  it != QuestGameInstance::progress_quests_.end()) {
+                auto id_text = std::to_string(mob_id);
+                if (id_text.size() < 7) {
+                  id_text.insert(0, 7 - id_text.size(), '0');
+                }
+                std::u16string mid{id_text.begin(), id_text.end()};
+                if (auto m = it->second.mob.find(mid);
+                    m != it->second.mob.end()) {
+                  killed = m->second.count;
+                }
+              }
+              const auto count_str =
+                  std::to_string(killed) + " / " + std::to_string(need);
+              replacement = LoadU16str(count_str.c_str());
+            }
+          }
+        }
+        break;
+      }
+      case u'u': {
+        const auto qid = std::to_string(std::stoll(
+                             std::string{num_str.begin(), num_str.end()})) +
+                         ".img";
+        std::u16string qkey{qid.begin(), qid.end()};
+        if (QuestGameInstance::progress_quests_.contains(qkey)) {
+          replacement = u"进行中";
+        } else if (QuestGameInstance::complete_quests_.contains(qkey)) {
+          replacement = u"已完成";
+        } else {
+          replacement = u"未开始";
+        }
+        break;
+      }
     }
 
     // 执行替换
@@ -134,6 +240,12 @@ std::u16string TextGameInstance::LoadRstr(wz::Node* node) {
   if (!cache.contains(node)) {
     r = static_cast<wz::Property<std::u16string>*>(node)->get();
     r = ReplaceN(r);
+    // #h / #a / #u depend on the current character/quest state, so their
+    // resolved text must not be cached across a character switch or progress.
+    const bool dynamic =
+        r.find(u"#h") != std::u16string::npos ||
+        r.find(u"#a") != std::u16string::npos ||
+        r.find(u"#u") != std::u16string::npos;
     r = ReplaceR(r);
     size_t pos = 0;
     const std::u16string tok = u"#c";
@@ -145,7 +257,7 @@ std::u16string TextGameInstance::LoadRstr(wz::Node* node) {
           return false;
       return true;
     };
-    bool replace = false;
+    bool replace = dynamic;
     while ((pos = r.find(tok, pos)) != std::u16string::npos) {
       auto itm_id = r.substr(pos + 2, 7);
       if (!is_digits(itm_id)) {

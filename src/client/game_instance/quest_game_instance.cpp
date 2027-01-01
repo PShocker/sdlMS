@@ -849,7 +849,9 @@ std::flat_map<std::u16string, int> QuestGameInstance::LoadQuestActRandomItem(
   quest_node = quest_node->find("Act/" + std::to_string(index) + "/item");
   if (quest_node != nullptr) {
     for (auto [k, v] : *quest_node->get_children()) {
-      if (!v[0]->get_child(u"prop")) {
+      auto* prop_node = v[0]->get_child(u"prop");
+      if (!prop_node || prop_node->type != wz::Type::Int ||
+          static_cast<wz::Property<int>*>(prop_node)->get() <= 0) {
         continue;
       }
       auto id = static_cast<wz::Property<int>*>(v[0]->get_child(u"id"))->get();
