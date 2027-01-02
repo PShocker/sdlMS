@@ -1,6 +1,7 @@
 #include "src/client/game_instance/map_info_game_instance.h"
 
 #include "src/client/game_instance/foothold_game_instance.h"
+#include "src/common/wz/wz_value.h"
 #include "src/common/wz/wz_resource.h"
 
 #include <SDL3/SDL_rect.h>
@@ -343,6 +344,10 @@ int32_t MapInfoGameInstance::LoadFieldLimit(uint32_t map_id) {
     cache[map_id] = limit;
   }
   return cache.at(map_id);
+}
+
+int32_t MapInfoGameInstance::LoadLimitSpeedAndJump(uint32_t map_id) {
+  return WzGetInt(Load(map_id)->get_child(u"limitSpeedAndJump"), 0);
 }
 
 bool MapInfoGameInstance::IsSkillDisabled(uint32_t map_id) {

@@ -38,6 +38,9 @@ class MapInfoGameInstance {
   static std::optional<CoconutEventInfo> LoadCoconutEvent(uint32_t map_id);
   // 095 CField::m_dwOption（即 info/fieldLimit）及其常用限制位。
   static int32_t LoadFieldLimit(uint32_t map_id);
+  // maplegd MapInfoData "limitSpeedAndJump"：1 忽略人物的速度/跳跃属性，
+  // 2 及以上固定用高速鞋（速度 150%、跳跃 120%）。
+  static int32_t LoadLimitSpeedAndJump(uint32_t map_id);
   static bool IsSkillDisabled(uint32_t map_id);      // 0x2 禁止技能
   // 地图技能限制（对齐 maplegd player_combat.passes_field_gate）：
   //   0x2   "Limit Skill"：**只挡移动技能**（Teleport / Rush）。095 的

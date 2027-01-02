@@ -107,7 +107,7 @@ constexpr float kAirControlAccel = 2.0f * kPhysicsFloatDrag2 / kPhysicsMass;
 // maplegd JUMP_BOOST_FACTOR：起跳时按方向把横向速度顶到走路上限的 80%。
 constexpr float kJumpBoostFactor = 0.8f;
 // 095 CVecCtrl::JustJump 的绳/梯分支（0x993EA0）：跳离时横向 = 走路上限 × 1.3
-//（100% 速度时 162.5 px/s）、纵向 = 普通起跳初速度 × 0.5（游泳/飞行地图 0.3）。
+//（100% 速度时 195 px/s）、纵向 = 普通起跳初速度 × 0.5（游泳/飞行地图 0.3）。
 constexpr float kLadderJumpSpeedFactor = 1.3f;
 constexpr float kLadderJumpFactor = 0.5f;
 
@@ -148,16 +148,17 @@ bool FootholdDescendsRight(int32_t fh) {
   return dx != 0 && dx * dy > 0;
 }
 
-// 095 CAttrFoothold（落脚点的 walk / drag / force）与 095 nSlow（速度变 n%）。
+// 095 CAttrFoothold（落脚点的 walk / drag / force）。
 // RunWalk 用它算行走钳位与加速度，RunJump 用同一套数值算起跳横向加成。
+// Slow 和速度上下限由 CharacterStatGameInstance::UpdateMoveLimits 按
+// maplegd MovementAttributes.for_character 统一算进 GetHspeedMax。
 struct WalkMods {
   float walk = 1.0f;
   float drag = 1.0f;
   float force = 0.0f;
-  float slow = 1.0f;
 };
 
-WalkMods LoadWalkMods(const GameCharacter& g_character, int32_t fh) {
+WalkMods LoadWalkMods(int32_t fh) {
   WalkMods mods;
   if (fh != 0) {
     auto it = FootholdGameInstance::data_.find(fh);
@@ -165,17 +166,6 @@ WalkMods LoadWalkMods(const GameCharacter& g_character, int32_t fh) {
       mods.walk = it->second.walk;
       mods.drag = it->second.drag;
       mods.force = it->second.force;
-    }
-  }
-  // maplegd CharacterStats（TemporaryStats.SLOW）：n 是"速度变成 n%"（负数是在
-  // 现有速度上再加 n），不是"下降 n%"。游戏速度区间 30..140。
-  if (auto it = g_character.debuffs.find(GameDebuff::DebuffType::kSlow);
-      it != g_character.debuffs.end()) {
-    const int64_t n = it->second.val;
-    if (n >= 0) {
-      mods.slow = std::clamp(static_cast<float>(n), 30.0f, 140.0f) / 100.0f;
-    } else {
-      mods.slow = std::clamp(1.0f + static_cast<float>(n) / 100.0f, 0.1f, 1.4f);
     }
   }
   return mods;
@@ -1257,13 +1247,13 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
   const bool reverse =
       g_character.debuffs.contains(GameDebuff::DebuffType::kDisorder);
 
-  // 095 CAttrFoothold 的 walk/drag/force + nSlow：当前落脚点与减速 debuff 对
-  // 行走的影响（RunJump 的起跳加成用同一套数值，见 LoadWalkMods）。
-  const WalkMods mods = LoadWalkMods(g_character, self_fh_);
+  // 095 CAttrFoothold 的 walk/drag/force：当前落脚点对行走的影响（Slow 与
+  // 速度上下限在 CharacterStatGameInstance::UpdateMoveLimits，RunJump 的
+  // 起跳加成用同一套数值，见 LoadWalkMods）。
+  const WalkMods mods = LoadWalkMods(self_fh_);
   const float walk = mods.walk;
   const float drag = mods.drag;
   const float force = mods.force;
-  const float slow = mods.slow;
 
   bool input_left = character_action_input_.contains("left");
   bool input_right = character_action_input_.contains("right");
@@ -1308,11 +1298,6 @@ bool CharacterLogicSystem::RunWalk(GameCharacter& g_character) {
   if (walk != 1.0f) {
     hspeed_min *= walk;
     hspeed_max *= walk;
-  }
-  // 095 nSlow：速度上限按百分比下降（下限保留 10%）。
-  if (slow != 1.0f) {
-    hspeed_min *= slow;
-    hspeed_max *= slow;
   }
   // 斜坡速度修正（095 CVecCtrl::CalcWalk / maplegd max_walk_speed + _calc_walk）：
   //   上坡上限 = 原值，下坡上限 ×(1 + dir_y²)（dir_y = 落脚点方向的 y 分量）。
@@ -1586,14 +1571,14 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
         // 表现就是"按住方向+跳 一会儿就不往前走了"。
         const int32_t dir = InputDirection(g_character);
         if (dir != 0) {
-          const WalkMods mods = LoadWalkMods(g_character, self_fh_);
+          const WalkMods mods = LoadWalkMods(self_fh_);
           // 095 max_walk_speed(pfh, shoe, dir)：上限还要乘 (dir_y² × 坡向 + 1)，
           // 下坡（+1）加成、上坡（-1）扣减。坡向按 input_x × dir_y ≥ 0 取 +1。
           const float direction_y = FootholdDirectionY(self_fh_);
           const float slope_dir =
               (static_cast<float>(dir) * direction_y >= 0.0f) ? 1.0f : -1.0f;
           const float limit = CharacterStatGameInstance::GetHspeedMax() *
-                              mods.walk * mods.slow *
+                              mods.walk *
                               (direction_y * direction_y * slope_dir + 1.0f);
           const float along = static_cast<float>(dir) * self_hspeed_;
           if (limit * kJumpBoostFactor > along) {
@@ -1651,7 +1636,7 @@ bool CharacterLogicSystem::RunJump(GameCharacter& g_character) {
       case ActionEnum::kClimb: {
         // 左右键优先于上下键：正在向上/向下爬时也能主动跳离绳索/梯子。
         // 095 CVecCtrl::JustJump（m_pLadderOrRope != null）：横向 = 走路上限 × 1.3
-        //（100% 速度时 162.5 px/s）、纵向 = 普通起跳速度 × 0.5。原来是写死的
+        //（100% 速度时 195 px/s）、纵向 = 普通起跳速度 × 0.5。原来是写死的
         // ±140 / -310。
         const int32_t dir = InputDirection(g_character);
         if (dir != 0) {
@@ -3771,9 +3756,13 @@ bool CharacterLogicSystem::Run() {
   // 怪物/技能挂的 debuff：持续伤害（中毒/灼烧）。
   RunDebuffDamage();
   // 角色状态（怪物技能等挂的 debuff）到期清理
-  std::erase_if(CharacterGameInstance::self_.debuffs, [](const auto& kv) {
-    return kv.second.destroy != 0 && kv.second.destroy <= Window::dt_time_;
-  });
+  if (std::erase_if(CharacterGameInstance::self_.debuffs, [](const auto& kv) {
+        return kv.second.destroy != 0 && kv.second.destroy <= Window::dt_time_;
+      }) != 0) {
+    // 客户端本地也会先清掉到期 debuff（服务端 reset 包不可靠）；Slow 现在
+    // 已并入缓存的 hspeed_max_，清理后必须重算，不能等下一次状态包。
+    CharacterStatGameInstance::RefreshMoveLimits();
+  }
   for (auto& c : CharacterGameInstance::others_ | std::views::values) {
     std::erase_if(c.g_character.debuffs, [](const auto& kv) {
       return kv.second.destroy != 0 && kv.second.destroy <= Window::dt_time_;
@@ -3865,6 +3854,9 @@ void CharacterLogicSystem::RunDieAction(GameCharacter& g_character) {
       fn();
     }
     g_character.debuffs.clear();
+    if (&g_character == &CharacterGameInstance::self_) {
+      CharacterStatGameInstance::RefreshMoveLimits();
+    }
   }
 
   // 095 playerDead：非初心者死亡扣经验——城里 1%，野外 LUK<50 扣 10%、

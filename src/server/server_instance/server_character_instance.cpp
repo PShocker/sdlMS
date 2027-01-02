@@ -5,6 +5,7 @@
 #include "src/client/game/game_effect.h"
 #include "src/client/game_instance/audio_game_instance.h"
 #include "src/client/game_instance/character_game_instance.h"
+#include "src/client/game_instance/character_stat_game_instance.h"
 #include "src/client/game_instance/chat_game_instance.h"
 #include "src/client/game_instance/effect_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
@@ -2286,6 +2287,9 @@ void ServerCharacterInstance::HandleServerState(uint64_t client_id,
   // 目标是本地玩家：状态挂在自己身上（怪物技能给玩家上状态走这里）
   if (r.client_id == ServerMain::local_addr_) {
     HandleSState(CharacterGameInstance::self_, r.payload);
+    // SLOW 会改变地图鞋子属性（clamp 前替换/加减总速度），状态变化后刷新
+    // 移速上限；否则 debuff 结束还会沿用过期的 hspeed_max_。
+    CharacterStatGameInstance::RefreshMoveLimits();
     return;
   }
   if (CharacterGameInstance::others_.contains(r.client_id)) {

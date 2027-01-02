@@ -4,6 +4,7 @@
 #include "src/client/game_instance/character_game_instance.h"
 #include "src/client/game_instance/equip_game_instance.h"
 #include "src/client/game_instance/job_skill_game_instance.h"
+#include "src/client/game_instance/map_info_game_instance.h"
 #include "src/client/game_instance/mob_game_instance.h"
 #include "src/client/game_instance/pet_game_instance.h"
 #include "src/client/game_instance/random_game_instance.h"
@@ -378,6 +379,7 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
   buff_pdd_rate_ = 0;
   buff_mdd_ = 0;
   buff_speed_ = 0;
+  speed_penalty_ = 0;
   buff_jump_ = 0;
   buff_damage_reduce_ = 0;
   buff_damage_absorb_ = 0;
@@ -398,6 +400,11 @@ void CharacterStatGameInstance::UpdateSfBuffStat() {
     auto stat = SkillGameInstance::LoadSkiBuffStat(buff.id, buff.lv);
     if (buff.buff_stat) {
       buff.buff_stat(buff.lv, stat);
+    }
+    // maplegd CharacterStats.speed_penalty：Dark Sight 的减速在总速度
+    // clamp(30, 140) 之后再扣，不能像普通的速度 Buff 一样先加进 buff_speed_。
+    if (buff.id == u"4001001") {
+      speed_penalty_ = std::max(0, -stat.speed);
     }
     buff_hp_ += stat.hp;
     buff_mp_ += stat.mp;
@@ -762,17 +769,44 @@ void CharacterStatGameInstance::UpdateMoveLimits() {
       }
     }
   }
-  hspeed_max_ = 125.0f + 1.25f * speed;
-  hspeed_min_ = -125.0f - 1.25f * speed;
+  // maplegd MovementAttributes.for_character：
+  //   普通地图 = (clamp(总速度, 30, 140) - DarkSight 惩罚, 至少 0) + 20%
+  //   limitSpeedAndJump=1 忽略属性用 100%，>=2 固定 150%。
+  // 旧实现少了 +20%，且把 DarkSight 混在普通移速里一起 clamp，速度和上限
+  // 都会偏低。Slow 也按 CharacterStats._apply_temporary 在 clamp 前改总速度。
+  const int32_t raw_total_speed = 100 + static_cast<int32_t>(speed);
+  int32_t move_total_speed = raw_total_speed + speed_penalty_;
+  if (auto it = CharacterGameInstance::self_.debuffs.find(
+          GameDebuff::DebuffType::kSlow);
+      it != CharacterGameInstance::self_.debuffs.end()) {
+    const int32_t slow = static_cast<int32_t>(it->second.val);
+    move_total_speed =
+        slow >= 0 ? slow : move_total_speed + slow;
+  }
+  const int32_t shown_speed = std::max(
+      std::clamp(move_total_speed, 30, 140) - speed_penalty_, 0);
+  const int32_t field_level = MapInfoGameInstance::LoadLimitSpeedAndJump(
+      SceneSystemInstance::map_id_);
+  float walk_speed = 1.0f;
+  if (field_level == 1) {
+    walk_speed = 1.0f;
+  } else if (field_level >= 2) {
+    walk_speed = 1.5f;
+  } else {
+    walk_speed = (static_cast<float>(shown_speed) + 20.0f) * 0.01f;
+  }
+  hspeed_max_ = 125.0f * walk_speed;
+  hspeed_min_ = -hspeed_max_;
   // 跳跃: 每点约 +1% 初速度
   vspeed_max_ = 670.0f * (1.0f + 0.01f * jump);
 
   // 面板 Detail 的 Spd / Jmp 行显示速度 / 跳跃百分比（100 = 标准），不是上面
   // 的 px/s 上限（maplegd CharacterStats.total_speed / total_jump）；同一批
   // 数值去掉 Buff / 药水加成就是对比基准。
-  total_speed_ = 100 + static_cast<int32_t>(speed);
+  total_speed_ = shown_speed;
   total_jump_ = 100 + static_cast<int32_t>(jump);
-  unbuff_.speed = total_speed_ - GetBuffSpeed() - std::max(GetItemSpeed(), 0);
+  unbuff_.speed =
+      raw_total_speed - GetBuffSpeed() - std::max(GetItemSpeed(), 0);
   unbuff_.jump = total_jump_ - GetBuffJump() - std::max(GetItemJump(), 0);
 }
 

@@ -164,6 +164,9 @@ class CharacterStatGameInstance {
   static inline int32_t buff_pdd_rate_ = 0;  // 物防百分比
   static inline int32_t buff_mdd_ = 0;     // 魔防
   static inline int32_t buff_speed_ = 0;  // 移速
+  // Dark Sight 的移速惩罚。maplegd 在 clamp(total_speed, 30, 140) 之后才扣
+  // 这一项（再 +20），所以不能只混在 buff_speed_ 里按普通 Buff 加算。
+  static inline int32_t speed_penalty_ = 0;
   static inline int32_t buff_jump_ = 0;   // 跳跃
   // 095 nInvincible：百分比直接削减最终物理伤害（Invincible）
   static inline int32_t buff_damage_reduce_ = 0;
@@ -180,7 +183,8 @@ class CharacterStatGameInstance {
   static inline int32_t ski_speed_ = 0;    // 被动技能给的移速
 
   // ============ 移动上限 (由移速 / 跳跃属性推导) ============
-  // 水平：基础 125 px/s，每点移速 ±1.25 px/s
+  // 水平：maplegd MovementAttributes.for_character，基础 125 px/s、
+  // clamp(总速度, 30, 140) 后先扣 Dark Sight 再 +20%；受地图 limitSpeedAndJump 影响。
   static inline float hspeed_min_ = -125.0f;
   static inline float hspeed_max_ = 125.0f;
   // 竖直：vspeed_min_ 是下落极速，vspeed_max_ 是跳跃初速度
@@ -233,6 +237,8 @@ class CharacterStatGameInstance {
   // 095 loseExp：死亡扣经验（下穿到 0 为止，不触发升级判断）。
   static void LoseExp(uint32_t num);
   static void Update();
+  // 只刷新移速/跳跃上限（SLOW 等状态变化后调用，不重算整张属性表）。
+  static void RefreshMoveLimits() { UpdateMoveLimits(); }
   // 只重算 HP/MP 上限（基础值 × 百分比 + 装备/道具/技能/buff 的固定值），
   // 不重跑装备/技能/buff 的整轮计算 —— 所以可以安全地在技能被动里调用，
   // 不会和 UpdateSfSkillStat() 形成递归。
