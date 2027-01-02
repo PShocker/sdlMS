@@ -2728,13 +2728,13 @@ void RenderSelectedFrame(float cell_x, float cell_y) {
 // hide_single_count）。
 void RenderItemSlot(const std::u16string& id, int count, float cell_x,
                     float cell_y, bool always_count) {
-  wz::Node* info = nullptr;
+  wz::Node* canvas = nullptr;
   if (!EquipGameInstance::LoadEquipType(id).empty()) {
-    info = EquipGameInstance::LoadEquipInfo(id);
-  } else {
-    info = ItemGameInstance::LoadItemInfo(id, 0);
+    canvas = EquipGameInstance::LoadEquipIconNode(id);
+  } else if (auto* info = ItemGameInstance::LoadItemInfo(id, 0);
+             info != nullptr) {
+    canvas = info->get_child(u"icon");
   }
-  auto* canvas = info == nullptr ? nullptr : info->get_child(u"icon");
   auto* icon = canvas == nullptr ? nullptr : WzResource::LoadTexture(canvas);
   if (icon != nullptr) {
     SDL_FRect dst{
@@ -4210,9 +4210,7 @@ void RenderCommodityTooltip(int index) {
                        Window::mouse_pos_.y + 15.0f};
   const auto& id = commodity.id;
   if (!EquipGameInstance::LoadEquipType(id).empty()) {
-    auto* info = EquipGameInstance::LoadEquipInfo(id);
-    auto* icon = info == nullptr ? nullptr : info->get_child(u"icon");
-    if (icon != nullptr && icon->type == wz::Type::Canvas) {
+    if (EquipGameInstance::LoadEquipIconNode(id) != nullptr) {
       GameDecoItem deco;
       deco.id = id;
       TooltipUiSystem::RenderDeco(deco, pos.x, pos.y);

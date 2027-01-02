@@ -301,6 +301,20 @@ wz::Node* EquipGameInstance::LoadEquipInfo(const std::u16string& id) {
   return cache[id];
 }
 
+wz::Node* EquipGameInstance::LoadEquipIconNode(const std::u16string& id) {
+  auto* info = LoadEquipInfo(id);
+  if (info == nullptr) {
+    return nullptr;
+  }
+  for (const char16_t* key : {u"icon", u"iconRaw"}) {
+    auto* node = info->get_child(key);
+    if (node != nullptr && WzResource::HasCanvasArt(node)) {
+      return node;
+    }
+  }
+  return nullptr;
+}
+
 bool EquipGameInstance::IsCashEquip(const std::u16string& id) {
   // cache 放在 LoadEquipInfo 里，这里只多做一次 info/cash 读取；背包每帧
   // 都会问一遍，量很小。

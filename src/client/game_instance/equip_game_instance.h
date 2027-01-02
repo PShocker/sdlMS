@@ -77,6 +77,9 @@ class EquipGameInstance {
   // 095 IsAbleToEquip：双手武器（拿盾 / 换武器时的互斥判断）。
   static bool IsTwoHandedWeapon(const std::u16string& id);
   static wz::Node* LoadEquipInfo(const std::u16string& id);
+  // 装备图标节点：优先 info/icon，其次 info/iconRaw。部分点装（尤其现金
+  // 武器）没有 icon，只有指向 _Canvas 包的 iconRaw；两处都要跟着链接取真图。
+  static wz::Node* LoadEquipIconNode(const std::u16string& id);
   // 点装（现金装备）：Character.wz/<类别>/<id>.img/info 里 cash != 0。
   // 和普通装备共用 01 开头的 id 段，只能靠这个标记区分（maplegd
   // ItemData.get_tab：装备带 info/cash 时进 Deco 栏而不是 Equip 栏）。

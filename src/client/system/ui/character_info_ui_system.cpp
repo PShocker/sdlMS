@@ -422,16 +422,20 @@ void CharacterInfoUiSystem::RenderItems() {
     };
     Window::Render(entry_back, nullptr, &pos_rect);
     auto info = EquipGameInstance::LoadEquipInfo(itm_id);
-    auto texture = WzResource::LoadTexture(info->get_child(u"icon"));
-    pos_rect = {
-        static_cast<float>(int(pos_.x + item_lt.x + w + (35 - texture->w) / 2)),
-        static_cast<float>(int(pos_.y + item_lt.y + h +
-                               line_h * (i - item_page_) +
-                               (line_h - texture->h) / 2)),
-        static_cast<float>(texture->w),
-        static_cast<float>(texture->h),
-    };
-    Window::Render(texture, nullptr, &pos_rect);
+    auto texture = WzResource::LoadTexture(
+        EquipGameInstance::LoadEquipIconNode(itm_id));
+    if (texture != nullptr) {
+      pos_rect = {
+          static_cast<float>(
+              int(pos_.x + item_lt.x + w + (35 - texture->w) / 2)),
+          static_cast<float>(int(pos_.y + item_lt.y + h +
+                                 line_h * (i - item_page_) +
+                                 (line_h - texture->h) / 2)),
+          static_cast<float>(texture->w),
+          static_cast<float>(texture->h),
+      };
+      Window::Render(texture, nullptr, &pos_rect);
+    }
     if (cash) {
       // 现金道具标记：Item.img/Cash（和背包/装备栏一致）。
       auto cash_icon =
@@ -582,7 +586,7 @@ void CharacterInfoUiSystem::RenderPetInfo() {
     auto equip_text = std::format("{:08d}", pet.equip_id);
     const std::u16string equip_id{equip_text.begin(), equip_text.end()};
     auto* info = EquipGameInstance::LoadEquipInfo(equip_id);
-    auto* icon_node = info == nullptr ? nullptr : info->get_child(u"icon");
+    auto* icon_node = EquipGameInstance::LoadEquipIconNode(equip_id);
     if (icon_node != nullptr) {
       auto icon = WzResource::LoadTexture(icon_node);
       auto origin = WzResource::LoadFpoint(icon_node->get_child(u"origin"));

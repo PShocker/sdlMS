@@ -707,8 +707,7 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   Window::Render(item_cover, nullptr, &pos_rect);
 
   auto equip_info = EquipGameInstance::LoadEquipInfo(deco.id);
-  auto* equip_icon =
-      equip_info == nullptr ? nullptr : equip_info->get_child(u"icon");
+  auto* equip_icon = EquipGameInstance::LoadEquipIconNode(deco.id);
   if (auto* eqp_texture = WzResource::LoadTexture(equip_icon);
       eqp_texture != nullptr) {
     pos_rect.w = eqp_texture->w * 2;
@@ -852,8 +851,7 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
   Window::Render(item_cover, nullptr, &pos_rect);
 
   auto equip_info = EquipGameInstance::LoadEquipInfo(equip.id);
-  auto* equip_icon =
-      equip_info == nullptr ? nullptr : equip_info->get_child(u"icon");
+  auto* equip_icon = EquipGameInstance::LoadEquipIconNode(equip.id);
   if (auto* eqp_texture = WzResource::LoadTexture(equip_icon);
       eqp_texture != nullptr) {
     pos_rect.w = eqp_texture->w * 2;

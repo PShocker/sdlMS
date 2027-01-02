@@ -291,8 +291,7 @@ void EquipUiSystem::RenderIcon(wz::Node* canvas_node, SDL_FPoint lt) {
 
 
 void EquipUiSystem::RenderItemIcon(const std::u16string& id, SDL_FPoint lt) {
-  auto* info = EquipGameInstance::LoadEquipInfo(id);
-  RenderIcon(info == nullptr ? nullptr : info->get_child(u"icon"), lt);
+  RenderIcon(EquipGameInstance::LoadEquipIconNode(id), lt);
   // 现金标记：Item.img/Cash（13x13），位置和 maplegd ItemSlot 一样贴槽位右下角。
   if (!IsCashItem(id)) {
     return;

@@ -340,8 +340,14 @@ void PackageUiSystem::RenderItems() {
       info = ItemGameInstance::LoadItemInfo(item->id, 0);
     }
 
-    auto icon = info == nullptr ? nullptr
-                                : WzResource::LoadTexture(info->get_child(u"icon"));
+    wz::Node* icon_node = nullptr;
+    if (active_tab_ == (int)ItemEnum::kEquip ||
+        active_tab_ == (int)ItemEnum::kDeco) {
+      icon_node = EquipGameInstance::LoadEquipIconNode(item->id);
+    } else if (info != nullptr) {
+      icon_node = info->get_child(u"icon");
+    }
+    auto icon = WzResource::LoadTexture(icon_node);
     // 变娃娃的宠物（寿命到期）在背包里用死亡图标 info/iconD（095 CPetTemplate）。
     // 记录按这一格道具的实例号取（同 id 的第二件有它自己的记录）。
     if (info != nullptr && active_tab_ == (int)ItemEnum::kCash &&
