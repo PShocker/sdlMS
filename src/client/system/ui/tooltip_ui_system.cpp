@@ -707,14 +707,18 @@ void TooltipUiSystem::RenderDeco(GameDecoItem& deco, float x, float y) {
   Window::Render(item_cover, nullptr, &pos_rect);
 
   auto equip_info = EquipGameInstance::LoadEquipInfo(deco.id);
-  auto eqp_texture = WzResource::LoadTexture(equip_info->get_child(u"icon"));
-  pos_rect.w = eqp_texture->w * 2;
-  pos_rect.h = eqp_texture->h * 2;
-  auto dx = 74 - pos_rect.w;
-  auto dy = 74 - pos_rect.h;
-  pos_rect.x += dx / 2;
-  pos_rect.y += dy / 2;
-  Window::Render(eqp_texture, nullptr, &pos_rect);
+  auto* equip_icon =
+      equip_info == nullptr ? nullptr : equip_info->get_child(u"icon");
+  if (auto* eqp_texture = WzResource::LoadTexture(equip_icon);
+      eqp_texture != nullptr) {
+    pos_rect.w = eqp_texture->w * 2;
+    pos_rect.h = eqp_texture->h * 2;
+    auto dx = 74 - pos_rect.w;
+    auto dy = 74 - pos_rect.h;
+    pos_rect.x += dx / 2;
+    pos_rect.y += dy / 2;
+    Window::Render(eqp_texture, nullptr, &pos_rect);
+  }
 
   // 现金道具标记：Item.img/Cash，13x13（这里按 2 倍宽高画）。
   auto cash_icon =
@@ -848,15 +852,18 @@ void TooltipUiSystem::RenderEquip(GameEquipItem& equip, float x, float y) {
   Window::Render(item_cover, nullptr, &pos_rect);
 
   auto equip_info = EquipGameInstance::LoadEquipInfo(equip.id);
-  auto eqp_texture = WzResource::LoadTexture(equip_info->get_child(u"icon"));
-  pos_rect.w = eqp_texture->w * 2;
-  pos_rect.h = eqp_texture->h * 2;
-  auto dx = 74 - pos_rect.w;
-  auto dy = 74 - pos_rect.h;
-  pos_rect.x += dx / 2;
-  pos_rect.y += dy / 2;
-
-  Window::Render(eqp_texture, nullptr, &pos_rect);
+  auto* equip_icon =
+      equip_info == nullptr ? nullptr : equip_info->get_child(u"icon");
+  if (auto* eqp_texture = WzResource::LoadTexture(equip_icon);
+      eqp_texture != nullptr) {
+    pos_rect.w = eqp_texture->w * 2;
+    pos_rect.h = eqp_texture->h * 2;
+    auto dx = 74 - pos_rect.w;
+    auto dy = 74 - pos_rect.h;
+    pos_rect.x += dx / 2;
+    pos_rect.y += dy / 2;
+    Window::Render(eqp_texture, nullptr, &pos_rect);
+  }
 
   auto req = LoadEquipReqInt(equip_info, u"reqLevel");
   auto val = CharacterGameInstance::self_.level;
