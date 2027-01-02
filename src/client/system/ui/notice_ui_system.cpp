@@ -76,6 +76,67 @@ bool IsInputNotice(NoticeUiSystem::NoticeEnum type) {
   }
 }
 
+// 和 PetNameDlgUiSystem 的 Notice2 输入框保持同一套版面。
+constexpr float kInputWinW = 266.0f;
+constexpr float kInputWinH = 119.0f;
+constexpr float kPromptX = 20.0f;
+constexpr float kPromptY = 20.0f;
+constexpr float kPromptLineHeight = 18.0f;
+constexpr float kPromptWrapWidth = 222.0f;
+constexpr float kEditX = 21.0f;
+constexpr float kEditFromBottom = 75.0f;
+constexpr float kEditW = 222.0f;
+constexpr float kEditH = 20.0f;
+
+// 按 maplegd NamePromptDialog 的规则在空格处折行；中文等没有空格的文字
+// 不会拆开。显式换行（\r\n / \n）保留。
+std::vector<std::u16string> WrapPrompt(const std::u16string& text) {
+  Freetype::LoadSize(12);
+  std::vector<std::u16string> lines;
+  auto append_paragraph = [&](const std::u16string& paragraph) {
+    std::u16string line;
+    size_t p = 0;
+    while (p <= paragraph.size()) {
+      const size_t space = paragraph.find(u' ', p);
+      const std::u16string word =
+          paragraph.substr(p, space == std::u16string::npos
+                                  ? std::u16string::npos
+                                  : space - p);
+      const std::u16string candidate =
+          line.empty() ? word : line + u" " + word;
+      if (!line.empty() && Freetype::LoadW(candidate) > kPromptWrapWidth) {
+        lines.push_back(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+      if (space == std::u16string::npos) {
+        break;
+      }
+      p = space + 1;
+    }
+    lines.push_back(line);
+  };
+
+  size_t start = 0;
+  while (true) {
+    const size_t e = text.find_first_of(u"\r\n", start);
+    if (e == std::u16string::npos) {
+      append_paragraph(text.substr(start));
+      break;
+    }
+    append_paragraph(text.substr(start, e - start));
+    start = e + 1;
+    if (text[e] == u'\r' && start < text.size() && text[start] == u'\n') {
+      ++start;
+    }
+  }
+  if (lines.empty()) {
+    lines.push_back(u"");
+  }
+  return lines;
+}
+
 // 读一条 095 提示文案；缺这个键就返回空串（原来只 LoadMSNode 就解引用）。
 std::u16string NoticeText(const char16_t* key) {
   return WzResource::LoadMSString(key);
@@ -199,79 +260,64 @@ UIComponents& NoticeUiSystem::GetComponent() {
   return components_;
 }
 
-void NoticeUiSystem::RenderText() {
+std::u16string NoticeUiSystem::PromptText() {
   std::u16string text = u"";
-  SDL_FPoint p;
   switch (type_) {
     case NoticeEnum::kShopbuy: {
       text = NoticeText(u"buyItem");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopbuyMul: {
       text = NoticeText(u"buyItemMul");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopbuyNoMeso: {
       text = NoticeText(u"noMeso");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoEquipSpace:
     case NoticeEnum::kEquipNoSpace: {
       text = NoticeText(u"noEqpSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoConsumeSpace: {
       text = NoticeText(u"noConSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoInstallSpace: {
       text = NoticeText(u"noInsSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoEtcSpace: {
       text = NoticeText(u"noEtcSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoCashSpace: {
       text = NoticeText(u"noCashSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoDecoSpace: {
       text = NoticeText(u"noDecoSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kNoStorageSpace: {
       text = NoticeText(u"noStorageSpace");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kEquipNoAbility: {
       text = NoticeText(u"noAbility");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopbuySell: {
       text = NoticeText(u"sellItem");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopbuySellMul: {
       text = NoticeText(u"sellItemMul");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kCannotThrow: {
       text = WzResource::LoadMSString(u"cannotDropItemAlert");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kCraftState: {
@@ -280,13 +326,11 @@ void NoticeUiSystem::RenderText() {
       text = notice_text_.empty()
                  ? WzResource::LoadMSString(u"cannotCraftNotStanding")
                  : notice_text_;
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopPrice: {
       // 摆摊上架单价输入（095 PutItem）。
       text = WzResource::LoadMSString(u"shopPricePrompt");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kMinigameUndo:
@@ -294,45 +338,37 @@ void NoticeUiSystem::RenderText() {
     case NoticeEnum::kShopNotice:
     case NoticeEnum::kStorageCount: {
       text = notice_text_;
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kConfirm: {
       // 通用 Yes/No：文本由调用方填 notice_text_。
       text = notice_text_;
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kMinigameRoomFull: {
       text = WzResource::LoadMSString(u"minigameRoomInGame");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kCannotChangeEquip: {
       text = WzResource::LoadMSString(u"cannotChangeEquipAlert");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopbuySellNoNum: {
       text = NoticeText(u"sellNoNum");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kWorldmapDisable: {
       text = NoticeText(u"worldMapDis");
-      p = {20, 20};
       break;
     }
 #ifndef NDEBUG
     case NoticeEnum::kWorldmapTeleport: {
       text = NoticeText(u"worldMapTel");
-      p = {20, 20};
       break;
     }
 #endif
     case NoticeEnum::kThrowMul: {
       text = NoticeText(u"throwMul");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kApInc: {
@@ -361,13 +397,11 @@ void NoticeUiSystem::RenderText() {
         format = name + (english ? u": " : u"：") + format;
       }
       text = std::move(format);
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kQuestGiveup: {
       text = WzResource::LoadMSString(u"forfeitQuest",
                                       u"Do you want to forfeit this quest?");
-      p = {20, 20};
       break;
     }
     case NoticeEnum::kShopRecharge: {
@@ -382,22 +416,37 @@ void NoticeUiSystem::RenderText() {
                  u"Recharge this throwing star to full?\nCost: ") +
              TextGameInstance::LoadU16str(num.c_str()) +
              WzResource::LoadMSString(u"mesosSuffix", u" mesos");
-      p = {20, 20};
       break;
     }
     default: {
       break;
     }
   }
+  return text;
+}
+
+void NoticeUiSystem::RenderText() {
+  Freetype::LoadSize(12);
+  Freetype::LoadColor(255, 255, 255, 255);
+  if (IsInputNotice(type_)) {
+    // Notice2 的输入提示和宠物改名框同一版面：12 号白字，按 222px 折行，
+    // 每行 18px，窗口高度已经把行数算进去。
+    for (size_t i = 0; i < prompt_lines_.size(); ++i) {
+      Freetype::DrawLine(
+          prompt_lines_[i], pos_.x + kPromptX,
+          pos_.y + kPromptY + static_cast<float>(i) * kPromptLineHeight);
+    }
+    return;
+  }
+  const std::u16string text = PromptText();
   if (!text.empty()) {
-    Freetype::LoadSize(12);
-    Freetype::LoadColor(255, 255, 255, 255);
     // 文字宽度按弹窗实际宽度算（右边留 24px）：以前写死 240，加上 x=20 的
     // 起点会压到蓝色底板右侧（如 "Crafting is only available near crafting
     // tools." 会顶出边框）。
     auto [dw, dh] = LoadWh();
-    const float text_w = std::max(60.0f, static_cast<float>(dw) - p.x - 24.0f);
-    Freetype::DrawStr(text, pos_.x + p.x, pos_.y + p.y, text_w, 1.3);
+    const float text_w =
+        std::max(60.0f, static_cast<float>(dw) - kPromptX - 24.0f);
+    Freetype::DrawStr(text, pos_.x + kPromptX, pos_.y + kPromptY, text_w, 1.3);
   }
 }
 
@@ -425,6 +474,14 @@ void NoticeUiSystem::Open() {
   auto it =
       std::ranges::find(System::render_systems_, &CursorRenderSystem::Render);
   if (it != System::render_systems_.end()) {
+    if (IsInputNotice(type_)) {
+      // 和宠物改名框一样：先按 Notice2 的 222px 文本宽度折行，再让窗口
+      // 随行数向下延展，输入框和按钮贴着底部走。
+      prompt_lines_ = WrapPrompt(PromptText());
+      win_h_ = kInputWinH +
+               static_cast<float>(prompt_lines_.size() - 1) *
+                   kPromptLineHeight;
+    }
     auto wh = LoadWh();
     auto& camera = CameraGameInstance::camera_;
     pos_.x = (camera.w - wh.x) / 2;
@@ -441,10 +498,10 @@ void NoticeUiSystem::Open() {
           .active = false,
           .r =
               SDL_Rect{
-                  static_cast<int>(pos_.x + 18),
-                  static_cast<int>(pos_.y + 40),
-                  230,
-                  20,  // 和 Notice2 白色输入框高度一致，文字才能真正垂直居中
+                  static_cast<int>(pos_.x + kEditX),
+                  static_cast<int>(pos_.y + wh.y - kEditFromBottom),
+                  static_cast<int>(kEditW),
+                  static_cast<int>(kEditH),
               },
           .font_color = {0, 0, 0, 255},
           .cur_color = {0, 0, 0, 255},
@@ -594,8 +651,9 @@ void NoticeUiSystem::Close() {
 }
 
 SDL_FPoint NoticeUiSystem::LoadWh() {
-  // Notice2 比 Notice1 高 3px（多一行输入框）。
-  return IsInputNotice(type_) ? SDL_FPoint{266, 119} : SDL_FPoint{266, 116};
+  // Notice2 是带输入框的底板：单行 266x119，多行提示向下延展；其余用 Notice1。
+  return IsInputNotice(type_) ? SDL_FPoint{kInputWinW, win_h_}
+                              : SDL_FPoint{266, 116};
 }
 
 void NoticeUiSystem::EventButtonMinigameUndoAccept() {

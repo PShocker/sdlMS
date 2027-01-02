@@ -25,23 +25,24 @@ namespace sdlms {
 
 namespace {
 
-// maplegd ui/name_prompt_dialog.gd（NamePromptDialog）。天气道具的附加信息
-// 输入框用这一套版面（ItemUseClient._ask_weather -> hud.ask_text）。
+// 天气道具的附加信息输入沿用宠物命名框的 Notice2 版面（自带的白色输入框，
+// 266x119）：提示 12 号白字从 (20,20) 起每行 18px；输入框在 (21,h-75)、
+// 222x20；Basic BtOK2 / BtCancel2 在 (w-105,h-30) / (w-55,h-30)。
 constexpr float kWinW = 266.0f;
-constexpr float kHeightExtra = 97.0f;
-constexpr float kPromptX = 18.0f;
-constexpr float kPromptY = 21.0f;
+constexpr float kWinH = 119.0f;
+constexpr float kPromptX = 20.0f;
+constexpr float kPromptY = 20.0f;
 constexpr float kPromptLineHeight = 18.0f;
-constexpr float kPromptWrapWidth = 230.0f;
+constexpr float kPromptWrapWidth = 222.0f;
 constexpr float kEditX = 21.0f;
-constexpr float kEditFromBottom = 63.0f;
+constexpr float kEditFromBottom = 75.0f;
 constexpr float kEditW = 222.0f;
-constexpr float kEditH = 18.0f;
+constexpr float kEditH = 20.0f;
 constexpr float kButtonW = 47.0f;
 constexpr float kButtonH = 18.0f;
-constexpr float kOkFromRight = 104.0f;
+constexpr float kOkFromRight = 105.0f;
 constexpr float kCancelFromRight = 55.0f;
-constexpr float kButtonFromBottom = 31.0f;
+constexpr float kButtonFromBottom = 30.0f;
 // maplegd WeatherItems.MAX_LENGTH。
 constexpr int kMaxMessageLength = 35;
 
@@ -133,8 +134,10 @@ void WeatherDlgUiSystem::Open(const std::u16string& item_id) {
   const std::u16string prompt = WzResource::LoadMSString(
       u"weatherPrompt", u"Please enter the attached message");
   prompt_lines_ = WrapPrompt(prompt);
-  win_h_ = static_cast<float>(prompt_lines_.size()) * kPromptLineHeight +
-           kHeightExtra;
+  // Notice2 是固定的输入提示底板；多行提示时向下延展，输入框和按钮跟着
+  // 底部走（单行仍是 266x119）。
+  win_h_ = kWinH + static_cast<float>(prompt_lines_.size() - 1) *
+                      kPromptLineHeight;
 
   auto& camera = CameraGameInstance::camera_;
   pos_.x = static_cast<float>((camera.w - kWinW) / 2);
@@ -148,9 +151,9 @@ void WeatherDlgUiSystem::Open(const std::u16string& item_id) {
       .active = false,
       .r =
           SDL_Rect{
-              static_cast<int>(pos_.x + kEditX + 3),
+              static_cast<int>(pos_.x + kEditX),
               static_cast<int>(pos_.y + win_h_ - kEditFromBottom),
-              static_cast<int>(kEditW - 6),
+              static_cast<int>(kEditW),
               static_cast<int>(kEditH),
           },
       .pos = {0, 0},
@@ -158,9 +161,8 @@ void WeatherDlgUiSystem::Open(const std::u16string& item_id) {
       .cur_color = {0, 0, 0, 255},
       .font_size = 12,
   };
-  input_.type.set(TextInput::kDigit);
-  input_.type.set(TextInput::kLetter);
-  input_.type.set(TextInput::kSymbol);
+  // 和宠物命名框一致：只开 IME，字符都走 TEXT_INPUT；同时开 kLetter 等
+  // 会让 KEY_DOWN 的回退再插一次，英文/数字会重复。
   input_.type.set(TextInput::kIme);
   input_.cur = 0;
 
@@ -241,11 +243,11 @@ bool WeatherDlgUiSystem::EventUI(SDL_Event* event) {
 
 void WeatherDlgUiSystem::RenderBackgrnd() {
   static auto t =
-      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice1/t"));
+      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice2/t"));
   static auto c =
-      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice1/c"));
+      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice2/c"));
   static auto s =
-      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice1/s"));
+      WzResource::LoadTexture(WzResource::ui_->find(u"PopupWindow.img/Notice2/s"));
   if (t == nullptr || c == nullptr || s == nullptr) {
     return;
   }
@@ -257,14 +259,14 @@ void WeatherDlgUiSystem::RenderBackgrnd() {
   };
   Window::Render(t, nullptr, &rect);
 
-  // maplegd NamePromptDialog 用 TextureRect 拉伸 c 段。
+  // Notice2 的 c 段是 20px 高的平铺中段。
   rect = {
       pos_.x,
       pos_.y + static_cast<float>(t->h),
       static_cast<float>(c->w),
       win_h_ - static_cast<float>(t->h) - static_cast<float>(s->h),
   };
-  Window::Render(c, nullptr, &rect);
+  Window::RenderTiled(c, nullptr, 1, &rect);
 
   rect = {
       pos_.x,
@@ -286,17 +288,7 @@ void WeatherDlgUiSystem::RenderText() {
 }
 
 void WeatherDlgUiSystem::RenderInput() {
-  // UiTheme.BOXED_EDIT：底色 #EEEEEE，1px 边框 #A5A198，黑字。
-  SDL_FRect box{
-      pos_.x + kEditX,
-      pos_.y + win_h_ - kEditFromBottom,
-      kEditW,
-      kEditH,
-  };
-  SDL_SetRenderDrawColor(Window::renderer_, 0xEE, 0xEE, 0xEE, 255);
-  Window::FillRect(&box);
-  SDL_SetRenderDrawColor(Window::renderer_, 0xA5, 0xA1, 0x98, 255);
-  Window::DrawRect(&box);
+  // 白色输入框（含黑边）已画在 Notice2 底板上，这里只画输入的文字和光标。
   input_.Render();
 }
 

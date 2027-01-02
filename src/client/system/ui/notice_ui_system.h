@@ -18,6 +18,7 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static void RenderBackgrnd();
   static void RenderText();
   static void RenderInput();
+  static std::u16string PromptText();
 
   static void EventClose();
   static void EventButtonMinigameUndoAccept();
@@ -98,6 +99,9 @@ class NoticeUiSystem : public UiComponentHost<NoticeUiSystem> {
   static inline NoticeEnum type_;
   static inline SDL_FPoint pos_;
   static inline TextInput text_;
+  // 带输入框的提示复用 Notice2 底板：提示文字按宽度预折行，窗口随行数向下延展。
+  static inline std::vector<std::u16string> prompt_lines_;
+  static inline float win_h_ = 119.0f;
   static inline std::any data_;
   static inline std::function<void()> on_confirm_;
   // 通用 Yes/No 的 Cancel 回调（Selective 5-slot Coupon 的“No=下一页”）。
