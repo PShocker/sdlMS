@@ -1147,7 +1147,8 @@ void PetGameInstance::SetFullness(uint8_t fullness) {
 //   普通宠物食品是消耗栏 212xxxx（Item.wz/Consume/0212.img），
 //   高级宠物食品是现金道具 5249000（Item.wz/Cash/0524.img），spec 里
 //   没有宠物 id 列表，所以任何宠物都能吃。
-// spec 里的数字子节点是"能吃的宠物 id"列表；一个都没列 ⇒ 任何宠物都能吃。
+// 原版用 spec 的数字子节点限制可吃的宠物；这里按需求取消宠物 id 白名单，
+// 所有宠物都能吃普通和高级宠物食品。
 bool PetGameInstance::Feed(const std::u16string& food_id) {
   if (!active_ || data_.empty()) {
     return false;
@@ -1178,40 +1179,8 @@ bool PetGameInstance::Feed(const std::u16string& food_id) {
   if (spec == nullptr || spec->get_children() == nullptr) {
     return false;
   }
-  const auto pet_num = static_cast<uint32_t>(
-      std::stoi(std::string{pet_id_.begin(), pet_id_.end()}));
-  bool listed = false;
-  bool fits = false;
-  int32_t repleteness = 0;
-  int32_t tameness = 0;
-  for (auto&& [key, value] : *spec->get_children()) {
-    if (key == u"incRepleteness") {
-      repleteness = InfoInt(spec, u"incRepleteness");
-      continue;
-    }
-    if (key == u"incTameness") {
-      tameness = InfoInt(spec, u"incTameness");
-      continue;
-    }
-    if (value.empty() || value[0] == nullptr ||
-        value[0]->type != wz::Type::Int) {
-      continue;
-    }
-    listed = true;
-    if (static_cast<uint32_t>(
-            static_cast<wz::Property<int32_t>*>(value[0])->get()) == pet_num) {
-      fits = true;
-    }
-  }
-  // food_fits：没列 id 的食物任何宠物都能吃。
-  if (listed && !fits) {
-    NoticeUiSystem::type_ = NoticeUiSystem::NoticeEnum::kShopNotice;
-    NoticeUiSystem::notice_text_ = WzResource::LoadMSString(
-        u"pet2/t4",
-        u"Your pet cannot consume this food.\r\nPlease check again.");
-    NoticeUiSystem::Open();
-    return false;
-  }
+  const int32_t repleteness = InfoInt(spec, u"incRepleteness");
+  const int32_t tameness = InfoInt(spec, u"incTameness");
   auto* state = ActivePet();
   if (state == nullptr) {
     return false;
