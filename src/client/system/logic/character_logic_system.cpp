@@ -4284,7 +4284,9 @@ void CharacterLogicSystem::RunRecovery(GameCharacter& g_character) {
   // 095 CUser::MakeIncDecHPEffect：头顶蓝色恢复数字。
   if (new_hp > hp) {
     fbs::AttackT at;
-    at.x = g_character.pos.x - 10;
+    // 095 CUser::MakeIncDecHPEffect -> Effect_HP：按 GetPos().x 居中，
+    // 不读取 flip（左右朝向都使用同一 x，不做偏移）。
+    at.x = g_character.pos.x;
     at.y = g_character.pos.y - 30;
     at.type = static_cast<uint8_t>(DamageData::DamageColor::kBlue);
     at.num = static_cast<uint64_t>(new_hp - hp);
@@ -4299,7 +4301,8 @@ void CharacterLogicSystem::ShowHealNumber(int32_t amount) {
   }
   const auto& sf = CharacterGameInstance::self_;
   fbs::AttackT at;
-  at.x = sf.pos.x - 10;
+  // 同 MakeIncDecHPEffect：蓝字固定在角色 GetPos().x，不随 flip 右移。
+  at.x = sf.pos.x;
   at.y = sf.pos.y - 30;
   at.type = static_cast<uint8_t>(DamageData::DamageColor::kBlue);
   at.num = static_cast<uint64_t>(amount);

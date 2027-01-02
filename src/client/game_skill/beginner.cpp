@@ -136,7 +136,9 @@ static void Recovery() {
       const auto& pos = CharacterGameInstance::self_.pos;
       now = Window::dt_now_ + 5000;
       fbs::AttackT at;
-      at.x = pos.x - 10;
+      // 095 CUser::MakeIncDecHPEffect -> Effect_HP：按 GetPos().x 居中，
+      // 不读取 flip（左右朝向都使用同一 x，不做偏移）。
+      at.x = pos.x;
       at.y = pos.y - 30;
       at.type = static_cast<uint8_t>(DamageData::DamageColor::kBlue);
       at.num = heal_amount;
