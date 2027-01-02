@@ -57,6 +57,10 @@ class ServerReliableSystem {
     // version = ServerCharacterDie.request_id（死亡请求号，重传不变）。
     // 客户端回 ClientCharacterDieAck 才停。
     kCharacterDie = 11,
+    // ServerCharacterParty step=7：全量队伍快照（含成员地图位置）。
+    // key = 0，version = 快照 seq（服务端全局单调，重传不变）。
+    // 客户端回 ClientCharacterPartyAck 才停。
+    kPartyData = 12,
   };
 
   // 序列化一次，再给每个收件人各登记一份重传。

@@ -29,8 +29,8 @@ class ServerPartyInstance {
   // 帧循环：清理过期邀请；成员掉线由服务端判定退队（偏离 095 掉线保留），
   // 队长掉线则把队长转让给队伍中的下一个人。
   static bool Run();
-  // 队伍成员变动后向全员刷新一次全量队伍（step 7）。HP 变化不要用它，
-  // 走下面的 SyncClientPartyHp（只推变动者）。
+  // 队伍成员变动、成员换图或资料变化后向全员刷新一次全量队伍（可靠
+  // step 7，含成员地图）。HP 变化不要用它，走 SyncClientPartyHp。
   static void SyncClientParty(uint64_t client_id);
   // 某位队员的 HP/MAX_HP 变化：只把这一个人推给全队（不再重发整份队伍）。
   static void SyncClientPartyHp(uint64_t client_id);

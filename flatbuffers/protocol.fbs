@@ -114,6 +114,8 @@ union NetPayload {
     ServerCharacterDieAck,
     // 角色身上的一次性提示（任务特效；追加在末尾，避免已有 union 编号变化）
     ServerCharacterEffect,
+    // 组队快照（ServerCharacterParty step=7）的可靠回执（追加在末尾）
+    ClientCharacterPartyAck,
 }
 // 统一的网络包（最外层包装）
 table NetPacket {

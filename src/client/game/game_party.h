@@ -15,6 +15,9 @@ struct GamePartyMember {
   fbs::PlayerT player;
   uint32_t hp = 0;
   uint32_t max_hp = 0;
+  // 成员所在地图（对齐 maplegd ServerParty.members 的 map_id）。世界地图
+  // 在当前 WorldMap 的对应 spot 上画 partyPos；0 表示不可见。
+  uint32_t map_id = 0;
   // 服务端成员掉线即判退队（偏离 095 掉线保留），正常收到的成员都在线；
   // 保留 online 标记用于灰显兼容。
   bool online = true;

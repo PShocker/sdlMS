@@ -3626,6 +3626,8 @@ struct ServerCharacterPartyT : public ::flatbuffers::NativeTable {
   std::vector<uint32_t> hp{};
   std::vector<uint32_t> max_hp{};
   uint64_t request_id = 0;
+  uint64_t seq = 0;
+  std::vector<uint32_t> map_ids{};
   ServerCharacterPartyT() = default;
   ServerCharacterPartyT(const ServerCharacterPartyT &o);
   ServerCharacterPartyT(ServerCharacterPartyT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -3643,7 +3645,9 @@ struct ServerCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
     VT_X = 12,
     VT_HP = 14,
     VT_MAX_HP = 16,
-    VT_REQUEST_ID = 18
+    VT_REQUEST_ID = 18,
+    VT_SEQ = 20,
+    VT_MAP_IDS = 22
   };
   uint8_t step() const {
     return GetField<uint8_t>(VT_STEP, 0);
@@ -3693,6 +3697,18 @@ struct ServerCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
   bool mutate_request_id(uint64_t _request_id = 0) {
     return SetField<uint64_t>(VT_REQUEST_ID, _request_id, 0);
   }
+  uint64_t seq() const {
+    return GetField<uint64_t>(VT_SEQ, 0);
+  }
+  bool mutate_seq(uint64_t _seq = 0) {
+    return SetField<uint64_t>(VT_SEQ, _seq, 0);
+  }
+  const ::flatbuffers::Vector<uint32_t> *map_ids() const {
+    return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_MAP_IDS);
+  }
+  ::flatbuffers::Vector<uint32_t> *mutable_map_ids() {
+    return GetPointer<::flatbuffers::Vector<uint32_t> *>(VT_MAP_IDS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3709,6 +3725,9 @@ struct ServerCharacterParty FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tab
            VerifyOffset(verifier, VT_MAX_HP) &&
            verifier.VerifyVector(max_hp()) &&
            VerifyField<uint64_t>(verifier, VT_REQUEST_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
+           VerifyOffset(verifier, VT_MAP_IDS) &&
+           verifier.VerifyVector(map_ids()) &&
            verifier.EndTable();
   }
   ServerCharacterPartyT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -3744,6 +3763,12 @@ struct ServerCharacterPartyBuilder {
   void add_request_id(uint64_t request_id) {
     fbb_.AddElement<uint64_t>(ServerCharacterParty::VT_REQUEST_ID, request_id, 0);
   }
+  void add_seq(uint64_t seq) {
+    fbb_.AddElement<uint64_t>(ServerCharacterParty::VT_SEQ, seq, 0);
+  }
+  void add_map_ids(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> map_ids) {
+    fbb_.AddOffset(ServerCharacterParty::VT_MAP_IDS, map_ids);
+  }
   explicit ServerCharacterPartyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3764,10 +3789,14 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(
     uint8_t x = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> hp = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> max_hp = 0,
-    uint64_t request_id = 0) {
+    uint64_t request_id = 0,
+    uint64_t seq = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> map_ids = 0) {
   ServerCharacterPartyBuilder builder_(_fbb);
+  builder_.add_seq(seq);
   builder_.add_request_id(request_id);
   builder_.add_to_id(to_id);
+  builder_.add_map_ids(map_ids);
   builder_.add_max_hp(max_hp);
   builder_.add_hp(hp);
   builder_.add_players(players);
@@ -3786,10 +3815,13 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterPartyDir
     uint8_t x = 0,
     const std::vector<uint32_t> *hp = nullptr,
     const std::vector<uint32_t> *max_hp = nullptr,
-    uint64_t request_id = 0) {
+    uint64_t request_id = 0,
+    uint64_t seq = 0,
+    const std::vector<uint32_t> *map_ids = nullptr) {
   auto players__ = players ? _fbb.CreateVector<::flatbuffers::Offset<fbs::Player>>(*players) : 0;
   auto hp__ = hp ? _fbb.CreateVector<uint32_t>(*hp) : 0;
   auto max_hp__ = max_hp ? _fbb.CreateVector<uint32_t>(*max_hp) : 0;
+  auto map_ids__ = map_ids ? _fbb.CreateVector<uint32_t>(*map_ids) : 0;
   return fbs::CreateServerCharacterParty(
       _fbb,
       step,
@@ -3799,7 +3831,9 @@ inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterPartyDir
       x,
       hp__,
       max_hp__,
-      request_id);
+      request_id,
+      seq,
+      map_ids__);
 }
 
 ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -7405,7 +7439,9 @@ inline ServerCharacterPartyT::ServerCharacterPartyT(const ServerCharacterPartyT 
         x(o.x),
         hp(o.hp),
         max_hp(o.max_hp),
-        request_id(o.request_id) {
+        request_id(o.request_id),
+        seq(o.seq),
+        map_ids(o.map_ids) {
   players.reserve(o.players.size());
   for (const auto &players_ : o.players) { players.emplace_back((players_) ? new fbs::PlayerT(*players_) : nullptr); }
 }
@@ -7419,6 +7455,8 @@ inline ServerCharacterPartyT &ServerCharacterPartyT::operator=(ServerCharacterPa
   std::swap(hp, o.hp);
   std::swap(max_hp, o.max_hp);
   std::swap(request_id, o.request_id);
+  std::swap(seq, o.seq);
+  std::swap(map_ids, o.map_ids);
   return *this;
 }
 
@@ -7439,6 +7477,8 @@ inline void ServerCharacterParty::UnPackTo(ServerCharacterPartyT *_o, const ::fl
   { auto _e = hp(); if (_e) { _o->hp.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->hp[_i] = _e->Get(_i); } } else { _o->hp.resize(0); } }
   { auto _e = max_hp(); if (_e) { _o->max_hp.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->max_hp[_i] = _e->Get(_i); } } else { _o->max_hp.resize(0); } }
   { auto _e = request_id(); _o->request_id = _e; }
+  { auto _e = seq(); _o->seq = _e; }
+  { auto _e = map_ids(); if (_e) { _o->map_ids.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->map_ids[_i] = _e->Get(_i); } } else { _o->map_ids.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<ServerCharacterParty> CreateServerCharacterParty(::flatbuffers::FlatBufferBuilder &_fbb, const ServerCharacterPartyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -7457,6 +7497,8 @@ inline ::flatbuffers::Offset<ServerCharacterParty> ServerCharacterParty::Pack(::
   auto _hp = _o->hp.size() ? _fbb.CreateVector(_o->hp) : 0;
   auto _max_hp = _o->max_hp.size() ? _fbb.CreateVector(_o->max_hp) : 0;
   auto _request_id = _o->request_id;
+  auto _seq = _o->seq;
+  auto _map_ids = _o->map_ids.size() ? _fbb.CreateVector(_o->map_ids) : 0;
   return fbs::CreateServerCharacterParty(
       _fbb,
       _step,
@@ -7466,7 +7508,9 @@ inline ::flatbuffers::Offset<ServerCharacterParty> ServerCharacterParty::Pack(::
       _x,
       _hp,
       _max_hp,
-      _request_id);
+      _request_id,
+      _seq,
+      _map_ids);
 }
 
 inline ServerCharacterPartyHpT *ServerCharacterPartyHp::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

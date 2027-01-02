@@ -371,3 +371,9 @@ table ClientCharacterDieAck {
     client_id:uint64;
     request_id:uint64;
 }
+
+// 回执 ServerCharacterParty 的可靠全量快照（step=7）：seq 原样回显。
+// 重复/迟到的同一条也要回，否则服务端会一直重发到死线。
+table ClientCharacterPartyAck {
+    seq:uint64;
+}

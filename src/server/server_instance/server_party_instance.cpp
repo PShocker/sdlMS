@@ -17,6 +17,7 @@
 #include "src/common/response/server_response.h"
 #include "src/common/wz/wz_resource.h"
 #include "src/server/server_instance/server_client_instance.h"
+#include "src/server/server_system/server_reliable_system.h"
 
 #include <algorithm>
 #include <memory>
@@ -62,6 +63,7 @@ void FillMembers(fbs::ServerCharacterPartyT& m, ServerParty& party) {
   party.players.resize(party.client_ids.size());
   party.hp.resize(party.client_ids.size(), 0);
   party.max_hp.resize(party.client_ids.size(), 0);
+  party.map_ids.resize(party.client_ids.size(), 0);
   uint8_t mask = 0;
   for (size_t i = 0; i < party.client_ids.size(); ++i) {
     const auto c_id = party.client_ids[i];
@@ -71,11 +73,15 @@ void FillMembers(fbs::ServerCharacterPartyT& m, ServerParty& party) {
       party.hp[i] = LoadStateVal(client.player_t, fbs::StateEnum_HP);
       party.max_hp[i] =
           LoadStateVal(client.player_t, fbs::StateEnum_MAX_HP);
+      party.map_ids[i] = static_cast<uint32_t>(client.map_id);
       mask |= static_cast<uint8_t>(1u << i);
+    } else {
+      party.map_ids[i] = 0;
     }
     m.players.push_back(std::make_unique<fbs::PlayerT>(party.players[i]));
     m.hp.push_back(party.hp[i]);
     m.max_hp.push_back(party.max_hp[i]);
+    m.map_ids.push_back(party.map_ids[i]);
   }
   m.x = mask;
   party.online_mask = mask;
@@ -107,15 +113,54 @@ void SendToClient(uint64_t client_id, fbs::ServerCharacterPartyT& m) {
   }
 }
 
-// 广播全量队伍（成员变动后所有人刷新，095 step 7）。
+// 全量队伍快照的版本号（服务端全局递增，重传不变）。客户端按它丢弃迟到的
+// 旧快照；退回登录页会归零，所以服务端重启后也能重新开始。
+uint64_t NextPartySyncSeq() {
+  static uint64_t next = 0;
+  return ++next;
+}
+
+// 广播全量队伍（成员变动/成员换图后所有人刷新，095 step 7 / maplegd
+// ServerParties._send_party_data）。成员所在地图在同一份 players 里带过去，
+// 走 ServerReliableSystem：UDP 丢包会重传，客户端回 ClientCharacterPartyAck
+// 才停，避免世界地图上的队友位置一直停在旧地图。
 void BroadcastParty(ServerParty& party, uint8_t skip_step = 7) {
   fbs::ServerCharacterPartyT m;
   m.step = skip_step;
   m.to_id = party.captain;
+  m.seq = NextPartySyncSeq();
   FillMembers(m, party);
   for (auto c_id : party.client_ids) {
-    SendToClient(c_id, m);
+    if (!ClientAlive(c_id)) {
+      continue;
+    }
+    // request_id 只回给发起请求的人；每个收件人单独序列化（可靠重传要
+    // 原样重发同一份字节，不能把别人的请求号带过去）。
+    m.request_id = c_id == g_reply_client ? g_reply_request_id : 0;
+    ServerReliableSystem::PublishOne(c_id, ServerReliableSystem::kPartyData,
+                                     /*map_id=*/0, /*key=*/0, m.seq, m);
   }
+}
+
+// 可靠地清空离队/解散成员手里的队伍快照。players 为空的 step 7 在客户端
+// 就是「没有队伍」；用一个比离队前所有快照都大的 seq，旧快照即使迟到或
+// 还在可靠重传队列里，也不会把刚离开的旧队伍重新复活。
+void SendPartyCleared(const std::vector<uint64_t>& client_ids) {
+  std::vector<uint64_t> recipients;
+  for (auto c_id : client_ids) {
+    if (ClientAlive(c_id)) {
+      recipients.push_back(c_id);
+    }
+  }
+  if (recipients.empty()) {
+    return;
+  }
+  fbs::ServerCharacterPartyT m;
+  m.step = 7;
+  m.seq = NextPartySyncSeq();
+  ServerReliableSystem::Publish(ServerReliableSystem::kPartyData,
+                                /*map_id=*/0, /*key=*/0, m.seq, m,
+                                recipients);
 }
 
 // 找到 client 所在队伍的迭代器。
@@ -141,6 +186,9 @@ void EraseMember(ServerParty& party, size_t idx) {
   }
   if (idx < party.max_hp.size()) {
     party.max_hp.erase(party.max_hp.begin() + idx);
+  }
+  if (idx < party.map_ids.size()) {
+    party.map_ids.erase(party.map_ids.begin() + idx);
   }
 }
 
@@ -230,6 +278,7 @@ bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
   const bool is_captain = party.captain == leave_client;
   // 095：队长退队就直接解散（不是转让），最后一人离开同样解散。
   const bool disband = is_captain || party.client_ids.size() <= 1;
+  const std::vector<uint64_t> previous_members = party.client_ids;
 
   auto& clients = ServerClientInstance::clients_;
   for (auto c_id : party.client_ids) {
@@ -252,15 +301,21 @@ bool LeaveParty(std::flat_map<uint64_t, ServerParty>::iterator it,
     SendToClient(c_id, m);
   }
 
+  if (disband) {
+    // 解散时剩余成员已经收了 step 14；再给全员一个可靠的空快照，防止
+    // 解散前尚未确认的旧 ServerCharacterParty 重传把队伍数据拉回来。
+    SendPartyCleared(previous_members);
+    ServerPartyInstance::data_.erase(it);
+    return true;
+  }
+
   if (auto pos = std::ranges::find(party.client_ids, leave_client);
       pos != party.client_ids.end()) {
     EraseMember(party, static_cast<size_t>(pos - party.client_ids.begin()));
   }
-  if (disband) {
-    ServerPartyInstance::data_.erase(it);
-    return true;
-  }
   BroadcastParty(party);
+  // 离队者不在上面的 BroadcastParty 收件人里，单独给他可靠地清空。
+  SendPartyCleared({leave_client});
   return false;
 }
 
@@ -656,6 +711,15 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
                                             fbs::ServerCharacterPartyT& r) {
   // 这条是某个请求的应答：发起方那边就不用再重发了。
   RoomRequestLogicSystem::Ack(r.request_id);
+  // 带 seq 的全量队伍快照走可靠投递：无论新旧都先回执（ACK 丢了服务端会
+  // 重发），只有比已应用的更新才改状态，旧快照不会再覆盖新位置/新队伍。
+  if (r.seq != 0) {
+    ClientRequest::SendPartyAck(r.seq);
+    if (r.seq <= PartyGameInstance::sync_seq_) {
+      return;
+    }
+    PartyGameInstance::sync_seq_ = r.seq;
+  }
   auto& data = PartyGameInstance::data_;
   auto* chat = &UserListUiSystem::chat_log_;
   auto add_chat = [&](const std::u16string& line) {
@@ -709,6 +773,9 @@ void ServerPartyInstance::HandleServerParty(uint64_t client_id,
         }
         if (i < r.max_hp.size()) {
           m.max_hp = r.max_hp[i];
+        }
+        if (i < r.map_ids.size()) {
+          m.map_id = r.map_ids[i];
         }
         // step 7 的 x 是在线位掩码（bit i = 第 i 名成员在线）。
         if (i < 8) {

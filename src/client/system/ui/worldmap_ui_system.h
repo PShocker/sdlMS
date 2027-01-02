@@ -21,6 +21,7 @@ class WorldmapUiSystem : public UiComponentHost<WorldmapUiSystem> {
   static void RenderSpot();
   static bool RenderSpotInfo();
   static void RenderCurPos(SDL_FPoint point);
+  static void RenderPartyPos(SDL_FPoint point);
 
   static void EventMotion(SDL_Event* event);
   static void EventClose();

@@ -89,6 +89,10 @@ void ServerSceneInstance::SaveClient(uint64_t client_id,
 
   // 将客户端加入场景
   scenes[map_id].clients.insert(client_id);
+  // maplegd ServerParties.on_field_entered：成员进图后队伍记录里的 map_id
+  // 跟着更新，并把带地图位置的全量队伍快照可靠地发给所有队员。此时本客户端
+  // 的进图广播还没恢复，快照会先在 outbox 排队，场景 ACK 后再送达。
+  ServerPartyInstance::SyncClientParty(client_id);
   // 新进图的客户端补发一次房间气泡列表，否则建房时不在场的玩家看不到已有房间。
   ServerMinigameInstance::SendBalloonsToClient(client_id, map_id);
 }

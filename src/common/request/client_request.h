@@ -106,6 +106,13 @@ class ClientRequest {
     SendToHost(ack);
   }
 
+  // ServerCharacterParty step=7（可靠全量队伍快照）的回执：seq 是
+  // ServerCharacterParty.seq，重传时不变；重复/迟到的也要回。
+  static void SendPartyAck(uint64_t seq) {
+    fbs::ClientCharacterPartyAckT ack{.seq = seq};
+    SendToHost(ack);
+  }
+
   // 中途造怪的一整批（ServerCreateMob）。
   static void SendCreateMobAck(uint32_t map_id, uint32_t mob_index) {
     fbs::ClientCreateMobAckT ack{.map_id = map_id, .mob_index = mob_index};

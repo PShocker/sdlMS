@@ -460,6 +460,14 @@ void RequestHandler::HandleRequest(uint64_t client_id, void* buf,
           ack.client_id, ack.request_id);
       break;
     }
+    case fbs::NetPayload_ClientCharacterPartyAck: {
+      auto payload = packet->payload_as_ClientCharacterPartyAck();
+      fbs::ClientCharacterPartyAckT ack;
+      payload->UnPackTo(&ack);
+      ServerReliableSystem::HandleAck(
+          client_id, ServerReliableSystem::kPartyData, 0, 0, ack.seq);
+      break;
+    }
     case fbs::NetPayload_ServerCharacterIn: {
       auto payload = packet->payload_as_ServerCharacterIn();
       fbs::ServerCharacterInT r;

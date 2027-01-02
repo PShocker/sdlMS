@@ -278,6 +278,13 @@ table ServerCharacterParty {
     // 这条事件是某个客户端请求的应答时，回显它的请求号（ClientCharacterParty.
     // request_id）；广播给别人的事件、以及没有人请求的事件都填 0。
     request_id:uint64;
+    // 全量队伍（step=7）的同步序号：每次是全量快照就递增，客户端按它丢弃
+    // 迟到的旧快照，并回 ClientCharacterPartyAck；重传时号不变。
+    seq:uint64;
+    // 与 players 对齐的成员所在地图（maplegd ServerParty.members 的 map_id）。
+    // 世界地图用它在对应 spot 上画 MapHelper.img/worldMap/partyPos；
+    // 0 表示不在任何地图（不显示）。
+    map_ids:[uint32];
 }
 
 // 组队成员 HP 变化（095 组队血条实时刷新）。

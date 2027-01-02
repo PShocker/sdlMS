@@ -19,6 +19,9 @@ struct ServerParty {
   std::vector<fbs::PlayerT> players;
   std::vector<uint32_t> hp;
   std::vector<uint32_t> max_hp;
+  // 与 client_ids 同序的成员所在地图（对齐 maplegd ServerParty.members 的
+  // map_id，是世界地图 partyPos 的来源）。
+  std::vector<uint32_t> map_ids;
   uint8_t online_mask = 0;  // 上次广播的在线位掩码（bit i = 第 i 位在线）
 
   // 095：解散时全员收到变动；本实现用 id 递增区分不同队伍。
