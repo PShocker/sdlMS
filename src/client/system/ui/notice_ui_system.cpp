@@ -503,6 +503,9 @@ void NoticeUiSystem::Open() {
                   static_cast<int>(kEditW),
                   static_cast<int>(kEditH),
               },
+          // TextInput 默认 pos 是 (5,5)，会把文字往右下推；Notice2 底板的
+          // 白色输入框已经画好了，文字必须从输入框左上角起排（同宠物改名框）。
+          .pos = {0, 0},
           .font_color = {0, 0, 0, 255},
           .cur_color = {0, 0, 0, 255},
           .font_size = 12,
